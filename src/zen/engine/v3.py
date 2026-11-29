@@ -17,12 +17,14 @@ Drift control (owner)
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Any
 
 VERSION = "zen-v3/1"
 MAX_AGENT_TURNS = 16
 MAX_TOOL_ROUNDS = 4
+GOLD_MAX_AGENT_TURNS = 12                                       # GOLD-T1: calls of 8-12 turns
 HANGUP = "<hangup/>"
 BYE = re.compile(r"\b(bye|alvida|chalo rakhta|rakhti hoon|phone rakh|vachidaren|வச்சிடறேன்|வெச்சுடறேன்|फ़ोन रख|फोन रख|बाय|thank you bye)\b", re.I)
 ASKS_FACT = re.compile(r"number|नंबर|नम्बर|id\b|registration|booking|नाम|பேர்|பெயர்|நம்பர்|எண்|बताइए|சொல்லுங்க", re.I)
@@ -120,10 +122,11 @@ HOW CALLERS LIKE YOU TALK:
 
 
 class Caller:
-    def __init__(self, client, sit, plan: dict, rec, side: dict, style: str):
+    def __init__(self, client, sit, plan: dict, rec, side: dict, style: str, view: dict | None = None):
         from zen.simulation.author_mode import customer_view
         self.client, self.sit, self.plan, self.rec, self.side = client, sit, plan, rec, side
-        self.system = CALLER_SYS.format(language=sit.language, hangup=HANGUP, view=json.dumps(customer_view(sit), ensure_ascii=False, indent=1)[:9000],
+        view = view if view is not None else customer_view(sit)                     # caller-view-sync/1: the synced view
+        self.system = CALLER_SYS.format(language=sit.language, hangup=HANGUP, view=json.dumps(view, ensure_ascii=False, indent=1)[:9000],
                                         style=style)
         self.heard: list[tuple[str, str]] = []                  # (speaker, text) as the CALLER experienced it
 
@@ -171,7 +174,7 @@ class RefAgent:
                                 "Write this turn again." if note else "")
         for rnd in range(MAX_TOOL_ROUNDS + 1):
             r = await self.client.complete(LLMRequest(system=system, messages=self.msgs, tools=self.world.tool_schemas, stage="v3_agent",
-                                                      max_tokens=1500, stable_prefix=len(self.system), metadata={"ref": f"agent-{k}-{rnd}" + (f"-R{attempt}" if attempt > 1 else "")}))
+                                                      max_tokens=12000 if os.environ.get("ZEN_V3_GOLD") == "1" else 1500, stable_prefix=len(self.system), metadata={"ref": f"agent-{k}-{rnd}" + (f"-R{attempt}" if attempt > 1 else "")}))
             self.rec.requests.append({"role": "agent", "turn": k, "stage": "v3_agent", "round": rnd, "attempt": attempt})
             if r.tool_calls and rnd < MAX_TOOL_ROUNDS:
                 self.msgs.append(self.M(role="assistant", content=r.text or "", tool_calls=r.tool_calls))
@@ -188,6 +191,21 @@ class RefAgent:
 
 
 # ------------------------------------------------------------------------------------------------ the call
+class CallerViewMismatch(RuntimeError):
+    """caller-view-sync/1 pre-flight: the caller's view disagrees with the sandbox; the call is blocked before any spend."""
+
+
+def prepare_world(plan: dict, sit):
+    """the call's world as zen-v3 builds it: situation world, record-id remap, record-value variation. Returns (world, id+value map)."""
+    from zen.simulation.author_mode import remap_ids, vary_records
+    from zen.simulation.situation import build
+    import copy as _c
+    world = build(sit); world._factor_shift = plan.get("factor_shift", 0); world._orig_state = _c.deepcopy(world.initial_state)
+    planted = any(c["condition"].startswith("stt_confusion:") for c in plan.get("conditions") or [])
+    idm = remap_ids(world, sit, confusable=planted); valm = vary_records(world, sit, sit.language)
+    return world, [idm, valm]                                  # applied IN ORDER (a plate is remapped, then moved to the RTO)
+
+
 async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     """One zen-v3 call. clients: {caller, agent}. Returns the SimulationRecord (trace, validation, replay); `side` gets the beat log,
     caller attempts, confusions and final_turns (for the audit and the page)."""
@@ -200,9 +218,12 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     from zen.engine import storyline as SL
     from zen.engine.stt_first import premishear
     rec = SimulationRecord(SIM_VERSION, "V3", sit.id, _sha(sit.model_dump_json()))
-    world = build(sit); world._factor_shift = plan.get("factor_shift", 0)
-    planted = any(c["condition"].startswith("stt_confusion:") for c in plan.get("conditions") or [])
-    remap_ids(world, sit, confusable=planted); vary_records(world, sit, sit.language)
+    world, vmap = prepare_world(plan, sit)
+    from zen.engine import caller_sync as CS                  # caller-view-sync/1 (GOLD-T1b item 0): after variation + remap
+    cview = CS.synced_view(sit, world, vmap); side["caller_view_sync"] = {"version": CS.VERSION}
+    mm = CS.mismatches(cview, world.initial_state, sit, orig=world._orig_state); side["caller_view_sync"]["mismatches"] = mm
+    if mm and os.environ.get("ZEN_V3_GOLD") == "1":
+        raise CallerViewMismatch(mm)
     from zen.registries.domain import load_tools
     tl = load_tools(sit.domain)
     for c in plan.get("conditions") or []:                    # mechanical plant: tool faults through the sandbox fault plan
@@ -222,7 +243,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     from zen.engine.spec_lines import block as _spec_block
     agent_system = deployer_v2(world.agent_system_prompt + _spec_block(list(world.scenario.tools)), ga.text) + AGENT_NOTES
     world.agent_system_prompt = agent_system
-    precomp = precompute(world, hint=json.dumps(customer_view(sit), ensure_ascii=False))   # PLANNING only (beat values); never shown to the agent
+    precomp = precompute(world, hint=json.dumps(cview, ensure_ascii=False))   # PLANNING only (beat values); never shown to the agent
     storyline = await SL.make(plan, sit, clients.get("planner"))
     side.update({"version": VERSION, "storyline": storyline, "plan": plan})
     stt_pre = premishear(plan, precomp, world.initial_state, sit.language, world.sandbox(faults=[])); side["stt_first"] = stt_pre
@@ -231,7 +252,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     chan = Channel(sit.language, _records(world.initial_state), stt_pre, scripts, side)
     rt = Runtime(sit.language, dict(sit.channel), sit.seed, chan, stochastic=False)
     style = ("\n".join((gc.text or "").splitlines()[:12])[:1500]) + caller_cadence_line(sit.language)      # compact colloquial slice
-    caller = Caller(clients["caller"], sit, plan, rec, side, style)
+    caller = Caller(clients["caller"], sit, plan, rec, side, style, view=cview)
     agent = RefAgent(clients["agent"], world, sb, rt, rec, agent_system)
     drop_planned = (storyline.get("ending") == "line_drop") or plan.get("outcome_planned") == "dropped_or_incomplete"
     rt.start(); cust_turn = 0; agent_turns = 0; pending = lambda: next((b for b in Q if not b["done"]), None)
@@ -282,23 +303,68 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     from collections import Counter
     from zen.engine import v3_turn_gates as PT
     from zen.simulation.loanword_normaliser import normalise_text
-    per_turn = os.environ.get("ZEN_V3_PER_TURN") == "1"
-    MAX_RETRY = 2
-    tgl = side.setdefault("turn_attempts", []); by_gate = side.setdefault("retries_by_gate", Counter()); side["loanword_log"] = []
-    view_txt = json.dumps(customer_view(sit), ensure_ascii=False)
+    gold = os.environ.get("ZEN_V3_GOLD") == "1"                # GOLD-T1 (owner 2026-11-29): 3 retries; style is soft (tightener), not a gate
+    per_turn = gold or os.environ.get("ZEN_V3_PER_TURN") == "1"
+    MAX_RETRY = 3 if gold else 2
+    max_turns = GOLD_MAX_AGENT_TURNS if gold else MAX_AGENT_TURNS
+    tight = side.setdefault("tightener", {"triggered": 0, "accepted": 0, "rejected_hard_gate": 0, "rejected_facts": 0, "error": 0})
+    tgl = side.setdefault("turn_attempts", []); by_gate = side.setdefault("retries_by_gate", Counter()); fail_by_gate = Counter(); side["loanword_log"] = []
+    view_txt = json.dumps(cview, ensure_ascii=False)          # caller drift compares against the synced view
     from zen.engine.tool_integrity import private_terms as _pt
     priv = _pt(view_txt); persona = (plan.get("persona") or {}).get("name")
     from zen.simulation.author_mode import CARS
     agent_texts: list[str] = []
-    gate_ctx = lambda evs: PT.agent_gate_issues(evs, world.initial_state, agent_system, sit.language, priv, persona)
+    gate_ctx = lambda evs: {**PT.agent_gate_issues(evs, world.initial_state, agent_system, sit.language, priv, persona),
+                            **(PT.gold_turn_issues(evs, world.initial_state, agent_system) if gold else {})}   # GOLD-T1b: A1/G1/outcome/S3 per turn
     base_issues = gate_ctx(PT._dicts(rt.events)) if per_turn else {}
 
-    async def gated_agent_turn(k: int):
+    async def tighten(k: int, line: str, ended: bool, evs: list[dict]) -> str:
+        """style-tightener/1: one Neon rewrite of a hard-gate-clean turn that is too long or ends in an unneeded question. Numbers, dates,
+        ids and statuses are kept identical (checked); the rewrite must pass every hard gate again; otherwise the original stands.
+        The original is kept under its own attempt id."""
+        nonlocal base_issues
+        after_tool = bool(evs[:-1]) and evs[-2].get("type") in ("tool_result", "tool_error")
+        why = PT.tighten_reason(line, agent_texts, after_tool, ended)
+        if not why or clients.get("tightener") is None:
+            return line
+        tight["triggered"] += 1; aid = f"{plan['plan_id']}-a{k}-orig"
+        from zen.providers.base import LLMRequest, Message
+        prompt = ("Rewrite this phone-call turn by a car-dealership voice agent so it is shorter and spoken, in the same language and "
+                  "script mix. Keep every number, date, time, id, amount, name and status exactly as written; do not add or drop any fact. "
+                  + ("Do not end with a question. " if why.startswith("question") else f"At most {PT.function_cap(line, after_tool, ended)[1]} words. ")
+                  + "Return only the rewritten turn.\n\nTURN:\n" + line)
+        try:
+            r = await clients["tightener"].complete(LLMRequest(system="You edit spoken agent turns for length and style only.",
+                                                              messages=[Message(role="user", content=prompt)], stage="v3_tighten", max_tokens=8000,
+                                                              metadata={"ref": f"{aid}-tighten"}))
+            new = (r.text or "").strip().strip('"')
+        except Exception as e:  # noqa: BLE001
+            tight["error"] += 1; tgl.append({"attempt_id": aid, "role": "agent", "turn": k, "tightener": "error", "reason": why, "text": line}); return line
+        new, _ = normalise_text(new, sit.language)
+        rec.requests.append({"role": "agent", "turn": k, "stage": "v3_tighten", "attempt_id": f"{aid}-tighten"})
+        verdict = "accepted"
+        if not new or PT.facts(new) != PT.facts(line):
+            verdict = "rejected_facts"
+        else:
+            evs2 = evs[:-1] + [{**evs[-1], "raw_text": new}]
+            after2 = gate_ctx(evs2); f2 = PT.new_issues(base_issues, after2)
+            if f2: verdict = "rejected_hard_gate"
+            else: base_issues = after2
+        tight[verdict] += 1
+        tgl.append({"attempt_id": aid, "role": "agent", "turn": k, "tightener": verdict, "reason": why, "text": line,
+                    "rewrite_id": f"{plan['plan_id']}-a{k}-T", "rewrite": new})
+        if verdict != "accepted":
+            return line
+        if agent.msgs and agent.msgs[-1].role == "assistant":
+            agent.msgs[-1] = agent.M(role="assistant", content=new + (f" {END}" if ended else ""))
+        return new
+
+    async def gated_agent_turn(k: int, closing: bool = False, first_note: str | None = None):
         """the agent's turn (tools included) under the per-turn gates: roll back the runtime, sandbox and history, regenerate with the
         gate reason in the generator's private context, at most MAX_RETRY times. Returns (line, ended, failed_reasons|None)."""
         nonlocal base_issues
         snap = (copy.deepcopy(rt.__dict__, {id(chan): chan}), copy.deepcopy(sb.__dict__), list(agent.msgs), agent.n_calls)
-        note = None
+        note = first_note
         for att in range(1, MAX_RETRY + 2):
             if att > 1:
                 rt.__dict__.update(copy.deepcopy(snap[0], {id(chan): chan})); sb.__dict__.update(copy.deepcopy(snap[1]))
@@ -311,15 +377,22 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
                 return line, ended, None
             evs = PT._dicts(rt.events) + [{"id": f"E{len(rt.events) + 1}", "type": "agent_generated", "raw_text": line}]
             after = gate_ctx(evs); fails = PT.new_issues(base_issues, after)
-            ri = PT.rate_issues(agent_texts + [line])
+            ri = [] if gold else PT.rate_issues(agent_texts + [line])
             if ri: fails["realism_rate"] = ri
+            cb = PT.close_blocked(ended, pending(), drop_planned, GENERIC_BEATS) if gold and not closing else []
+            if cb: fails["early_close"] = cb
             if not fails:
-                base_issues = after; return line, ended, None
+                base_issues = after
+                if gold:
+                    line = await tighten(k, line, ended, evs)
+                return line, ended, None
             aid = f"{plan['plan_id']}-a{k}" + (f"-R{att}" if att > 1 else "")
             tgl.append({"attempt_id": aid, "role": "agent", "turn": k, "attempt": att, "gates": fails, "text": line,
                         "tool_events": [e for e in evs if e.get("type", "").startswith("tool")][-6:]})
-            for g_ in fails: by_gate[g_] += 1
-            note = " ".join(x for v in fails.values() for x in v)[:600]
+            for g_ in fails:                                  # retry-count/2: failures and retries counted apart; a retry is
+                fail_by_gate[g_] += 1                         # only a regeneration that follows (at most MAX_RETRY per turn)
+                if att <= MAX_RETRY: by_gate[g_] += 1
+            note = ((first_note + " ") if first_note else "") + " ".join(x for v in fails.values() for x in v)[:600]
         return line, ended, fails
 
     async def gated_caller(agent_line):
@@ -329,21 +402,26 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
         b = pending()
         for att in range(1, MAX_RETRY + 2):
             fails = {}
-            d = PT.caller_drift(utt.replace(HANGUP, ""), view_txt, CARS)
+            d = PT.caller_drift(utt.replace(HANGUP, ""), PT.caller_view_for_drift(view_txt, world.initial_state, agent_texts) if gold else view_txt, CARS,
+                                beat=b, marker=((side.get("storyline") or {}).get("self_correction") or {}).get("marker"))
             if d: fails["caller_drift"] = d
+            if gold and (HANGUP in utt or BYE.search(utt)) and b and not drop_planned and b.get("kind") not in GENERIC_BEATS:
+                fails["hangup_pending_beat"] = ["do not end the call yet; something is still on your mind: " + b["line"]]
             from zen.engine.v2_gates import language_issues
             li = language_issues({"events": [{"id": "C", "type": "customer_speech", "reference_text": utt.replace(HANGUP, "")}]}, sit.language)
             if li: fails["language"] = li
             if not fails: return utt, k0, None
             tgl.append({"attempt_id": f"{plan['plan_id']}-c{cust_turn}" + (f"-R{att}" if att > 1 else "") + "-pt", "role": "customer",
                         "turn": cust_turn, "attempt": att, "gates": fails, "text": utt})
-            for g_ in fails: by_gate[g_] += 1
+            for g_ in fails:                                  # retry-count/2: failures and retries counted apart; a retry is
+                fail_by_gate[g_] += 1                         # only a regeneration that follows (at most MAX_RETRY per turn)
+                if att <= MAX_RETRY: by_gate[g_] += 1
             if att > MAX_RETRY: break
             utt = await caller.say(b, cust_turn, nudge=" ".join(x for v in fails.values() for x in v)[:400], attempt=att + 2)
         return utt, k0, fails
 
     failed = None
-    while agent_turns < MAX_AGENT_TURNS:
+    while agent_turns < max_turns:
         b = pending()
         line, ended, fail = await gated_agent_turn(agent_turns); agent_turns += 1
         if fail:
@@ -370,16 +448,28 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
         hung = await speak(utt); settle(utt, k0)
         if hung:
             ended_by = "customer"; break
+    # completeness/2 (GOLD-T1b): a call never ends on caller speech. At the turn limit, or after the caller's goodbye, the agent gets
+    # one closing turn (same per-turn gates; private note only). A planned line drop is exempt.
+    if gold and not failed and ended_by in ("turn_cap", "customer") and not drop_planned:
+        close_note = ("The caller is ending the call. " if ended_by == "customer" else "This is the last turn of the call. ") + \
+                     f"Give one short closing line now and end it with {END}; no new questions and no tool calls."
+        line, ended, fail = await gated_agent_turn(agent_turns, closing=True, first_note=close_note); agent_turns += 1
+        side["closing_turn"] = {"after": ended_by, "failed": bool(fail)}
+        if fail:
+            failed = {"role": "agent", "turn": agent_turns - 1, "gates": fail}; ended_by = "per_turn_gate"
+        elif line:
+            agent_texts.append(line); rt.agent_speech(line, None); caller.hear_agent(line)
     rt.end(); rec.ended_by = ended_by
     side["per_turn_failed"] = failed; side["retries_by_gate"] = dict(by_gate)
-    rec.notes.append(f"generator {VERSION}{' per-turn-gates/1' if per_turn else ''} caller={getattr(clients['caller'].p, 'profile', '?')} "
+    side["gate_failures_by_gate"] = dict(fail_by_gate); side["max_retries_per_turn"] = MAX_RETRY
+    rec.notes.append(f"generator {VERSION}{' gold-t1/1' if gold else ''}{' per-turn-gates/1' if per_turn else ''} tightener={json.dumps(tight)} caller={getattr(clients['caller'].p, 'profile', '?')} "
                      f"agent={getattr(clients['agent'].p, 'profile', '?')} retries={sum(1 for a in tgl)} by_gate={json.dumps(dict(by_gate))}")
     if failed: rec.status = "failed_per_turn"
     rec.runtime_decisions = rt.decisions
     rec.trace = _trace(sit, world, rt, sb, "V3", {k: v for k, v in clients.items() if v is not None}, rec, "").model_dump()
     _check(rec, world, sb)
     from zen.engine.tool_integrity import private_terms
-    side["private_terms"] = private_terms(json.dumps(customer_view(sit), ensure_ascii=False))
+    side["private_terms"] = private_terms(json.dumps(cview, ensure_ascii=False))
     side["final_turns"] = final_turns(rec.trace)
     side["dropped_beats"] = [b["kind"] for b in Q if not b["done"]]
     for b in Q:                                                 # a beat that never landed: its plant is dropped (counting/2 later)

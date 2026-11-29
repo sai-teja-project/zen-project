@@ -230,6 +230,35 @@ def enforce_mix(plans: list[dict], temporal_reschedule: int = 0, core_faults: in
     return log
 
 
+DISRUPTIVE = ("tool_fault:", "call_event:no_input", "call_event:barge_in", "stt_confusion:")
+
+
+def enforce_one_disruptive(plans: list[dict]) -> list[str]:
+    """gold-plan/1 (GOLD-T1, owner 2026-11-29): every call carries EXACTLY ONE disruptive plant (tool_fault / no_input / barge_in /
+    stt_confusion, all injected by code) plus at most one organic caller act. Kinds rotate over the batch; a core tool is preferred for
+    faults. Every change is recorded in plan['mix_enforced']."""
+    from zen.engine.exposure import build as _mx
+    from zen.engine.planner import OPTIONAL_TOOLS
+    m = _mx(); log = []
+    for i, p in enumerate(plans):
+        steps = m["archetypes"][p["archetype"]]["steps"]; conds = p.get("conditions") or []
+        organic = [c for c in conds if not c["condition"].startswith(DISRUPTIVE)][:1]
+        have = [c for c in conds if c["condition"].startswith(DISRUPTIVE)]
+        want = DISRUPTIVE[i % 4]; pick = next((c for c in have if c["condition"].startswith(want)), None)
+        if pick is None:
+            cand = [x for x in steps if x["condition"].startswith(want)]
+            if want == "tool_fault:": cand = [x for x in cand if x["condition"][11:] not in OPTIONAL_TOOLS] or cand
+            x = cand[0]; tool = x["condition"][11:] if want == "tool_fault:" else None
+            pick = {"sub_axis": x["sub_axis"], "condition": x["condition"], "precondition": x["precondition"], "locator": x["locator"],
+                    "caller_turn": 2 if want != "tool_fault:" else 3, "tool": tool, **({"fault_type": "http_500"} if tool else {})}
+        new = [pick] + organic
+        if [c["condition"] for c in new] != [c["condition"] for c in conds]:
+            p.setdefault("mix_enforced", []).append(f"{[c['condition'] for c in conds]} -> {[c['condition'] for c in new]}")
+            log.append(f"{p['plan_id']}: {p['mix_enforced'][-1]}")
+        p["conditions"] = new; p["mode"] = "diagnostic"
+    return log
+
+
 def audit_missing(side: dict, mock: bool) -> bool:
     """audit-gate/4 (owner review 2026-11-28): a call may be accepted only with a stored blocking-audit result (mock runs excepted)."""
     return not mock and not side.get("audit_runs")
@@ -393,11 +422,15 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
         from zen.simulation.situation import build as _b
         from zen.simulation.author_mode import precompute as _pc, remap_ids as _rm, vary_records as _vr
         w_ = _b(sit); _rm(w_, sit, confusable=True); _vr(w_, sit, sit.language)
-        clients = {"caller": MockV3("caller"), "agent": MockV3("agent", sit, _pc(w_)), "planner": None}
+        clients = {"caller": MockV3("caller"), "agent": MockV3("agent", sit, _pc(w_)), "planner": None,
+                   **({"tightener": MockV3("tightener")} if os.environ.get("ZEN_V3_GOLD") == "1" else {})}
     else:
         L = out / "api_ledger.jsonl"
-        clients = {"caller": make_client("vertex-gemini-4-hydrogen", ledger_path=L, cache=False),
-                   "agent": make_client("litellm-sonnet", ledger_path=L, cache=False), "planner": make_client("litellm-sonnet", ledger_path=L, cache=False)}
+        gold = os.environ.get("ZEN_V3_GOLD") == "1"             # GOLD-T1 (owner amendment 2026-11-29): Neon HIGH agent + tightener, Opus caller
+        clients = {"caller": make_client("engine-claude-opus" if gold else "vertex-gemini-4-hydrogen", ledger_path=L, cache=False),
+                   "agent": make_client("vertex-gemini-4-neon" if gold else "litellm-sonnet", ledger_path=L, cache=False),
+                   "planner": make_client("litellm-sonnet", ledger_path=L, cache=False),
+                   **({"tightener": make_client("vertex-gemini-4-neon", ledger_path=L, cache=False)} if gold else {})}
     side: dict = {}
     try:
         rec = await V3.run_call(plan, sit, clients, side)
@@ -410,18 +443,24 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
         pf = side["per_turn_failed"]; g = {"per_turn": [f"{pf['role']} turn {pf['turn']}: {k}: {v[0][:140]}" for k, v in pf["gates"].items()], **g}
     if not g:                                                     # blocking audit (Hydrogen LOW), never the author's family
         from zen.engine.audit_gate import audit as _audit, mark_tool_outcomes as _mto, screen_view as _sv
-        acl = clients["caller"] if mock else make_client(AUDIT_PROFILE, ledger_path=out / "api_ledger.jsonl", cache=False)
-        try:
-            post = {} if mock else await _audit(_mto(side["final_turns"], rec.trace.get("events") or []), plan, sit.language, acl,
-                                                screen=_sv(rec.trace.get("agent_system_prompt") or ""))
-        except Exception as e:  # noqa: BLE001
-            post = {"_call": [f"audit error: {str(e)[:120]}"]}
-        side["audit_runs"] = [{"after_repairs": 0, "failures": {str(k): v for k, v in post.items()}}]
+        profs = [x for x in os.environ.get("ZEN_AUDIT_PROFILES", AUDIT_PROFILE).split(",") if x]   # GOLD-T1: Opus + DeepSeek, BOTH must pass
+        post = {}; side["audit_runs"] = []
+        for ap_ in (profs if not mock else ["mock"]):
+            acl = clients["caller"] if mock else make_client(ap_, ledger_path=out / "api_ledger.jsonl", cache=False)
+            try:
+                one_ = {} if mock else await _audit(_mto(side["final_turns"], rec.trace.get("events") or []), plan, sit.language, acl,
+                                                    screen=_sv(rec.trace.get("agent_system_prompt") or ""))
+            except Exception as e:  # noqa: BLE001
+                one_ = {"_call": [f"audit error: {str(e)[:120]}"]}
+            side["audit_runs"].append({"after_repairs": 0, "auditor": ap_, "failures": {str(k): v for k, v in one_.items()}})
+            for k_, v_ in one_.items(): post.setdefault(f"{ap_}:{k_}", []).extend(v_)
         if post: g["audit"] = [x for v in post.values() for x in v]
     (out / "calls").mkdir(parents=True, exist_ok=True)
     (out / "calls" / f"{plan['plan_id']}.json").write_text(json.dumps({"plan": plan, "trace": rec.trace, "validation": rec.validation,
         "side": side, "gates": g, "meta": {"engine": V3.VERSION, "requests": len(rec.requests), "per_turn": os.environ.get("ZEN_V3_PER_TURN") == "1",
-        "retries_by_gate": side.get("retries_by_gate"), "turn_attempts": len(side.get("turn_attempts") or [])}}, ensure_ascii=False, default=str))
+        "retries_by_gate": side.get("retries_by_gate"), "turn_attempts": len(side.get("turn_attempts") or []),
+        "gold": os.environ.get("ZEN_V3_GOLD") == "1", "tightener": side.get("tightener"),
+        "generators": {k: getattr(getattr(v, "p", None), "profile", None) for k, v in clients.items() if v is not None}}}, ensure_ascii=False, default=str))
     est = None
     if mock:
         from zen.engine.v3_mock import estimate
@@ -448,6 +487,8 @@ async def main():
     ap.add_argument("--budget-usd", type=float, default=None, help="spend-guard/1: required for any real run; becomes the governor cap")
     ap.add_argument("--max-inr-per-accepted", type=float, default=0, help="owner go rule: stop once INR per accepted call (whole ledger) exceeds this")
     ap.add_argument("--inr-after", type=int, default=10, help="apply --max-inr-per-accepted once the ledger holds this many attempted calls")
+    ap.add_argument("--resume-plans", help="GOLD-T1b resume: reuse this run's saved plans.json instead of re-planning")
+    ap.add_argument("--start", type=int, default=0, help="with --resume-plans: first plan index to generate (earlier calls are kept)")
     ap.add_argument("--exclude-archetype", action="append", default=[], help="skip plans for these archetypes (test runs only)")
     ap.add_argument("--mix-temporal-reschedule", type=int, default=0, help="plan-mix/1: min RESCHEDULE diagnostic plans with a temporal plant")
     ap.add_argument("--mix-core-faults", type=int, default=0, help="plan-mix/1: min diagnostic plans with a tool_fault on a core tool")
@@ -467,34 +508,67 @@ async def main():
     if not a.mock:                                  # v2.5 A1: model check before any paid call; the run fails if any alias fails
         from zen.providers.canary import run as _canary, require
         roles = {"author": "litellm-sonnet", "repair": "litellm-sonnet", "audit": AUDIT_PROFILE}
-        manifest["canary"] = await _canary(sorted(set(roles.values())), out)
+        if os.environ.get("ZEN_V3_GOLD") == "1":                 # GOLD-T1 roles (owner amendment 2026-11-29)
+            roles = {"planner": "litellm-sonnet", "caller": "engine-claude-opus", "agent": "vertex-gemini-4-neon",
+                     **{f"audit{i}": x for i, x in enumerate(os.environ.get("ZEN_AUDIT_PROFILES", AUDIT_PROFILE).split(","))}}
+        manifest["canary"] = await _canary(sorted(set(roles.values())), out,
+                                           tool_probes=[roles["agent"]] if os.environ.get("ZEN_V3_GOLD") == "1" else None)   # GOLD-T1b tool canary
         require(manifest["canary"], roles)
     led.d.setdefault("runs", []).append(manifest)
     (out / "RUN_MANIFEST.json").write_text(json.dumps({**manifest, "gate_suite_components": _gsc()}, ensure_ascii=False, indent=1))
-    plans = plan_v2(led.coverage(), led.outcomes(), a.calls, a.seed, units_done=led.units_done(), pairs=led.pairs(), clean_share=led.clean_share(),
-                    exclude=a.exclude_archetype)                          # caps measured against the real batch (call-spec section 3)
-    from zen.simulation.persona import draw                            # persona/2: per batch and language, no repeated name
-    for lang in sorted({p["language"] for p in plans}):
-        ps = [p for p in plans if p["language"] == lang]
-        for p, per in zip(ps, draw(f"v2|seed{a.seed}|b{led.d.get('batches', 0)}", len(ps), language=lang)):
-            p["persona"] = per
-    if a.mix_temporal_reschedule or a.mix_core_faults:
-        print(json.dumps({"plan_mix": enforce_mix(plans, a.mix_temporal_reschedule, a.mix_core_faults)}), flush=True)
-        from zen.engine.planner import plant_cap as _pc
-        for p_ in plans: _pc(p_)
+    if a.resume_plans:                              # resume/1: same run, same plans (personas, plants, mix) as first planned
+        plans = json.loads(Path(a.resume_plans).read_text()); manifest["resume"] = {"plans": a.resume_plans, "start": a.start}
+    else:
+      plans = plan_v2(led.coverage(), led.outcomes(), a.calls, a.seed, units_done=led.units_done(), pairs=led.pairs(), clean_share=led.clean_share(),
+                      exclude=a.exclude_archetype)                          # caps measured against the real batch (call-spec section 3)
+      from zen.simulation.persona import draw                            # persona/2: per batch and language, no repeated name
+      for lang in sorted({p["language"] for p in plans}):
+          ps = [p for p in plans if p["language"] == lang]
+          for p, per in zip(ps, draw(f"v2|seed{a.seed}|b{led.d.get('batches', 0)}", len(ps), language=lang)):
+              p["persona"] = per
+      if a.mix_temporal_reschedule or a.mix_core_faults:
+          print(json.dumps({"plan_mix": enforce_mix(plans, a.mix_temporal_reschedule, a.mix_core_faults)}), flush=True)
+          from zen.engine.planner import plant_cap as _pc
+          for p_ in plans: _pc(p_)
+      if os.environ.get("ZEN_V3_GOLD") == "1":                   # GOLD-T1: exactly one disruptive plant per call (after the plant cap)
+          print(json.dumps({"gold_plan": enforce_one_disruptive(plans)}, ensure_ascii=False), flush=True)
     led.d["batches"] = led.d.get("batches", 0) + 1
-    (out / "plans.json").write_text(json.dumps(plans, ensure_ascii=False, indent=1))
+    if not a.resume_plans: (out / "plans.json").write_text(json.dumps(plans, ensure_ascii=False, indent=1))
+    if a.resume_plans and not a.mock:               # projection/2 (owner, GOLD-T1b diagnosis): per-call cost from THIS run's calls only
+        from zen.providers.governor import spent as _spent
+        led_ = out / "api_ledger.jsonl"; run_usd = sum((json.loads(l).get("cost_usd") or 0) for l in led_.open()) if led_.exists() else 0.0
+        done_ = a.start; per = run_usd / max(done_, 1); rem_ = len(plans) - a.start
+        res_ = json.loads(os.environ.get("ZEN_PROJECT_RESERVE_JSON") or "{}"); cap_ = float(a.budget_usd)
+        tot = _spent() + per * rem_ + sum(res_.values())
+        proj = {"version": "projection/2", "calls_done_this_run": done_, "this_run_call_usd": round(run_usd, 4), "usd_per_call": round(per, 4),
+                "calls_remaining": rem_, "spent_all_in_usd": round(_spent(), 4), "projected_remaining_generation_usd": round(per * rem_, 3),
+                "reserve_usd": res_, "projected_total_usd": round(tot, 3), "cap_usd": cap_, "decision": "continue" if tot <= cap_ else "stop"}
+        (out / "PROJECTION_RESUME.json").write_text(json.dumps(proj, indent=1)); print(json.dumps({"PROJECTION": proj}), flush=True)
+        if proj["decision"] == "stop":
+            led.d["early_stop"] = {"rule": "projected total exceeds the cap", **proj}; led.save(); return
     rows = []
     MODEL_COUNT.clear(); BATCH_SIGS.clear(); BATCH_SITS.clear(); BATCH_N[0] = len(plans)
     if not a.no_world_register: BATCH_SIGS.update(load_world_sigs())   # world-variety/2: every earlier batch's figure sets
     BATCH_NAMES.clear(); BATCH_NAMES.update((p.get("persona") or {}).get("name") for p in plans if (p.get("persona") or {}).get("name"))
-    for p in plans:
+    for i_, p in enumerate(plans):
+        if i_ < a.start: continue                   # resume/1: calls before --start are already in this run
         try:
             from zen.simulation.opening import profile as _pf
             rows.append(await (one_v3 if (_pf() or {}).get("generator") == "engine_v3" else one)(p, out, led, a.mock))
         except Exception as e:  # noqa: BLE001  (logged, never silently passed)
             led.reject(p["plan_id"], "runner_error", [f"{type(e).__name__}: {e}"[:200]]); rows.append({"plan_id": p["plan_id"], "status": "error", "error": traceback.format_exc()[-400:]})
         led.save()
+        if os.environ.get("ZEN_PROJECT_AFTER") and not a.resume_plans and len(rows) == int(os.environ["ZEN_PROJECT_AFTER"]) and not a.mock:
+            from zen.providers.governor import spent as _spent   # GOLD-T1: project the whole milestone from the first N live calls
+            n_ = len(rows); per = _spent() / n_; reserve = float(os.environ.get("ZEN_PROJECT_RESERVE", "0"))
+            cap_ = float(os.environ.get("ZEN_SPEND_CAP_USD") or a.budget_usd or 0)
+            proj = {"after_calls": n_, "spent_usd": round(_spent(), 4), "usd_per_call": round(per, 4), "calls_planned": len(plans),
+                    "projected_generation_usd": round(per * len(plans), 3), "reserve_blind_and_probe_usd": reserve,
+                    "projected_total_usd": round(per * len(plans) + reserve, 3), "cap_usd": cap_,
+                    "decision": "continue" if per * len(plans) + reserve <= cap_ else "stop"}
+            (out / "PROJECTION.json").write_text(json.dumps(proj, indent=1)); print(json.dumps({"PROJECTION": proj}), flush=True)
+            if proj["decision"] == "stop":
+                led.d["early_stop"] = {"after_calls": n_, "rule": "projected total exceeds the cap", **proj}; led.save(); break
         if a.max_inr_per_accepted:                  # owner, 2026-11-26: continue while INR per accepted call <= the limit
             from zen.providers.governor import spent as _spent
             n_att = len(led.d["calls"]) + len(led.d.get("rejected") or []); n_acc = len(led.d["calls"])

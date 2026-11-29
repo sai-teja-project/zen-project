@@ -25,7 +25,8 @@ def test_allowed(m):
     assert make_provider("x", {"x": {**NET, "model": m}}).model == m
 
 
-def test_deepseek_only_pinned():
+def test_deepseek_only_pinned(monkeypatch):
+    monkeypatch.setenv("ZEN_DEEPSEEK_CANARY_ONLY", "1")   # integrity hold 2026-11-29: pinning still checked in canary mode
     for pv, ok in (({"order": ["A"], "allow_fallbacks": False}, True), ({"order": ["A"]}, False), ({}, False)):
         c = {"x": {**NET, "model": "deepseek-v4.1-flash-or", "params": {"provider": pv}}}
         if ok:
@@ -39,6 +40,7 @@ def test_no_blocked_alias_in_shipped_profiles():
     for n, c in load_profiles().items():
         m = c.get("model") or ""
         if n.startswith("candidate-") and m in hygiene.CANDIDATE_ONLY: continue    # amendment 2026-11-27: evaluated subject only
+        if n in hygiene.ENGINE_OPUS_PROFILES and m in hygiene.CANDIDATE_ONLY: continue   # GOLD-T1 amendment 2026-11-29
         assert not hygiene.BLOCKED_RE.search(m) and m not in hygiene.BLOCKED, n
 
 

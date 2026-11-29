@@ -139,6 +139,28 @@ PROMISE = {"send": re.compile(r"\b(send|bhej\w*|whatsapp|sms)\b|भेज|अन
                                   r"callback (?:schedule|arrange|book|set)|callback शेड्यूल|call करवा|phone कर(?:ती|ता) हूँ|"
                                   r"(?:i'?ll|i will|we will|we'?ll) call|kooptu?ren|koopidaren|call pann?u?ren", re.I)}
 PROMISE_NEG = re.compile(r"नहीं|नही|nahi|nahin|can'?t|cannot|not able|unable|won'?t|முடியாது|முடியல|இல்ல|இல்லை|பண்ண முடியாது|पा रही हूँ नहीं|नहीं कर पा", re.I)   # fix 8
+SEND_VERB = re.compile(r"\b(send|sent|sending|share|forward|bhej\w*|whatsapp kar\w*|sms kar\w*)\b|भेज|शेयर|अनுப்ப|அனுப்ப|ஷேர்|"
+                       r"(?:sms|whatsapp|message|मैसेज|மெசேஜ்)\s*(?:-?ல\s*)?(?:पण்ண|பண்ண|பண்றேன்|பண்ணிடறேன்|कर|kar)", re.I)
+# promise/4 (GOLD-T1b diagnosis, P2001-000 turn 12): an OFFER that asks permission ("quotation அனுப்பட்டுமா?" = "shall I send the
+# quotation?", "भेज दूँ?", "shall I send it?") commits to nothing until the caller says yes; it is not a send promise
+SEND_OFFER = re.compile(r"(?:அனுப்ப|ஷேர் பண்ண|பண்ண)(?:ட்டுமா|லாமா|வா)|भेज(?:\s*दूँ|\s*दूं|ूँ|ूं|ें)\s*(?:क्या)?\s*$|bhej(?:\s*doo?n|u?n)\b|"
+                        r"\b(?:shall|should|can|may) (?:i|we) (?:send|share|whatsapp)|\b(?:do|would) you (?:want|like) (?:me|us) to (?:send|share)", re.I)
+CLAUSE_SPLIT = re.compile(r"([।.!?;,]|\bपर\b|\bbut\b|ஆனா)")
+
+
+def send_promise_clauses(text: str) -> list[str]:
+    """clauses that promise to send: a send noun/channel + a send verb, not negated, and not a permission-seeking offer (a clause
+    the speaker ends with '?' and that uses an offer form)."""
+    parts = CLAUSE_SPLIT.split(text or ""); out = []
+    for i in range(0, len(parts), 2):
+        cl = parts[i]; end = parts[i + 1] if i + 1 < len(parts) else ""
+        if not (PROMISE["send"].search(cl) and SEND_VERB.search(cl)) or PROMISE_NEG.search(cl): continue
+        if SEND_OFFER.search(cl.strip()) or (end == "?" and re.search(r"(?:ட்டுமா|லாமா|दूँ|दूं|\b(?:shall|should|can) (?:i|we)\b)", cl, re.I)):
+            continue
+        out.append(cl)
+    return out
+
+
 PROMISE_TOOLS = {"send": {"send_document", "send_quotation"}, "callback": {"schedule_callback", "transfer_to_human"}}
 
 
@@ -149,6 +171,9 @@ def promise_issues(trace: dict) -> list[str]:
     for kind, rx in PROMISE.items():
         def _promises(text, rx=rx):                  # fix 8: a negated clause ("schedule नहीं कर पा रही हूँ") is not a promise
             return any(rx.search(cl) and not PROMISE_NEG.search(cl) for cl in re.split(r"[।.!?;,]|\bपर\b|\bbut\b|ஆனா", text or ""))
+        if kind == "send":                           # promise/3 (GOLD-T1b 0c, P2001-005): "SMS" / "WhatsApp" as a NOUN ("the reference
+            def _promises(text, rx=rx):              # number from your SMS", next to a transfer) is not a send promise; a send verb is needed
+                return bool(send_promise_clauses(text))   # promise/4: an offer asking permission is not a promise
         hit = next((e for e in ev if e["type"] == "agent_generated" and _promises(e.get("raw_text") or "")), None)
         if hit and not (called & PROMISE_TOOLS[kind]):
             out.append(f"{hit['id']}: the agent promises to {'send something' if kind == 'send' else 'call back'} but makes no "
@@ -179,6 +204,12 @@ def authority(trace: dict) -> dict[str, str]:
     return out
 
 
+# authority/3 (GOLD-T1b 0c, P2001-003): saying a value is NOT found / does not show in the system reports a failed lookup; it does not
+# present the customer's claim as verified
+NOT_FOUND = re.compile(r"not found|not (?:in|showing|there)|doesn'?t (?:show|match|exist)|no record|nahi|नहीं|नही|नहीं मिल|"
+                       r"காட்டல|காட்டலை|காட்டவில்லை|இல்ல|இல்லை|வரல|வரலை|கிடைக்கல|கிடைக்கவில்லை|காணல|மேட்ச் ஆகல|match ஆகல", re.I)
+
+
 def authority_issues(trace: dict) -> list[str]:
     tags = authority(trace); claims = {v for v, a in tags.items() if a == "customer_claim"}; out = []
     norm = lambda x: re.sub(r"[\s,\-]", "", x).upper()
@@ -189,7 +220,7 @@ def authority_issues(trace: dict) -> list[str]:
         # and the "verified" wording must share a STATEMENT (a question, or an offer to confirm / check, is not a claim)
         for sent in re.findall(r"[^.!?।]+[.!?।]?", t):
             hit = [v for v in claims if norm(v) in norm(sent)]
-            if hit and VERIFIED.search(sent) and not sent.rstrip().endswith("?") and not ASK_CONFIRM.search(sent):
+            if hit and VERIFIED.search(sent) and not sent.rstrip().endswith("?") and not ASK_CONFIRM.search(sent) and not NOT_FOUND.search(sent):
                 out.append(f"{e['id']}: presents the customer's claim {hit[0]} as verified (G1 authority: customer claim)"); break
     return out
 

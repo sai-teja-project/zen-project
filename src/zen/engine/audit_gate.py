@@ -43,18 +43,25 @@ def transcript(turns: list[dict]) -> str:
                      + (f"   [recognised: {t.get('recognised')}]" if t.get("recognised") and t.get("recognised") != t.get("said") else ""))
         elif sp == "agent_tool":
             L.append(f"[{i}] TOOL CALL: {t.get('name')}({json.dumps(t.get('arguments') or {}, ensure_ascii=False)})"
-                     + (" [TOOL ERROR]" if t.get("_error") else " [TOOL OK]" if "_error" in t else ""))
+                     + (" [TOOL ERROR]" if t.get("_error") else " [TOOL OK]" if "_error" in t else "")
+                     + (f"\n[{i}] TOOL RESULT: {json.dumps(t['_result'], ensure_ascii=False, default=str)}" if "_result" in t else ""))
     return "\n".join(L)
 
 
 def mark_tool_outcomes(turns: list[dict], events: list) -> list[dict]:
     """a copy of the turns where each tool turn carries _error (from the trace's tool_result / tool_error, in order)."""
-    outs = [e.get("type") == "tool_error" for e in events or [] if e.get("type") in ("tool_result", "tool_error")]
+    # audit-serializer/2 (GOLD-T1b 0b): the FULL tool result / error payload goes to the audit (P2001-009: estimated_wait_minutes was
+    # returned by transfer_to_human, but the auditor only saw [TOOL OK] and rejected the wait time as unreturned)
+    ev = [e if isinstance(e, dict) else e.model_dump() for e in events or []]
+    res = [(e.get("type") == "tool_error", e.get("error") if e.get("type") == "tool_error" else e.get("result"))
+           for e in ev if e.get("type") in ("tool_result", "tool_error")]
     out, k = [], 0
     for t in turns:
         t = dict(t)
         if t.get("speaker") == "agent_tool":
-            t["_error"] = outs[k] if k < len(outs) else False; k += 1
+            t["_error"] = res[k][0] if k < len(res) else False
+            if k < len(res): t["_result"] = res[k][1]
+            k += 1
         out.append(t)
     return out
 

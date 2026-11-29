@@ -12,12 +12,16 @@ RULES = {
     "mongodb_uri_with_password": re.compile(r"mongodb(?:\+srv)?://[^\s:@/]+:[^\s@/]+@"),
     "bearer_token": re.compile(r"Authorization:\s*Bearer\s+[A-Za-z0-9._\-]{20,}"),
 }
-PATHS = re.compile(r"(^|/)(hydo?gen[^/]*\.json|zen_private_prod/|keys/[^/]+\.json|\.mongo\.env|\.litellm\.env)$", re.I)
+PATHS = re.compile(r"(^|/)(hydo?gen[^/]*\.json|zen_private_prod/.*|keys/.+|[^/]*\.mongo\.env|[^/]*\.litellm\.env|(?!\.env\.example$)[^/]*\.env)$", re.I)
 
 
 def main(root="."):
     root = Path(root)
-    files = subprocess.run(["git", "-C", str(root), "ls-files", "-c", "--others", "--exclude-standard"], capture_output=True, text=True, check=True).stdout.split()
+    if (root / ".git").exists():
+        files = subprocess.run(["git", "-C", str(root), "ls-files", "-c", "--others", "--exclude-standard"], capture_output=True, text=True, check=True).stdout.split("\n")
+        files = [f for f in files if f]
+    else:   # a staging directory (sync-github/2): every file in it ships
+        files = [str(p.relative_to(root)) for p in sorted(root.rglob("*")) if p.is_file() or p.is_symlink()]
     hits = []
     for f in files:
         if PATHS.search(f):
@@ -32,7 +36,7 @@ def main(root="."):
             for name, rx in RULES.items():
                 if rx.search(line): hits.append(f"{f}:{i}: {name}")
     for h in hits: print(h)
-    print(f"secret-scan/1: {len(files)} files, {len(hits)} hits")
+    print(f"secret-scan/2: {len(files)} files, {len(hits)} hits")
     return 1 if hits else 0
 
 

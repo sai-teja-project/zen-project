@@ -198,6 +198,12 @@ HOUR_WORDS = {
 HOUR_WORDS_ROMAN = {1: ["ek"], 2: ["do"], 3: ["teen", "tin"], 4: ["char", "chaar"], 5: ["paanch", "panch"],
                     6: ["chhe", "chhah", "che"], 7: ["saat", "sat"], 8: ["aath", "ath"], 9: ["nau"], 10: ["das", "dus"],
                     11: ["gyarah", "gyara"], 12: ["barah", "bara"]}
+# hour-words/3 (GOLD-T1b FINAL, P2001-005): romanised Tamil hour words as the STT channel writes them ('aaru manikku' = 6 o'clock);
+# counted only before a time marker, like the Hindi ones
+for _h, _ws in {1: ["onnu"], 2: ["rendu", "randu"], 3: ["moonu"], 4: ["naalu"], 5: ["anju", "ainthu"],
+                6: ["aaru"], 7: ["ezhu"], 8: ["ettu"], 9: ["onbathu", "ombadhu"], 10: ["paththu", "pathu"],
+                11: ["pathinonnu", "padhinoru"], 12: ["panniradu", "pannendu"]}.items():
+    HOUR_WORDS_ROMAN[_h] = HOUR_WORDS_ROMAN[_h] + _ws
 for _h, _ws in HOUR_WORDS_ROMAN.items():
     HOUR_WORDS[_h] = HOUR_WORDS[_h] + _ws
 _WORD2H = {w: h for h, ws in HOUR_WORDS.items() for w in ws}

@@ -10,8 +10,21 @@ from pathlib import Path
 H = lambda o: hashlib.sha256(json.dumps(o, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 REPO = Path(__file__).resolve().parents[1]
 
-src, ds_dir, out, label = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
 commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
+if sys.argv[1] == "--pilot-items":                     # GOLD-T1 adapter: freeze the probe items built from zen-v3 calls (calls/<plan>.json)
+    items_f, run, out, label = Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]), sys.argv[5]; items = []
+    for l in items_f.read_text().splitlines():
+        if not l.strip(): continue
+        it = json.loads(l); c = it["checkpoint"]; pid = c["checkpoint_id"].split("-E")[0] if "-E" in c["checkpoint_id"] else c["checkpoint_id"].rsplit("-", 2)[0]
+        cf = run / "calls" / f"{pid}.json"; tr = json.loads(cf.read_text())["trace"] if cf.exists() else None
+        items.append({"checkpoint_id": c["checkpoint_id"], "sub_axis": it["sub_axis"], "tier": it["tier"], "boundary": c.get("boundary_event_id"),
+                      "source_trace_id": (tr or {}).get("trace_id"), "source_trace_sha256": H(tr) if tr else None,
+                      "candidate_input_sha256": H(c["candidate_input"]), "generator": ((tr or {}).get("provenance") or {}).get("generator") if tr else None})
+    items.sort(key=lambda x: x["checkpoint_id"])
+    man = {"version": "manifest/2-pilot", "label": label, "manifest_id": "MAN-" + H(items)[:16], "validator_code_commit": commit, "items": items,
+           "n": len(items), "source_export": str(items_f), "source_run": str(run)}
+    out.write_text(json.dumps(man, indent=1, ensure_ascii=False)); print(man["manifest_id"], man["n"]); sys.exit(0)
+src, ds_dir, out, label = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
 ds = {}
 for f in ds_dir.glob("*__downstream.json"):
     d = json.loads(f.read_text()); rec = json.loads(Path(d["record"]).read_text())

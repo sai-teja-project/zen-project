@@ -41,7 +41,7 @@ def accepted(run, rescore=None):
 
 
 async def main(a):
-    new = accepted(a.new) if not a.all_new else [json.load(open(f)) for f in sorted(glob.glob(str(Path(a.new) / "calls/*.json")))]
+    new = accepted(a.new, a.new_rescore) if not a.all_new else [json.load(open(f)) for f in sorted(glob.glob(str(Path(a.new) / "calls/*.json")))]
     old = accepted(a.old, a.old_rescore)
     used = set(); pairs = []
     if a.pair_by_plan:                              # colloquial A/B: the same plan in both arms (new = guidance ON, old = guidance OFF)
@@ -88,5 +88,5 @@ async def main(a):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("new"); ap.add_argument("old"); ap.add_argument("out"); ap.add_argument("--old-rescore"); ap.add_argument("--all-new", action="store_true", help="every generated new call, not only accepted"); ap.add_argument("--pair-by-plan", action="store_true", help="pair the same plan id across two runs (A/B)")
+    ap = argparse.ArgumentParser(); ap.add_argument("new"); ap.add_argument("old"); ap.add_argument("out"); ap.add_argument("--old-rescore"); ap.add_argument("--new-rescore", help="GOLD-T1b FINAL: {plan: {after: [...]}} for the new run"); ap.add_argument("--all-new", action="store_true", help="every generated new call, not only accepted"); ap.add_argument("--pair-by-plan", action="store_true", help="pair the same plan id across two runs (A/B)")
     asyncio.run(main(ap.parse_args()))

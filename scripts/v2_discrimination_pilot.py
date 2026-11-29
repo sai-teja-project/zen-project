@@ -20,9 +20,10 @@ REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / "src")
 from zen.simulation.opening import PROFILE_ENV  # noqa: E402
 os.environ.update({"ZEN_PROFILE": "zen-v2-single", **PROFILE_ENV})
 
-CANDIDATES = ["candidate-claude-opus", "litellm-sonnet", "litellm-deepseek-v4.1-flash-customer"]   # the Fireworks aliases are hard-blocked (served by Gemini 3.6 Flash, 2026-11-27 probe); v4.1 is provider-pinned
-JUDGE = "litellm-gemini-3.7-flash"            # judge role: reasoning 'off' under ZEN_REASONING_BUDGET=1
-N_ITEMS = 60
+CANDIDATES = [x for x in os.environ.get("ZEN_DISC_CANDIDATES", "").split(",") if x] or ["candidate-claude-opus", "litellm-sonnet", "litellm-deepseek-v4.1-flash-customer"]   # the Fireworks aliases are hard-blocked (served by Gemini 3.6 Flash, 2026-11-27 probe); v4.1 is provider-pinned
+JUDGE = os.environ.get("ZEN_DISC_JUDGE", "litellm-gemini-3.7-flash")           # judge role: reasoning 'off' under ZEN_REASONING_BUDGET=1
+N_ITEMS = int(os.environ.get("ZEN_DISC_N_ITEMS", "60"))
+AUTHOR_FAMILY = os.environ.get("ZEN_DISC_AUTHOR_FAMILY", "claude")   # GOLD-T1: the agent turns were authored by Neon (gemini)
 
 
 def family(profile: str) -> str:
@@ -105,7 +106,7 @@ async def run(out: Path, run_id: str, budget: float, only: set | None = None, sr
                     # owner, 2026-11-27: always store the reply, tool calls, per-check results and the judge's reasons
                     "reply": rec.final_text, "tool_calls": [{"name": t.name, "arguments": t.arguments} for t in rec.tool_invocations],
                     "rationale": r.rationale if r else None, "assertion_results": r.assertion_results if r else [],
-                    "judge": JUDGE, "families": {"author": "claude", "judge": family(JUDGE), "candidate": family(m)}}   # amendment 1.6
+                    "judge": JUDGE, "families": {"author": AUTHOR_FAMILY, "judge": family(JUDGE), "candidate": family(m)}}   # amendment 1.6
         try:
             res = await asyncio.gather(*(one(m) for m in CANDIDATES))
         except BudgetExhausted as e:
@@ -139,6 +140,21 @@ def report(out: Path, stop=None) -> None:
            "not_observable": {m: sum(rate[(m, s)]["na"] for s in subs) for m in CANDIDATES},
            "candidate_errors": collections.Counter(v["model"] for v in V if v.get("candidate_error")),
            "verdict_counts": collections.Counter(f"{v['model']}:{v['verdict']}" for v in V)}
+    if len(CANDIDATES) == 2:                                  # GOLD-T1: paired strong-weak gap per sub-axis, 95% bootstrap CI (items resampled)
+        import random
+        strong, weak = CANDIDATES; gaps = {}
+        for s_ in subs:
+            pairs = [(x[strong]["verdict"] == "PASS", x[weak]["verdict"] == "PASS") for x in full.values()
+                     if x[strong]["sub_axis"] == s_ and "NOT_OBSERVABLE" not in (x[strong]["verdict"], x[weak]["verdict"])]
+            if not pairs: continue
+            d = [a - b for a, b in pairs]; rng = random.Random(f"gold-t1|{s_}"); bs = []
+            for _ in range(5000):
+                smp = [d[rng.randrange(len(d))] for _ in d]; bs.append(sum(smp) / len(smp))
+            bs.sort(); lo, hi = bs[int(0.025 * len(bs))], bs[int(0.975 * len(bs)) - 1]
+            gaps[s_] = {"n": len(d), "gap": round(sum(d) / len(d), 3), "ci95": [round(lo, 3), round(hi, 3)], "excludes_zero": lo > 0 or hi < 0}
+        rep["gap_strong_minus_weak"] = {"strong": strong, "weak": weak, "by_sub_axis": gaps, "method": "paired item bootstrap, 5000 resamples, seeded",
+                                        "sub_axes_ci_excludes_zero": sum(g["excludes_zero"] for g in gaps.values()), "sub_axes_covered": len(gaps)}
+    rep["judge"] = JUDGE; rep["candidates"] = CANDIDATES; rep["author_family"] = AUTHOR_FAMILY
     (out / "REPORT.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=dict)); print(json.dumps(rep, ensure_ascii=False, default=dict))
 
 

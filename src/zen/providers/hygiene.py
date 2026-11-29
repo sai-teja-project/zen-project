@@ -1,6 +1,7 @@
 """Model hygiene (alias-allowlist/1 and family-separation/1, 2026-11-24). Config checks only; no requests."""
 from __future__ import annotations
 
+import os
 import re
 from typing import Any
 
@@ -14,6 +15,9 @@ BLOCKED_RE = re.compile(r"opus|fable", re.I)                  # every Opus and F
 # owner amendment 2026-11-27 (discrimination pilot): Opus may be EVALUATED as a candidate; it stays blocked as author, caller,
 # agent, judge or any other engine role. Routing verified 2026-11-27: api.anthropic.com (docs/amendments/2026-11-27-opus-candidate.md)
 CANDIDATE_ONLY = {"claude-opus-anthropic"}
+# owner amendment GOLD-T1 (2026-11-29, docs/amendments/2026-11-29-gold-t1-opus-roles.md): Opus 5.5 is the CALLER, a blocking auditor
+# and a blind judge for GOLD-T1, through this ONE named profile only. It is never the reference agent (author of agent turns).
+ENGINE_OPUS_PROFILES = {"engine-claude-opus"}
 LOCAL = {"mock", "handoff"}                                   # no network
 NO_TOOLS = {"gemma-4-26b-full"}                               # until a native tool-call test is approved
 
@@ -30,6 +34,12 @@ def check_alias(profile: str, cfg: dict[str, Any], model: str) -> None:
     m = model or ""
     if profile.startswith("candidate-") and m in CANDIDATE_ONLY:   # amendment 2026-11-27: evaluated subject, never an engine role
         return
+    if profile in ENGINE_OPUS_PROFILES and m in CANDIDATE_ONLY:   # GOLD-T1 amendment 2026-11-29
+        return
+    # integrity incident 2026-11-29 14:17: the proxy served Gemini 3.6 Flash for both DeepSeek aliases. Every DeepSeek alias is on
+    # hold for every role until the model check (canary) verifies a real DeepSeek route; only a canary-only process may call it.
+    if re.search(r"deepseek", m, re.I) and os.environ.get("ZEN_DEEPSEEK_CANARY_ONLY") != "1":
+        raise ProviderConfigError(f"profile {profile}: {m!r} is on integrity hold (2026-11-29: proxy served Gemini); canary-only until verified")
     if m in BLOCKED or BLOCKED_RE.search(m):
         raise ProviderConfigError(f"profile {profile}: model alias {m!r} is hard-blocked (owner decision 2026-11-24)")
     if m in PINNED_ONLY:

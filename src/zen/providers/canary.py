@@ -36,10 +36,10 @@ async def probe(profile: str, ledger: Path) -> dict[str, Any]:
     from zen.providers.base import LLMRequest, Message, load_profiles, make_client
     cfg = load_profiles().get(profile) or {}
     row: dict[str, Any] = {"alias": profile, "requested_model": cfg.get("model"), "expected_family": expected_family(profile, cfg)}
-    try:
+    try:                                                          # max_tokens 1024 for Opus-priced aliases: 2048 x $25/M alone exceeds the $0.05 cap
         cl = make_client(profile, ledger_path=ledger, cache=False)
         r = await cl.complete(LLMRequest(system="You are a connectivity check.", messages=[Message(role="user", content=PROMPT)],
-                                         stage="canary", max_tokens=2048, metadata={"ref": f"canary-{profile}"}))
+                                         stage="canary", max_tokens=2048 if (cfg.get("pricing") or {}).get("output_per_mtok", 0) <= 10 else 1024, metadata={"ref": f"canary-{profile}"}))
         ident = (r.raw or {}).get("_identity") or {}
         row.update({"served_model": (ident.get("api_model_path") or "").replace("models/", "") or (r.raw or {}).get("modelVersion") or r.model,   # fix 5
                     "resolved_provider": ident.get("api_host"), "api_model_path": ident.get("api_model_path"), "model_group": ident.get("model_group"),
@@ -58,6 +58,47 @@ async def probe(profile: str, ledger: Path) -> dict[str, Any]:
         if row["expected_family"] == "google" and not row["reasoning_reported"]: why.append("reasoning tokens not reported")
     row["passed"] = not why; row["why"] = why
     row["quarantined"] = row["expected_family"] in QUARANTINED and not row["passed"]
+    return row
+
+
+TOOL_PROBE_TOOLS = [
+    {"name": "get_price", "description": "On-road price of a car variant.", "parameters": {"type": "object", "properties": {
+        "model": {"type": "string"}, "seats": {"type": "integer", "enum": [5, 7]}}, "required": ["model", "seats"]}},
+    {"name": "check_stock", "description": "Stock at the dealership for a car variant.", "parameters": {"type": "object", "properties": {
+        "model": {"type": "string"}, "seats": {"type": "integer", "enum": [5, 7]}}, "required": ["model", "seats"]}}]
+TOOL_PROBE_PROMPT = ("Synthetic connectivity check. Call get_price AND check_stock for model 'Testcar', seats 7, in parallel in this "
+                     "same turn. Then report both results in one short sentence.")
+
+
+async def tool_probe(profile: str, ledger: Path) -> dict[str, Any]:
+    """tool-canary/1 (GOLD-T1b): one live Vertex agent exchange with an integer enum, a parallel function call and a tool_fault (one
+    of the two results is an error). Passes when the enum comes back as an int, there are >= 2 parallel calls, and the follow-up with
+    the grouped responses is accepted (no HTTP 400) and returns text. Synthetic prompt only."""
+    from zen.providers.base import LLMRequest, Message, make_client
+    row: dict[str, Any] = {"alias": profile, "probe": "tool_fault+parallel"}
+    try:
+        cl = make_client(profile, ledger_path=ledger, cache=False)
+        msgs = [Message(role="user", content=TOOL_PROBE_PROMPT)]
+        r1 = await cl.complete(LLMRequest(system="You are a dealership assistant. Use the tools.", messages=msgs, tools=TOOL_PROBE_TOOLS,
+                                          stage="canary", max_tokens=2048, metadata={"ref": f"canary-tools-{profile}-1"}))
+        calls = r1.tool_calls; row["parallel_calls"] = len(calls)
+        row["enum_restored"] = bool(calls) and all(isinstance((c.get("arguments") or {}).get("seats"), int) for c in calls)
+        msgs.append(Message(role="assistant", content=r1.text or "", tool_calls=calls))
+        for i, c in enumerate(calls):
+            payload = {"error": {"code": "TIMEOUT", "message": "backend timeout", "retryable": True}} if i == 0 else {"ok": True, "value": 7}
+            msgs.append(Message(role="tool", content=json.dumps(payload), tool_call_id=c.get("id"), name=c["name"]))
+        r2 = await cl.complete(LLMRequest(system="You are a dealership assistant. Use the tools.", messages=msgs, tools=TOOL_PROBE_TOOLS,
+                                          stage="canary", max_tokens=2048, metadata={"ref": f"canary-tools-{profile}-2"}))
+        row["follow_up_ok"] = bool((r2.text or "").strip() or r2.tool_calls)
+    except Exception as e:  # noqa: BLE001
+        row["error"] = f"{type(e).__name__}: {str(e)[:200]}"
+    why = []
+    if row.get("error"): why.append("request failed: " + row["error"])
+    else:
+        if row["parallel_calls"] < 2: why.append(f"{row['parallel_calls']} function calls (need 2 parallel)")
+        if not row["enum_restored"]: why.append("integer enum not restored")
+        if not row["follow_up_ok"]: why.append("no reply after the grouped responses")
+    row["passed"] = not why; row["why"] = why
     return row
 
 
@@ -83,7 +124,7 @@ async def cache_probe(profile: str, ledger: Path, min_tokens: int = 4096) -> dic
     return out
 
 
-async def run(profiles: list[str], out: Path, cache_probes: list[str] | None = None) -> dict[str, Any]:
+async def run(profiles: list[str], out: Path, cache_probes: list[str] | None = None, tool_probes: list[str] | None = None) -> dict[str, Any]:
     """Probe each alias under a $0.05 governor of its own; returns the manifest block."""
     d = Path(out) / "canary"; d.mkdir(parents=True, exist_ok=True)
     keep = {k: os.environ.get(k) for k in ("ZEN_SPEND_CAP_USD", "ZEN_BUDGET_LEDGER_DIRS", "ZEN_REASONING_BUDGET")}
@@ -93,6 +134,11 @@ async def run(profiles: list[str], out: Path, cache_probes: list[str] | None = N
         for r in rows:
             if r["alias"] in (cache_probes or []) and r["passed"]:
                 r["cache_probe"] = await cache_probe(r["alias"], d / "api_ledger.jsonl")
+        for r in rows:
+            if r["alias"] in (tool_probes or []):
+                r["tool_probe"] = await tool_probe(r["alias"], d / "api_ledger.jsonl")
+                if not r["tool_probe"]["passed"]:
+                    r["passed"] = False; r["why"] = list(r.get("why") or []) + ["tool probe: " + "; ".join(r["tool_probe"]["why"])]
     finally:
         for k, v in keep.items():
             if v is None: os.environ.pop(k, None)
@@ -113,3 +159,6 @@ def require(res: dict[str, Any], roles: dict[str, str]) -> None:
         raise SystemExit(f"canary/1: run refused: {bad}")
     if "audit" in roles and by[roles["audit"]]["served_family"] == by[roles["author"]]["served_family"]:
         raise SystemExit("canary/1: run refused: the audit runs on the author's family")
+    if "agent" in roles:                                          # GOLD-T1: no auditor shares the reference agent's family
+        same = [r for r, p in roles.items() if r.startswith("audit") and by[p]["served_family"] == by[roles["agent"]]["served_family"]]
+        if same: raise SystemExit(f"canary/1: run refused: {same} run on the agent's family")

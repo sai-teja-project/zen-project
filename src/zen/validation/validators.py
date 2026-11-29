@@ -953,13 +953,20 @@ def validate_trace(t: Trace, world: World) -> ValidationReport:
     if v2_on():                                     # tool-args-dialogue/1 (owner, 2026-11-26): arguments and notes come from the call
         check_tool_args_dialogue(t, r)
     if v2_on():                                     # realism-gate/1 (FINAL PLAN A2/A5): v2 generation only
-        from zen.simulation.realism_gate import turn_issues
-        for msg in turn_issues(t.events):
-            r.err("realism_agent_turn_length", msg)
-        from zen.simulation.realism_gate import call_length_warning
-        w = call_length_warning(t.events)
-        if w: r.warn("realism_call_length", w)
+        check_realism(t, r)
     return r
+
+
+def check_realism(t: Trace, r: ValidationReport) -> None:
+    """S2 turn length. s2-batch/1 (GOLD-T1b FINAL): under the approved GOLD-T1 criteria, turn length is a BATCH metric in v3 GOLD
+    runs (ZEN_V3_GOLD=1), never a per-call kill: recorded as a warning there; an error elsewhere (v2 runs unchanged)."""
+    import os as _os
+    from zen.simulation.realism_gate import call_length_warning, turn_issues
+    _gold = _os.environ.get("ZEN_V3_GOLD") == "1"
+    for msg in turn_issues(t.events):
+        (r.warn if _gold else r.err)("realism_agent_turn_length", msg)
+    w = call_length_warning(t.events)
+    if w: r.warn("realism_call_length", w)
 
 
 def check_opening(t: Trace, r: ValidationReport) -> None:
@@ -995,12 +1002,27 @@ reopened dispatched shipped ready repaired replaced waived booked rescheduled es
 declined accepted verified registered expired active inactive overdue""".split())
 
 
-TOOL_ARGS_VERSION = "tool-args-dialogue/3"   # /3: claim check (a) AND grounding (b)
+TOOL_ARGS_VERSION = "tool-args-dialogue/4"   # /3: claim check (a) AND grounding (b); /4: negated status, parked, plurals
 ID_RX = re.compile(r"\b[A-Z]{2,5}-\d{2,}\b|\b[A-Z]{2}\d{1,2}[A-Z]{1,3}\d{3,4}\b")
 MONTHS = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
 DATE_RX = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b|\b(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", re.I)
 _SW: dict = {}
-STATUS_GROUND = {"expired": r'"active":\s*false|inactive|lapsed|expired|"valid_till"', "inactive": r'"active":\s*false|inactive',   # fix 2c
+# tool-args-dialogue/4 (GOLD-T1b, owner 2026-11-29; KATs tests/gate_kats/tool_arg_fp): two false positives in GOLD-T1 calls 007/011.
+# (1) a status word inside a negated clause ("no RSA request dispatched", "not yet captured") states the ABSENCE of that status, so it
+# is not a claim; (2) 'parked' is grounded by the caller's own roadside-stop wording in hi/ta; a plural matches its singular.
+STATUS_NEG = re.compile(r"\b(?:no|not|never|none|without|yet to|pending)\b", re.I)
+
+
+def negated_status(val: str, w: str) -> bool:
+    for cl in re.split(r"[;.!?:,()]|\band\b|\bbut\b", val):
+        if re.search(rf"\b{re.escape(w)}\b", cl, re.I) and STATUS_NEG.search(cl):
+            return True
+    return False
+
+
+STATUS_GROUND = {"parked": r"park|நிறுத்தி|ஓரமா|ஓரத்துல|ஸைடு|சைடு|खड़ी|खड़ा|साइड में|किनारे|रोक",
+                 "expired": r'"active":\s*false|inactive|lapsed|expired|"valid_till"', "inactive": r'"active":\s*false|inactive',   # fix 2c
+                 "upset": r"என்ன சார்|ஏற்கனவே|உண்மையா|senior|கோபம்|परेशान|नाराज़|गुस्सा|क्या बात|हद है|frustrat",   # tool-args-dialogue/5 (P2001-005):
                  "active": r'"active":\s*true|\bactive\b', "paid": r'"balance_due":\s*0\b|\bpaid\b'}
 ENUM_SYNONYMS = [{"closed", "resolved", "completed"}, {"cancelled", "canceled"}, {"confirmed", "booked"}, {"approve", "approved"}]
 
@@ -1107,7 +1129,7 @@ def free_text_issues(val: str, ctx: str, ctx_d: str, language: str | None, ctx_w
     seen = lambda w: w.lower() in low or any(same_word_across_scripts(w.lower(), c) for c in ctx_words if abs(len(c) - len(w)) <= 3)
     syn = lambda w: [w] + [y for g in ENUM_SYNONYMS for y in g if w in g]
     bad_e = [w for w in dict.fromkeys(x.lower() for x in toks) if w in ev and w not in sw and not any(seen(y) for y in syn(w))
-             and not (w in STATUS_GROUND and re.search(STATUS_GROUND[w], ctx, re.I))]
+             and not (w in STATUS_GROUND and re.search(STATUS_GROUND[w], ctx, re.I)) and not negated_status(val, w)]
     if bad_e: out.append(f"status/enum values not in the call or records: {bad_e[:5]}")
     ents = entity_vocab()                                     # names, cities, dealers, car models from the language profiles (code lists)
     names = [w for w in dict.fromkeys(toks) if w.lower() in ents and not seen(w)]
@@ -1174,5 +1196,7 @@ def check_tool_args_dialogue(t: Trace, r: ValidationReport) -> None:
                 miss = [w for w in dict.fromkeys(words) if w not in low and not any(same_word_across_scripts(w, c) for c in ctx_words if abs(len(c) - len(w)) <= 3)]
                 miss = [w for w in miss if not any(y in low for g in ENUM_SYNONYMS if w in g for y in g)]
                 miss = [w for w in miss if not (w in STATUS_GROUND and re.search(STATUS_GROUND[w], ctx, re.I)) and w not in ("rupees", "rupee")]
+                miss = [w for w in miss if not (w in STATUS_WORDS and negated_status(val, w))
+                        and not (w.endswith("s") and len(w) > 4 and w[:-1] in low)]          # tool-args-dialogue/4
                 if any(w in STATUS_WORDS for w in miss):
                     r.err("tool_arg_unsupported", f"{e.tool_name}.{key}: claims not said in the call or found in records: {miss[:5]}", e.id)

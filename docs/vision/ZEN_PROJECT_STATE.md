@@ -236,3 +236,62 @@ Owner authorisation of the Method C register verification (about $8; plan in
 ## 2026-11-29 — V3-T2 per-turn gating: FAIL → v3 PARKED; v2.5 oversample-and-filter is the production route
 - 0/12 clean (fail threshold < 4). 9 calls stopped by per-turn gates after 2 retries (question rate 5, caller drift 4 — 2 of those 4 are false positives of the new drift check: car model missing from the caller-view text); 3 completed calls each fail an end-of-call gate. Spend $0.803 of $2.00. Agent p90 32 words (V3-T1 47); question share 0.574 (ref 0.28). Plants 6/14.
 - Report: docs/V3_T2_PER_TURN.md · page https://claude.ai/artifact/X9n2Em6f24jwRTQEc5TFQj · run ~/zen_experiments/v3-t2. Stopped per the milestone; no tuning or rerun.
+
+## 2026-11-29 — PRIVACY INCIDENT #3: production-derived text in GitHub export commits 2e2a314 and a38464d
+- **What:** the GitHub export commits 2e2a314 and a38464d (pushed to github.com/sai-teja-project/zen-project) contained production-derived text:
+  - registries/empirical/convozen_prod_sample_2026-11.json (customer speech fragments);
+  - colloquial_register.jsonl and colloquial_sanitized.jsonl;
+  - the Nov 22–24 screening and cplus run stores;
+  - verify-opening;
+  - 14 tests/fixtures/integrity traces.
+- **How it was found:** a local 6-word overlap check against ~/zen_private_prod call turns, with system prompts excluded. No models were used and no text was printed.
+- **Owner actions:** make the GitHub repo private, then delete and recreate it. Push nothing until the owner confirms the new repo exists.
+- **Done:**
+  - **Files moved:** 25 tracked dev files were moved to ~/zen_private_prod/repo_local (mode 700/600), untracked and gitignored, and symlinked locally so local code still runs. They are:
+    - the 9 numbers-only references (kept local only, by owner decision);
+    - convozen_prod_sample;
+    - the 15 tests/fixtures/integrity files.
+  - **Tests:** tests that need these files skip cleanly when they are missing.
+  - **Export (sync-github/2):** allowlist only (configs/export_allowlist.txt).
+  - **Gates:** before any commit or push, the export runs the 6-word production overlap check (scripts/prod_overlap_check.py) and secret-scan/2. Either one blocks on any hit.
+  - **Push gate:** it pushes only the history-free branch gh-clean, and only once ~/zen_backups/GH_PUSH_ENABLED exists.
+  - **Hook:** still paused.
+- History: the dev repo's own local history still contains these files; it is not pushed anywhere.
+
+## 2026-11-29 — GOLD-T1: FAIL (0/12 spotless), $1.78 of $8.00
+- **Setup:** Neon HIGH agent and Opus caller; Opus + DeepSeek audit.
+- **Lost calls:** 4 calls hit Vertex function-calling defects (a non-string enum; parallel function responses not grouped).
+- **Other rejections:** audit 2, validator 2, authority 1, promise 1, completeness 1, caller drift 1.
+- **Probe:** not run (no spotless calls).
+- **Report:** docs/GOLD_T1.md. Stopped per the milestone.
+- **Privacy:** the push still waits for the owner's recreated repo and a decision on the overlap rule (about 112 files share stock agent phrases).
+
+### 2026-11-29 — INTEGRITY INCIDENT: proxy served Gemini for both DeepSeek aliases
+- **What:** the LiteLLM proxy routed `deepseek-v4.1-flash-or` (profiles `-panel` and `-customer`) to Vertex `gemini-3.6-flash`
+  (model group `gemini-3.6-flash-public`, host global-aiplatform.googleapis.com).
+- **Since when:** first Gemini-served request 2026-11-29 14:17 (GOLD-T1b attempt-2 canary). The last OpenRouter-routed DeepSeek
+  request was 2026-11-29 12:54 (GOLD-T1b attempt-1 canary).
+- **Scope check:** all 2,545 completed DeepSeek-alias ledger rows across every experiment ledger, from 2026-11-19 to 12:54 today,
+  carry `api_host: openrouter.ai`, a `gen-` (OpenRouter) response id and `verified_routing: true`. The only Gemini-served rows are
+  3 canary requests (14:17–14:18 today). The canary refused them, and none fed a result. 113 further rows have no identity
+  (failed or zero-cost requests).
+- **Results marked family-rule-violated:** none. No earlier DeepSeek audit, judge, blind check, panel, KAT writer or candidate
+  result was Gemini-served. The limit of the check: OpenRouter does not expose the upstream provider, so "DeepSeek" before 14:17
+  is routing-verified (OpenRouter, pinned to deepinfra/fp8 where the profile sets it), not weights-verified.
+- **Hold:** every DeepSeek alias is now refused for every role in `hygiene.check_alias` (integrity hold), unless the process runs
+  canary-only (`ZEN_DEEPSEEK_CANARY_ONLY=1`). The hold lifts only when the model check verifies a real DeepSeek route.
+  Evidence: docs/GOLD_T1B.md, section 1.
+
+### 2026-11-29 — GOLD-T1b FINAL: FAIL; GOLD line closed
+- **Result:** 3 of 12 spotless after the post-hoc gate fixes (002, 006, 010). Under the gates as generated, 1 of 12 (010).
+  The probe was not run (it needs at least 6).
+- **Post-hoc fixes:** s2-batch/1 (implements the approved criteria), hour-words/3 and tool-args-dialogue/5 (call 005). Each has a
+  KAT. Amendment 4.
+- **Reported, not fixed:** 008 is a gate false positive (an offered callback, in the callback branch of the promise gate). 009 is a
+  real agent error (offered to send, then never sent).
+- **Batch metrics (spotless calls):** p90 32 words (≤ 38), question-ending rate 0.348 (≤ 0.35), over 23 turns.
+- **Blind check (Opus only):** 3 of 4 stable pairs preferred GOLD-T1b. Call 003 lost.
+- **Spend:** $5.89 across all GOLD-T1b ledgers ($10.00 cap), $1.96 per spotless call. Neon's price is ASSUMED.
+- **Limitations:** single-family auditing (Opus only). DeepSeek is on integrity hold. No validation claims.
+- **Docs:** docs/GOLD_T1B.md and docs/GOLD_FINAL_SUMMARY.md. Page: https://claude.ai/artifact/WhzACw9ejdkw1RVji3zkDs.
+- **Status:** this is the last run in the GOLD line; no further cycles. The push still waits for the owner's recreated repo.

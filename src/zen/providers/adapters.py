@@ -18,18 +18,67 @@ from zen.schemas.checkpoint import Usage
 RETRYABLE = {408, 409, 425, 429, 500, 502, 503, 504, 529}
 
 
+TRANSPORT_RETRIES = int(os.environ.get("ZEN_TRANSPORT_RETRIES", "3"))
+TRANSIENT = {429, 500, 502, 503, 504}
+
+
 async def _post(url: str, headers: dict[str, str], body: dict[str, Any], timeout: float) -> dict[str, Any]:
-    try:
-        async with httpx.AsyncClient(timeout=timeout) as c:
-            r = await c.post(url, headers=headers, json=body)
-    except httpx.HTTPError as e:
-        raise ProviderError(f"transport error: {type(e).__name__}", retryable=True) from e
+    """transport-retry/1 (GOLD-T1b): transient transport failures (connection errors, 429/5xx) are retried here, below the
+    client's ledgered retry and far below any per-turn gate retry. Nothing was generated, so nothing is billed or stored."""
+    import asyncio
+    for t in range(TRANSPORT_RETRIES + 1):
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as c:
+                r = await c.post(url, headers=headers, json=body)
+        except httpx.HTTPError as e:
+            if t < TRANSPORT_RETRIES:
+                await asyncio.sleep(min(2 ** t, 8)); continue
+            raise ProviderError(f"transport error: {type(e).__name__} (after {t} transport retries)", retryable=True) from e
+        if r.status_code in TRANSIENT and t < TRANSPORT_RETRIES:
+            await asyncio.sleep(min(2 ** t, 8)); continue
+        break
     if r.status_code >= 400:
         raise ProviderError(f"HTTP {r.status_code}: {r.text[:300]}", retryable=r.status_code in RETRYABLE, status=r.status_code)
     d = r.json()
     if isinstance(d, dict):
         d["_http"] = routing_headers(r.headers)
     return d
+
+
+def sanitize_enums(tools: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, dict[tuple, dict[str, Any]]]]:
+    """vertex-enum/1 (GOLD-T1b): Vertex accepts only string enums. Non-string enum values are sent as strings (type string)
+    and the returned map lets parse_args restore the original typed values. Returns (tools, {fn: {path: {str: value}}})."""
+    import copy
+    tools = copy.deepcopy(tools); back: dict[str, dict[tuple, dict[str, Any]]] = {}
+
+    def walk(node: Any, fn: str, path: tuple) -> None:
+        if not isinstance(node, dict):
+            return
+        if isinstance(node.get("enum"), list) and any(not isinstance(v, str) for v in node["enum"]):
+            m = {json.dumps(v) if not isinstance(v, str) else v: v for v in node["enum"]}
+            back.setdefault(fn, {})[path] = m
+            node["enum"] = list(m); node["type"] = "string"
+        for k, v in (node.get("properties") or {}).items():
+            walk(v, fn, path + (k,))
+        if isinstance(node.get("items"), dict):
+            walk(node["items"], fn, path + ("[]",))
+
+    for t in tools:
+        walk(t.get("parameters"), t.get("name", ""), ())
+    return tools, back
+
+
+def restore_enums(name: str, args: Any, back: dict[str, dict[tuple, dict[str, Any]]]) -> Any:
+    def fix(v: Any, path: tuple) -> Any:
+        m = back.get(name, {}).get(path)
+        if m is not None and isinstance(v, str) and v in m:
+            return m[v]
+        if isinstance(v, dict):
+            return {k: fix(x, path + (k,)) for k, x in v.items()}
+        if isinstance(v, list):
+            return [fix(x, path + ("[]",)) for x in v]
+        return v
+    return fix(args, ()) if back.get(name) else args
 
 
 def routing_headers(h) -> dict[str, Any]:
@@ -180,9 +229,15 @@ class GeminiProvider(Provider):
                     resp = {"content": m.content}
                 if not isinstance(resp, dict):
                     resp = {"content": resp}
-                out.append({"role": "user", "parts": [{"functionResponse": {"name": m.name or names.get(m.tool_call_id or "", "tool"), "response": resp}}]})
+                part = {"functionResponse": {"name": m.name or names.get(m.tool_call_id or "", "tool"), "response": resp}}
+                if out and out[-1].get("_fr"):                   # parallel-fr/1: consecutive tool results answer one call turn
+                    out[-1]["parts"].append(part)
+                else:
+                    out.append({"role": "user", "parts": [part], "_fr": True})
             else:
                 out.append({"role": "user", "parts": [{"text": m.content}]})
+        for c in out:
+            c.pop("_fr", None)
         return out
 
     async def _call(self, req: LLMRequest) -> LLMResponse:
@@ -246,8 +301,10 @@ class VertexProvider(GeminiProvider):
         if req.json_schema and not req.tools:
             gen["responseMimeType"] = "application/json"
         body: dict[str, Any] = {"systemInstruction": {"parts": [{"text": req.system}]}, "contents": self._contents(req), "generationConfig": gen}
+        back: dict = {}
         if req.tools:
-            body["tools"] = [{"functionDeclarations": req.tools}]
+            decls, back = sanitize_enums(req.tools)
+            body["tools"] = [{"functionDeclarations": decls}]
         proj, loc = self.cfg["project"], self.cfg.get("location", "global")
         host = "aiplatform.googleapis.com" if loc == "global" else f"{loc}-aiplatform.googleapis.com"
         url = f"https://{host}/v1/projects/{proj}/locations/{loc}/publishers/google/models/{self.model}:generateContent"
@@ -257,6 +314,12 @@ class VertexProvider(GeminiProvider):
         except (KeyError, IndexError) as e:
             raise ProviderError(f"malformed Vertex response (finish={((d.get('candidates') or [{}])[0]).get('finishReason')})", retryable=True) from e
         text = "".join(p["text"] for p in parts if isinstance(p.get("text"), str) and not p.get("thought"))
+        calls = []                                                # GOLD-T1 (owner 2026-11-29): Neon is the agent, so function calls are parsed
+        for i, p in enumerate(parts):                              # thoughtSignature is echoed back by _contents (required with thinking)
+            if "functionCall" in p:
+                fc = p["functionCall"]
+                calls.append({"id": fc.get("id") or f"call_{i}", "name": fc["name"], "arguments": restore_enums(fc["name"], fc.get("args", {}), back),
+                              **({"thought_signature": p["thoughtSignature"]} if p.get("thoughtSignature") else {})})
         u = d.get("usageMetadata") or {}
         usage = Usage(input_tokens=u.get("promptTokenCount", 0), output_tokens=u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0),
                       cached_tokens=u.get("cachedContentTokenCount", 0), reasoning_tokens=u.get("thoughtsTokenCount", 0) or 0)
@@ -264,7 +327,7 @@ class VertexProvider(GeminiProvider):
         d["stop_reason"] = "max_tokens" if fin == "MAX_TOKENS" else fin
         d["_identity"] = {"api_host": host, "api_model_path": f"models/{d.get('modelVersion') or self.model}", "verified_routing": True,
                           "served_model": d.get("modelVersion"), "requested_model": self.model}
-        if not text:
+        if not text and not calls:
             e = ProviderError(f"empty completion (finish={fin}, reasoning_tokens={usage.reasoning_tokens})", retryable=fin == "MAX_TOKENS")
             e.length_exhausted = fin == "MAX_TOKENS"; raise e
-        return LLMResponse(text=text, tool_calls=[], usage=usage, model=d.get("modelVersion") or self.model, profile=self.profile, raw=d)
+        return LLMResponse(text=text, tool_calls=calls, usage=usage, model=d.get("modelVersion") or self.model, profile=self.profile, raw=d)

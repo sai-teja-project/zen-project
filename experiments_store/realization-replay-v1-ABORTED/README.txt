@@ -1,1 +1,0 @@
-Aborted 2026-11-20: agent payloads store tool names only; adapter crashed on first agent context after 174 requests ($0.92). Results were only written at the end, so outputs were lost. Counted as failed spend.

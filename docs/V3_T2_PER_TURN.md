@@ -77,7 +77,7 @@
 **Checking the caller-drift stops by hand:**
 - **2 were real:** in 001 and 006 the caller invented an ID that is not in its records.
 - **2 were false positives of the new check:** in 003 and 004 the caller named its own car (Nexon, Creta). The car is in the records, but the model is missing from the caller-view text that `caller_drift` compares against.
-- **Effect on the verdict:** none. Even if both of those calls had been clean, the total would be 2 of 12, still below the fail threshold of 4.
+- **Effect on the verdict:** none. The actual result is 0 of 12 clean. In the best case, where both falsely stopped calls had gone on to finish clean, the count would have been at most 2 of 12. That is still below the fail threshold of 4. *(Corrected 2026-11-29: the earlier wording read as if 2 of 12 were clean.)*
 
 **Main finding:** the reference agent does not follow a private question-rate correction. After 2 regenerations it still ended the turn with a question. This alone stopped 5 calls. Per-turn regeneration did reduce long turns: p90 went from 47 words in V3-T1 to 32.
 
