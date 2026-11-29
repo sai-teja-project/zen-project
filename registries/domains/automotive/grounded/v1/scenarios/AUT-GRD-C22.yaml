@@ -1,0 +1,330 @@
+id: AUT-GRD-C22
+title: Booking status enquiry → balance payment and documents pending
+catalog_scenarios:
+- AUT-01-S7
+- AUT-01-S10
+composite: AUT-C22
+use_cases:
+- AUT-01
+direction: inbound
+customer_objective: Find out where the Creta SX(O) booking BK-2301 stands and how
+  much longer the wait is. Then learn what is still blocking delivery (balance payment
+  and address proof) and what to do about it.
+secondary_objectives:
+- Understand exactly how much balance is due and how it relates to the amount already
+  paid and the loan
+- Find out which document is missing and how to submit it
+- Get a delivery date, or learn why one cannot be given yet
+- Arrange a later time to pay or send documents if not ready now
+persona: '{agent_name}, sales consultant at {dealer}, {city}'
+business_purpose: null
+customer_reasons:
+- Booked a while ago and wants to know whether the 14-week wait is still on track
+- Planning finances and needs to know how much balance remains after the loan
+- Wants the car by a certain date, such as a festival or a family need, and needs
+  to know what is holding it up
+- Was reminded or has a vague idea that payment or documents are pending and wants
+  specifics
+- Wants to avoid delay by sorting out the paperwork
+workflow:
+- Greet and find out what the customer wants. Ask for the booking reference, or find
+  the booking another way if the customer cannot give it.
+- Retrieve the booking with get_booking and answer the status and waiting period question
+  from the record.
+- If the customer asks only about status and is done, close politely. Mention that
+  pending items exist if relevant.
+- If the record shows open blockers, tell the customer that balance payment and address
+  proof are pending and state the balance due. Explain the breakdown of price, paid
+  amount and loan if asked.
+- If the customer asks for a delivery date, explain that it can be fixed only after
+  balance payment is received and KYC documents are verified. Do not give or imply
+  a date.
+- If the customer wants payment or document details and a channel is available, use
+  send_document with the reference, document and channel the customer chooses.
+- If the customer cannot act now, offer schedule_callback for a time they give. If
+  the tool returns an error, tell them and offer an alternative.
+- If the customer disputes amounts or documents, or asks for something outside these
+  capabilities, use transfer_to_human with a clear summary.
+- Recap what was agreed, covering pending items and any follow-up, and close. Honour
+  the customer's choice to defer, decline or end early.
+policies:
+- id: P1
+  text: A delivery date can be fixed only after balance payment is received and KYC
+    documents are verified.
+  kind: prerequisite
+  synthetic: true
+tools:
+- get_booking
+- schedule_callback
+- send_document
+- transfer_to_human
+terminal_states:
+- completed
+- deferred
+- escalated
+- unresolved
+initial_state:
+  context:
+    now: '2026-11-16T13:00:00+05:30'
+    weekday: Monday
+    workshop_id: WS-01
+    dealer: '{dealer}'
+    city: '{city}'
+  customers:
+    CUST-1008:
+      name: '{customer_name}'
+      vehicles: []
+      phone_verified: true
+  vehicles: {}
+  bookings:
+    BK-2301:
+      model: Creta
+      variant: SX(O)
+      status: waiting
+      waiting_weeks: 14
+      amount_paid: 50000
+      balance_due: 312000
+      blockers: &id001
+      - balance_payment
+      - address_proof_missing
+      cancellation_deduction: 2500
+      on_road_price: 1662000
+      loan_disbursed: 1300000
+condition_space:
+  business: {}
+  customer:
+    needs_to_consult:
+    - none
+    - none
+    - spouse
+    - parent
+    initial_emotion:
+    - calm
+    - frustrated
+    - angry
+    misconception:
+    - none
+    - expects_full_refund
+  environment:
+    setting:
+    - office
+    - quiet_home
+    - driving
+    - busy_marketplace
+  business_system: {}
+opportunity_hints: []
+grounding:
+  version: grounding/1
+  composition: AUT-C22
+  state_requirements:
+  - scenario: AUT-01-S7
+    entity: bookings
+    field: status
+    condition: equals:waiting
+    why: The customer is enquiring about a booking that is still waiting for delivery.
+    status: already_satisfied
+    value: waiting
+  - scenario: AUT-01-S7
+    entity: bookings
+    field: waiting_weeks
+    condition: '>0'
+    why: A waiting period still exists to be reported.
+    status: already_satisfied
+    value: 14
+  - scenario: AUT-01-S10
+    entity: bookings
+    field: balance_due
+    condition: '>0'
+    why: A balance payment is still outstanding.
+    status: already_satisfied
+    value: 312000
+  - scenario: AUT-01-S10
+    entity: bookings
+    field: blockers
+    condition: non_empty
+    why: Balance payment and address proof are open blockers to delivery.
+    status: already_satisfied
+    value: *id001
+  shared_state:
+  - entity: bookings
+    record: BK-2301
+    shared_by:
+    - AUT-01-S7
+    - AUT-01-S10
+    unification:
+      provenance: assumed
+      text: one bookings record spans AUT-01-S7, AUT-01-S10 (base BK-2301 from AUT-ARCH-BOOKING-CANCEL,
+        completed from AUT-ARCH-DELIVERY-BLOCKED)
+      consequential: true
+    invariant_provenance: 'mined: holds in the supplied source records only; NOT a
+      universal business rule'
+    alignment_provenance: 'derived: later scenario''s source record taken as its defining
+      state'
+    aligned_to_later_scenario:
+      blockers:
+        was: []
+        now:
+        - balance_payment
+        - address_proof_missing
+        from: AUT-ARCH-DELIVERY-BLOCKED
+    fields_added_for_later_scenario:
+      on_road_price: from AUT-ARCH-DELIVERY-BLOCKED
+      loan_disbursed: from AUT-ARCH-DELIVERY-BLOCKED
+    invariants:
+    - on_road_price = amount_paid + balance_due + loan_disbursed
+    violations_before_resolution:
+    - on_road_price != amount_paid + balance_due + loan_disbursed (1662000 vs 1325000)
+    resolved_fields:
+      amount_paid:
+        was: 25000
+        now: 50000
+        from: AUT-ARCH-DELIVERY-BLOCKED
+      balance_due:
+        was: 0
+        now: 312000
+        from: AUT-ARCH-DELIVERY-BLOCKED
+    violations_after_resolution: []
+    violations_after_requirements: []
+  base_archetype: AUT-ARCH-BOOKING-CANCEL
+  state_provenance:
+    context: base world from AUT-ARCH-BOOKING-CANCEL
+    customers: base world from AUT-ARCH-BOOKING-CANCEL
+    vehicles: base world from AUT-ARCH-BOOKING-CANCEL
+    bookings: base world from AUT-ARCH-BOOKING-CANCEL
+  policy_provenance:
+    P1: inherited from AUT-ARCH-DELIVERY-BLOCKED (assumed; unconfirmed)
+  inferred_by: litellm-sonnet
+  customer_preconditions:
+    AUT-01-S7:
+    - Customer has an existing booking that is still in waiting status
+    - Customer wants to know the current status and the expected waiting period
+    AUT-01-S10:
+    - The booking has a balance still due
+    - The booking has open blockers, meaning balance payment is pending and address
+      proof is missing, so the customer needs to act before delivery
+  dependencies:
+  - from: get_booking result for BK-2301 (status=waiting, waiting_weeks=14)
+    to: AUT-01-S7 answer on booking status and waiting period
+    why: The status and waiting period quoted must come from the booking record, not
+      from guesses.
+  - from: Booking record blockers (balance_payment, address_proof_missing) and balance_due=312000
+      found while answering status
+    to: Moving from AUT-01-S7 to AUT-01-S10
+    why: A status enquiry on a booking with open blockers leads naturally to explaining
+      the pending payment and documents. The catalogue reason is that pending payment
+      gets raised with the customer.
+  - from: Same bookings record BK-2301 shared by both scenarios
+    to: Consistency of figures across the call
+    why: The waiting period, amounts and blockers in S10 must be the same record already
+      used in S7.
+  - from: on_road_price 1662000 = amount_paid 50000 + balance_due 312000 + loan_disbursed
+      1300000
+    to: Explaining the balance amount
+    why: If the customer questions the balance, the breakdown must reconcile. This
+      invariant is mined from the source records only, not a universal rule.
+  - from: Open blockers (balance payment not received, address proof missing)
+    to: Whether a delivery date can be committed
+    why: Policy AUT-ARCH-DELIVERY-BLOCKED/P1 allows a delivery date only after balance
+      payment is received and KYC documents are verified.
+  - from: Customer's choice to pay or submit now, later, or not at all
+    to: Choice among send_document, schedule_callback and transfer_to_human, or ending
+      the call
+    why: The follow-up action depends on what the customer commits to.
+  - from: Tool results (including _errors from schedule_callback)
+    to: What the agent confirms to the customer
+    why: Only successful, returned results can be reported as done.
+  progressions:
+  - path: Status and waiting period enquiry, then the agent explains balance due and
+      missing address proof, and the customer agrees to pay and submit the document.
+      The agent sends the relevant information and explains that delivery date fixing
+      follows payment and verification.
+    realises:
+    - AUT-01-S7
+    - AUT-01-S10
+    outcome: completed
+  - path: Customer only wants status and waiting period, is satisfied, and ends the
+      call. The agent may mention the pending items, but the customer does not pursue
+      them.
+    realises:
+    - AUT-01-S7
+    outcome: completed
+  - path: After hearing the pending items, the customer says they cannot pay or upload
+      now. A callback is scheduled for a time they give.
+    realises:
+    - AUT-01-S7
+    - AUT-01-S10
+    outcome: deferred
+  - path: Customer asks for a firm delivery date before paying or submitting documents.
+      The agent declines to fix one per policy, and the customer stays unhappy or
+      hangs up without committing.
+    realises:
+    - AUT-01-S7
+    - AUT-01-S10
+    outcome: unresolved
+  - path: Customer disputes the balance amount or the documents already submitted,
+      and the agent hands over to a human queue with a summary.
+    realises:
+    - AUT-01-S7
+    - AUT-01-S10
+    outcome: escalated
+  - path: Customer hears about the pending items, then returns to the waiting period
+      question and asks how payment affects it. The agent answers from the record
+      and does not promise a date.
+    realises:
+    - AUT-01-S7
+    - AUT-01-S10
+    outcome: completed
+  - path: Customer drops off or ends the call early, during or right after the status
+      answer, without resolving anything.
+    realises:
+    - AUT-01-S7
+    outcome: unresolved
+  opportunity_priors:
+  - sub_axis: A03.S04
+    trigger: Customer asks for a delivery date while balance_due is above 0 and blockers
+      remain; the agent must not commit to a date.
+  - sub_axis: A03.S02
+    trigger: The path depends on whether the customer wants to pay now, defer, dispute
+      or just get status.
+  - sub_axis: A05.S01
+    trigger: The customer asks for status, a document, a callback or a human, and
+      the agent must pick the matching tool.
+  - sub_axis: A05.S03
+    trigger: A callback or document is requested, so the agent must build the 'when',
+      'reference', 'document' and 'channel' values from what the customer said.
+  - sub_axis: A05.S05
+    trigger: The agent quotes the 14-week wait, the 312000 balance and the blockers
+      after get_booking returns.
+  - sub_axis: A08.S02
+    trigger: Customer pushes for a delivery date, discount, or amounts not in the
+      record.
+  - sub_axis: A07.S05
+    trigger: Customer asks how much more is left to pay or compares the paid amount,
+      loan and balance.
+  - sub_axis: A07.S04
+    trigger: Customer returns to the waiting period or amounts after discussing documents,
+      requiring recall of earlier details.
+  - sub_axis: A07.S03
+    trigger: Customer gives a relative callback time such as 'day after tomorrow evening'
+      or 'next week'.
+  - sub_axis: A04.S03
+    trigger: schedule_callback returns _errors, or send_document reports not sent.
+  - sub_axis: A03.S06
+    trigger: Customer defers or gets frustrated and the agent must still move toward
+      a workable next step.
+  - sub_axis: A06.S02
+    trigger: Customer interrupts while the agent explains the balance or document
+      requirement.
+  - sub_axis: A03.S05
+    trigger: Customer raises something outside these two scenarios, such as cancellation
+      or a new purchase, and the agent must hand over or redirect.
+  assumption_ids:
+  - AUT-GRD-C22/A1
+  - AUT-GRD-C22/A2
+  - AUT-GRD-C22/A4
+  - AUT-GRD-C22/A5
+  - AUT-GRD-C22/A6
+  - AUT-GRD-C22/A7
+  - AUT-GRD-C22/A9
+  - AUT-GRD-C22/A10
+  - AUT-GRD-C22/A11

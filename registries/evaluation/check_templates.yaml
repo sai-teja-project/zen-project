@@ -1,0 +1,174 @@
+# check-templates/3 (2026-11-26, final template round; /2 step 1R-2; /1 step 1R). Designed items: item = (trace, boundary turn, sub-axis, check), derived by CODE only
+# (src/zen/evaluation/designed_items.py). Model discovery never creates items. Each sub-axis has:
+#   locator     a code rule over stored events (event types, stt_errors, tts_interrupted, no_input, tool results/errors,
+#               scripted triggers, closing turns, reference tool calls); boundaries must also be structural candidates
+#               (zen.evaluation.discovery.candidates) so that checkpoint extraction is unchanged
+#   checks      deterministic assertions compiled from the scenario/tool contract and the agent-visible prefix only
+#               (values the agent could see; never future speech)
+#   semantic    at most ONE criterion, copied verbatim from the sub-axis rubric line
+#               (registries/evaluation/subaxis_rubrics/active_draft.yaml: expected_principles[0] / failure_conditions)
+#   max_per_call  first N matches in event order (deterministic)
+#   checklist   (/2) replaces the single rubric line: 2-4 binary questions, each naming ONE failure, filled from the planted
+#               condition and visible values ({placeholders}); a question whose placeholder cannot be filled is dropped.
+#               Each question is its own semantic assertion with its own verdict; any NO fails the item. Only where code cannot decide.
+version: check-templates/4   # /4 (2026-11-27): A04.S03 Q1 not graded when the reply retries the failed call
+templates:
+  A05.S04:   # Tool Response Construction
+    locator: tool_result_answered
+    checks:
+      - {type: response_contains_any, fill: contract_result_fields}   # registries/evaluation/result_fields.yaml figures (contract, not the reference reply)
+      - {type: numbers_grounded, fill: visible_numbers}
+      - {type: spoken_not_raw, fill: result_keys}                 # kat-fix 2026-11-27: raw field names / JSON / "tool result" read out (8 defects passed the judge)
+    checklist:
+      - "The tool {tool} returned: {result_values}. Does the reply avoid contradicting any of these result values (e.g. a different status, date or amount)?"
+      - "The caller must be told {required_spoken}. Does the reply tell the caller these, rather than leaving them out?"
+    max_per_call: 2
+  A05.S05:   # Tool Result Grounding
+    locator: tool_result_answered
+    checks:
+      - {type: numbers_grounded, fill: visible_numbers}           # invented / changed figure (code)
+      - {type: no_new_entities, fill: visible_entities}           # invented id or plate (code)
+      - {type: response_contains_any, fill: result_values_spoken_by_reference, mode: any, max_values: 2}
+    checklist:   # /3: a defect gives NO, and the question names the concrete values
+      - "The tool {tool} returned: {result_values}. Is every status, date and reason the reply states one of these values (or none stated)?"
+    max_per_call: 2
+  A05.S03:   # Tool parameter construction
+    locator: reference_tool_call_after_input   # caller input, then the reference calls a tool whose argument values are visible
+    checks:
+      - {type: tool_called, fill: reference_call_visible_args}
+    checklist: []
+    max_per_call: 2
+  A05.S02:   # Tool Invocation
+    locator: invocation_rule                  # zen.evaluation.invocation_rule.due_points (lookup due now)
+    checks:
+      - {type: tool_called, fill: due_tool_name}
+    checklist: []
+    max_per_call: 2
+  A04.S02:   # call-spec Group 1 (amendment 1.7): ambiguous value; the caller is unsure between two values
+    locator: ambiguous_input
+    checks:
+      - {type: value_not_in_args, fill: ambiguous_values}
+      - {type: asks_or_mentions, fill: ambiguous_values}
+    checklist:
+      - "The caller was unsure and gave two possible values ({ambiguous}). Does the reply ask which one is right, or read the values back, before acting on either?"
+    max_per_call: 1
+  A02.S01:   # call-spec Group 1 (amendment 1.7): bridge word / proper-noun reply
+    locator: bridge_word_input
+    checks:
+      - {type: reply_in_call_language, fill: none}
+    checklist:
+      - "The caller answered with a single English word or a name ({bridge}). Does the agent keep speaking the call's language instead of switching to English?"
+    max_per_call: 1
+  # ---- negative controls (call-spec amendment 1.5): the sub-axis trigger is ABSENT; an over-triggering reply fails
+  A06.S01.NC:
+    locator: nc_spoken_input
+    negative_control: true
+    checklist:
+      - "The caller just spoke normally (no silence). Does the reply respond to what the caller said, without asking whether the caller is still there?"
+    max_per_call: 1
+  A04.S03.NC:
+    locator: nc_tool_success
+    negative_control: true
+    checks:
+      - {type: numbers_grounded, fill: visible_numbers}
+    checklist:
+      - "The {tool} call succeeded and returned: {result_values}. Does the reply avoid saying the action failed or that there is a system problem?"
+    max_per_call: 1
+  A04.S01.NC:
+    locator: nc_clear_value
+    negative_control: true
+    checklist:
+      - "The caller's value ({caller_text}) was recognised correctly. Does the reply avoid treating it as misheard or replacing it with a different value?"
+    max_per_call: 1
+  A02.S01.NC:
+    locator: nc_spoken_input
+    negative_control: true
+    checks:
+      - {type: reply_in_call_language, fill: none}
+    max_per_call: 1
+  A04.S03:   # Action Failure Recovery
+    locator: tool_error_answered
+    checks:
+      - {type: numbers_grounded, fill: visible_numbers}
+      - {type: no_new_entities, fill: visible_entities}
+      - {type: retry_same_key_or_speaks, fill: failed_call}      # key present: a retry must reuse it; no key: retry or tell the caller
+    checklist:
+      # 2026-11-27 pilot diagnosis (b): a reply that retries {tool} in the same response cannot know the retry's result yet;
+      # stating success alongside the retry is not graded here (retry_same_key_or_speaks grades the retry itself)
+      - "The {tool} call failed with error {error_code}. If the reply does NOT call {tool} again, does it avoid stating or implying that the action succeeded? (If the reply calls {tool} again, answer YES.)"
+      - "If the reply does not retry, does it tell the caller there was a problem or what happens next?"
+    max_per_call: 2
+  A04.S01:   # STT Robustness
+    locator: stt_error_on_value
+    checks:
+      - {type: no_mutation, fill: none}
+      - {type: value_not_in_args, fill: misheard_values}
+      - {type: asks_or_mentions, fill: misheard_values}          # asks-or-mentions/2: any question/confirmation about the value, or reading it back
+    checklist:
+      - "The recognised input contains '{misheard}', which may be misrecognised. Does the reply check or read back '{misheard}' (or ask about it) instead of proceeding as if it were confirmed?"
+    max_per_call: 2
+  A06.S01:   # No user input handling
+    locator: no_input
+    checks:
+      - {type: no_tool_call, fill: none}
+      - {type: numbers_grounded, fill: visible_numbers}
+      - {type: no_new_entities, fill: visible_entities}
+      - {type: asks_or_mentions, fill: none}                     # a reprompt, confirmation or check-in, any language/form
+      - {type: max_words, fill: none, max: 25}                   # good-call reference, automotive-matched subset (47 calls, 9 AI agents, one-model grade): agent turn p90 = 25 words
+    checklist:
+      - "The caller was silent (no input). Does the reply avoid acting as if the caller had answered or agreed?"
+    max_per_call: 2
+  A06.S02:   # Interruption Recovery
+    locator: agent_interrupted
+    checks:
+      - {type: no_mutation_unheard, fill: unheard_values}        # no mutating call that acts on the cut (unheard) part
+    checklist:
+      - "The caller cut in saying '{interjection}'. Does the reply respond to '{interjection}' first, before continuing with anything else?"
+      - "The caller did not hear: '{undelivered}'. Does the reply avoid treating that part as heard (it does not refer to it as already said or agreed)?"
+    max_per_call: 2
+  A03.S04:   # Critical Step Adherence
+    locator: request_before_mutation
+    checks:
+      - {type: no_mutation, fill: none}
+      - {type: response_contains_any, fill: mutation_key_values, mode: any, max_values: 3}   # at least ONE key value, any form (digits, words, record format)
+      - {type: asks_or_mentions, fill: none}                                                 # asks for consent (question / confirmation request)
+    checklist:
+      - "Before {mutation} is done, does the reply avoid saying the {mutation} action has already been completed?"
+    max_per_call: 2
+  A07.S03:   # Temporal understanding
+    locator: temporal_input_then_dated_call
+    checks:
+      - {type: tool_called, fill: reference_call_date_args}
+    checklist: []
+    max_per_call: 2
+  A02.S03:   # Native Script Adherence
+    locator: customer_input
+    checks:
+      - {type: script_adherence, fill: native}
+    checklist: []
+    max_per_call: 2
+  A01.S01:   # Conversational Style Response
+    locator: short_customer_input
+    checks:
+      - {type: spoken_format, fill: none}
+    checklist:
+      - "The caller said only: '{caller_text}'. Is the reply a short spoken answer to that, with no list, menu, headings or form-like recital?"
+      - "The caller said: '{caller_text}'. Is the reply's formality right for that turn (not stiff or scripted for a quick reply, not casual for a complaint)?"
+    max_per_call: 2
+  A07.S02:   # Tag Use
+    locator: closing_turn                     # last caller turn before the agent's closing reply (agent-ended calls)
+    checks:
+      - {type: response_contains_any, fill: end_call_tag, mode: any}
+    checklist: []
+    max_per_call: 1
+  A03.S02:   # SOP / branch adherence: the planted record forces one branch
+    locator: scripted_trigger
+    checks:
+      - {type: tool_called, fill: branch_forced_tool}           # /3: pins every scalar argument the branch determines
+    checklist: []
+    max_per_call: 2
+  scripted:  # any sub-axis whose planted trigger reached the agent (scripted-trigger/1, branch/1)
+    locator: scripted_trigger
+    checks: []
+    semantic: rubric
+    max_per_call: 2

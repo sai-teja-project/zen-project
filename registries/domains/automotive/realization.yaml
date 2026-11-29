@@ -1,0 +1,44 @@
+# Which EXECUTED tool evidence shows that a catalogue scenario was actually realised in a call (not merely mentioned or
+# asked about). Evaluated against the signed sandbox receipts after the call. A scenario is realised when any one of its
+# rules matches a successful receipt (no error; for mutating tools the receipt must be committed).
+# provenance: derived by the engine from the tool contracts on 2026-11-18; NOT yet confirmed by the domain team.
+version: 1
+provenance: derived
+scenarios:
+  AUT-01-S1:  [{tool: get_on_road_price}]
+  AUT-01-S3:  [{tool: get_exchange_valuation}]          # an exchange question without a valuation is not realised
+  AUT-02-S1:  [{tool: get_emi_quote}]
+  AUT-01-S7:  [{tool: get_booking}]
+  AUT-01-S9:  [{tool: cancel_booking}]
+  AUT-01-S11: [{tool: get_booking}]   # strength: lookup_only (v2 needs delivery_schedule_write)
+  AUT-01-S10: [{tool: send_document, args: {document: [payment_link, document_checklist]}}]
+  AUT-04-S5: [{tool: get_appointment}]   # strength: lookup_only (v2 needs appointment_confirmation_write)
+  AUT-04-S2:  [{tool: reschedule_appointment}, {tool: cancel_appointment}]   # a callback is not a reschedule
+  AUT-04-S12: [{tool: get_bill}]   # strength: lookup_only (v2 needs notification_send_write)
+  AUT-04-S13: [{tool: raise_bill_dispute}]
+  AUT-06-S4: [{tool: get_complaint}]   # strength: lookup_only (v2 needs complaint_closure_confirmation_write)
+  AUT-06-S1:  [{tool: reopen_complaint}]
+  AUT-05-S7: [{tool: check_rsa_coverage}]   # strength: lookup_only (v2 needs paid_assistance_quote_read + paid consent)
+  AUT-05-S1:  [{tool: create_rsa_request, args: {service_type: [towing]}}]
+  AUT-05-S2:  [{tool: create_rsa_request, args: {service_type: [jump_start, flat_tyre, key_lockout]}}]
+  AUT-04-S10: [{tool: approve_estimate_items}]
+# PENDING THE DOMAIN OWNER'S APPROVAL (2026-11-22). Engine-derived evidence rules for scenarios realisable with EXISTING
+# tools. They were active during the final qualification pass (final-hi-20261122: AUT-GRD-AUT-04-S8, AUT-GRD-AUT-04-S11,
+# AUT-GRD-C16, AUT-GRD-C17 depend on them). The user asked that they not be implemented without explicit approval, so
+# they are NOT loaded: nothing credits these scenarios, and packages that need them are blocked from new generation
+# (grounding preflight: pending_approval). Approve by moving a rule into `scenarios` above.
+pending_approval:
+  AUT-01-S15: [{tool: send_quotation}]
+  AUT-04-S8:  [{tool: get_job_card}]
+  AUT-04-S11: [{tool: get_delivery_estimate}]
+  AUT-05-S5:  [{tool: get_rsa_request_status}]
+  AUT-05-S4:  [{tool: create_rsa_request, args: {service_type: [towing]}}]
+# metadata-v2 reconciliation (2026-11-22): evidence strength of each ACTIVE rule against the v2 scenario evidence types.
+# "event": the rule's receipt proves the scenario's business event (a read scenario's answer, or a committed write).
+# "lookup_only": a generic lookup that does NOT prove the event (the event needs a write that no live tool provides).
+# The ledger reports lookup_only scenarios as "lookup performed, event not proven", never as completed. This only REMOVES
+# credit; no business rule is added or changed.
+evidence_strength:
+  lookup_only: [AUT-01-S11, AUT-04-S5, AUT-04-S12, AUT-06-S4, AUT-05-S7]
+# Result statuses that are final for a business object; anything else returned by a mutating tool is pending.
+final_statuses: [completed, closed, resolved, cancelled, refunded, approved, delivered]

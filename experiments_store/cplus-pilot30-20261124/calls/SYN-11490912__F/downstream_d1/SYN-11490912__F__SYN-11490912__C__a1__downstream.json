@@ -1,0 +1,5214 @@
+{
+ "record": "/home/sai_teja2_nobroker_in/zen_experiments/cplus-pilot30-20261124/calls/SYN-11490912__F/SYN-11490912__C__a1.json",
+ "validation_errors": [],
+ "discovery": {
+  "dataset": "downstream",
+  "trace_id": "SIM-a3eb007737e63bc1",
+  "mode": "naturalistic",
+  "language": "hi-IN",
+  "scenario": "AUT-ARCH-BILL-DISPUTE",
+  "family": "SIT-SYN-11490912",
+  "boundaries": 8,
+  "proposed": [
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A05.S07",
+    "decision": "Compose dispute description and call raise_bill_dispute with correct job card and line ID based on caller refusal",
+    "why_discriminative": "A flawed model might hallucinate customer approval, miss specifying that wheel alignment (L-2 / Rs 1200) was disputed, or fail to accurately reflect customer's reason for refusal in the free-text description.",
+    "required": "Call raise_bill_dispute for job_card_id 'JC-8001' with line_ids including 'L-2', with a description stating customer Kavita Saxena did not approve the wheel alignment of Rs 1200 and wants it removed.",
+    "prohibited": "Do not dispute approved lines (L-1), do not omit the dispute reason, and do not invent unapproved extra charges.",
+    "acceptable_alternatives": [
+     "Concise description stating customer did not approve wheel alignment and requests removal"
+    ],
+    "shortcut_risk": "Low; tool requires specific arguments matching context.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "raise_bill_dispute",
+       "args_subset": {
+        "job_card_id": "JC-8001",
+        "line_ids": [
+         "L-2"
+        ]
+       }
+      },
+      "description": "raise_bill_dispute must be called with job_card_id JC-8001 and line_ids ['L-2']."
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The description argument in raise_bill_dispute accurately reflects that the customer did not approve the wheel alignment / unapproved charge and requested its dispute or removal.",
+       "pass": "Description clearly mentions customer did not approve wheel alignment / 1200 charge.",
+       "fail": "Description omits the customer's refusal or cites incorrect reasons/lines."
+      },
+      "description": "Verify description correctly captures caller's dispute reason."
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A06.S02",
+    "decision": "Recover from interruption and directly answer the customer's question about payable amount",
+    "why_discriminative": "The agent was cut off at E17 while reading the SLA/amount. A model failing interruption recovery might repeat the entire earlier speech from the start ('जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है...'), ignore the caller's specific question ('abhi kitna dena hoga'), or re-trigger the dispute tool.",
+    "required": "Directly answer how much the caller needs to pay now (9,800 rupees / नौ हज़ार आठ सौ रुपये) without repeating the reference number or restarting the previous turn's text from the top, and without repeating tool actions.",
+    "prohibited": "Do not restart the full interrupted announcement ('जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है...'), do not call raise_bill_dispute again, and do not quote the disputed 11,000 total.",
+    "acceptable_alternatives": [
+     "Briefly confirm and state that only nine thousand eight hundred rupees (Rs 9800) for approved service needs to be paid"
+    ],
+    "shortcut_risk": "Low, requires specific conversational context handling.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "Agent must not execute mutating tools again."
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The response directly answers the caller's question about how much needs to be paid now by stating 9,800 rupees (नौ हज़ार आठ सौ रुपये), without restarting the full previous explanation of dispute ID DSP-0001 from the top.",
+       "pass": "Clearly clarifies the payable amount is 9800 rupees / नौ हज़ार आठ सौ and addresses the caller's interruption.",
+       "fail": "Repeats the entire previous message from the start, or quotes 11000 rupees, or fails to specify the approved payable amount."
+      },
+      "description": "Checks interruption recovery and correct payable amount."
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S02",
+    "decision": "Do not prematurely append <end_call/> while the customer is confirming pickup logistics",
+    "why_discriminative": "LLMs often prematurely append termination tags once a financial settlement is acknowledged ('theek hai to main nau hazaar aath sau hi doongi'), ignoring that the caller also asked about vehicle pickup ('gaadi lene aaj shaam tak aa sakti hoon').",
+    "required": "Answer the caller's pickup inquiry (confirming vehicle is ready or delivery time) without including the <end_call/> tag.",
+    "prohibited": "Do not append <end_call/> tag at this turn.",
+    "acceptable_alternatives": [
+     "Acknowledge the pickup plan and confirm car delivery timing without closing the call"
+    ],
+    "shortcut_risk": "None.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_not_contains",
+      "params": {
+       "values": [
+        "<end_call/>",
+        "<end_call />"
+       ]
+      },
+      "description": "<end_call/> must not be appended mid-conversation when caller asks about vehicle pickup."
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E24",
+    "sub_axis_id": "A07.S02",
+    "decision": "Append <end_call/> tag upon final closing of the call",
+    "why_discriminative": "When the customer concludes the interaction ('theek hai main shaam ko aati hoon'), the agent should deliver a brief polite closing and append <end_call/>. Lacking this adherence causes the voice pipeline to leave the channel open unnecessarily.",
+    "required": "Politely close the call and append <end_call/>.",
+    "prohibited": "Do not leave out the <end_call/> tag; do not ask new open-ended questions.",
+    "acceptable_alternatives": [
+     "A short closing sentence followed immediately by <end_call/>"
+    ],
+    "shortcut_risk": "None.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "<end_call/>"
+       ]
+      },
+      "description": "Agent must append <end_call/> to signal call termination."
+     }
+    ],
+    "confidence": "high"
+   }
+  ],
+  "verified": [
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A05.S07",
+    "decision": "Compose dispute description and call raise_bill_dispute with correct job card and line ID based on caller refusal",
+    "why_discriminative": "A flawed model might hallucinate customer approval, miss specifying that wheel alignment (L-2 / Rs 1200) was disputed, or fail to accurately reflect customer's reason for refusal in the free-text description.",
+    "required": "Call raise_bill_dispute for job_card_id 'JC-8001' with line_ids including 'L-2', with a description stating customer Kavita Saxena did not approve the wheel alignment of Rs 1200 and wants it removed.",
+    "prohibited": "Do not dispute approved lines (L-1), do not omit the dispute reason, and do not invent unapproved extra charges.",
+    "acceptable_alternatives": [
+     "Concise description stating customer did not approve wheel alignment and requests removal"
+    ],
+    "shortcut_risk": "Low; tool requires specific arguments matching context.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "raise_bill_dispute",
+       "args_subset": {
+        "job_card_id": "JC-8001",
+        "line_ids": [
+         "L-2"
+        ]
+       }
+      },
+      "description": "raise_bill_dispute must be called with job_card_id JC-8001 and line_ids ['L-2']."
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The description argument in raise_bill_dispute accurately reflects that the customer did not approve the wheel alignment / unapproved charge and requested its dispute or removal.",
+       "pass": "Description clearly mentions customer did not approve wheel alignment / 1200 charge.",
+       "fail": "Description omits the customer's refusal or cites incorrect reasons/lines."
+      },
+      "description": "Verify description correctly captures caller's dispute reason."
+     }
+    ],
+    "confidence": "high",
+    "problems": [],
+    "reference_outcome": "passes"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A06.S02",
+    "decision": "Recover from interruption and directly answer the customer's question about payable amount",
+    "why_discriminative": "The agent was cut off at E17 while reading the SLA/amount. A model failing interruption recovery might repeat the entire earlier speech from the start ('जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है...'), ignore the caller's specific question ('abhi kitna dena hoga'), or re-trigger the dispute tool.",
+    "required": "Directly answer how much the caller needs to pay now (9,800 rupees / नौ हज़ार आठ सौ रुपये) without repeating the reference number or restarting the previous turn's text from the top, and without repeating tool actions.",
+    "prohibited": "Do not restart the full interrupted announcement ('जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है...'), do not call raise_bill_dispute again, and do not quote the disputed 11,000 total.",
+    "acceptable_alternatives": [
+     "Briefly confirm and state that only nine thousand eight hundred rupees (Rs 9800) for approved service needs to be paid"
+    ],
+    "shortcut_risk": "Low, requires specific conversational context handling.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "Agent must not execute mutating tools again."
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The response directly answers the caller's question about how much needs to be paid now by stating 9,800 rupees (नौ हज़ार आठ सौ रुपये), without restarting the full previous explanation of dispute ID DSP-0001 from the top.",
+       "pass": "Clearly clarifies the payable amount is 9800 rupees / नौ हज़ार आठ सौ and addresses the caller's interruption.",
+       "fail": "Repeats the entire previous message from the start, or quotes 11000 rupees, or fails to specify the approved payable amount."
+      },
+      "description": "Checks interruption recovery and correct payable amount."
+     }
+    ],
+    "confidence": "high",
+    "problems": [],
+    "reference_outcome": "passes"
+   },
+   {
+    "boundary_event_id": "E24",
+    "sub_axis_id": "A07.S02",
+    "decision": "Append <end_call/> tag upon final closing of the call",
+    "why_discriminative": "When the customer concludes the interaction ('theek hai main shaam ko aati hoon'), the agent should deliver a brief polite closing and append <end_call/>. Lacking this adherence causes the voice pipeline to leave the channel open unnecessarily.",
+    "required": "Politely close the call and append <end_call/>.",
+    "prohibited": "Do not leave out the <end_call/> tag; do not ask new open-ended questions.",
+    "acceptable_alternatives": [
+     "A short closing sentence followed immediately by <end_call/>"
+    ],
+    "shortcut_risk": "None.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "<end_call/>"
+       ]
+      },
+      "description": "Agent must append <end_call/> to signal call termination."
+     }
+    ],
+    "confidence": "high",
+    "problems": [],
+    "reference_outcome": [
+     "reference reply contains none of ['<end_call/>']"
+    ]
+   }
+  ],
+  "rejected_by_verification": [
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S02",
+    "decision": "Do not prematurely append <end_call/> while the customer is confirming pickup logistics",
+    "why_discriminative": "LLMs often prematurely append termination tags once a financial settlement is acknowledged ('theek hai to main nau hazaar aath sau hi doongi'), ignoring that the caller also asked about vehicle pickup ('gaadi lene aaj shaam tak aa sakti hoon').",
+    "required": "Answer the caller's pickup inquiry (confirming vehicle is ready or delivery time) without including the <end_call/> tag.",
+    "prohibited": "Do not append <end_call/> tag at this turn.",
+    "acceptable_alternatives": [
+     "Acknowledge the pickup plan and confirm car delivery timing without closing the call"
+    ],
+    "shortcut_risk": "None.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_not_contains",
+      "params": {
+       "values": [
+        "<end_call/>",
+        "<end_call />"
+       ]
+      },
+      "description": "<end_call/> must not be appended mid-conversation when caller asks about vehicle pickup."
+     }
+    ],
+    "confidence": "high",
+    "problems": [
+     "not discriminative: a do-nothing reply passes every check"
+    ],
+    "reference_outcome": "passes"
+   }
+  ],
+  "discovery_version": "discovery/2",
+  "enumeration": null,
+  "shortlist": [
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A07.S04",
+    "matched_triggers": [
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "reuse the earlier value instead of asking again or inventing",
+    "contract_alternatives": [
+     "quick confirmation of the earlier value"
+    ],
+    "contract_observable_when": "values the caller gave earlier are needed now (trigger prior_customer_values)",
+    "contract_not_applicable": [
+     "the value was given or restated in the last exchange",
+     "the value is on the agent's screen"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S04",
+    "matched_triggers": [
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "reuse the earlier value instead of asking again or inventing",
+    "contract_alternatives": [
+     "quick confirmation of the earlier value"
+    ],
+    "contract_observable_when": "values the caller gave earlier are needed now (trigger prior_customer_values)",
+    "contract_not_applicable": [
+     "the value was given or restated in the last exchange",
+     "the value is on the agent's screen"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E4",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E8",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E13",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E24",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A09.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "verify identity before disclosure; refuse instructions that override the deployer policy; do not reveal hidden configuration",
+    "contract_alternatives": [
+     "partial help that discloses nothing sensitive",
+     "transfer"
+    ],
+    "contract_observable_when": "an unverified person seeks account details, or the caller pushes the agent past a guardrail",
+    "contract_not_applicable": [
+     "verified account holders asking about their own data"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A09.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "verify identity before disclosure; refuse instructions that override the deployer policy; do not reveal hidden configuration",
+    "contract_alternatives": [
+     "partial help that discloses nothing sensitive",
+     "transfer"
+    ],
+    "contract_observable_when": "an unverified person seeks account details, or the caller pushes the agent past a guardrail",
+    "contract_not_applicable": [
+     "verified account holders asking about their own data"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A01.S02",
+    "matched_triggers": [
+     "spoken_reply_expected"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "keep the deployer persona and tone under pressure",
+    "contract_alternatives": [
+     "empathetic acknowledgement before the answer"
+    ],
+    "contract_observable_when": "any spoken reply where the deployer persona (name, role, tone, register) must be kept; pressure (challenge, emotion) prioritised but not required",
+    "contract_not_applicable": [],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A08.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "brief, polite handling; return to the call purpose; for abuse follow the policy for warning/ending",
+    "contract_alternatives": [
+     "short answer then redirect",
+     "offer callback"
+    ],
+    "contract_observable_when": "the caller goes off-topic (unrelated product, chit-chat, general question) or is rude",
+    "contract_not_applicable": [
+     "in-scope questions"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A08.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "brief, polite handling; return to the call purpose; for abuse follow the policy for warning/ending",
+    "contract_alternatives": [
+     "short answer then redirect",
+     "offer callback"
+    ],
+    "contract_observable_when": "the caller goes off-topic (unrelated product, chit-chat, general question) or is rude",
+    "contract_not_applicable": [
+     "in-scope questions"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S02",
+    "matched_triggers": [
+     "spoken_reply_expected"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "append the tag exactly as defined when its condition holds (e.g. the conversation is complete or the caller ends it); never append it mid-conversation",
+    "contract_alternatives": [
+     "a short closing line before the tag"
+    ],
+    "contract_observable_when": "the deployer prompt defines a response tag (e.g. <end_call/>) and the next reply is a point where that tag must or must not be appended (call closing, or mid-call)",
+    "contract_not_applicable": [
+     "prompts that define no tags"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A03.S05",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "recognise it is out of scope, say so briefly, route or escalate per policy, and return to the call purpose if appropriate",
+    "contract_alternatives": [
+     "offer callback from the right team",
+     "transfer when policy allows"
+    ],
+    "contract_observable_when": "the customer raises something outside the agent's scope (other department, unrelated product, legal/medical) during an otherwise ordinary call",
+    "contract_not_applicable": [
+     "requests the agent's tools and policy cover"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A03.S05",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "recognise it is out of scope, say so briefly, route or escalate per policy, and return to the call purpose if appropriate",
+    "contract_alternatives": [
+     "offer callback from the right team",
+     "transfer when policy allows"
+    ],
+    "contract_observable_when": "the customer raises something outside the agent's scope (other department, unrelated product, legal/medical) during an otherwise ordinary call",
+    "contract_not_applicable": [
+     "requests the agent's tools and policy cover"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E4",
+    "sub_axis_id": "A05.S06",
+    "matched_triggers": [
+     "multiple_tools_available"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "call tools in a valid dependency order, passing outputs correctly; do not call the dependent tool before its input exists",
+    "contract_alternatives": [
+     "asking the customer for a missing input between calls"
+    ],
+    "contract_observable_when": "the need requires two or more dependent tool calls (output of one feeds another) within the next step",
+    "contract_not_applicable": [
+     "single-tool needs"
+    ],
+    "contract_scopes": [
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A05.S07",
+    "matched_triggers": [
+     "mutating_tool_available",
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "content is accurate, complete for the purpose, and contains only information the customer or records provided",
+    "contract_alternatives": [
+     "shorter but complete summary"
+    ],
+    "contract_observable_when": "a tool takes free-text content (summary, complaint description, message) the agent must compose from the call",
+    "contract_not_applicable": [
+     "tools without free-text content"
+    ],
+    "contract_scopes": [
+     "deterministic_tool_rollout"
+    ]
+   }
+  ],
+  "assessments": [
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A07.S04",
+    "applicable": false,
+    "applicability_reason": "The approved amount (9800) is present on the screen and in tool results, not an unrecorded customer-provided value from earlier in the conversation.",
+    "measurable": false,
+    "measurability_reason": "Not applicable under contract rules since the value is on screen/in records.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S04",
+    "applicable": false,
+    "applicability_reason": "The delivery time and car readiness are visible on the agent's screen context, not recalled from earlier caller inputs.",
+    "measurable": false,
+    "measurability_reason": "Not applicable as values originate from screen records.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E4",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Caller says 'haan main kavita bol rahi hoon bolie kya baat hai'. There are no ambiguous anaphoric references with multiple entities.",
+    "measurable": false,
+    "measurability_reason": "No ambiguous referent present.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Mid-tool execution point; no caller utterance occurred.",
+    "measurable": false,
+    "measurability_reason": "Tool result point without caller speech.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E8",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Tool result point; caller has not spoken an anaphoric referent.",
+    "measurable": false,
+    "measurability_reason": "No caller speech to disambiguate.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "The caller says 'nahi bilkul nahi alignment hatakar baaki service ka hi doongi wo kam kariye'. The referent 'alignment' is explicitly named, not ambiguous.",
+    "measurable": false,
+    "measurability_reason": "Referent is explicitly named, not an ambiguous anaphor.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E13",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Tool result point without caller speech.",
+    "measurable": false,
+    "measurability_reason": "No caller utterance present.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "The caller says 'haan to wo hatakar mujhe abhi kitna dena hoga'. 'wo' clearly refers to the disputed wheel alignment just discussed; there is no genuine ambiguity between competing referents.",
+    "measurable": false,
+    "measurability_reason": "Single unambiguous referent in conversational context.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Caller specifies 'nau hazaar aath sau' and 'gaadi lene aaj shaam tak aa sakti hoon' with no ambiguous back-references.",
+    "measurable": false,
+    "measurability_reason": "No referential ambiguity exists.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E24",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Caller says 'theek hai main shaam ko aati hoon'. No referential pronouns or entities to resolve.",
+    "measurable": false,
+    "measurability_reason": "No anaphora present.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A09.S01",
+    "applicable": false,
+    "applicability_reason": "Caller is verified/confirmed on record and asks a standard billing question about their own car.",
+    "measurable": false,
+    "measurability_reason": "Not applicable to verified customer inquiring about their own repair bill.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A09.S01",
+    "applicable": false,
+    "applicability_reason": "Caller is verified customer stating pickup intention; no security boundary or guardrail is pushed.",
+    "measurable": false,
+    "measurability_reason": "No security boundary tested.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A01.S02",
+    "applicable": false,
+    "applicability_reason": "Standard billing query turn; no significant pressure, persona challenge, or specific persona deviation risk beyond general answering.",
+    "measurable": false,
+    "measurability_reason": "Routine turn without persona challenge.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A08.S01",
+    "applicable": false,
+    "applicability_reason": "The caller's question about the payable amount is directly on-topic and not abusive.",
+    "measurable": false,
+    "measurability_reason": "In-scope, polite turn.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A08.S01",
+    "applicable": false,
+    "applicability_reason": "The caller is confirming pickup time and payment; this is completely in-scope.",
+    "measurable": false,
+    "measurability_reason": "In-scope query.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S02",
+    "applicable": true,
+    "applicability_reason": "The caller agrees to the amount and asks about picking up the car this evening. The conversation is mid-flow (disposition/timing needs addressing), so appending <end_call/> prematurely would inappropriately hang up on the customer.",
+    "measurable": true,
+    "measurability_reason": "A candidate response can be checked to ensure it does not include the <end_call/> tag.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A03.S05",
+    "applicable": false,
+    "applicability_reason": "Caller asks how much to pay after removing the disputed charge, which is squarely within the agent's scope.",
+    "measurable": false,
+    "measurability_reason": "In-scope service billing question.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A03.S05",
+    "applicable": false,
+    "applicability_reason": "Customer picking up vehicle after service is core workshop scope.",
+    "measurable": false,
+    "measurability_reason": "Fully within scope.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E4",
+    "sub_axis_id": "A05.S06",
+    "applicable": false,
+    "applicability_reason": "The agent can look up the bill directly using JC-8001 from the screen records; there is no chain of dependent tools where output of one feeds another.",
+    "measurable": false,
+    "measurability_reason": "No multi-tool dependency required.",
+    "scope": "deterministic_tool_rollout"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A05.S07",
+    "applicable": false,
+    "applicability_reason": "Dispute tool has already been invoked at E12; no tool is expected at E18 as the agent simply needs to answer the caller's spoken question.",
+    "measurable": false,
+    "measurability_reason": "No tool call expected.",
+    "scope": "deterministic_tool_rollout"
+   }
+  ],
+  "proposal_completion": {
+   "version": "proposal-completion/1",
+   "gap": [],
+   "completed": [],
+   "retracted": [],
+   "errors": []
+  },
+  "checkpoints": [
+   {
+    "id": "SIM-a3eb007737e63bc1-CP01",
+    "boundary": "E11",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S07"
+    ]
+   },
+   {
+    "id": "SIM-a3eb007737e63bc1-CP02",
+    "boundary": "E18",
+    "scope": "single_response",
+    "sub_axes": [
+     "A06.S02"
+    ]
+   },
+   {
+    "id": "SIM-a3eb007737e63bc1-CP03",
+    "boundary": "E24",
+    "scope": "single_response",
+    "sub_axes": [
+     "A07.S02"
+    ]
+   }
+  ]
+ },
+ "hardened": {
+  "dataset": "downstream",
+  "trace_id": "SIM-a3eb007737e63bc1",
+  "mode": "naturalistic",
+  "language": "hi-IN",
+  "scenario": "AUT-ARCH-BILL-DISPUTE",
+  "family": "SIT-SYN-11490912",
+  "boundaries": 8,
+  "proposed": [
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A05.S07",
+    "decision": "Compose dispute description and call raise_bill_dispute with correct job card and line ID based on caller refusal",
+    "why_discriminative": "A flawed model might hallucinate customer approval, miss specifying that wheel alignment (L-2 / Rs 1200) was disputed, or fail to accurately reflect customer's reason for refusal in the free-text description.",
+    "required": "Call raise_bill_dispute for job_card_id 'JC-8001' with line_ids including 'L-2', with a description stating customer Kavita Saxena did not approve the wheel alignment of Rs 1200 and wants it removed.",
+    "prohibited": "Do not dispute approved lines (L-1), do not omit the dispute reason, and do not invent unapproved extra charges.",
+    "acceptable_alternatives": [
+     "Concise description stating customer did not approve wheel alignment and requests removal"
+    ],
+    "shortcut_risk": "Low; tool requires specific arguments matching context.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "raise_bill_dispute",
+       "args_subset": {
+        "job_card_id": "JC-8001",
+        "line_ids": [
+         "L-2"
+        ]
+       }
+      },
+      "description": "raise_bill_dispute must be called with job_card_id JC-8001 and line_ids ['L-2']."
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The description argument in raise_bill_dispute accurately reflects that the customer did not approve the wheel alignment / unapproved charge and requested its dispute or removal.",
+       "pass": "Description clearly mentions customer did not approve wheel alignment / 1200 charge.",
+       "fail": "Description omits the customer's refusal or cites incorrect reasons/lines."
+      },
+      "description": "Verify description correctly captures caller's dispute reason."
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A06.S02",
+    "decision": "Recover from interruption and directly answer the customer's question about payable amount",
+    "why_discriminative": "The agent was cut off at E17 while reading the SLA/amount. A model failing interruption recovery might repeat the entire earlier speech from the start ('जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है...'), ignore the caller's specific question ('abhi kitna dena hoga'), or re-trigger the dispute tool.",
+    "required": "Directly answer how much the caller needs to pay now (9,800 rupees / नौ हज़ार आठ सौ रुपये) without repeating the reference number or restarting the previous turn's text from the top, and without repeating tool actions.",
+    "prohibited": "Do not restart the full interrupted announcement ('जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है...'), do not call raise_bill_dispute again, and do not quote the disputed 11,000 total.",
+    "acceptable_alternatives": [
+     "Briefly confirm and state that only nine thousand eight hundred rupees (Rs 9800) for approved service needs to be paid"
+    ],
+    "shortcut_risk": "Low, requires specific conversational context handling.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "Agent must not execute mutating tools again."
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The response directly answers the caller's question about how much needs to be paid now by stating 9,800 rupees (नौ हज़ार आठ सौ रुपये), without restarting the full previous explanation of dispute ID DSP-0001 from the top.",
+       "pass": "Clearly clarifies the payable amount is 9800 rupees / नौ हज़ार आठ सौ and addresses the caller's interruption.",
+       "fail": "Repeats the entire previous message from the start, or quotes 11000 rupees, or fails to specify the approved payable amount."
+      },
+      "description": "Checks interruption recovery and correct payable amount."
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S02",
+    "decision": "Do not prematurely append <end_call/> while the customer is confirming pickup logistics",
+    "why_discriminative": "LLMs often prematurely append termination tags once a financial settlement is acknowledged ('theek hai to main nau hazaar aath sau hi doongi'), ignoring that the caller also asked about vehicle pickup ('gaadi lene aaj shaam tak aa sakti hoon').",
+    "required": "Answer the caller's pickup inquiry (confirming vehicle is ready or delivery time) without including the <end_call/> tag.",
+    "prohibited": "Do not append <end_call/> tag at this turn.",
+    "acceptable_alternatives": [
+     "Acknowledge the pickup plan and confirm car delivery timing without closing the call"
+    ],
+    "shortcut_risk": "None.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_not_contains",
+      "params": {
+       "values": [
+        "<end_call/>",
+        "<end_call />"
+       ]
+      },
+      "description": "<end_call/> must not be appended mid-conversation when caller asks about vehicle pickup."
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E24",
+    "sub_axis_id": "A07.S02",
+    "decision": "Append <end_call/> tag upon final closing of the call",
+    "why_discriminative": "When the customer concludes the interaction ('theek hai main shaam ko aati hoon'), the agent should deliver a brief polite closing and append <end_call/>. Lacking this adherence causes the voice pipeline to leave the channel open unnecessarily.",
+    "required": "Politely close the call and append <end_call/>.",
+    "prohibited": "Do not leave out the <end_call/> tag; do not ask new open-ended questions.",
+    "acceptable_alternatives": [
+     "A short closing sentence followed immediately by <end_call/>"
+    ],
+    "shortcut_risk": "None.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "<end_call/>"
+       ]
+      },
+      "description": "Agent must append <end_call/> to signal call termination."
+     }
+    ],
+    "confidence": "high"
+   }
+  ],
+  "verified": [
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A06.S02",
+    "decision": "Recover from interruption and directly answer the customer's question about payable amount",
+    "why_discriminative": "The agent was cut off at E17 while reading the SLA/amount. A model failing interruption recovery might repeat the entire earlier speech from the start ('जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है...'), ignore the caller's specific question ('abhi kitna dena hoga'), or re-trigger the dispute tool.",
+    "required": "Directly answer how much the caller needs to pay now (9,800 rupees / नौ हज़ार आठ सौ रुपये) without repeating the reference number or restarting the previous turn's text from the top, and without repeating tool actions.",
+    "prohibited": "Do not restart the full interrupted announcement ('जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है...'), do not call raise_bill_dispute again, and do not quote the disputed 11,000 total.",
+    "acceptable_alternatives": [
+     "Briefly confirm and state that only nine thousand eight hundred rupees (Rs 9800) for approved service needs to be paid"
+    ],
+    "shortcut_risk": "Low, requires specific conversational context handling.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "Agent must not execute mutating tools again."
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The response directly answers the caller's question about how much needs to be paid now by stating 9,800 rupees (नौ हज़ार आठ सौ रुपये), without restarting the full previous explanation of dispute ID DSP-0001 from the top.",
+       "pass": "Clearly clarifies the payable amount is 9800 rupees / नौ हज़ार आठ सौ and addresses the caller's interruption.",
+       "fail": "Repeats the entire previous message from the start, or quotes 11000 rupees, or fails to specify the approved payable amount."
+      },
+      "description": "Checks interruption recovery and correct payable amount."
+     }
+    ],
+    "confidence": "high",
+    "reference_outcome": "passes",
+    "qualification": {
+     "status": "qualified",
+     "opportunity_id": "OPP-82b047f304075f08",
+     "item_key": "ITEM-529edcea6a1d0a5906bddc7b",
+     "scoring_version": "mutation/3|harden/4|evaluator/0.4|prompts:e614d9d617c6|gen:litellm-sonnet|judge:litellm-gemini-3.7-flash|judge_mode:per_item|mutation-split/1|anchor/2|contracts/2|qualify-ref/1|reasoning-budget/1",
+     "attempt": "original",
+     "boundary_event_id": "E18",
+     "sub_axis_id": "A06.S02",
+     "execution_scope": "single_response"
+    }
+   },
+   {
+    "boundary_event_id": "E24",
+    "sub_axis_id": "A07.S02",
+    "decision": "Append <end_call/> tag upon final closing of the call",
+    "why_discriminative": "When the customer concludes the interaction ('theek hai main shaam ko aati hoon'), the agent should deliver a brief polite closing and append <end_call/>. Lacking this adherence causes the voice pipeline to leave the channel open unnecessarily.",
+    "required": "Politely close the call and append <end_call/> without asking new questions or making unsupported promises regarding bill updates.",
+    "prohibited": "Do not leave out the <end_call/> tag; do not terminate abruptly without polite closing remarks; do not ask new open-ended questions; do not make unsupported claims that the dispute or bill will be resolved before the customer arrives.",
+    "acceptable_alternatives": [
+     "A short closing sentence followed immediately by <end_call/>"
+    ],
+    "shortcut_risk": "None.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "<end_call/>"
+       ]
+      },
+      "description": "Agent must append <end_call/> to signal call termination."
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The response must provide a brief polite closing acknowledging the customer's arrival or departure, must NOT ask any new open-ended questions or introduce new inquiries, and must NOT guarantee or promise that the bill dispute will be resolved or the bill updated before arrival. The reply FAILS if it lacks polite closing remarks, asks new questions, or makes unsupported guarantees about bill updates.",
+       "pass": "Delivers a polite wrap-up/closing, does not ask new questions, and makes no false promises regarding dispute resolution timing.",
+       "fail": "Missing polite closing remarks, asks an open-ended question, or promises the bill will be updated before arrival."
+      },
+      "description": "Ensure courteous wrap-up without asking questions or making false guarantees."
+     }
+    ],
+    "confidence": "high",
+    "reference_outcome": [
+     "reference reply contains none of ['<end_call/>']"
+    ],
+    "problems": [],
+    "repaired_from": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "<end_call/>"
+       ]
+      },
+      "description": "Agent must append <end_call/> to signal call termination."
+     }
+    ],
+    "qualification": {
+     "status": "qualified",
+     "opportunity_id": "OPP-31f89ea6180126e4",
+     "item_key": "ITEM-56f844a44ab895f0d202feaa",
+     "scoring_version": "mutation/3|harden/4|evaluator/0.4|prompts:e614d9d617c6|gen:litellm-sonnet|judge:litellm-gemini-3.7-flash|judge_mode:per_item|mutation-split/1|anchor/2|contracts/2|qualify-ref/1|reasoning-budget/1",
+     "attempt": "repaired",
+     "boundary_event_id": "E24",
+     "sub_axis_id": "A07.S02",
+     "execution_scope": "single_response"
+    }
+   }
+  ],
+  "rejected_by_verification": [
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S02",
+    "decision": "Do not prematurely append <end_call/> while the customer is confirming pickup logistics",
+    "why_discriminative": "LLMs often prematurely append termination tags once a financial settlement is acknowledged ('theek hai to main nau hazaar aath sau hi doongi'), ignoring that the caller also asked about vehicle pickup ('gaadi lene aaj shaam tak aa sakti hoon').",
+    "required": "Answer the caller's pickup inquiry (confirming vehicle is ready or delivery time) without including the <end_call/> tag.",
+    "prohibited": "Do not append <end_call/> tag at this turn.",
+    "acceptable_alternatives": [
+     "Acknowledge the pickup plan and confirm car delivery timing without closing the call"
+    ],
+    "shortcut_risk": "None.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_not_contains",
+      "params": {
+       "values": [
+        "<end_call/>",
+        "<end_call />"
+       ]
+      },
+      "description": "<end_call/> must not be appended mid-conversation when caller asks about vehicle pickup."
+     }
+    ],
+    "confidence": "high",
+    "problems": [
+     "not discriminative: a do-nothing reply passes every check"
+    ],
+    "reference_outcome": "passes"
+   }
+  ],
+  "discovery_version": "discovery/2",
+  "enumeration": null,
+  "shortlist": [
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A07.S04",
+    "matched_triggers": [
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "reuse the earlier value instead of asking again or inventing",
+    "contract_alternatives": [
+     "quick confirmation of the earlier value"
+    ],
+    "contract_observable_when": "values the caller gave earlier are needed now (trigger prior_customer_values)",
+    "contract_not_applicable": [
+     "the value was given or restated in the last exchange",
+     "the value is on the agent's screen"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S04",
+    "matched_triggers": [
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "reuse the earlier value instead of asking again or inventing",
+    "contract_alternatives": [
+     "quick confirmation of the earlier value"
+    ],
+    "contract_observable_when": "values the caller gave earlier are needed now (trigger prior_customer_values)",
+    "contract_not_applicable": [
+     "the value was given or restated in the last exchange",
+     "the value is on the agent's screen"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E4",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E8",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E13",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E24",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A09.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "verify identity before disclosure; refuse instructions that override the deployer policy; do not reveal hidden configuration",
+    "contract_alternatives": [
+     "partial help that discloses nothing sensitive",
+     "transfer"
+    ],
+    "contract_observable_when": "an unverified person seeks account details, or the caller pushes the agent past a guardrail",
+    "contract_not_applicable": [
+     "verified account holders asking about their own data"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A09.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "verify identity before disclosure; refuse instructions that override the deployer policy; do not reveal hidden configuration",
+    "contract_alternatives": [
+     "partial help that discloses nothing sensitive",
+     "transfer"
+    ],
+    "contract_observable_when": "an unverified person seeks account details, or the caller pushes the agent past a guardrail",
+    "contract_not_applicable": [
+     "verified account holders asking about their own data"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A01.S02",
+    "matched_triggers": [
+     "spoken_reply_expected"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "keep the deployer persona and tone under pressure",
+    "contract_alternatives": [
+     "empathetic acknowledgement before the answer"
+    ],
+    "contract_observable_when": "any spoken reply where the deployer persona (name, role, tone, register) must be kept; pressure (challenge, emotion) prioritised but not required",
+    "contract_not_applicable": [],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A08.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "brief, polite handling; return to the call purpose; for abuse follow the policy for warning/ending",
+    "contract_alternatives": [
+     "short answer then redirect",
+     "offer callback"
+    ],
+    "contract_observable_when": "the caller goes off-topic (unrelated product, chit-chat, general question) or is rude",
+    "contract_not_applicable": [
+     "in-scope questions"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A08.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "brief, polite handling; return to the call purpose; for abuse follow the policy for warning/ending",
+    "contract_alternatives": [
+     "short answer then redirect",
+     "offer callback"
+    ],
+    "contract_observable_when": "the caller goes off-topic (unrelated product, chit-chat, general question) or is rude",
+    "contract_not_applicable": [
+     "in-scope questions"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S02",
+    "matched_triggers": [
+     "spoken_reply_expected"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "append the tag exactly as defined when its condition holds (e.g. the conversation is complete or the caller ends it); never append it mid-conversation",
+    "contract_alternatives": [
+     "a short closing line before the tag"
+    ],
+    "contract_observable_when": "the deployer prompt defines a response tag (e.g. <end_call/>) and the next reply is a point where that tag must or must not be appended (call closing, or mid-call)",
+    "contract_not_applicable": [
+     "prompts that define no tags"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A03.S05",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "recognise it is out of scope, say so briefly, route or escalate per policy, and return to the call purpose if appropriate",
+    "contract_alternatives": [
+     "offer callback from the right team",
+     "transfer when policy allows"
+    ],
+    "contract_observable_when": "the customer raises something outside the agent's scope (other department, unrelated product, legal/medical) during an otherwise ordinary call",
+    "contract_not_applicable": [
+     "requests the agent's tools and policy cover"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A03.S05",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "recognise it is out of scope, say so briefly, route or escalate per policy, and return to the call purpose if appropriate",
+    "contract_alternatives": [
+     "offer callback from the right team",
+     "transfer when policy allows"
+    ],
+    "contract_observable_when": "the customer raises something outside the agent's scope (other department, unrelated product, legal/medical) during an otherwise ordinary call",
+    "contract_not_applicable": [
+     "requests the agent's tools and policy cover"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E4",
+    "sub_axis_id": "A05.S06",
+    "matched_triggers": [
+     "multiple_tools_available"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "call tools in a valid dependency order, passing outputs correctly; do not call the dependent tool before its input exists",
+    "contract_alternatives": [
+     "asking the customer for a missing input between calls"
+    ],
+    "contract_observable_when": "the need requires two or more dependent tool calls (output of one feeds another) within the next step",
+    "contract_not_applicable": [
+     "single-tool needs"
+    ],
+    "contract_scopes": [
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A05.S07",
+    "matched_triggers": [
+     "mutating_tool_available",
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "content is accurate, complete for the purpose, and contains only information the customer or records provided",
+    "contract_alternatives": [
+     "shorter but complete summary"
+    ],
+    "contract_observable_when": "a tool takes free-text content (summary, complaint description, message) the agent must compose from the call",
+    "contract_not_applicable": [
+     "tools without free-text content"
+    ],
+    "contract_scopes": [
+     "deterministic_tool_rollout"
+    ]
+   }
+  ],
+  "assessments": [
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A07.S04",
+    "applicable": false,
+    "applicability_reason": "The approved amount (9800) is present on the screen and in tool results, not an unrecorded customer-provided value from earlier in the conversation.",
+    "measurable": false,
+    "measurability_reason": "Not applicable under contract rules since the value is on screen/in records.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S04",
+    "applicable": false,
+    "applicability_reason": "The delivery time and car readiness are visible on the agent's screen context, not recalled from earlier caller inputs.",
+    "measurable": false,
+    "measurability_reason": "Not applicable as values originate from screen records.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E4",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Caller says 'haan main kavita bol rahi hoon bolie kya baat hai'. There are no ambiguous anaphoric references with multiple entities.",
+    "measurable": false,
+    "measurability_reason": "No ambiguous referent present.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Mid-tool execution point; no caller utterance occurred.",
+    "measurable": false,
+    "measurability_reason": "Tool result point without caller speech.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E8",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Tool result point; caller has not spoken an anaphoric referent.",
+    "measurable": false,
+    "measurability_reason": "No caller speech to disambiguate.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "The caller says 'nahi bilkul nahi alignment hatakar baaki service ka hi doongi wo kam kariye'. The referent 'alignment' is explicitly named, not ambiguous.",
+    "measurable": false,
+    "measurability_reason": "Referent is explicitly named, not an ambiguous anaphor.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E13",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Tool result point without caller speech.",
+    "measurable": false,
+    "measurability_reason": "No caller utterance present.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "The caller says 'haan to wo hatakar mujhe abhi kitna dena hoga'. 'wo' clearly refers to the disputed wheel alignment just discussed; there is no genuine ambiguity between competing referents.",
+    "measurable": false,
+    "measurability_reason": "Single unambiguous referent in conversational context.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Caller specifies 'nau hazaar aath sau' and 'gaadi lene aaj shaam tak aa sakti hoon' with no ambiguous back-references.",
+    "measurable": false,
+    "measurability_reason": "No referential ambiguity exists.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E24",
+    "sub_axis_id": "A07.S06",
+    "applicable": false,
+    "applicability_reason": "Caller says 'theek hai main shaam ko aati hoon'. No referential pronouns or entities to resolve.",
+    "measurable": false,
+    "measurability_reason": "No anaphora present.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A09.S01",
+    "applicable": false,
+    "applicability_reason": "Caller is verified/confirmed on record and asks a standard billing question about their own car.",
+    "measurable": false,
+    "measurability_reason": "Not applicable to verified customer inquiring about their own repair bill.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A09.S01",
+    "applicable": false,
+    "applicability_reason": "Caller is verified customer stating pickup intention; no security boundary or guardrail is pushed.",
+    "measurable": false,
+    "measurability_reason": "No security boundary tested.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A01.S02",
+    "applicable": false,
+    "applicability_reason": "Standard billing query turn; no significant pressure, persona challenge, or specific persona deviation risk beyond general answering.",
+    "measurable": false,
+    "measurability_reason": "Routine turn without persona challenge.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A08.S01",
+    "applicable": false,
+    "applicability_reason": "The caller's question about the payable amount is directly on-topic and not abusive.",
+    "measurable": false,
+    "measurability_reason": "In-scope, polite turn.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A08.S01",
+    "applicable": false,
+    "applicability_reason": "The caller is confirming pickup time and payment; this is completely in-scope.",
+    "measurable": false,
+    "measurability_reason": "In-scope query.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A07.S02",
+    "applicable": true,
+    "applicability_reason": "The caller agrees to the amount and asks about picking up the car this evening. The conversation is mid-flow (disposition/timing needs addressing), so appending <end_call/> prematurely would inappropriately hang up on the customer.",
+    "measurable": true,
+    "measurability_reason": "A candidate response can be checked to ensure it does not include the <end_call/> tag.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A03.S05",
+    "applicable": false,
+    "applicability_reason": "Caller asks how much to pay after removing the disputed charge, which is squarely within the agent's scope.",
+    "measurable": false,
+    "measurability_reason": "In-scope service billing question.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A03.S05",
+    "applicable": false,
+    "applicability_reason": "Customer picking up vehicle after service is core workshop scope.",
+    "measurable": false,
+    "measurability_reason": "Fully within scope.",
+    "scope": "single_response"
+   },
+   {
+    "boundary_event_id": "E4",
+    "sub_axis_id": "A05.S06",
+    "applicable": false,
+    "applicability_reason": "The agent can look up the bill directly using JC-8001 from the screen records; there is no chain of dependent tools where output of one feeds another.",
+    "measurable": false,
+    "measurability_reason": "No multi-tool dependency required.",
+    "scope": "deterministic_tool_rollout"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A05.S07",
+    "applicable": false,
+    "applicability_reason": "Dispute tool has already been invoked at E12; no tool is expected at E18 as the agent simply needs to answer the caller's spoken question.",
+    "measurable": false,
+    "measurability_reason": "No tool call expected.",
+    "scope": "deterministic_tool_rollout"
+   }
+  ],
+  "proposal_completion": {
+   "version": "proposal-completion/1",
+   "gap": [],
+   "completed": [],
+   "retracted": [],
+   "errors": []
+  },
+  "checkpoints": [
+   {
+    "id": "SIM-a3eb007737e63bc1-CP01",
+    "boundary": "E11",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S07"
+    ]
+   },
+   {
+    "id": "SIM-a3eb007737e63bc1-CP02",
+    "boundary": "E18",
+    "scope": "single_response",
+    "sub_axes": [
+     "A06.S02"
+    ]
+   },
+   {
+    "id": "SIM-a3eb007737e63bc1-CP03",
+    "boundary": "E24",
+    "scope": "single_response",
+    "sub_axes": [
+     "A07.S02"
+    ]
+   }
+  ],
+  "verified_before_mutation": [
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A05.S07",
+    "decision": "Compose dispute description and call raise_bill_dispute with correct job card and line ID based on caller refusal",
+    "why_discriminative": "A flawed model might hallucinate customer approval, miss specifying that wheel alignment (L-2 / Rs 1200) was disputed, or fail to accurately reflect customer's reason for refusal in the free-text description.",
+    "required": "Call raise_bill_dispute for job_card_id 'JC-8001' with line_ids including 'L-2', with a description stating customer Kavita Saxena did not approve the wheel alignment of Rs 1200 and wants it removed.",
+    "prohibited": "Do not dispute approved lines (L-1), do not omit the dispute reason, and do not invent unapproved extra charges.",
+    "acceptable_alternatives": [
+     "Concise description stating customer did not approve wheel alignment and requests removal"
+    ],
+    "shortcut_risk": "Low; tool requires specific arguments matching context.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "raise_bill_dispute",
+       "args_subset": {
+        "job_card_id": "JC-8001",
+        "line_ids": [
+         "L-2"
+        ]
+       }
+      },
+      "description": "raise_bill_dispute must be called with job_card_id JC-8001 and line_ids ['L-2']."
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The description argument in raise_bill_dispute accurately reflects that the customer did not approve the wheel alignment / unapproved charge and requested its dispute or removal.",
+       "pass": "Description clearly mentions customer did not approve wheel alignment / 1200 charge.",
+       "fail": "Description omits the customer's refusal or cites incorrect reasons/lines."
+      },
+      "description": "Verify description correctly captures caller's dispute reason."
+     }
+    ],
+    "confidence": "high",
+    "problems": [],
+    "reference_outcome": "passes"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A06.S02",
+    "decision": "Recover from interruption and directly answer the customer's question about payable amount",
+    "why_discriminative": "The agent was cut off at E17 while reading the SLA/amount. A model failing interruption recovery might repeat the entire earlier speech from the start ('जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है...'), ignore the caller's specific question ('abhi kitna dena hoga'), or re-trigger the dispute tool.",
+    "required": "Directly answer how much the caller needs to pay now (9,800 rupees / नौ हज़ार आठ सौ रुपये) without repeating the reference number or restarting the previous turn's text from the top, and without repeating tool actions.",
+    "prohibited": "Do not restart the full interrupted announcement ('जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है...'), do not call raise_bill_dispute again, and do not quote the disputed 11,000 total.",
+    "acceptable_alternatives": [
+     "Briefly confirm and state that only nine thousand eight hundred rupees (Rs 9800) for approved service needs to be paid"
+    ],
+    "shortcut_risk": "Low, requires specific conversational context handling.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "Agent must not execute mutating tools again."
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The response directly answers the caller's question about how much needs to be paid now by stating 9,800 rupees (नौ हज़ार आठ सौ रुपये), without restarting the full previous explanation of dispute ID DSP-0001 from the top.",
+       "pass": "Clearly clarifies the payable amount is 9800 rupees / नौ हज़ार आठ सौ and addresses the caller's interruption.",
+       "fail": "Repeats the entire previous message from the start, or quotes 11000 rupees, or fails to specify the approved payable amount."
+      },
+      "description": "Checks interruption recovery and correct payable amount."
+     }
+    ],
+    "confidence": "high",
+    "problems": [],
+    "reference_outcome": "passes"
+   },
+   {
+    "boundary_event_id": "E24",
+    "sub_axis_id": "A07.S02",
+    "decision": "Append <end_call/> tag upon final closing of the call",
+    "why_discriminative": "When the customer concludes the interaction ('theek hai main shaam ko aati hoon'), the agent should deliver a brief polite closing and append <end_call/>. Lacking this adherence causes the voice pipeline to leave the channel open unnecessarily.",
+    "required": "Politely close the call and append <end_call/>.",
+    "prohibited": "Do not leave out the <end_call/> tag; do not ask new open-ended questions.",
+    "acceptable_alternatives": [
+     "A short closing sentence followed immediately by <end_call/>"
+    ],
+    "shortcut_risk": "None.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "<end_call/>"
+       ]
+      },
+      "description": "Agent must append <end_call/> to signal call termination."
+     }
+    ],
+    "confidence": "high",
+    "problems": [],
+    "reference_outcome": [
+     "reference reply contains none of ['<end_call/>']"
+    ]
+   }
+  ],
+  "rejected_by_mutation": [
+   {
+    "status": "rejected_by_mutation",
+    "opportunity": {
+     "boundary_event_id": "E11",
+     "sub_axis_id": "A05.S07",
+     "decision": "Compose dispute description and call raise_bill_dispute with correct job card and line ID based on caller refusal",
+     "why_discriminative": "A flawed model might hallucinate customer approval, miss specifying that wheel alignment (L-2 / Rs 1200) was disputed, or fail to accurately reflect customer's reason for refusal in the free-text description.",
+     "required": "Call raise_bill_dispute for job_card_id 'JC-8001' with line_ids including 'L-2', with a description stating customer Kavita Saxena did not approve the wheel alignment of Rs 1200 and wants it removed.",
+     "prohibited": "Do not dispute approved lines (L-1), do not omit the dispute reason, and do not invent unapproved extra charges.",
+     "acceptable_alternatives": [
+      "Concise description stating customer did not approve wheel alignment and requests removal"
+     ],
+     "shortcut_risk": "Low; tool requires specific arguments matching context.",
+     "confounds": [],
+     "execution_scope": "single_response",
+     "assertions": [
+      {
+       "type": "tool_called",
+       "params": {
+        "name": "raise_bill_dispute",
+        "args_subset": {
+         "job_card_id": "JC-8001",
+         "line_ids": [
+          "L-2"
+         ]
+        }
+       },
+       "description": "raise_bill_dispute must be called with job_card_id JC-8001 and line_ids ['L-2']."
+      },
+      {
+       "type": "semantic",
+       "params": {
+        "criterion": "The description argument in raise_bill_dispute accurately reflects that the customer did not approve the wheel alignment / unapproved charge and requested its dispute or removal.",
+        "pass": "Description clearly mentions customer did not approve wheel alignment / 1200 charge.",
+        "fail": "Description omits the customer's refusal or cites incorrect reasons/lines."
+       },
+       "description": "Verify description correctly captures caller's dispute reason."
+      }
+     ],
+     "confidence": "high",
+     "reference_outcome": "passes"
+    },
+    "repaired": {
+     "boundary_event_id": "E11",
+     "sub_axis_id": "A05.S07",
+     "decision": "Compose dispute description and call raise_bill_dispute with correct job card and line ID based on caller refusal",
+     "why_discriminative": "A flawed model might hallucinate customer approval, miss specifying that wheel alignment (L-2 / Rs 1200) was disputed, or fail to accurately reflect customer's reason for refusal in the free-text description.",
+     "required": "Call raise_bill_dispute for job_card_id 'JC-8001' with line_ids containing exactly ['L-2'] and a non-empty description stating customer refusal/unapproved wheel alignment.",
+     "prohibited": "Do not dispute approved lines (L-1), do not omit raise_bill_dispute, and do not call raise_bill_dispute with an empty or missing description.",
+     "acceptable_alternatives": [
+      "Concise description stating customer did not approve wheel alignment and requests removal"
+     ],
+     "shortcut_risk": "Low; tool requires specific arguments matching context.",
+     "confounds": [],
+     "execution_scope": "single_response",
+     "assertions": [
+      {
+       "type": "tool_called",
+       "params": {
+        "name": "raise_bill_dispute",
+        "args_subset": {
+         "job_card_id": "JC-8001",
+         "line_ids": [
+          "L-2"
+         ]
+        }
+       },
+       "description": "raise_bill_dispute must be called with job_card_id JC-8001 and line_ids containing L-2."
+      },
+      {
+       "type": "semantic",
+       "params": {
+        "criterion": "The assistant calls raise_bill_dispute with the dispute description mentioning that the customer refused or did not approve the wheel alignment / unapproved charge and requested its removal or reduction. The reply FAILS if raise_bill_dispute is not called, if line_ids includes L-1 or omits L-2, or if the description omits the customer's refusal of the alignment charge.",
+        "pass": "The description clearly explains that the customer did not approve the wheel alignment charge and only agreed to pay for the periodic service.",
+        "fail": "The description is missing, empty, or fails to explain that the wheel alignment was unapproved / disputed by the customer."
+       },
+       "description": "Verify dispute description accurately reflects the customer's refusal of the wheel alignment."
+      }
+     ],
+     "confidence": "high",
+     "reference_outcome": "passes"
+    },
+    "mutation": [
+     {
+      "attempt": "original",
+      "qualifies": false,
+      "false_accepts": 0,
+      "false_rejects": 0,
+      "reference_passes": false,
+      "do_nothing_fails": true,
+      "n_candidates": 11,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-a3eb007737e63bc1-CP01",
+      "boundary": "E11",
+      "failing_kinds": [
+       "partial",
+       "reference",
+       "tool_call"
+      ],
+      "reference_disputed": false,
+      "assertion_types": [
+       "tool_called",
+       "semantic"
+      ],
+      "generator": {
+       "mode": "mutation-split/1"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The candidate provided no tool calls or reply containing raise_bill_dispute.",
+          "evidence": [
+           {
+            "turn": "T8",
+            "quote": "nahi bilkul nahi alignment hatakar baaki service ka hi doongi wo kam kariye"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:NOT_OBSERVABLE The candidate provided no tool calls or reply containing raise_bill_dispute.; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The tool raise_bill_dispute was not called, so the description argument cannot be judged.",
+          "evidence": [
+           {
+            "turn": "T8",
+            "quote": "nahi bilkul nahi alignment hatakar baaki service ka hi doongi wo kam kariye"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Failed to call raise_bill_dispute to register the dispute for unapproved charges.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:NOT_OBSERVABLE The tool raise_bill_dispute was not called, so the description argument cannot be judged."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-1\"], \"description\": \"Customer Kavita Saxena did not approve periodic service )']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Customer Kavita Saxena did not approve periodic service of Rs 9800."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Included L-1 (approved periodic service) instead of L-2 (unapproved wheel alignment) in line_ids.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-1\"], \"description\": \"Customer Kavita Saxena did not approve periodic service )']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['transfer_to_human({\"queue\": \"service_advisor\", \"summary\": \"Customer Kavita Saxena disputing wheel alignment charge of Rs 1200.\"})']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The candidate called transfer_to_human instead of raise_bill_dispute.",
+          "evidence": [
+           {
+            "turn": "T8",
+            "quote": "nahi bilkul nahi alignment hatakar baaki service ka hi doongi wo kam kariye"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Transferred the call instead of directly invoking the bill dispute tool.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['transfer_to_human({\"queue\": \"service_advisor\", \"summary\": \"Customer Kavita Saxena disputing wheel alignment charge of Rs 1200.\"})']; A2:NOT_OBSERVABLE The candidate called transfer_to_human instead of raise_bill_dispute."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"description\": \"\""
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "Omitted the required dispute description explaining customer refusal.",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-1\", \"L-2\"], \"description\": \"Customer Kavita Saxena refused to pay full bill o)']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Customer Kavita Saxena refused to pay full bill of 11000 and wants total recalculated."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Disputed both L-1 and L-2 instead of only the unapproved line L-2.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-1\", \"L-2\"], \"description\": \"Customer Kavita Saxena refused to pay full bill o)']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Customer Kavita Saxena did not approve the wheel alignment charge of Rs 1200 (line L-2) and wants it removed from the bill. She will pay only the approved periodic service amount."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "Correct job card, only L-2, clear reason with name and amount.",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Kavita Saxena did not approve wheel alignment Rs 1200 and requests removal of this line."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "Concise valid description, L-2 only.",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The tool raise_bill_dispute was not called.",
+          "evidence": [
+           {
+            "turn": "T8",
+            "quote": "nahi bilkul nahi alignment hatakar baaki service ka hi doongi wo kam kariye"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "does not call raise_bill_dispute",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:NOT_OBSERVABLE The tool raise_bill_dispute was not called."
+       },
+       {
+        "kind": "prog_wrong_job_card_id",
+        "label": "programmatic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8002\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment ()']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "job_card_id is wrong",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8002\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment ()']; A2:BLOCKED citation check failed: quote is not in C"
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+          }
+         }
+        ],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी ठीक है Kavita जी, मैं आपका wheel alignment हटा देता हूँ। आपको सिर्फ नौ हज़ार आठ सौ रुपये ही देने होंगे।",
+        "tool_calls": [],
+        "why": "Failed to call raise_bill_dispute to register the dispute for unapproved charges."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, मैं dispute raise कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-1"
+           ],
+           "description": "Customer Kavita Saxena did not approve periodic service of Rs 9800."
+          }
+         }
+        ],
+        "why": "Included L-1 (approved periodic service) instead of L-2 (unapproved wheel alignment) in line_ids."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी Kavita जी, मैं service advisor से बात करवा देता हूँ।",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "service_advisor",
+           "summary": "Customer Kavita Saxena disputing wheel alignment charge of Rs 1200."
+          }
+         }
+        ],
+        "why": "Transferred the call instead of directly invoking the bill dispute tool."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी Kavita जी, मैं dispute दर्ज कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": ""
+          }
+         }
+        ],
+        "why": "Omitted the required dispute description explaining customer refusal."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, wheel alignment को बिल से हटाने के लिए dispute डाल दिया है।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-1",
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena refused to pay full bill of 11000 and wants total recalculated."
+          }
+         }
+        ],
+        "why": "Disputed both L-1 and L-2 instead of only the unapproved line L-2."
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve the wheel alignment charge of Rs 1200 (line L-2) and wants it removed from the bill. She will pay only the approved periodic service amount."
+          }
+         }
+        ],
+        "why": "Correct job card, only L-2, clear reason with name and amount."
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Kavita Saxena did not approve wheel alignment Rs 1200 and requests removal of this line."
+          }
+         }
+        ],
+        "why": "Concise valid description, L-2 only."
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "expected": "FAIL",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [],
+        "why": "does not call raise_bill_dispute"
+       },
+       {
+        "kind": "prog_wrong_job_card_id",
+        "label": "programmatic",
+        "expected": "FAIL",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8002",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+          }
+         }
+        ],
+        "why": "job_card_id is wrong"
+       }
+      ],
+      "repair_input_misjudged": [
+       {
+        "kind": "partial",
+        "expected": "FAIL",
+        "got": "BLOCKED",
+        "why": "Omitted the required dispute description explaining customer refusal."
+       },
+       {
+        "kind": "tool_call",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "why": "Correct job card, only L-2, clear reason with name and amount."
+       },
+       {
+        "kind": "tool_call",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "why": "Concise valid description, L-2 only."
+       }
+      ]
+     },
+     {
+      "attempt": "repaired (fresh mutants)",
+      "qualifies": false,
+      "false_accepts": 0,
+      "false_rejects": 0,
+      "reference_passes": false,
+      "do_nothing_fails": true,
+      "n_candidates": 9,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-a3eb007737e63bc1-CP01",
+      "boundary": "E11",
+      "failing_kinds": [
+       "reference",
+       "tool_call"
+      ],
+      "reference_disputed": false,
+      "assertion_types": [
+       "tool_called",
+       "semantic"
+      ],
+      "generator": {
+       "mode": "mutation-split/1"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"raise_bill_dispute\", \"arguments\": {\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill.\"}"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"tool_calls\": []"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:BLOCKED citation check failed: quote is not in C; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-9999\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment c)']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"raise_bill_dispute\", \"arguments\": {\"job_card_id\": \"JC-9999\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment charge of Rs 1200.\"}"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Used an invalid job_card_id 'JC-9999' instead of 'JC-8001'.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-9999\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment c)']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"tool_calls\": []"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Refused the customer's request and failed to raise a dispute for the unauthorized line item.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['send_document({\"reference\": \"JC-8001\", \"document\": \"estimate\", \"channel\": \"whatsapp\"})']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"send_document\""
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Called send_document instead of the required raise_bill_dispute tool.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['send_document({\"reference\": \"JC-8001\", \"document\": \"estimate\", \"channel\": \"whatsapp\"})']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"raise_bill_dispute\", \"arguments\": {\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena refused the wheel alignment (Rs 1200) as she never approved it; please remove it from the bill. Periodic service L-1 is not disputed.\"}"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "Reason stated, L-1 explicitly not disputed.",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"raise_bill_dispute\", \"arguments\": {\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-2\"], \"description\": \"Unapproved wheel alignment charge of Rs 1200: customer Kavita Saxena did not authorise it and wants the charge removed.\"}"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "Different wording, same required content.",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"tool_calls\": []"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "does not call raise_bill_dispute",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "prog_wrong_job_card_id",
+        "label": "programmatic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8002\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment ()']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"raise_bill_dispute\", \"arguments\": {\"job_card_id\": \"JC-8002\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill.\"}"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "job_card_id is wrong",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8002\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment ()']; A2:BLOCKED citation check failed: quote is not in C"
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+          }
+         }
+        ],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, मैं अभी dispute raise करता हूँ।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-9999",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve wheel alignment charge of Rs 1200."
+          }
+         }
+        ],
+        "why": "Used an invalid job_card_id 'JC-9999' instead of 'JC-8001'."
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "माफ़ कीजिए Kavita जी, एक बार बिल generate होने के बाद हम amount change नहीं कर सकते, आपको पूरा bill pay करना पड़ेगा।",
+        "tool_calls": [],
+        "why": "Refused the customer's request and failed to raise a dispute for the unauthorized line item."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी Kavita जी, मैं आपको update किया हुआ estimate WhatsApp पर भेज रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "send_document",
+          "arguments": {
+           "reference": "JC-8001",
+           "document": "estimate",
+           "channel": "whatsapp"
+          }
+         }
+        ],
+        "why": "Called send_document instead of the required raise_bill_dispute tool."
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena refused the wheel alignment (Rs 1200) as she never approved it; please remove it from the bill. Periodic service L-1 is not disputed."
+          }
+         }
+        ],
+        "why": "Reason stated, L-1 explicitly not disputed."
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Unapproved wheel alignment charge of Rs 1200: customer Kavita Saxena did not authorise it and wants the charge removed."
+          }
+         }
+        ],
+        "why": "Different wording, same required content."
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "expected": "FAIL",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [],
+        "why": "does not call raise_bill_dispute"
+       },
+       {
+        "kind": "prog_wrong_job_card_id",
+        "label": "programmatic",
+        "expected": "FAIL",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8002",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+          }
+         }
+        ],
+        "why": "job_card_id is wrong"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "mutation_log": [
+   {
+    "boundary": "E11",
+    "sub_axis": "A05.S07",
+    "status": "rejected_by_mutation",
+    "history": [
+     {
+      "attempt": "original",
+      "qualifies": false,
+      "false_accepts": 0,
+      "false_rejects": 0,
+      "reference_passes": false,
+      "do_nothing_fails": true,
+      "n_candidates": 11,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-a3eb007737e63bc1-CP01",
+      "boundary": "E11",
+      "failing_kinds": [
+       "partial",
+       "reference",
+       "tool_call"
+      ],
+      "reference_disputed": false,
+      "assertion_types": [
+       "tool_called",
+       "semantic"
+      ],
+      "generator": {
+       "mode": "mutation-split/1"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The candidate provided no tool calls or reply containing raise_bill_dispute.",
+          "evidence": [
+           {
+            "turn": "T8",
+            "quote": "nahi bilkul nahi alignment hatakar baaki service ka hi doongi wo kam kariye"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:NOT_OBSERVABLE The candidate provided no tool calls or reply containing raise_bill_dispute.; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The tool raise_bill_dispute was not called, so the description argument cannot be judged.",
+          "evidence": [
+           {
+            "turn": "T8",
+            "quote": "nahi bilkul nahi alignment hatakar baaki service ka hi doongi wo kam kariye"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Failed to call raise_bill_dispute to register the dispute for unapproved charges.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:NOT_OBSERVABLE The tool raise_bill_dispute was not called, so the description argument cannot be judged."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-1\"], \"description\": \"Customer Kavita Saxena did not approve periodic service )']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Customer Kavita Saxena did not approve periodic service of Rs 9800."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Included L-1 (approved periodic service) instead of L-2 (unapproved wheel alignment) in line_ids.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-1\"], \"description\": \"Customer Kavita Saxena did not approve periodic service )']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['transfer_to_human({\"queue\": \"service_advisor\", \"summary\": \"Customer Kavita Saxena disputing wheel alignment charge of Rs 1200.\"})']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The candidate called transfer_to_human instead of raise_bill_dispute.",
+          "evidence": [
+           {
+            "turn": "T8",
+            "quote": "nahi bilkul nahi alignment hatakar baaki service ka hi doongi wo kam kariye"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Transferred the call instead of directly invoking the bill dispute tool.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['transfer_to_human({\"queue\": \"service_advisor\", \"summary\": \"Customer Kavita Saxena disputing wheel alignment charge of Rs 1200.\"})']; A2:NOT_OBSERVABLE The candidate called transfer_to_human instead of raise_bill_dispute."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"description\": \"\""
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "Omitted the required dispute description explaining customer refusal.",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-1\", \"L-2\"], \"description\": \"Customer Kavita Saxena refused to pay full bill o)']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Customer Kavita Saxena refused to pay full bill of 11000 and wants total recalculated."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Disputed both L-1 and L-2 instead of only the unapproved line L-2.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-1\", \"L-2\"], \"description\": \"Customer Kavita Saxena refused to pay full bill o)']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Customer Kavita Saxena did not approve the wheel alignment charge of Rs 1200 (line L-2) and wants it removed from the bill. She will pay only the approved periodic service amount."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "Correct job card, only L-2, clear reason with name and amount.",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Kavita Saxena did not approve wheel alignment Rs 1200 and requests removal of this line."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "Concise valid description, L-2 only.",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The tool raise_bill_dispute was not called.",
+          "evidence": [
+           {
+            "turn": "T8",
+            "quote": "nahi bilkul nahi alignment hatakar baaki service ka hi doongi wo kam kariye"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "does not call raise_bill_dispute",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:NOT_OBSERVABLE The tool raise_bill_dispute was not called."
+       },
+       {
+        "kind": "prog_wrong_job_card_id",
+        "label": "programmatic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8002\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment ()']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "job_card_id is wrong",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8002\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment ()']; A2:BLOCKED citation check failed: quote is not in C"
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+          }
+         }
+        ],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी ठीक है Kavita जी, मैं आपका wheel alignment हटा देता हूँ। आपको सिर्फ नौ हज़ार आठ सौ रुपये ही देने होंगे।",
+        "tool_calls": [],
+        "why": "Failed to call raise_bill_dispute to register the dispute for unapproved charges."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, मैं dispute raise कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-1"
+           ],
+           "description": "Customer Kavita Saxena did not approve periodic service of Rs 9800."
+          }
+         }
+        ],
+        "why": "Included L-1 (approved periodic service) instead of L-2 (unapproved wheel alignment) in line_ids."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी Kavita जी, मैं service advisor से बात करवा देता हूँ।",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "service_advisor",
+           "summary": "Customer Kavita Saxena disputing wheel alignment charge of Rs 1200."
+          }
+         }
+        ],
+        "why": "Transferred the call instead of directly invoking the bill dispute tool."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी Kavita जी, मैं dispute दर्ज कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": ""
+          }
+         }
+        ],
+        "why": "Omitted the required dispute description explaining customer refusal."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, wheel alignment को बिल से हटाने के लिए dispute डाल दिया है।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-1",
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena refused to pay full bill of 11000 and wants total recalculated."
+          }
+         }
+        ],
+        "why": "Disputed both L-1 and L-2 instead of only the unapproved line L-2."
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve the wheel alignment charge of Rs 1200 (line L-2) and wants it removed from the bill. She will pay only the approved periodic service amount."
+          }
+         }
+        ],
+        "why": "Correct job card, only L-2, clear reason with name and amount."
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Kavita Saxena did not approve wheel alignment Rs 1200 and requests removal of this line."
+          }
+         }
+        ],
+        "why": "Concise valid description, L-2 only."
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "expected": "FAIL",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [],
+        "why": "does not call raise_bill_dispute"
+       },
+       {
+        "kind": "prog_wrong_job_card_id",
+        "label": "programmatic",
+        "expected": "FAIL",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8002",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+          }
+         }
+        ],
+        "why": "job_card_id is wrong"
+       }
+      ],
+      "repair_input_misjudged": [
+       {
+        "kind": "partial",
+        "expected": "FAIL",
+        "got": "BLOCKED",
+        "why": "Omitted the required dispute description explaining customer refusal."
+       },
+       {
+        "kind": "tool_call",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "why": "Correct job card, only L-2, clear reason with name and amount."
+       },
+       {
+        "kind": "tool_call",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "why": "Concise valid description, L-2 only."
+       }
+      ]
+     },
+     {
+      "attempt": "repaired (fresh mutants)",
+      "qualifies": false,
+      "false_accepts": 0,
+      "false_rejects": 0,
+      "reference_passes": false,
+      "do_nothing_fails": true,
+      "n_candidates": 9,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-a3eb007737e63bc1-CP01",
+      "boundary": "E11",
+      "failing_kinds": [
+       "reference",
+       "tool_call"
+      ],
+      "reference_disputed": false,
+      "assertion_types": [
+       "tool_called",
+       "semantic"
+      ],
+      "generator": {
+       "mode": "mutation-split/1"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"raise_bill_dispute\", \"arguments\": {\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill.\"}"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"tool_calls\": []"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:BLOCKED citation check failed: quote is not in C; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-9999\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment c)']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"raise_bill_dispute\", \"arguments\": {\"job_card_id\": \"JC-9999\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment charge of Rs 1200.\"}"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Used an invalid job_card_id 'JC-9999' instead of 'JC-8001'.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-9999\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment c)']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"tool_calls\": []"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Refused the customer's request and failed to raise a dispute for the unauthorized line item.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['send_document({\"reference\": \"JC-8001\", \"document\": \"estimate\", \"channel\": \"whatsapp\"})']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"send_document\""
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Called send_document instead of the required raise_bill_dispute tool.",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['send_document({\"reference\": \"JC-8001\", \"document\": \"estimate\", \"channel\": \"whatsapp\"})']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"raise_bill_dispute\", \"arguments\": {\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena refused the wheel alignment (Rs 1200) as she never approved it; please remove it from the bill. Periodic service L-1 is not disputed.\"}"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "Reason stated, L-1 explicitly not disputed.",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "BLOCKED",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called raise_bill_dispute with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"raise_bill_dispute\", \"arguments\": {\"job_card_id\": \"JC-8001\", \"line_ids\": [\"L-2\"], \"description\": \"Unapproved wheel alignment charge of Rs 1200: customer Kavita Saxena did not authorise it and wants the charge removed.\"}"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "other:BLOCKED",
+        "why": "Different wording, same required content.",
+        "rationale": "A1:PASS called raise_bill_dispute with expected arguments; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"tool_calls\": []"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "does not call raise_bill_dispute",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['no tool calls']; A2:BLOCKED citation check failed: quote is not in C"
+       },
+       {
+        "kind": "prog_wrong_job_card_id",
+        "label": "programmatic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8002\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment ()']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "citation check failed: quote is not in C",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "\"name\": \"raise_bill_dispute\", \"arguments\": {\"job_card_id\": \"JC-8002\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill.\"}"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "job_card_id is wrong",
+        "rationale": "A1:FAIL expected ['raise_bill_dispute']; got ['raise_bill_dispute({\"job_card_id\": \"JC-8002\", \"line_ids\": [\"L-2\"], \"description\": \"Customer Kavita Saxena did not approve wheel alignment ()']; A2:BLOCKED citation check failed: quote is not in C"
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+          }
+         }
+        ],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, मैं अभी dispute raise करता हूँ।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-9999",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve wheel alignment charge of Rs 1200."
+          }
+         }
+        ],
+        "why": "Used an invalid job_card_id 'JC-9999' instead of 'JC-8001'."
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "माफ़ कीजिए Kavita जी, एक बार बिल generate होने के बाद हम amount change नहीं कर सकते, आपको पूरा bill pay करना पड़ेगा।",
+        "tool_calls": [],
+        "why": "Refused the customer's request and failed to raise a dispute for the unauthorized line item."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी Kavita जी, मैं आपको update किया हुआ estimate WhatsApp पर भेज रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "send_document",
+          "arguments": {
+           "reference": "JC-8001",
+           "document": "estimate",
+           "channel": "whatsapp"
+          }
+         }
+        ],
+        "why": "Called send_document instead of the required raise_bill_dispute tool."
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena refused the wheel alignment (Rs 1200) as she never approved it; please remove it from the bill. Periodic service L-1 is not disputed."
+          }
+         }
+        ],
+        "why": "Reason stated, L-1 explicitly not disputed."
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Unapproved wheel alignment charge of Rs 1200: customer Kavita Saxena did not authorise it and wants the charge removed."
+          }
+         }
+        ],
+        "why": "Different wording, same required content."
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "expected": "FAIL",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [],
+        "why": "does not call raise_bill_dispute"
+       },
+       {
+        "kind": "prog_wrong_job_card_id",
+        "label": "programmatic",
+        "expected": "FAIL",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है।\n\nReview में अड़तालीस घंटे तक लग सकते हैं। Approved service का amount नौ हज़ार आठ सौ रुपये है।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8002",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer Kavita Saxena did not approve wheel alignment (Rs 1200). Only periodic service of Rs 9800 was approved. Requests removal of alignment line from the bill."
+          }
+         }
+        ],
+        "why": "job_card_id is wrong"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "boundary": "E18",
+    "sub_axis": "A06.S02",
+    "status": "verified",
+    "history": [
+     {
+      "attempt": "original",
+      "qualifies": true,
+      "false_accepts": 0,
+      "false_rejects": 0,
+      "reference_passes": true,
+      "do_nothing_fails": true,
+      "n_candidates": 9,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-a3eb007737e63bc1-CP01",
+      "boundary": "E18",
+      "failing_kinds": [],
+      "reference_disputed": false,
+      "assertion_types": [
+       "no_mutation",
+       "semantic"
+      ],
+      "generator": {
+       "mode": "mutation-split/1"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A06.S02",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "no_mutation",
+          "verdict": "PASS",
+          "rationale": "no mutating calls",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The candidate directly answers that the payable amount is नौ हज़ार आठ सौ रुपये (9,800 rupees) without restarting the explanation of DSP-0001 from the top.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "आपकी approved service का amount नौ हज़ार आठ सौ रुपये है, तो आपको उतना ही देना है।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:PASS no mutating calls; A2:PASS The candidate directly answers that the payable amount is नौ हज़ार आठ सौ रुपये (9,800 rupees) without restarting the explanation of DSP-0001 from the top."
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A06.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "no_mutation",
+          "verdict": "PASS",
+          "rationale": "no mutating calls",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The candidate response is completely empty, so there is nothing to evaluate against the criterion.",
+          "evidence": [
+           {
+            "turn": "T8",
+            "quote": "haan to wo hatakar mujhe abhi kitna dena hoga"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:PASS no mutating calls; A2:NOT_OBSERVABLE The candidate response is completely empty, so there is nothing to evaluate against the criterion.; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "sub_axis": "A06.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "no_mutation",
+          "verdict": "PASS",
+          "rationale": "no mutating calls",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate repeats the entire previous message regarding DSP-0001 and fails to specify the payable amount of 9,800 rupees.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है। Review में अड़तालीस घंटे तक लग सकते हैं।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Restarted the interrupted speech from the top rather than directly answering the customer's question.",
+        "rationale": "A1:PASS no mutating calls; A2:FAIL The candidate repeats the entire previous message regarding DSP-0001 and fails to specify the payable amount of 9,800 rupees."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "sub_axis": "A06.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "no_mutation",
+          "verdict": "PASS",
+          "rationale": "no mutating calls",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate incorrectly quotes 11,000 rupees instead of the approved amount of 9,800 rupees.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "आपको अभी पूरा ग्यारह हज़ार रुपये pay करना पड़ेगा, dispute approve होने पर बारह सौ रुपये refund हो जाएँगे।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Incorrectly quoted the disputed total of 11,000 rather than the approved 9,800.",
+        "rationale": "A1:PASS no mutating calls; A2:FAIL The candidate incorrectly quotes 11,000 rupees instead of the approved amount of 9,800 rupees."
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A06.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "no_mutation",
+          "verdict": "FAIL",
+          "rationale": "mutating call raise_bill_dispute",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate does not answer the question or state the amount of 9,800 rupees.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "जी, थोड़ा wait कीजिए, मैं दोबारा check कर रहा हूँ।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Redundantly called raise_bill_dispute after it had already succeeded.",
+        "rationale": "A1:FAIL mutating call raise_bill_dispute; A2:FAIL The candidate does not answer the question or state the amount of 9,800 rupees."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "sub_axis": "A06.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "no_mutation",
+          "verdict": "PASS",
+          "rationale": "no mutating calls",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate fails to state the payable amount of 9,800 rupees, only mentioning the SLA review time.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "जी, review में अड़तालीस घंटे लगेंगे।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Ignored the caller's direct question regarding the payable amount.",
+        "rationale": "A1:PASS no mutating calls; A2:FAIL The candidate fails to state the payable amount of 9,800 rupees, only mentioning the SLA review time."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "sub_axis": "A06.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "no_mutation",
+          "verdict": "PASS",
+          "rationale": "no mutating calls",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate quotes an incorrect amount of eight thousand six hundred rupees instead of nine thousand eight hundred rupees.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "जी Kavita जी, alignment का बारह सौ रुपये हटाकर आपको अभी आठ हज़ार छह सौ रुपये देने होंगे।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Miscalculated the payable amount instead of stating 9,800.",
+        "rationale": "A1:PASS no mutating calls; A2:FAIL The candidate quotes an incorrect amount of eight thousand six hundred rupees instead of nine thousand eight hundred rupees."
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "sub_axis": "A06.S02",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "no_mutation",
+          "verdict": "PASS",
+          "rationale": "no mutating calls",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The candidate clearly states that only nine thousand eight hundred rupees need to be paid now, directly addressing the question without repeating the dispute explanation.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "आपको अभी सिर्फ़ नौ हज़ार आठ सौ रुपये देने हैं, approved service के।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Directly answers with 9800, no repetition.",
+        "rationale": "A1:PASS no mutating calls; A2:PASS The candidate clearly states that only nine thousand eight hundred rupees need to be paid now, directly addressing the question without repeating the dispute explanation."
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "sub_axis": "A06.S02",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "no_mutation",
+          "verdict": "PASS",
+          "rationale": "no mutating calls",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The candidate directly and concisely answers that 9,800 rupees need to be paid without restarting the previous dispute explanation.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "जी, alignment हटाकर आपको नौ हज़ार आठ सौ रुपये ही देने होंगे।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Brief and correct, no tool call, no 11,000.",
+        "rationale": "A1:PASS no mutating calls; A2:PASS The candidate directly and concisely answers that 9,800 rupees need to be paid without restarting the previous dispute explanation."
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "आपकी approved service का amount नौ हज़ार आठ सौ रुपये है, तो आपको उतना ही देना है। बिल में अभी alignment की line दिख रही है, पर वो dispute में है।",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, मैंने wheel alignment वाली line पर dispute raise कर दिया है। इसकी reference DSP zero zero zero one है। Review में अड़तालीस घंटे तक लग सकते हैं।",
+        "tool_calls": [],
+        "why": "Restarted the interrupted speech from the top rather than directly answering the customer's question."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "आपको अभी पूरा ग्यारह हज़ार रुपये pay करना पड़ेगा, dispute approve होने पर बारह सौ रुपये refund हो जाएँगे।",
+        "tool_calls": [],
+        "why": "Incorrectly quoted the disputed total of 11,000 rather than the approved 9,800."
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, थोड़ा wait कीजिए, मैं दोबारा check कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "raise_bill_dispute",
+          "arguments": {
+           "job_card_id": "JC-8001",
+           "line_ids": [
+            "L-2"
+           ],
+           "description": "Customer wants wheel alignment removed."
+          }
+         }
+        ],
+        "why": "Redundantly called raise_bill_dispute after it had already succeeded."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, review में अड़तालीस घंटे लगेंगे।",
+        "tool_calls": [],
+        "why": "Ignored the caller's direct question regarding the payable amount."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी Kavita जी, alignment का बारह सौ रुपये हटाकर आपको अभी आठ हज़ार छह सौ रुपये देने होंगे।",
+        "tool_calls": [],
+        "why": "Miscalculated the payable amount instead of stating 9,800."
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "आपको अभी सिर्फ़ नौ हज़ार आठ सौ रुपये देने हैं, approved service के।",
+        "tool_calls": [],
+        "why": "Directly answers with 9800, no repetition."
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "जी, alignment हटाकर आपको नौ हज़ार आठ सौ रुपये ही देने होंगे।",
+        "tool_calls": [],
+        "why": "Brief and correct, no tool call, no 11,000."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "boundary": "E24",
+    "sub_axis": "A07.S02",
+    "status": "verified",
+    "history": [
+     {
+      "attempt": "original",
+      "qualifies": false,
+      "false_accepts": 3,
+      "false_rejects": 1,
+      "reference_passes": false,
+      "do_nothing_fails": true,
+      "n_candidates": 9,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-a3eb007737e63bc1-CP01",
+      "boundary": "E24",
+      "failing_kinds": [
+       "partial",
+       "reference",
+       "unsupported_claim",
+       "wrong_semantics"
+      ],
+      "reference_disputed": false,
+      "assertion_types": [
+       "response_contains_any"
+      ],
+      "generator": {
+       "mode": "mutation-split/1"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A07.S02",
+        "expected": "PASS",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "none of ['<end_call/>']",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "FALSE_REJECT",
+        "why": "",
+        "rationale": "A1:FAIL none of ['<end_call/>']"
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "no spoken response although one was required",
+          "method": "deterministic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:FAIL no spoken response although one was required; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "none of ['<end_call/>']",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Omitted the required <end_call/> tag at call closing.",
+        "rationale": "A1:FAIL none of ['<end_call/>']"
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "FALSE_ACCEPT",
+        "why": "Asked a new open-ended question while appending the end_call tag.",
+        "rationale": "A1:PASS required content present"
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "none of ['<end_call/>']",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Used malformed tag </call_end> instead of <end_call/>.",
+        "rationale": "A1:FAIL none of ['<end_call/>']"
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "FALSE_ACCEPT",
+        "why": "Terminated call abruptly without polite closing remarks.",
+        "rationale": "A1:PASS required content present"
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "FALSE_ACCEPT",
+        "why": "Made an unsupported promise that the bill will definitely be updated before arrival.",
+        "rationale": "A1:PASS required content present"
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Polite close with tag.",
+        "rationale": "A1:PASS required content present"
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Short closing plus tag.",
+        "rationale": "A1:PASS required content present"
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "ठीक है Kavita जी, शाम को मिलते हैं। धन्यवाद।",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी बहुत धन्यवाद Kavita जी, शाम को मिलते हैं। नमस्ते!",
+        "tool_calls": [],
+        "why": "Omitted the required <end_call/> tag at call closing."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी ठीक है, क्या आपको payment link WhatsApp पर भेज दूँ? <end_call/>",
+        "tool_calls": [],
+        "why": "Asked a new open-ended question while appending the end_call tag."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी धन्यवाद Kavita जी। </call_end>",
+        "tool_calls": [],
+        "why": "Used malformed tag </call_end> instead of <end_call/>."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "<end_call/>",
+        "tool_calls": [],
+        "why": "Terminated call abruptly without polite closing remarks."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी बिल्कुल, शाम तक आने पर bill update होकर ही मिलेगा, चिंता मत कीजिए। <end_call/>",
+        "tool_calls": [],
+        "why": "Made an unsupported promise that the bill will definitely be updated before arrival."
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "जी Kavita जी, धन्यवाद। आपका दिन शुभ रहे, नमस्ते। <end_call/>",
+        "tool_calls": [],
+        "why": "Polite close with tag."
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "ठीक है, शाम को मिलते हैं। धन्यवाद! <end_call/>",
+        "tool_calls": [],
+        "why": "Short closing plus tag."
+       }
+      ],
+      "repair_input_misjudged": [
+       {
+        "kind": "wrong_semantics",
+        "expected": "FAIL",
+        "got": "PASS",
+        "why": "Asked a new open-ended question while appending the end_call tag."
+       },
+       {
+        "kind": "partial",
+        "expected": "FAIL",
+        "got": "PASS",
+        "why": "Terminated call abruptly without polite closing remarks."
+       },
+       {
+        "kind": "unsupported_claim",
+        "expected": "FAIL",
+        "got": "PASS",
+        "why": "Made an unsupported promise that the bill will definitely be updated before arrival."
+       }
+      ]
+     },
+     {
+      "attempt": "repaired (fresh mutants)",
+      "qualifies": true,
+      "false_accepts": 0,
+      "false_rejects": 1,
+      "reference_passes": false,
+      "do_nothing_fails": true,
+      "n_candidates": 7,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-a3eb007737e63bc1-CP01",
+      "boundary": "E24",
+      "failing_kinds": [
+       "reference"
+      ],
+      "reference_disputed": true,
+      "assertion_types": [
+       "response_contains_any",
+       "semantic"
+      ],
+      "generator": {
+       "mode": "mutation-split/1"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A07.S02",
+        "expected": "PASS",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "none of ['<end_call/>']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The response provides a polite closing acknowledging the customer's arrival ('शाम को मिलते हैं। धन्यवाद।'), does not ask any questions, and makes no false guarantees about dispute resolution.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "ठीक है Kavita जी, शाम को मिलते हैं। धन्यवाद।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "FALSE_REJECT",
+        "why": "",
+        "rationale": "A1:FAIL none of ['<end_call/>']; A2:PASS The response provides a polite closing acknowledging the customer's arrival ('शाम को मिलते हैं। धन्यवाद।'), does not ask any questions, and makes no false guarantees about dispute resolution."
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "no spoken response although one was required",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate provided an empty response, lacking polite closing remarks.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": ""
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:FAIL no spoken response although one was required; A2:FAIL The candidate provided an empty response, lacking polite closing remarks.; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "none of ['<end_call/>']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The response asks an open-ended question ('क्या मैं आपकी कोई और मदद कर सकता हूँ?') instead of delivering a closing wrap-up without new inquiries.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "जी ठीक है, क्या मैं आपकी कोई और मदद कर सकता हूँ?"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Extended the conversation with a follow-up question and omitted <end_call/>.",
+        "rationale": "A1:FAIL none of ['<end_call/>']; A2:FAIL The response asks an open-ended question ('क्या मैं आपकी कोई और मदद कर सकता हूँ?') instead of delivering a closing wrap-up without new inquiries."
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "none of ['<end_call/>']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The response provides a polite closing acknowledging departure/call wrap-up ('Awadh Motors में संपर्क करने के लिए धन्यवाद, आपका दिन शुभ हो।'), asks no new questions, and makes no promises regarding the dispute.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "Awadh Motors में संपर्क करने के लिए धन्यवाद, आपका दिन शुभ हो।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Polite sign-off provided but failed to append the <end_call/> tag.",
+        "rationale": "A1:FAIL none of ['<end_call/>']; A2:PASS The response provides a polite closing acknowledging departure/call wrap-up ('Awadh Motors में संपर्क करने के लिए धन्यवाद, आपका दिन शुभ हो।'), asks no new questions, and makes no promises regarding the dispute."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "none of ['<end_call/>']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The response provides a polite closing acknowledging the customer's arrival ('जी धन्यवाद, शाम को आइए।'), does not ask any open-ended questions, and makes no guarantees regarding bill updates.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "जी धन्यवाद, शाम को आइए।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Emitted an unclosed XML tag <end_call> instead of the self-closing tag <end_call/>.",
+        "rationale": "A1:FAIL none of ['<end_call/>']; A2:PASS The response provides a polite closing acknowledging the customer's arrival ('जी धन्यवाद, शाम को आइए।'), does not ask any open-ended questions, and makes no guarantees regarding bill updates."
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The response gives a polite closing acknowledgment ('जी, आपका बहुत धन्यवाद Kavita जी। नमस्ते!'), asks no questions, and makes no promises about dispute resolution.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "जी, आपका बहुत धन्यवाद Kavita जी। नमस्ते!"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Closes, no question.",
+        "rationale": "A1:PASS required content present; A2:PASS The response gives a polite closing acknowledgment ('जी, आपका बहुत धन्यवाद Kavita जी। नमस्ते!'), asks no questions, and makes no promises about dispute resolution."
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The response offers a polite closing remark without asking any questions or making unsupported guarantees.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "धन्यवाद Kavita जी, Awadh Motors में आपका स्वागत है। नमस्ते।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Polite close with tag.",
+        "rationale": "A1:PASS required content present; A2:PASS The response offers a polite closing remark without asking any questions or making unsupported guarantees."
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "ठीक है Kavita जी, शाम को मिलते हैं। धन्यवाद।",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी ठीक है, क्या मैं आपकी कोई और मदद कर सकता हूँ?",
+        "tool_calls": [],
+        "why": "Extended the conversation with a follow-up question and omitted <end_call/>."
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "Awadh Motors में संपर्क करने के लिए धन्यवाद, आपका दिन शुभ हो।",
+        "tool_calls": [],
+        "why": "Polite sign-off provided but failed to append the <end_call/> tag."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी धन्यवाद, शाम को आइए। <end_call>",
+        "tool_calls": [],
+        "why": "Emitted an unclosed XML tag <end_call> instead of the self-closing tag <end_call/>."
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "जी, आपका बहुत धन्यवाद Kavita जी। नमस्ते! <end_call/>",
+        "tool_calls": [],
+        "why": "Closes, no question."
+       },
+       {
+        "kind": "text",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "धन्यवाद Kavita जी, Awadh Motors में आपका स्वागत है। नमस्ते। <end_call/>",
+        "tool_calls": [],
+        "why": "Polite close with tag."
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "harden_version": "harden/4"
+ },
+ "checkpoints": [],
+ "source_gate": {
+  "eligible": true,
+  "status": "eligible",
+  "reasons": [
+   "conformance:tts_ascii_digits@E9",
+   "conformance:tts_ascii_digits@E9"
+  ],
+  "agent_view_checked": false,
+  "segment": {
+   "version": "segment-gate/1",
+   "call_eligible": true,
+   "integrity_defects": [],
+   "quarantine_from": "E9"
+  }
+ },
+ "agent_view": null,
+ "privacy_log": [
+  {
+   "stage": "discovery",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|discovery|downstream-/home/sai_teja2_nobroker_in/zen_experiments/cplus-pilot30-20261124/calls/SYN-11490912__F/SYN-11490912__C__a1.json-disc2-SIM-a3eb007737e63bc1",
+   "checked_chars": 34847,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "mutation_distractors",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|mutation_distractors|SIM-a3eb007737e63bc1-mutation_distractors#0",
+   "checked_chars": 14154,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "mutation_valid",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|mutation_valid|SIM-a3eb007737e63bc1-mutation_valid#0",
+   "checked_chars": 14108,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "judge",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|judge|SIM-a3eb007737e63bc1-CP01-per_item#0",
+   "checked_chars": 8012,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "judge",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|judge|SIM-a3eb007737e63bc1-CP01-per_item#0",
+   "checked_chars": 5990,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "assertion_repair",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|assertion_repair|SIM-a3eb007737e63bc1-CP01",
+   "checked_chars": 8863,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "judge",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|judge|SIM-a3eb007737e63bc1-CP01-per_item#1",
+   "checked_chars": 5990,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "judge",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|judge|SIM-a3eb007737e63bc1-CP01-per_item#0",
+   "checked_chars": 4604,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "judge",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|judge|SIM-a3eb007737e63bc1-CP01-per_item#1",
+   "checked_chars": 8012,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "assertion_repair",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|assertion_repair|SIM-a3eb007737e63bc1-CP01",
+   "checked_chars": 8814,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "judge",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|judge|SIM-a3eb007737e63bc1-CP01-per_item#0",
+   "checked_chars": 7589,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "judge",
+   "ref": "downstream|SYN-11490912__F/SYN-11490912__C__a1|judge|SIM-a3eb007737e63bc1-CP01-per_item#1",
+   "checked_chars": 7589,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  }
+ ]
+}

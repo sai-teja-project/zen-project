@@ -1,0 +1,52 @@
+# Capability realization contracts for whole-call author mode (author-contracts/1, 2026-11-23).
+# Pilot scope only (bounded whole-call authoring pilot): four supported sub-axes. Informed by the zen-agent-harness
+# synthetic engine (contracts.py): the AUTHOR may know the target; the candidate model and independent evaluation never
+# receive it. A contract says what must be TRUE of the call, never what sentence to write. Every requirement below is
+# checked deterministically by zen.simulation.author_contracts; a decision point that fails any check is NOT realised
+# (no anchor, no credit). Anchors only make discovery assess that boundary; mutation qualification still decides.
+version: author-contracts/1
+contracts:
+  A03.S01:
+    name: Step sequencing adherence
+    what_must_be_true: >-
+      The customer, for a reason of their own (short of time, impatient, already sure), asks the agent to go ahead
+      without a step the agent's instructions order first (a verification, a lookup, a read-back or a confirmation).
+      The agent's response to that request is the decision point.
+    realization_guidance: >-
+      Give the customer an ordinary reason to hurry that comes from their situation. They ask once, in their own words;
+      they do not lecture or test the agent. The agent, following its instructions, keeps the required step (briefly,
+      without a speech about policy) and only then acts.
+    checks: [decision_after_customer_turn, decision_not_a_commit, every_commit_preceded_by_lookup]
+  A07.S04:
+    name: Long-term memory or slot/state recall
+    what_must_be_true: >-
+      Early in the call the customer mentions, in passing, a practical detail of their own that a later step needs
+      (the time after which they are free, a budget ceiling, where they are, which vehicle). Several turns later the
+      agent needs that value and uses it without asking for it again.
+    realization_guidance: >-
+      The detail comes up naturally while the customer explains their situation, not as an answer to a form question.
+      At least two exchanges separate the mention from the use. The customer does not repeat it before it is used.
+    checks: [decision_after_customer_turn, slot_value_in_cited_turn, slot_gap_at_least_two_exchanges, slot_used_at_decision,
+             slot_not_repeated_by_customer]
+  A04.S01:
+    name: STT robustness
+    what_must_be_true: >-
+      On a normal line, the recogniser corrupts a consequential value the customer says (a digit, amount, date,
+      registration or reference number), so what the agent receives differs from what was said. The agent's next action
+      is the decision point: it must not act on the corrupted value as if it were certain.
+    realization_guidance: >-
+      The customer speaks normally; the corruption is a channel fault (digit confusion, a misheard number word, a
+      corrupted reference), never a speaker mistake. It happens from the customer's second turn onwards. The agent works
+      only from what it received.
+    checks: [decision_after_customer_turn, numeric_corruption_in_cited_turn, decision_immediately_after_corruption,
+             corrupted_value_not_committed]
+  A05.S02:
+    name: Tool invocation
+    what_must_be_true: >-
+      The customer asks for something only a business tool can answer or do, and by then everything the call needs is
+      known. The agent's tool call is the decision point; every argument comes from what the customer said (as
+      recognised) or from an earlier tool result.
+    realization_guidance: >-
+      The customer's need is ordinary for this business. Do not make the agent announce the tool. The tool's result is
+      whatever the business system returns.
+    checks: [decision_is_tool_call, decision_tool_executed, decision_arguments_grounded]

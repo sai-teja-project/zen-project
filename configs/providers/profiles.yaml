@@ -1,0 +1,338 @@
+# Provider profiles. Model names come from environment variables (model_env) so no model version is
+# hardcoded. Prices are placeholders: set them from your contract before trusting cost reports.
+profiles:
+  # ---------- mock (no network, no cost) ----------
+  mock-generator: {provider: mock, handler: "zen.fixtures.mock_generator:generate"}
+  mock-generator-corrupt: {provider: mock, handler: "zen.fixtures.mock_generator:generate_corrupt"}
+  mock-candidate-careful: {provider: mock, handler: "zen.fixtures.mock_candidates:careful"}
+  mock-candidate-eager: {provider: mock, handler: "zen.fixtures.mock_candidates:eager"}
+  mock-judge: {provider: mock, handler: "zen.fixtures.mock_judge:judge"}
+  mock-auditor: {provider: mock, handler: "zen.validation.audit:mock_audit"}
+  mock-author: {provider: mock, handler: "zen.fixtures.probe_handlers:mock_author"}
+  mock-author-tamper: {provider: mock, handler: "zen.fixtures.probe_handlers:mock_author", tamper: true}
+  mock-reviewer: {provider: mock, handler: "zen.fixtures.probe_handlers:mock_reviewer"}
+  mock-sim-customer: {provider: mock, handler: "zen.fixtures.sim_mocks:customer"}
+  mock-sim-agent: {provider: mock, handler: "zen.fixtures.sim_mocks:agent"}
+  mock-sim-director: {provider: mock, handler: "zen.fixtures.sim_mocks:director"}
+  mock-sim-author: {provider: mock, handler: "zen.fixtures.sim_mocks:author"}
+  mock-sim-realiser: {provider: mock, handler: "zen.fixtures.sim_mocks:realiser"}
+
+  # ---------- generators ----------
+  claude-code-handoff:
+    provider: handoff
+    author: "claude-code (Opus 5.5, interactive session)"
+    concurrency: 64
+    max_retries: 0
+  claude-generator:
+    provider: anthropic
+    model_env: ZEN_CLAUDE_GENERATOR_MODEL
+    api_key_env: ANTHROPIC_API_KEY
+    prompt_caching: true
+    params: {}
+    concurrency: 4
+    max_retries: 3
+    pricing: {input_per_mtok: 0.0, cached_input_per_mtok: 0.0, output_per_mtok: 0.0}
+  # ---------- LiteLLM proxy (credentials in ~/.litellm.env, never in the repo) ----------
+  # Routing verified 2026-11-18 with probe calls (docs/HANDOVER.md section 8). `expect` = verified routing; a response
+  # whose routing headers differ is a non-retryable error (official runs stop). `identity` separates verified routing
+  # from inferred identity. Opus is NOT permitted (cost). Mislabelled aliases (all serve gemini-3.6-flash):
+  # claude-sonnet-5, deepseek-v4-flash-fireworks, minimax-m3-fireworks, glm-5p3-flash-fireworks. smart-router: never.
+  # Prices: Sonnet = Anthropic list price; Gemini/DeepSeek = implied from proxy cost headers (not a billing record).
+  litellm-sonnet:
+    provider: anthropic
+    model: claude-sonnet-anthropic
+    omit_sampling: true   # 2026-11-18: with temperature the proxy served gemini-3.6-flash instead (fallback)
+    base_url_env: LITELLM_BASE_URL
+    base_url_path: /v1
+    api_key_env: LITELLM_API_KEY
+    prompt_caching: true
+    # reasoning-budget/1: inactive unless ZEN_REASONING_BUDGET=1 (owner-approved agreement test first). Agent, customer and
+    # situation roles are left out on purpose (unchanged).
+    reasoning_budget: {mutation: low, valid_variants: low, golden: low, author: low, repair: low, storyline_planner: low, canary: low, v3_agent: low}   # v3_agent: zen-v3 reference agent, effort low   # 2026-11-26: thinking was ~65% of v2 spend; probe: only effort 'low' reduces it (thinking disabled / between_tools are accepted but ignored)
+    reasoning_off: disabled                # accepted by the proxy but does NOT stop thinking (probe 2026-11-26: 366 vs 355 reasoning tokens)
+    params: {}
+    concurrency: 4
+    max_retries: 3
+    generation_max_tokens: 32000
+    min_output_tokens: {whole_call_author: 9000, turn_repair: 1500, storyline_planner: 1000}   # budget-fit/1 (v2.5 A2): clamp floor per stage
+    # deployment 20b3efef66df9ea8 verified = api.anthropic.com (chat route headers, 2026-11-18); 22c2dd8944922612 is the
+    # gemini-3.6-flash fallback deployment and must never be accepted for this profile.
+    expect: {model_group: claude-sonnet-anthropic, api_base_contains: api.anthropic.com, deployment_ids: ["20b3efef66df9ea8"]}
+    identity: {routing: "verified: api.anthropic.com", model: "inferred: Claude Sonnet 5 or 5.5 (price identical; version not verifiable)", reasoning: "adaptive (model default)", quantization: "n/a (first-party)"}
+    pricing: {input_per_mtok: 2.0, cached_input_per_mtok: 0.10, cache_write_per_mtok: 2.5, output_per_mtok: 10.0, source: "Anthropic list price"}
+  # judge-panel candidates removed 2026-11-26: glm-5p3-flash-fireworks and minimax-m3-fireworks FAILED the strict routing check
+  # (all 6 probes answered by Gemini 3.6 Flash on Google Vertex; ~/zen_experiments/mv1/1c/ROUTING_CHECK.json). They stay hard-blocked.
+  # Fireworks list prices (fireworks.ai/pricing, read 2026-11-25), for when a verified route exists:
+  #   GLM 5.3 Flash  $0.15 in / $0.50 out / $0.03 cached per 1M;  MiniMax M3  $0.30 in / $1.20 out / $0.06 cached per 1M.
+  litellm-gemini-3.7-flash:
+    provider: openai_compat
+    model: gemini-3.7-flash
+    generation_max_tokens: 32000   # reasoning tokens count against output on this model
+    base_url_env: LITELLM_BASE_URL
+    api_key_env: LITELLM_API_KEY
+    structured_output: true
+    supports_seed: false
+    reasoning_budget: {judge: "off", agent_view: "off", completion: "off", repair: "off", discovery: "low", mutation: "low", audit_gate: low, blind_preference: low, canary: low}   # inactive unless ZEN_REASONING_BUDGET=1
+    params: {}
+    concurrency: 4
+    max_retries: 3
+    # 2026-11-18 (second check): the alias gemini-3.7-flash is SERVED BY models/gemini-3.8-flash on Vertex AI.
+    expect: {model_group: gemini-3.7-flash, api_base_contains: "models/gemini-3.8-flash"}
+    identity: {routing: "verified: Vertex AI publishers/google/models/gemini-3.8-flash (alias says 3.7)", model: "gemini-3.8-flash (no snapshot id exposed)", reasoning: "provider default (thinking on; reasoning tokens reported)", quantization: unknown}
+    pricing: {input_per_mtok: 0.75, output_per_mtok: 3.75, source: "implied from proxy cost headers 2026-11-18"}
+  hydrogen-judge:   # A12 (owner 2026-11-28): Gemini "Hydrogen" via the LiteLLM proxy, judge/audit role ONLY (never authors this round).
+    # Credentials: GOOGLE_APPLICATION_CREDENTIALS (set in ~/.litellm.env -> ~/zen_private_prod/keys/, never in the repo). The proxy is a
+    # remote Cloud Run service: this alias works only once the proxy serves a model group named hydrogen-judge. Must pass A1 canary.
+    provider: openai_compat
+    model: hydrogen-judge
+    generation_max_tokens: 16000
+    base_url_env: LITELLM_BASE_URL
+    api_key_env: LITELLM_API_KEY
+    structured_output: true
+    supports_seed: false
+    reasoning_budget: {audit_gate: low, blind_preference: low, canary: low, judge: low}   # thinking_level LOW (never minimal / thinking_budget)
+    params: {}
+    concurrency: 2
+    max_retries: 1
+    expect: {model_group: hydrogen-judge}
+    family: google
+    identity: {routing: "unverified (A1 pending)", model: "Gemini Hydrogen (owner-provided service account; key unrotated)", reasoning: "requested low", quantization: unknown}
+    pricing: {input_per_mtok: 0.75, output_per_mtok: 3.75, source: "ASSUMED = gemini-3.7-flash implied price until a cost header is seen"}
+  # vertex-direct/1 (owner fix 7, 2026-11-28): Vertex AI direct, project callzen-experiments, service account via
+  # GOOGLE_APPLICATION_CREDENTIALS (~/.litellm.env -> ~/zen_private_prod/keys/; never in the repo). Judge/audit roles ONLY.
+  # Prices: Vertex returns no cost; ASSUMED until a billing figure exists (marked in every report).
+  vertex-gemini-4-hydrogen:
+    provider: vertex
+    model: gemini-4-hydrogen
+    project: callzen-experiments
+    location: global
+    family: google
+    thinking_level: LOW
+    generation_max_tokens: 16000
+    concurrency: 2
+    max_retries: 2
+    params: {}
+    pricing: {input_per_mtok: 0.75, output_per_mtok: 3.75, source: "ASSUMED (gemini-3.7-flash proxy price); Vertex returns no cost"}
+  vertex-gemini-4-hydrogen-medium:   # fix 10 comparison arm only: Hydrogen at thinking_level MEDIUM
+    provider: vertex
+    model: gemini-4-hydrogen
+    project: callzen-experiments
+    location: global
+    family: google
+    thinking_level: MEDIUM
+    generation_max_tokens: 16000
+    concurrency: 2
+    max_retries: 2
+    params: {}
+    pricing: {input_per_mtok: 0.75, output_per_mtok: 3.75, source: "ASSUMED (gemini-3.7-flash proxy price); Vertex returns no cost"}
+  vertex-gemini-4-neon:
+    provider: vertex
+    model: gemini-4-neon
+    project: callzen-experiments
+    location: global
+    family: google
+    thinking_level: LOW
+    thinking_level_by_stage: {blind_preference: MEDIUM}     # owner fix 9: blind check at MEDIUM
+    generation_max_tokens: 16000
+    concurrency: 2
+    max_retries: 2
+    params: {}
+    pricing: {input_per_mtok: 0.75, output_per_mtok: 3.75, source: "ASSUMED (gemini-3.7-flash proxy price); Vertex returns no cost"}
+  vertex-gemini-3.8-flash:
+    provider: vertex
+    model: gemini-3.8-flash
+    project: callzen-experiments
+    location: global
+    family: google
+    thinking_level: LOW
+    generation_max_tokens: 16000
+    concurrency: 2
+    max_retries: 2
+    params: {}
+    pricing: {input_per_mtok: 0.75, output_per_mtok: 3.75, source: "ASSUMED (= proxy gemini-3.7-flash, which is served by gemini-3.8-flash)"}
+  litellm-gemini-3.7-flash-customer:   # Flash-customer arm of the 2026-11-24 A/B only
+    provider: openai_compat
+    model: gemini-3.7-flash
+    generation_max_tokens: 32000   # reasoning tokens count against output on this model
+    base_url_env: LITELLM_BASE_URL
+    api_key_env: LITELLM_API_KEY
+    structured_output: true
+    supports_seed: false
+    reasoning_budget: {customer: "low"}
+    params: {}
+    concurrency: 4
+    max_retries: 3
+    # 2026-11-18 (second check): the alias gemini-3.7-flash is SERVED BY models/gemini-3.8-flash on Vertex AI.
+    expect: {model_group: gemini-3.7-flash, api_base_contains: "models/gemini-3.8-flash"}
+    identity: {routing: "verified: Vertex AI publishers/google/models/gemini-3.8-flash (alias says 3.7)", model: "gemini-3.8-flash (no snapshot id exposed)", reasoning: "provider default (thinking on; reasoning tokens reported)", quantization: unknown}
+    pricing: {input_per_mtok: 0.75, output_per_mtok: 3.75, source: "implied from proxy cost headers 2026-11-18"}
+  litellm-deepseek-v4.1-flash:
+    provider: openai_compat
+    model: deepseek-v4.1-flash-or
+    generation_max_tokens: 40000   # 2026-11-18: first smoke attempt used exactly 16000 output tokens (truncated, no JSON);
+                                   # transport accommodation only, benchmark conditions unchanged
+    base_url_env: LITELLM_BASE_URL
+    api_key_env: LITELLM_API_KEY
+    structured_output: true
+    supports_seed: false
+    params: {}
+    concurrency: 4
+    max_retries: 3
+    expect: {model_group: deepseek-v4.1-flash-or, api_base_contains: openrouter.ai}
+    identity: {routing: "verified: openrouter.ai (upstream provider not exposed; may vary per request)", model: "inferred: deepseek v4.1 flash", reasoning: "provider default (reasoning tokens reported)", quantization: unknown}
+    pricing: {input_per_mtok: 0.19, output_per_mtok: 0.50, source: "implied from proxy cost headers 2026-11-18 (approximate)"}
+  litellm-deepseek-v4.1-flash-panel:   # owner 2026-11-27: practitioner panel with reasoning OFF (reasoning ate the whole budget twice)
+    provider: openai_compat
+    model: deepseek-v4.1-flash-or
+    base_url_env: LITELLM_BASE_URL
+    api_key_env: LITELLM_API_KEY
+    structured_output: true
+    supports_seed: false
+    params: {provider: {order: ["deepinfra/fp8"], allow_fallbacks: false}, reasoning: {enabled: false}, reasoning_effort: "none"}
+    concurrency: 4
+    max_retries: 2
+    expect: {model_group: deepseek-v4.1-flash-or, api_base_contains: openrouter.ai}
+    identity: {routing: "openrouter.ai", model: "inferred: deepseek v4.1 flash", reasoning: "requested off (OpenRouter reasoning.enabled=false)", quantization: unknown}
+    pricing: {input_per_mtok: 0.14, output_per_mtok: 0.42, source: "OpenRouter endpoint list 2026-11-24, DeepInfra fp8"}
+  litellm-deepseek-v4.1-flash-customer:   # caller arm of the 2026-11-24 A/B; provider pinned (no fallback), OpenRouter list price
+    provider: openai_compat
+    model: deepseek-v4.1-flash-or
+    generation_max_tokens: 40000   # 2026-11-18: first smoke attempt used exactly 16000 output tokens (truncated, no JSON);
+                                   # transport accommodation only, benchmark conditions unchanged
+    base_url_env: LITELLM_BASE_URL
+    api_key_env: LITELLM_API_KEY
+    structured_output: true
+    supports_seed: false
+    params: {provider: {order: ["deepinfra/fp8"], allow_fallbacks: false}}
+    concurrency: 4
+    max_retries: 3
+    expect: {model_group: deepseek-v4.1-flash-or, api_base_contains: openrouter.ai}
+    identity: {routing: "verified: openrouter.ai (upstream provider not exposed; may vary per request)", model: "inferred: deepseek v4.1 flash", reasoning: "provider default (reasoning tokens reported)", quantization: unknown}
+    pricing: {input_per_mtok: 0.14, output_per_mtok: 0.42, source: "OpenRouter endpoint list 2026-11-24, DeepInfra fp8"}
+
+
+
+  candidate-claude-opus:   # discrimination pilot candidate ONLY (owner amendment 2026-11-27); never an engine role
+    provider: openai_compat
+    model: claude-opus-anthropic
+    generation_max_tokens: 16000
+    base_url_env: LITELLM_BASE_URL
+    api_key_env: LITELLM_API_KEY
+    structured_output: false
+    supports_seed: false
+    params: {}
+    concurrency: 4
+    max_retries: 2
+    identity: {routing: "verified 2026-11-27: api.anthropic.com (x-litellm-model-api-base)", model: "inferred: Claude Opus (version not exposed)", reasoning: "model default", quantization: "n/a (first-party)"}
+    pricing: {input_per_mtok: 5.0, output_per_mtok: 25.0, source: "derived 2026-11-27 from one probe (proxy cost header) at the usual 1:5 input:output ratio; approximate"}
+  gemini-generator:
+    provider: gemini
+    model_env: ZEN_GEMINI_GENERATOR_MODEL
+    api_key_env: GEMINI_API_KEY
+    concurrency: 4
+    pricing: {input_per_mtok: 0.0, output_per_mtok: 0.0}
+
+  # ---------- candidates (examples; add your own) ----------
+  candidate-openai-compat:
+    provider: openai_compat
+    base_url: https://api.openai.com/v1
+    model_env: ZEN_CANDIDATE_MODEL
+    api_key_env: OPENAI_API_KEY
+    structured_output: false
+    pricing: {input_per_mtok: 0.0, output_per_mtok: 0.0}
+  candidate-local-vllm:
+    provider: openai_compat
+    base_url: http://localhost:8000/v1
+    model_env: ZEN_LOCAL_MODEL
+    structured_output: false
+    supports_seed: true
+  candidate-gemini:
+    provider: gemini
+    model_env: ZEN_GEMINI_CANDIDATE_MODEL
+    api_key_env: GEMINI_API_KEY
+  candidate-claude:
+    provider: anthropic
+    model_env: ZEN_CLAUDE_CANDIDATE_MODEL
+    api_key_env: ANTHROPIC_API_KEY
+
+  # ---------- judges / semantic auditors (keep a different family from the generator) ----------
+  judge-gemini:
+    provider: gemini
+    model_env: ZEN_GEMINI_JUDGE_MODEL
+    api_key_env: GEMINI_API_KEY
+  judge-claude:
+    provider: anthropic
+    model_env: ZEN_CLAUDE_JUDGE_MODEL
+    api_key_env: ANTHROPIC_API_KEY
+  # Controlled experiment 2026-11-17: fresh Claude Code subagents that receive ONLY the rendered prompt file
+  # (no repository access, no validator knowledge). Not a production API run.
+  subagent-v2:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt-only, prompt v2"
+    concurrency: 64
+    max_retries: 0
+  subagent-v3:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt-only, prompt v3"
+    concurrency: 64
+    max_retries: 0
+  subagent-v4:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt-only, prompt v4"
+    concurrency: 64
+    max_retries: 0
+  critic-subagent:
+    provider: handoff
+    author: "claude-code subagent (sonnet), independent semantic critic v1"
+    concurrency: 64
+    max_retries: 0
+  subagent-v5b:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt-only, prompt v5 WITHOUT colloquial examples (experiment arm B)"
+    concurrency: 64
+    max_retries: 0
+  subagent-v5c:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt-only, prompt v5 WITH colloquial examples (experiment arm C)"
+    concurrency: 64
+    max_retries: 0
+  subagent-exp6-smoke:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt v5 + skills + examples, AUTHORITATIVE sandbox tool observations (smoke test)"
+    concurrency: 64
+    max_retries: 0
+  subagent-exp6-A:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt v5, arm A of 2x2 (examples=0, skills=0), authoritative sandbox tool observations"
+    concurrency: 64
+    max_retries: 0
+  subagent-exp6-B:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt v5, arm B of 2x2 (examples=1, skills=0), authoritative sandbox tool observations"
+    concurrency: 64
+    max_retries: 0
+  subagent-exp6-C:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt v5, arm C of 2x2 (examples=0, skills=1), authoritative sandbox tool observations"
+    concurrency: 64
+    max_retries: 0
+  subagent-exp6-D:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt v5, arm D of 2x2 (examples=1, skills=1), authoritative sandbox tool observations"
+    concurrency: 64
+    max_retries: 0
+  subagent-exp7-fix:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt v5 + behaviour knowledge 1.4 (conversational logic) + speaker-perspective situation, authoritative sandbox; revision experiment"
+    concurrency: 64
+    max_retries: 0
+  subagent-exp8-pilot:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt v5 + behaviour knowledge 1.5 + skills + examples, authoritative sandbox; readiness pilot"
+    concurrency: 64
+    max_retries: 0
+  subagent-exp9-hita:
+    provider: handoff
+    author: "claude-code subagent (sonnet), prompt v5 + behaviour knowledge 1.5 + skills + examples, authoritative sandbox; 100-call hi/ta run"
+    concurrency: 64
+    max_retries: 0

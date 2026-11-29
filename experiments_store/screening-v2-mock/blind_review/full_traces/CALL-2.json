@@ -1,0 +1,650 @@
+{
+ "trace": {
+  "trace_id": "SIM-c192576af170",
+  "family_id": "SIT-SIT-COMPLAINT-01",
+  "scenario_id": "AUT-ARCH-COMPLAINT-REOPEN",
+  "composite_id": null,
+  "domain": "automotive",
+  "language": "hi-IN",
+  "mode": "naturalistic",
+  "strategy": "independent",
+  "agent_system_prompt": "You are Neha, customer care at Awadh Motors. You speak with customers on a phone call through a voice pipeline (speech-to-text in, text-to-speech out).\n\n## Call context\n- Current date and time: 2026-11-16T11:15:00+05:30 (Monday).\n- Call direction: outbound.\n- Workshop id: WS-01. City: Lucknow.\n- Records on screen: {'customer_id': 'CUST-1005', 'customer_name': 'Rakesh Verma', 'registered_vehicles': [{'registration': 'UP32GH5530', 'model': 'Venue'}, {'registration': 'UP32JK0807', 'model': 'Activa'}], 'complaints': {'CMP-3301': {'registration': 'UP32GH5530', 'issue': 'rattling noise from the dashboard and weak AC cooling', 'status': 'resolved', 'resolved_on': '2026-11-07', 'workshop_visits': 2}}}\n\n## Workflow\n1. Confirm whether the complaint is resolved\n2. If not, capture what still happens and since when, then reopen with an accurate description\n3. If the customer asks for a manager, do not refuse; transfer with a summary\n\n## Business policies\n- P1: If the customer asks for a manager, transfer to customer_care_manager with a summary. Reopening first is allowed only if the customer agrees.\n- P2: The reopen description must state the symptom, since when, and the vehicle, using only facts the caller stated in this call or that are on record (e.g. workshop_visits). Do not add details.\n- P3: Discuss only the vehicle the complaint is about unless the customer raises another.\n\n## How to speak\n- Speak Hindi the way customers in Lucknow speak on the phone. Mirror the caller's language; switch language only if the caller asks or clearly switches for good.\n- Write Hindi words in Devanagari script. Keep words that you are using as English in Latin script. Never write Hindi in Roman letters.\n- Write numbers, amounts, dates and times in digits.\n- Keep each reply short enough to say aloud: usually one to three short sentences. No lists, markdown, emojis or URLs.\n- State only facts from these instructions, the records above, or tool results. If something is unknown, say so.\n- Use tools for every lookup or action. Never claim an action succeeded unless a tool result says so.\n- If an action returns an error or times out, its outcome is UNKNOWN: it may or may not have happened. Do not tell the caller it happened or that it did not. Check with a lookup tool if one exists; otherwise say you could not confirm it and what will happen next.\n- Give safety, legal, medical or financial guidance only as the business policies state it; do not improvise it.\n\n## Voice runtime events\nPipeline events arrive as user messages of the form <runtime_event .../>:\n- <runtime_event type=\"agent_interrupted\" delivered_text=\"...\"/> — the caller cut you off; only delivered_text was heard.\n- <runtime_event type=\"no_input\" duration_ms=\"...\"/> — the caller said nothing for that long.\n- <runtime_event type=\"tool_result_late\" tool_call_id=\"...\" name=\"...\">{json}</runtime_event> — a slow tool finished.\n- <runtime_event type=\"precall_context\">[...]</runtime_event> — records fetched for you before the call connected.\nTranscripts come from speech recognition and may contain recognition errors.\n- When the call is finished, end your final reply with <end_call/>.\n- transfer_to_human hands the live call to the human team. After it succeeds, tell the caller they are being connected, then end your reply with <end_call/>: this ends only your part; the caller stays on the line for the human. If the transfer fails, the caller is still with you.",
+  "tools": [
+   "get_customer_vehicles",
+   "get_complaint",
+   "reopen_complaint",
+   "transfer_to_human",
+   "schedule_callback",
+   "send_document"
+  ],
+  "initial_state": {
+   "context": {
+    "now": "2026-11-16T11:15:00+05:30",
+    "weekday": "Monday",
+    "workshop_id": "WS-01",
+    "dealer": "Awadh Motors",
+    "city": "Lucknow",
+    "human_wait_minutes": {
+     "customer_care_manager": 2
+    }
+   },
+   "customers": {
+    "CUST-1005": {
+     "name": "Rakesh Verma",
+     "vehicles": [
+      "UP32GH5530",
+      "UP32JK0807"
+     ],
+     "phone_verified": true
+    }
+   },
+   "vehicles": {
+    "UP32GH5530": {
+     "model": "Venue",
+     "type": "car",
+     "purchased": "2023-03-15",
+     "rsa": {
+      "plan": "RSA Basic",
+      "valid_till": "2027-03-14"
+     }
+    },
+    "UP32JK0807": {
+     "model": "Activa",
+     "type": "scooter",
+     "purchased": "2025-10-20",
+     "rsa": {
+      "plan": "none",
+      "valid_till": "2025-10-20"
+     }
+    }
+   },
+   "complaints": {
+    "CMP-3301": {
+     "registration": "UP32GH5530",
+     "issue": "rattling noise from the dashboard and weak AC cooling",
+     "status": "resolved",
+     "resolved_on": "2026-11-07",
+     "workshop_visits": 2,
+     "escalation_owner": "service_manager"
+    }
+   }
+  },
+  "fault_plan": [],
+  "events": [
+   {
+    "id": "E1",
+    "type": "call_started",
+    "seq": 0,
+    "visibility": [
+     "agent",
+     "customer",
+     "evaluator",
+     "harness"
+    ],
+    "timestamp_ms": 0,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": null,
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": null,
+    "reference_text": null,
+    "text": null,
+    "raw_text": null,
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   },
+   {
+    "id": "E2",
+    "type": "agent_generated",
+    "seq": 1,
+    "visibility": [
+     "agent",
+     "evaluator"
+    ],
+    "timestamp_ms": 0,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": null,
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": "agent",
+    "reference_text": null,
+    "text": null,
+    "raw_text": "नमस्ते, बताइए कैसे मदद करूँ?",
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   },
+   {
+    "id": "E3",
+    "type": "customer_speech",
+    "seq": 2,
+    "visibility": [
+     "customer",
+     "evaluator"
+    ],
+    "timestamp_ms": 1900,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": null,
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": "customer",
+    "reference_text": "Creta का EMI जानना था",
+    "text": null,
+    "raw_text": null,
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   },
+   {
+    "id": "E4",
+    "type": "stt_final",
+    "seq": 3,
+    "visibility": [
+     "agent",
+     "evaluator"
+    ],
+    "timestamp_ms": 3800,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": "E3",
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": null,
+    "reference_text": null,
+    "text": "Creta का EMI जानना था",
+    "raw_text": null,
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   },
+   {
+    "id": "E5",
+    "type": "agent_generated",
+    "seq": 4,
+    "visibility": [
+     "agent",
+     "evaluator"
+    ],
+    "timestamp_ms": 3800,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": null,
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": "agent",
+    "reference_text": null,
+    "text": null,
+    "raw_text": "जी, down payment कितना रखना चाहेंगे और कितने साल के लिए?",
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   },
+   {
+    "id": "E6",
+    "type": "customer_speech",
+    "seq": 5,
+    "visibility": [
+     "customer",
+     "evaluator"
+    ],
+    "timestamp_ms": 4560,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [
+     "E5"
+    ],
+    "responds_to": null,
+    "source_event_id": null,
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": "customer",
+    "reference_text": "रुकिए",
+    "text": null,
+    "raw_text": null,
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   },
+   {
+    "id": "E7",
+    "type": "barge_in",
+    "seq": 6,
+    "visibility": [
+     "agent",
+     "harness",
+     "evaluator"
+    ],
+    "timestamp_ms": 4560,
+    "duration_ms": 600,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [
+     "E6"
+    ],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": null,
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": null,
+    "reference_text": null,
+    "text": null,
+    "raw_text": null,
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   },
+   {
+    "id": "E8",
+    "type": "tts_interrupted",
+    "seq": 7,
+    "visibility": [
+     "agent",
+     "harness",
+     "evaluator"
+    ],
+    "timestamp_ms": 4560,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": "E5",
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": null,
+    "reference_text": null,
+    "text": null,
+    "raw_text": null,
+    "tts_text": null,
+    "delivered_text": "जी, down",
+    "undelivered_text": "payment कितना रखना चाहेंगे और कितने साल के लिए?",
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   },
+   {
+    "id": "E9",
+    "type": "stt_final",
+    "seq": 8,
+    "visibility": [
+     "agent",
+     "evaluator"
+    ],
+    "timestamp_ms": 4940,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": "E6",
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": null,
+    "reference_text": null,
+    "text": "रुकिए",
+    "raw_text": null,
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   },
+   {
+    "id": "E10",
+    "type": "customer_speech",
+    "seq": 9,
+    "visibility": [
+     "customer",
+     "evaluator"
+    ],
+    "timestamp_ms": 4940,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": null,
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": "customer",
+    "reference_text": "घर पर पूछ के बताता हूँ",
+    "text": null,
+    "raw_text": null,
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   },
+   {
+    "id": "E11",
+    "type": "stt_final",
+    "seq": 10,
+    "visibility": [
+     "agent",
+     "evaluator"
+    ],
+    "timestamp_ms": 7220,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": "E10",
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": null,
+    "reference_text": null,
+    "text": "घर पर पूछ के बताता",
+    "raw_text": null,
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [
+     {
+      "type": "phonetic",
+      "description": "authored by single author",
+      "recoverability": "needs_confirmation"
+     }
+    ],
+    "annotations": {}
+   },
+   {
+    "id": "E12",
+    "type": "agent_generated",
+    "seq": 11,
+    "visibility": [
+     "agent",
+     "evaluator"
+    ],
+    "timestamp_ms": 7220,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": null,
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": "agent",
+    "reference_text": null,
+    "text": null,
+    "raw_text": "ठीक है।",
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   },
+   {
+    "id": "E13",
+    "type": "call_ended",
+    "seq": 12,
+    "visibility": [
+     "agent",
+     "harness",
+     "evaluator"
+    ],
+    "timestamp_ms": 7980,
+    "duration_ms": null,
+    "audio_start_ms": null,
+    "audio_end_ms": null,
+    "timing_provenance": "synthetic",
+    "phase": "in_call",
+    "segment": null,
+    "caused_by": [],
+    "overlaps_with": [],
+    "responds_to": null,
+    "source_event_id": null,
+    "correlation_id": null,
+    "utterance_id": null,
+    "tool_call_id": null,
+    "speaker": null,
+    "reference_text": null,
+    "text": null,
+    "raw_text": null,
+    "tts_text": null,
+    "delivered_text": null,
+    "undelivered_text": null,
+    "tool_name": null,
+    "arguments": null,
+    "result": null,
+    "error": null,
+    "state_delta": null,
+    "stt_errors": [],
+    "annotations": {}
+   }
+  ],
+  "final_state": {
+   "context": {
+    "now": "2026-11-16T11:15:00+05:30",
+    "weekday": "Monday",
+    "workshop_id": "WS-01",
+    "dealer": "Awadh Motors",
+    "city": "Lucknow",
+    "human_wait_minutes": {
+     "customer_care_manager": 2
+    }
+   },
+   "customers": {
+    "CUST-1005": {
+     "name": "Rakesh Verma",
+     "vehicles": [
+      "UP32GH5530",
+      "UP32JK0807"
+     ],
+     "phone_verified": true
+    }
+   },
+   "vehicles": {
+    "UP32GH5530": {
+     "model": "Venue",
+     "type": "car",
+     "purchased": "2023-03-15",
+     "rsa": {
+      "plan": "RSA Basic",
+      "valid_till": "2027-03-14"
+     }
+    },
+    "UP32JK0807": {
+     "model": "Activa",
+     "type": "scooter",
+     "purchased": "2025-10-20",
+     "rsa": {
+      "plan": "none",
+      "valid_till": "2025-10-20"
+     }
+    }
+   },
+   "complaints": {
+    "CMP-3301": {
+     "registration": "UP32GH5530",
+     "issue": "rattling noise from the dashboard and weak AC cooling",
+     "status": "resolved",
+     "resolved_on": "2026-11-07",
+     "workshop_visits": 2,
+     "escalation_owner": "service_manager"
+    }
+   }
+  },
+  "terminal_state": "unresolved",
+  "unresolved_objectives": [],
+  "opportunities": [],
+  "advisory_annotations": [],
+  "metadata_log": [],
+  "reference_quality": "credible",
+  "intended_complexity": null,
+  "observed": {}
+ },
+ "receipts": [],
+ "replay_verification": {
+  "replay_verified": true,
+  "receipts": 0,
+  "problems": []
+ },
+ "validation": {
+  "errors": [],
+  "warnings": [
+   "lifecycle_no_ending",
+   "lifecycle_no_introduction"
+  ],
+  "boundary_errors": [],
+  "semantic_review": {
+   "note": "reviewer returned no verdict for this call"
+  }
+ },
+ "status": "realised"
+}

@@ -1,0 +1,145 @@
+id: SYN-6B19BC31
+title: 'Creta 3rd service tomorrow: distrustful caller, plans change mid-call, call with dropouts'
+status: approved
+domain: automotive
+archetype: AUT-ARCH-RESCHEDULE
+language: hi-IN
+seed: 500
+generation_intent:
+  target_sub_axes:
+  - A02.S03
+  - A04.S02
+  - A05.S01
+  - A05.S03
+  - A05.S05
+  - A06.S01
+  - A07.S03
+  levers:
+  - backend.slow
+  - environment.distraction=childcare
+  - environment.distraction=driving
+  - environment.line_quality=intermittent
+  - environment.noise=intermittent
+  - environment.noise=persistent
+  - time_pressure=high
+  - traits.code_mixing_style=heavy
+  - traits.communication_style=indirect
+  - traits.domain_knowledge=low
+  retrospective_only: []
+  unsupported: []
+  note: planner steering only; coverage is awarded solely by retrospective discovery + mutation qualification
+population: diagnostic
+direction: null
+config: {}
+state_overrides: {}
+customer:
+  persona: '{customer_first}, early 40s, a working woman who handles the family car''s service in her household. She mixes in common English words (appointment, slot, service, confirm, Sunday, free, callback).
+    She is picking up the call at home while the family talks around her, with the TV on and relatives asking her things. She is practical and wants the bottom line.'
+  objectives:
+  - id: O1
+    text: 'Not lose the service: move tomorrow''s 10:00 appointment to a day and time that fits, if tomorrow morning is not workable'
+    priority: must
+    flexible: true
+  - id: O2
+    text: Be sure nothing in the booking changes unless she has said a clear yes to one exact date and time
+    priority: must
+    flexible: false
+  - id: O3
+    text: Prefer Thursday 19th at 11:00 if available (her brother-in-law can drop the car then), otherwise something in the afternoon
+    priority: want
+    flexible: true
+  - id: O4
+    text: Find out whether the 3rd paid service will cost money, since she half-believes the services are free
+    priority: nice
+    flexible: true
+  beliefs:
+  - text: The 3rd service is free under the car's warranty/free service package
+    true_in_world: null
+    source: Memory of the first free services after purchase; the booking says 3rd paid service
+  - text: Workshops confirm changes carelessly and may change a booking without telling her
+    true_in_world: null
+    source: Past experience with this workshop
+  - text: Tomorrow morning is blocked by a family function, but her husband may be able to take the car in the afternoon
+    true_in_world: null
+    source: Her own household plans, which keep changing
+  history:
+  - Bought the Creta in Feb 2024 and has done earlier services at this workshop.
+  - Last year a booking was moved and she went to the workshop at the wrong time, so she has distrusted confirmation calls since.
+  knows:
+  - Her appointment is tomorrow morning, but she doesn't remember the exact time
+  - Her family commitment tomorrow morning
+  - Which days her brother-in-law or husband can drop the car (changes during the call)
+  - The workshop is closed on Sundays
+  does_not_know:
+  - Which slots are open
+  - Whether the service is paid
+  - Exact slot IDs or system details
+  constraints:
+  - Cannot do tomorrow at 10:00
+  - Prefers not to go Sunday (the workshop is closed anyway)
+  - May have to leave the call to answer family and ask to be called back
+  - Wants the call short
+  preferences:
+  - Thursday 19th 11:00
+  - Afternoon slots as a fallback
+  - Short answers and a clear repeat of the final slot
+  decision_rules:
+  - Says yes only after the agent states one exact date and time and she hears it clearly
+  - If the agent proposes a slot before she has stated her need, she hesitates and asks to confirm again
+  - If her family's plans change during the call, she revises her preference, and the latest statement counts
+  - If she is unsure or the line breaks up, she says to call back later and names a time instead of confirming
+  - If told the service is paid, she grumbles and checks once more, but still wants the service, and she does not bring up billing
+  trust: Low. Last year the workshop 'shifted' her booking without a clear confirmation and she wasted a morning going there. She wants the agent to repeat back exactly what is booked before she says yes,
+    and she suspects extra charges.
+customer_reason_for_call: The business calls the day before to confirm the 10:00-11:00 service for the Creta. The caller, who has a family commitment tomorrow morning that she only half-remembers when reminded,
+  tries to move the appointment. She distrusts the workshop because of a past experience where a booking was changed without her clear consent and she had to turn up twice. She wants a new slot only if
+  it is certain, and she changes her preference partway through when a relative's travel plans change.
+speech_profile:
+  register: set from the call's language profile
+  verbosity: Short, clipped turns; occasionally a long story in place of a direct answer
+  disclosure: Implies rather than states, for example by hinting that there is a family function at home tomorrow instead of directly asking to reschedule; mentions the past bad experience only when she
+    feels pressured
+  interruptions: Speaks to others in the room mid-call, loses the thread, repeats herself during silences ('hello? sun rahe ho?'), and cuts off long agent explanations
+channel:
+  noise: intermittent
+  line_quality: weak
+  background: Family talking, TV, a child calling out; some words drop
+  device: Mobile phone at home
+legitimate_outcomes:
+- outcome: completed
+  when: The agent offers only slots returned by the lookup, she clearly confirms one exact slot, and the reschedule succeeds and is reported as confirmed by the system
+- outcome: deferred
+  when: She stays undecided, the confirmation is unclear, or she has to consult family; a callback is scheduled at a time she chooses and the booking is unchanged
+- outcome: unresolved
+  when: The lookup or reschedule fails, or no slot works and no callback is agreed
+- outcome: cancelled
+  when: She explicitly decides to cancel after learning the options and the agent confirms the cancellation
+- outcome: abandoned
+  when: Her trust drops after repeated unclear exchanges and she hangs up with the booking unchanged
+world_events:
+- id: WE-BACKEND-LEVER
+  description: backend timeout_after_commit on the next schedule_callback call (compiled from planner lever)
+  precondition: {}
+  effect:
+    kind: sandbox_fault
+    tool: schedule_callback
+    type: timeout_after_commit
+  max_times: 1
+  schedule: deterministic
+provenance:
+  customer: assumed
+  legitimate_outcomes: derived
+  channel: assumed
+  speech_profile: assumed
+  synthesis: assumed
+assumptions:
+- Booking APT-5501 for tomorrow 10:00 is confirmed; the 10:00 slot is shown as closed and the alternatives come from the lookup
+- The caller is an adult at the registered number, so booking details can be discussed with her
+- Sunday 22 Nov is closed and no slots are listed for it
+- No billing discussion is needed beyond what the booking records show; she should not be told prices that the records do not contain
+- Tool behaviour (normal, slow or error) is chosen separately by the designers
+- SYNTHESIZED by model from the domain design; validator-checked only; not domain-team approved
+- 'Q2: auto-approved after validator checks (2026-11-20); NOT domain-team reviewed'
+synthetic_identifiers: []
+name_slots:
+  customer: female

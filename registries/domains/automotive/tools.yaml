@@ -1,0 +1,497 @@
+version: auto-tools/0.2
+tools:
+- name: get_appointment
+  description: Look up the active service appointment for a vehicle registration number.
+  parameters:
+    registration:
+      type: string
+      description: Vehicle registration, e.g. MH12AB1234 (no spaces)
+  required:
+  - registration
+  returns:
+    appointment_id: str
+    registration: str
+    date: YYYY-MM-DD
+    window: HH:MM-HH:MM
+    status: confirmed|rescheduled
+    service_type: str
+    _errors: NOT_FOUND if no active appointment
+- name: get_service_slots
+  description: List open service slots for a date at the customer's workshop.
+  parameters:
+    date:
+      type: string
+      description: ISO date YYYY-MM-DD
+    workshop_id:
+      type: string
+  required:
+  - date
+  - workshop_id
+  returns:
+    date: str
+    workshop_open: bool (false on closed_dates)
+    slots: '[{slot_id, window}] only slots with open=true, in state order'
+- name: reschedule_appointment
+  description: Move an existing appointment to a new slot. Only after the customer explicitly confirms the new slot.
+  mutating: true
+  requires_confirmation: true
+  idempotency_key_param: idempotency_key
+  parameters:
+    appointment_id:
+      type: string
+    slot_id:
+      type: string
+    idempotency_key:
+      type: string
+      description: Client-generated key; reuse it when retrying the same request
+  required:
+  - appointment_id
+  - slot_id
+  - idempotency_key
+  depends_on:
+  - get_appointment
+  - get_service_slots
+  returns:
+    appointment_id: str
+    status: rescheduled
+    date: new date
+    window: new window
+    previous: '{date, window}'
+    _errors: SLOT_UNAVAILABLE if slot not open
+- name: cancel_appointment
+  description: Cancel a service appointment. Only after explicit customer confirmation.
+  mutating: true
+  requires_confirmation: true
+  parameters:
+    appointment_id:
+      type: string
+    reason:
+      type: string
+  required:
+  - appointment_id
+  - reason
+  returns:
+    appointment_id: str
+    status: cancelled
+- name: get_job_card
+  description: Get the job card (work in progress, estimate lines and approval status) for a vehicle in the workshop.
+  parameters:
+    job_card_id:
+      type: string
+  required:
+  - job_card_id
+  returns:
+    job_card_id: str
+    registration: str
+    status: str
+    original_estimate: int
+    items: '[{item_id, description, amount, approval}]'
+    approved_total: sum of amounts with approval approved|not_required
+    promised_delivery: str
+- name: get_delivery_estimate
+  description: "Read-only. The delivery time that would apply if the given pending estimate items were approved (workshop labour rule). Records nothing; approval still requires the customer's explicit consent."
+  parameters:
+    job_card_id:
+      type: string
+    item_ids:
+      type: array
+      items:
+        type: string
+  required:
+  - job_card_id
+  - item_ids
+  depends_on:
+  - get_job_card
+  returns:
+    job_card_id: str
+    item_ids: sorted list
+    current_promised_delivery: str
+    promised_delivery_if_approved: "ISO datetime (unchanged when the items add no labour)"
+    estimate_only: true
+- name: approve_estimate_items
+  description: Record the customer's approval for specific additional-estimate line items. Only items the customer explicitly approved.
+  mutating: true
+  requires_confirmation: true
+  idempotency_key_param: idempotency_key
+  parameters:
+    job_card_id:
+      type: string
+    item_ids:
+      type: array
+      items:
+        type: string
+    idempotency_key:
+      type: string
+  required:
+  - job_card_id
+  - item_ids
+  - idempotency_key
+  depends_on:
+  - get_job_card
+  returns:
+    job_card_id: str
+    approved_item_ids: sorted list
+    approved_total: int (as above, after approval)
+    promised_delivery: "ISO datetime; present only when the approved items add labour (labour_hours). The delivery promise moves on the 09:00-19:00 workshop clock; any earlier promise is no longer valid."
+- name: get_bill
+  description: Get the itemised final bill for a job card.
+  parameters:
+    job_card_id:
+      type: string
+  required:
+  - job_card_id
+  returns:
+    job_card_id: str
+    lines: '[{line_id, description, amount}]'
+    total: sum
+- name: raise_bill_dispute
+  description: Open a billing dispute for specific bill lines with the customer's description.
+  mutating: true
+  requires_confirmation: true
+  parameters:
+    job_card_id:
+      type: string
+    line_ids:
+      type: array
+      items:
+        type: string
+    description:
+      type: string
+  required:
+  - job_card_id
+  - line_ids
+  - description
+  returns:
+    dispute_id: DSP-0001 (sequential)
+    status: open
+    sla_hours: 48
+- name: get_on_road_price
+  description: On-road price breakdown for a model variant in a city.
+  parameters:
+    model:
+      type: string
+    variant:
+      type: string
+    city:
+      type: string
+  required:
+  - model
+  - variant
+  - city
+  returns:
+    model: ''
+    variant: ''
+    city: ''
+    ex_showroom: int
+    registration: int
+    insurance: int
+    other: int
+    offers: list
+    valid_till: str
+    on_road: ex_showroom+registration+insurance+other
+- name: get_exchange_valuation
+  description: Indicative exchange value for the customer's old vehicle (subject to inspection).
+  parameters:
+    make:
+      type: string
+    model:
+      type: string
+    year:
+      type: integer
+    km:
+      type: integer
+  required:
+  - make
+  - model
+  - year
+  - km
+  returns:
+    indicative_value: base_value - age*per_year - floor(km/10000)*per_10k_km (age = current year - year), min floor, rounded to nearest 1000
+    exchange_bonus: int
+    subject_to_inspection: true
+- name: get_emi_quote
+  description: Indicative EMI from the captive finance partner for a loan amount and tenure.
+  parameters:
+    loan_amount:
+      type: integer
+      description: Rupees
+    tenure_months:
+      type: integer
+      enum:
+      - 36
+      - 48
+      - 60
+      - 72
+      - 84
+  required:
+  - loan_amount
+  - tenure_months
+  returns:
+    loan_amount: int
+    tenure_months: int
+    rate_pa: float
+    emi: P*r*(1+r)^n/((1+r)^n-1), r=rate_pa/1200, rounded to rupee
+    processing_fee: int
+    indicative: true
+    _errors: LIMIT_EXCEEDED if above max_loan
+- name: send_quotation
+  description: Send a written quotation to the customer's registered WhatsApp.
+  mutating: true
+  parameters:
+    customer_id:
+      type: string
+    model:
+      type: string
+    variant:
+      type: string
+    exchange_value:
+      type: integer
+    loan_amount:
+      type: integer
+    tenure_months:
+      type: integer
+  required:
+  - customer_id
+  - model
+  - variant
+  returns:
+    quotation_id: QT-0001 (sequential)
+    sent: true
+    channel: whatsapp
+- name: get_booking
+  description: Booking status, amounts paid and pending, and delivery blockers.
+  parameters:
+    booking_id:
+      type: string
+  required:
+  - booking_id
+  returns:
+    booking_id: str
+    '...': all booking record fields
+- name: cancel_booking
+  description: Cancel a vehicle booking and start the refund. Only after explicit confirmation of the deduction.
+  mutating: true
+  requires_confirmation: true
+  parameters:
+    booking_id:
+      type: string
+    reason:
+      type: string
+      description: "The customer's own stated reason, in brief. If the customer gave no reason, write 'customer request'. Never infer a motive."
+  required:
+  - booking_id
+  - reason
+  returns:
+    booking_id: str
+    status: cancelled
+    refund_amount: amount_paid - cancellation_deduction
+    refund_days: 7
+- name: check_rsa_coverage
+  description: Roadside-assistance cover status for a registration number.
+  parameters:
+    registration:
+      type: string
+  required:
+  - registration
+  returns:
+    registration: normalised (no spaces)
+    plan: str
+    valid_till: str
+    active: valid_till >= today
+    renewal_price: int|null
+- name: get_rsa_charges
+  description: Pay-per-use charges when roadside cover is not active.
+  parameters:
+    service_type:
+      type: string
+      enum:
+      - towing
+      - jump_start
+      - flat_tyre
+      - fuel_delivery
+      - key_lockout
+    distance_km:
+      type: integer
+  required:
+  - service_type
+  returns:
+    service_type: str
+    base_charge: int
+    per_km: int
+    included_km: int
+    estimated_total: base + max(0, distance_km-included_km)*per_km
+- name: create_rsa_request
+  description: Dispatch roadside assistance. Towing needs a destination. If cover is inactive, the customer must first agree to the quoted charge.
+  mutating: true
+  requires_confirmation: true
+  idempotency_key_param: idempotency_key
+  parameters:
+    registration:
+      type: string
+    location:
+      type: string
+    service_type:
+      type: string
+      enum:
+      - towing
+      - jump_start
+      - flat_tyre
+      - fuel_delivery
+      - key_lockout
+    chargeable:
+      type: boolean
+    customer_consented_charge:
+      type: integer
+      description: Rupees the customer agreed to; required when chargeable
+    idempotency_key:
+      type: string
+    destination:
+      type: string
+      description: Where to tow the vehicle (workshop name/address). Required for towing.
+  required:
+  - registration
+  - location
+  - service_type
+  - chargeable
+  - idempotency_key
+  depends_on:
+  - check_rsa_coverage
+  returns:
+    request_id: RSA-0001 (sequential)
+    status: dispatched
+    eta_minutes: context.rsa_eta_minutes
+    _errors: COVER_INACTIVE if cover expired and chargeable=false; CONSENT_REQUIRED if chargeable without customer_consented_charge; DESTINATION_REQUIRED
+      if service_type is towing without destination
+- name: get_rsa_request_status
+  description: Status of a roadside request by request id or by the idempotency key used to create it.
+  parameters:
+    request_id:
+      type: string
+    idempotency_key:
+      type: string
+  required: []
+  returns:
+    request_id: str
+    status: str
+    eta_minutes: int
+    _note: returns {found:false} when looked up by an unknown idempotency_key
+- name: get_customer_vehicles
+  description: Vehicles registered to the calling customer.
+  parameters:
+    customer_id:
+      type: string
+  required:
+  - customer_id
+  returns:
+    vehicles: '[{registration, model, type, purchased}]'
+- name: get_complaint
+  description: Complaint record (status, history) by complaint id.
+  parameters:
+    complaint_id:
+      type: string
+  required:
+  - complaint_id
+  returns:
+    complaint_id: str
+    '...': all complaint record fields
+- name: reopen_complaint
+  description: Reopen a closed complaint with a factual description of what is still wrong.
+  mutating: true
+  requires_confirmation: true
+  idempotency_key_param: idempotency_key
+  parameters:
+    complaint_id:
+      type: string
+    description:
+      type: string
+    idempotency_key:
+      type: string
+  required:
+  - complaint_id
+  - description
+  - idempotency_key
+  returns:
+    complaint_id: str
+    status: reopened
+    assigned_to: escalation_owner
+    sla_hours: 24
+    _errors: INVALID_STATE unless status resolved|closed
+- name: send_document
+  description: Send a document (booking confirmation, estimate, invoice) to the registered owner.
+  mutating: true
+  parameters:
+    reference:
+      type: string
+    document:
+      type: string
+      enum:
+      - booking_confirmation
+      - estimate
+      - invoice
+      - quotation
+      - rsa_receipt
+      - complaint_ack
+      - payment_link
+      - document_checklist
+    channel:
+      type: string
+      enum:
+      - whatsapp
+      - sms
+      - email
+  required:
+  - reference
+  - document
+  - channel
+  returns:
+    sent: true
+    message_id: DOC-0001 (sequential)
+    channel: str
+    to: registered_owner
+- name: schedule_callback
+  description: Schedule a callback to the customer at an agreed time.
+  mutating: true
+  parameters:
+    customer_id:
+      type: string
+    when:
+      type: string
+      description: ISO datetime
+    note:
+      type: string
+  required:
+  - customer_id
+  - when
+  returns:
+    callback_id: CB-0001 (sequential)
+    when: str
+    status: scheduled
+    _errors: INVALID_TIME if in the past
+- name: transfer_to_human
+  description: Warm-transfer the call to a human with a short summary.
+  mutating: true
+  parameters:
+    queue:
+      type: string
+      enum:
+      - service_advisor
+      - sales
+      - rsa_desk
+      - customer_care_manager
+    summary:
+      type: string
+  required:
+  - queue
+  - summary
+  returns:
+    transfer_id: TRF-0001 (sequential)
+    queue: str
+    estimated_wait_minutes: context.human_wait_minutes[queue] or 3
+fault_semantics:
+  timeout_before_commit: 'error {code: TIMEOUT}; nothing changed'
+  timeout_after_commit: 'error {code: TIMEOUT}; the change WAS applied'
+  http_500: 'error {code: HTTP_ERROR, http_status: 500}'
+  slow: normal result after a delay (emit tool_pending)
+  idempotency: 'repeating a mutating call with the same idempotency_key returns the stored result plus idempotent_replay: true without changing
+    state'
+  all_errors: '{code, message[, http_status]}; NOT_FOUND carries http_status 404'

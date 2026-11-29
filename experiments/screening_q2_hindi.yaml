@@ -1,0 +1,139 @@
+name: screening-q2-hindi
+approved: false
+language: hi-IN
+situations:
+- SIT-SALES-01
+- SIT-ESTIMATE-01
+- SIT-COMPLAINT-01
+- SYN-414605FD
+- SYN-4EB975CB
+- SYN-2617A067
+methods:
+- C
+attempts_per_cell: 1
+profiles:
+  author: litellm-sonnet
+  customer: litellm-sonnet
+  agent: litellm-sonnet
+  director: litellm-sonnet
+  recognition_realiser: litellm-sonnet
+  semantic_review: litellm-gemini-3.7-flash
+colloquial:
+  guidance: guidance/1
+  resource: sanitized
+  require_approved_resource: true
+runtime:
+  segments_per_line_max: 4
+  false_barge_in_and_endpointing: channel-conditioned
+  a_replay: deterministic (authored boundaries)
+persistence:
+  local_dir: /home/sai_teja2_nobroker_in/zen_experiments/screening-q2-hindi
+  sync_command: mkdir -p /home/sai_teja2_nobroker_in/zen_experiments_backup/screening-q2-hindi
+    && cp -p {path} /home/sai_teja2_nobroker_in/zen_experiments_backup/screening-q2-hindi/
+  verify_command: cmp {path} /home/sai_teja2_nobroker_in/zen_experiments_backup/screening-q2-hindi/$(basename
+    {path})
+review:
+  blind: true
+  raters: []
+  business_reviewer: null
+known_asymmetries:
+- A receives all colloquial guidance once, for the whole call (agent + customer blocks,
+  ~24 agent examples across functions); B/C receive per-turn guidance conditioned
+  on the observable history (examples rotate by function).
+- A's single author sees both roles' guidance while writing both roles; B/C participants
+  each see only their own role's guidance.
+- A authors recognition and delivery boundaries itself; B/C get them from the runtime
+  and the model-assisted recognition component.
+- A writes the call in one context with full knowledge of the situation; B/C participants
+  never see each other's private information.
+- C adds a director that may trigger at most two declared world events; A and B have
+  none.
+evidence_per_call:
+- canonical trace
+- signed sandbox receipts + replay verification
+- all request payloads
+- all model responses
+- customer state per turn
+- guidance records
+- runtime decisions
+- director decisions
+- privacy checks
+- validation
+- config sha
+- code commit
+approvals:
+  privacy: use of the supplied colloquial and conversational data authorised; sanitized
+    resource + outbound privacy gate kept
+  colloquial_resource: sanitized 21,997-entry resource, 86 skills, shared principles
+    and customer behaviour knowledge approved for this development experiment
+  storage: local VM storage; artifacts and backup copies in separate directories outside
+    the repository
+  situations: three experimental situations approved; reasonable business conditions
+    assumed where authoritative details are missing (recorded per situation)
+  language: hi-IN
+  reviewers: none named yet; model-assisted review is preliminary and is not human
+    validation
+  stage1: 'user 2026-11-20: ''Proceed with the blocking defect corrections, conversational-pragmatics
+    improvements and Stage 1 nine-call screening'''
+changes_since_v1:
+- 'runtime: event-driven listening (decision points only where >=6 words remain and
+  the clause invites a reaction, max 2 per line); terminal overlap is a normal turn
+  transition; interruption reason and consequentiality recorded'
+- 'customer: stable call-level system prompt (cacheable); running notes (learned,
+  misunderstood, answered, open questions, commitments, decision) in each turn''s
+  message; memory rule against re-asking clearly heard information'
+- 'reference agent: voice-first speaking style block (short spoken turns, no internal
+  tool names, Indian number format) added to B/C agents and to method A''s agent instructions'
+- 'reference agent B/C: call-level colloquial guidance (same whole-call form as method
+  A) instead of per-turn rotation; stable, cacheable system prompt'
+- 'method A: explicit information-integrity rule (agent may use only facts heard,
+  returned by tools, or in deployer instructions)'
+- 'domain environment: new read-only tool get_delivery_estimate (AUT-ARCH-ESTIMATE)
+  applying the existing labour-hours rule; available to all methods'
+- 'evidence: partial records flushed after every turn/step; failed attempts keep their
+  evidence'
+changes_since_v2:
+- 'simulation/2: trace_id includes run|situation|method|attempt|env (V1/V2/mock collision
+  fixed)'
+- outbound pre-speech agent lookups labelled phase=pre_call with annotation (lifecycle_mid_call_start
+  false positive fixed)
+- 'customer output: private notes first, then a separate spoken utterance; malformed
+  replies retried once then fail the call (never spoken); listen reactions with markup
+  are not spoken'
+- 'customer prompt: conversational pragmatics (answer what was asked, incremental
+  disclosure, acknowledgements, long only when natural, no recaps, one question at
+  a time); no word limits'
+- 'reference-agent VOICE_STYLE: respond-then-hand-floor, information pacing, brief
+  grounding, match the caller; no word limits'
+- 'unchanged: situations, policies, model profiles, colloquial guidance, runtime parameters,
+  review, one attempt per cell'
+realisation:
+  customer: sonnet, conversational framing, interaction exemplars (model-generated,
+    other families), compact context
+  agent: sonnet, existing framing, Deployer prompt components/2, no exemplars
+  director: conditional
+comparison_criteria:
+- acceptance (validator-clean, non-quarantined)
+- information integrity
+- turn shape vs V3 (median, p90, share<=3 words)
+- qualified items per attempt
+- cost per attempt / accepted / qualified item
+design: docs/experiments/Q2_HINDI_MECHANISM_DESIGN.md
+arms:
+  control:
+    ZEN_CUSTOMER_FRAMING: conversational
+    ZEN_CUSTOMER_EXEMPLARS: /home/sai_teja2_nobroker_in/zen_experiments/resources/interaction_exemplars_v1.json
+    ZEN_DEPLOYER_PROMPT: '2'
+  treatment:
+    ZEN_CUSTOMER_FRAMING: conversational
+    ZEN_CUSTOMER_EXEMPLARS: /home/sai_teja2_nobroker_in/zen_private_prod/interaction_resources/exemplars_customer_prod_v1.json
+    ZEN_AGENT_EXEMPLARS: /home/sai_teja2_nobroker_in/zen_private_prod/interaction_resources/exemplars_agent_prod_v1.json
+    ZEN_DEPLOYER_PROMPT: '2'
+fresh_situations:
+  count: 3
+  arm: treatment
+  planner: plan_synthesis on COVERAGE_CORRECTED
+attempt_bound: 15
+pending_approvals:
+- A1 scrubbed production excerpts to model provider
+- A2 design + budget ~$8-12

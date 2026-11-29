@@ -1,0 +1,6 @@
+- [Repo deletion and recovery](repo-deletion-recovery.md) — 2026-11-19 loss, rebuild method, backup rules, remote still needed
+- [Org data authorisation](org-data-authorization.md) — org call data authorised; privacy guard audit-only
+- [Zen state 2026-11-22](zen-poc-state-2026-11-22.md) — Q5 is the last refinement round; then consolidated B1–B8 readiness assessment
+- [Zen state 2026-11-23](zen-poc-state-2026-11-23.md) — hi10 batch 10/10 eligible; realism-control offline; validity verdicts; stop for user
+- [Zen context docs](zen-context-docs.md) — read CLAUDE.md + docs/vision at session start; delegated authority
+- [Architecture preference](zen-architecture-preference.md) — dual-engine since 2026-11-23: Engine W primary (targeted), Engine C supported; shared eval stack

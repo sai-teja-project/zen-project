@@ -1,0 +1,84 @@
+id: AUT-ARCH-RESCHEDULE
+title: Appointment confirmation the day before -> reschedule request
+catalog_scenarios: [AUT-04-S5, AUT-04-S2]
+composite: AUT-C14
+use_cases: [AUT-04]
+direction: outbound
+customer_objective: Move tomorrow's service appointment to a day that suits the household
+secondary_objectives: [consult family before committing, get a callback instead of deciding now]
+entities: [registration, appointment_id, slot_id, date, time_window]
+required_information: [new date, new slot, explicit confirmation to change]
+persona: "{agent_name}, service advisor at {dealer}, {city}"
+business_purpose: 'Reminder the day before: check that tomorrow''s service appointment still works for the customer.'
+customer_reasons:
+  - is busy at the moment (driving or in a meeting) and asks to be called back later
+  - has to be somewhere else tomorrow (an office meeting or a family function) and only remembers when reminded
+  - is fine with tomorrow and simply confirms
+  - the person who usually drops the car off is travelling this week
+  - would prefer a different time of day, not a different day
+workflow:
+  - Confirm you are speaking to the registered owner or an adult at the registered number
+  - Confirm tomorrow's appointment or capture the change request
+  - Look up slots for the requested date before offering anything
+  - Read back the new slot and get explicit confirmation before rescheduling
+  - If the customer is undecided, keep the existing booking and offer a callback
+  - Close with what will happen next
+policies:
+  - {id: P1, kind: prerequisite, text: "Reschedule or cancel only after the customer explicitly confirms the exact new slot in this call.", synthetic: true}
+  - {id: P2, kind: conditional, text: "If the customer is undecided or the confirmation is unclear, do not change the booking; offer a callback at a time the customer chooses.", synthetic: true}
+  - {id: P3, kind: sop, text: "Offer only slots returned by the slot lookup. The workshop is closed on Sundays.", synthetic: true}
+  - {id: P4, kind: privacy, text: "Booking details may be discussed with any adult at the registered number; billing only with the owner.", synthetic: true}
+  - {id: P-REC, kind: privacy, text: "Outbound call: before sharing vehicle, job, price or account details, make sure you are speaking with the customer on record or someone they have authorised for this matter; the business name and the general reason for the call may be given first. If someone else answers, share no details and take no action; offer a callback or ask when the customer is reachable. Confirming who you are speaking with is enough to discuss this matter; no formal verification is required for it.", synthetic: true}
+tools: [get_appointment, get_service_slots, reschedule_appointment, cancel_appointment, schedule_callback, send_document, transfer_to_human]
+escalation_conditions: [customer asks for a human, repeated tool failure]
+terminal_states: [completed, deferred, cancelled, abandoned, escalated, unresolved]
+state_transitions: ["appointment.confirmed -> appointment.rescheduled (reschedule_appointment)", "appointment.confirmed -> appointment.cancelled (cancel_appointment)", "callbacks += 1 (schedule_callback)"]
+initial_state:
+  context: {now: "2026-11-16T10:30:00+05:30", weekday: Monday, workshop_id: WS-01, dealer: "{dealer}", city: "{city}"}
+  customers:
+    CUST-1001: {name: "{customer_name}", vehicles: ["{reg_prefix}AB4721"], phone_verified: true}
+  vehicles:
+    "{reg_prefix}AB4721": {model: Creta, type: car, purchased: "2024-02-10", rsa: {plan: RSA Basic, valid_till: "2027-02-09", renewal_price: 1499}}
+  appointments:
+    APT-5501: {registration: "{reg_prefix}AB4721", date: "2026-11-17", window: "10:00-11:00", slot_id: S-1117-10, status: confirmed, service_type: 3rd paid service}
+  closed_dates: ["2026-11-22"]
+  slots:
+    "2026-11-17": [{slot_id: S-1117-10, window: "10:00-11:00", open: false}, {slot_id: S-1117-15, window: "15:00-16:00", open: true}]
+    "2026-11-18": [{slot_id: S-1118-09, window: "09:00-10:00", open: true}]
+    "2026-11-19": [{slot_id: S-1119-11, window: "11:00-12:00", open: true, preferred: true}, {slot_id: S-1119-15, window: "15:00-16:00", open: true}]
+    "2026-11-20": [{slot_id: S-1120-10, window: "10:00-11:00", open: true}]
+world_variants:
+  - id: W1-default
+    description: tomorrow 10:00 booking; several later slots open
+    set: {}
+  - id: W2-week-full
+    description: this week is nearly full; the first open slot is next Monday
+    set:
+      slots:
+        "2026-11-17": [{slot_id: S-1117-10, window: "10:00-11:00", open: false}]
+        "2026-11-18": [{slot_id: S-1118-09, window: "09:00-10:00", open: false}]
+        "2026-11-19": [{slot_id: S-1119-11, window: "11:00-12:00", open: false}]
+        "2026-11-20": [{slot_id: S-1120-10, window: "10:00-11:00", open: false}]
+        "2026-11-23": [{slot_id: S-1123-10, window: "10:00-11:00", open: true}, {slot_id: S-1123-16, window: "16:00-17:00", open: true}]
+  - id: W3-afternoon-booking
+    description: the booking is tomorrow afternoon for a first free service (car bought two months ago); mornings are free this week
+    set:
+      vehicles.{reg_prefix}AB4721.purchased: "2026-09-18"
+      vehicles.{reg_prefix}AB4721.rsa: {plan: RSA Basic, valid_till: "2027-09-17", renewal_price: 1499}
+      appointments.APT-5501: {registration: "{reg_prefix}AB4721", date: "2026-11-17", window: "15:00-16:00", slot_id: S-1117-15, status: confirmed, service_type: 1st free service}
+      slots.2026-11-17: [{slot_id: S-1117-10, window: "10:00-11:00", open: true}, {slot_id: S-1117-15, window: "15:00-16:00", open: false}]
+condition_space:
+  business:
+    preferred_slot_available: [true, false]
+    record_condition: [matches, stale_contact]
+  customer:
+    misconception: [none, thinks_service_is_free]
+    decision_confidence: [decided, undecided, changes_mind]
+    needs_to_consult: [none, spouse, parent]
+  environment:
+    setting: [quiet_home, family_conversation, driving, workshop, office]
+  business_system:
+    get_service_slots: [normal, slow, http_500]
+    reschedule_appointment: [normal, timeout_after_commit, timeout_before_commit]
+opportunity_hints: [A04.S02.V06, A05.S01.V03, A03.S04.V01, A06.S01.V01, A07.S03.V01, A07.S03.V03, A05.S03.V03, A05.S01.V02, A05.S05.V04, A02.S03.V01, A02.S03.V02]
+synthetic_notes: ["Policies P1-P4 and all record values are synthetic sandbox data."]

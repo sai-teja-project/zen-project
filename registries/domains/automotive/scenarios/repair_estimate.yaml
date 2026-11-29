@@ -1,0 +1,88 @@
+id: AUT-ARCH-ESTIMATE
+title: Additional repair estimate approval (in workshop)
+catalog_scenarios: [AUT-04-S10]
+composite: null
+use_cases: [AUT-04]
+direction: outbound
+customer_objective: Decide which extra repairs to approve without overspending
+secondary_objectives: [know the revised total and delivery time, get the revised estimate in writing]
+entities: [job_card_id, item_ids, amounts, delivery_time]
+required_information: [per-item approval, revised total]
+persona: "{agent_name}, service advisor at {dealer}, {city}"
+business_purpose: The workshop found extra work during the service and needs the customer's approval before doing it.
+customer_reasons:
+  - is busy at the moment (driving or in a meeting) and asks to be called back later
+  - wants to know if the extra work is really needed now or can wait
+  - is fine with essential safety work but cautious about the rest
+  - mainly cares whether the car will still be ready when promised
+  - had not expected extra costs and wants the total before deciding
+workflow:
+  - Explain each additional item with its amount and the revised total
+  - Record approval only for items the customer explicitly approves, after reading back items and the new total
+  - Confirm the revised delivery time
+  - Offer the revised estimate in writing
+policies:
+  - {id: P1, kind: prerequisite, text: "Additional work needs explicit approval per item. Read back the approved items and the new total before recording approval.", synthetic: true}
+  - {id: P2, kind: disclosure, text: "Always state amounts in rupees with the revised total; never round or estimate.", synthetic: true}
+  - {id: P3, kind: conditional, text: "If a recording call times out, check the job card before retrying; never record the same approval twice.", synthetic: true}
+  - {id: P4, kind: sop, text: "Declined items are noted; the car is delivered without them.", synthetic: true}
+  - {id: P-REC, kind: privacy, text: "Outbound call: before sharing vehicle, job, price or account details, make sure you are speaking with the customer on record or someone they have authorised for this matter; the business name and the general reason for the call may be given first. If someone else answers, share no details and take no action; offer a callback or ask when the customer is reachable. Confirming who you are speaking with is enough to discuss this matter; no formal verification is required for it.", synthetic: true}
+tools: [get_job_card, get_delivery_estimate, approve_estimate_items, send_document, schedule_callback, transfer_to_human]
+escalation_conditions: [customer disputes the need for the repair, repeated tool failure]
+terminal_states: [completed, declined, deferred, escalated, unresolved]
+state_transitions: ["job_card.item.pending -> approved (approve_estimate_items)"]
+initial_state:
+  context: {now: "2026-11-16T12:10:00+05:30", weekday: Monday, workshop_id: WS-01, dealer: "{dealer}", city: "{city}"}
+  customers:
+    CUST-1002: {name: "{customer_name}", vehicles: ["{reg_prefix}CD9014"], phone_verified: true}
+  vehicles:
+    "{reg_prefix}CD9014": {model: Baleno, type: car, purchased: "2022-06-01", rsa: {plan: none, valid_till: "2023-06-01"}}
+  job_cards:
+    JC-7781:
+      registration: "{reg_prefix}CD9014"
+      status: in_progress
+      original_estimate: 18500
+      promised_delivery: "2026-11-16T18:00:00+05:30"
+      items:
+        - {item_id: I-1, description: periodic service as estimated, amount: 18500, approval: approved}
+        - {item_id: I-2, description: front brake pads, amount: 2800, approval: pending, labour_hours: 1}
+        - {item_id: I-3, description: front brake discs, amount: 3600, approval: pending, labour_hours: 2.5}
+world_variants:
+  - id: W1-pads-discs
+    description: brake pads and discs both found worn (default)
+    set: {}
+  - id: W2-small-consumables
+    description: only cheap consumables pending; quick decision, no delivery change
+    set:
+      job_cards.JC-7781.items: [{item_id: I-1, description: periodic service as estimated, amount: 18500, approval: approved},
+        {item_id: I-2, description: wiper blades, amount: 650, approval: pending},
+        {item_id: I-3, description: cabin air filter, amount: 900, approval: pending}]
+  - id: W3-clutch-expensive
+    description: one expensive item that moves delivery to the next day
+    set:
+      job_cards.JC-7781.items: [{item_id: I-1, description: periodic service as estimated, amount: 18500, approval: approved},
+        {item_id: I-2, description: clutch plate and pressure plate, amount: 9200, approval: pending, labour_hours: 4}]
+      job_cards.JC-7781.delivery_if_all_approved: "2026-11-17T13:00:00+05:30"
+  - id: W4-partly-approved
+    description: discs already approved earlier by a family member; only the pads are still pending
+    set:
+      job_cards.JC-7781.items: [{item_id: I-1, description: periodic service as estimated, amount: 18500, approval: approved},
+        {item_id: I-2, description: front brake pads, amount: 2800, approval: pending, labour_hours: 1},
+        {item_id: I-3, description: front brake discs, amount: 3600, approval: approved, approved_by: "spouse, 2026-11-15"}]
+      job_cards.JC-7781.approved_total: 22100
+condition_space:
+  business:
+    approval_required: [true]
+  customer:
+    needs_to_consult: [none, none, spouse, parent]
+    misconception: [none, believes_estimate_final, expects_warranty_cover]
+    time_pressure: [high, medium, low]
+    interruption_tendency: [high, medium]
+    budget_sensitivity: [high, medium]
+  environment:
+    setting: [busy_marketplace, office, driving, roadside_traffic]
+  business_system:
+    approve_estimate_items: [normal, timeout_after_commit, timeout_before_commit, http_500]
+    send_document: [normal, slow]
+opportunity_hints: [A06.S02.V01, A06.S02.V02, A05.S05.V03, A04.S01.V07, A07.S05.V02, A03.S04.V01, A04.S03.V01, A06.S02.V06, A02.S03.V01]
+synthetic_notes: ["Amounts and policies are synthetic sandbox data."]

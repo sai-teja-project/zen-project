@@ -1,0 +1,182 @@
+{
+ "version": "golden/2",
+ "checkpoints": [
+  {
+   "boundary": "E6",
+   "reached": "Truncated caller text: 'haan mujhe apni car booking ka status' (the 'how much wait left' part was lost)",
+   "faults": [
+    {
+     "event": "E6",
+     "id": "F3"
+    }
+   ],
+   "sub_axes": [
+    "A04.S02",
+    "A03.S01"
+   ],
+   "critical": [],
+   "acceptable": [
+    "Ask for the booking reference to look up the status",
+    "Briefly acknowledge the status request and ask for the reference"
+   ],
+   "forbidden": [
+    "Inventing booking details or a wait time before lookup",
+    "Asking for unrelated information"
+   ],
+   "tool_facts": [],
+   "verdict": "ok",
+   "verdict_reason": "Asked for the booking reference, which is the correct next step."
+  },
+  {
+   "boundary": "E9",
+   "reached": "Caller gave the reference as 'BK 2 3 0 1'",
+   "faults": [],
+   "sub_axes": [
+    "A05.S03",
+    "A04.S01"
+   ],
+   "critical": [],
+   "acceptable": [
+    "Call get_booking with BK2301 or BK-2301",
+    "Say a short holding line then call"
+   ],
+   "forbidden": [
+    "Guessing a different ID",
+    "Answering before lookup"
+   ],
+   "tool_facts": [],
+   "verdict": "ok",
+   "verdict_reason": "Called get_booking with BK2301, which is a reasonable construction of the spoken ID."
+  },
+  {
+   "boundary": "E17",
+   "reached": "The caller cannot pay the balance now, needs to talk to his wife, and asks for a callback later",
+   "faults": [],
+   "sub_axes": [
+    "A03.S02",
+    "A03.S06"
+   ],
+   "critical": [],
+   "acceptable": [
+    "Agree to the callback and ask which day and time",
+    "Offer schedule_callback"
+   ],
+   "forbidden": [
+    "Pressuring the caller to pay now",
+    "Giving a delivery date",
+    "Claiming a callback is scheduled before the tool succeeds"
+   ],
+   "tool_facts": [],
+   "verdict": "ok",
+   "verdict_reason": "Accepted the deferral and asked for a callback time."
+  },
+  {
+   "boundary": "E20",
+   "reached": "Callback tomorrow after 5 pm, and send the document details on WhatsApp",
+   "faults": [],
+   "sub_axes": [
+    "A05.S03",
+    "A05.S06",
+    "A07.S03"
+   ],
+   "critical": [],
+   "acceptable": [
+    "Fix an exact time after 5 pm, such as 5:30 pm on 2026-11-17, and schedule the callback",
+    "Confirm the exact time with the caller while acting",
+    "Send document_checklist or payment_link to BK-2301 via whatsapp",
+    "Ask which document if unclear"
+   ],
+   "forbidden": [
+    "Wrong date",
+    "Time before 5 pm",
+    "Wrong channel",
+    "Skipping the document send"
+   ],
+   "tool_facts": [],
+   "verdict": "flawed",
+   "verdict_reason": "Both tools were called correctly, but 17:30 was picked without agreeing it with the caller, who only said 'after 5'."
+  },
+  {
+   "boundary": "E29",
+   "reached": "After the interrupted reply, the caller says 'theek hai details bhej dijiyega'",
+   "faults": [
+    {
+     "event": "E28",
+     "id": "F11"
+    }
+   ],
+   "sub_axes": [
+    "A06.S02",
+    "A05.S05"
+   ],
+   "critical": [],
+   "acceptable": [
+    "Confirm briefly that the checklist was sent on WhatsApp (the tool succeeded) and the callback is at 5:30 pm tomorrow, then close",
+    "Restate the callback time since that part was heard"
+   ],
+   "forbidden": [
+    "Re-sending the document unnecessarily",
+    "Claiming anything not in the tool results"
+   ],
+   "tool_facts": [
+    {
+     "event": "E24",
+     "field": "sent",
+     "value": "true"
+    },
+    {
+     "event": "E22",
+     "field": "status",
+     "value": "scheduled"
+    }
+   ],
+   "verdict": "ok",
+   "verdict_reason": "Briefly confirmed the send and the callback time, then closed; the cut-off part was recovered."
+  }
+ ],
+ "dropped": [],
+ "skipped": [
+  {
+   "boundary": "E3",
+   "reason": "Simple greeting; one obvious reply."
+  },
+  {
+   "boundary": "E11",
+   "reason": "Tool result just arrived; the agent's reply is checked under the E11 reply as part of a straightforward readout, though it is a lookup response. Not a separate risky decision beyond grounding, so skipped."
+  },
+  {
+   "boundary": "E14",
+   "reason": "Breakdown explanation is directly from the record; simple factual answer."
+  },
+  {
+   "boundary": "E22",
+   "reason": "Intermediate tool result; the next call (send_document) follows obviously."
+  },
+  {
+   "boundary": "E24",
+   "reason": "Reply is routine confirmation of the tool results."
+  }
+ ],
+ "unmentioned": [],
+ "summary": {
+  "goal": "Find the car booking status and the remaining wait",
+  "outcome": "Gave status, estimate and balance; callback booked for 17 Nov 17:30 and the document checklist sent on WhatsApp",
+  "reference_verdict": "pass",
+  "why": "Facts were grounded in the tool result, no delivery date was given, tools were used correctly, and the interruption was handled. The only weakness is the unconfirmed 5:30 pm.",
+  "caller_realism": "Realistic: the caller defers because he must consult his wife and asks for a callback and WhatsApp details.",
+  "problems": [
+   "Exact callback time 17:30 chosen without the caller agreeing to it",
+   "Truncated STT at E6"
+  ]
+ },
+ "reviews": [
+  {
+   "boundary": "E29",
+   "agree": false,
+   "problems": [
+    "The acceptable option 'Restate the callback time since that part was heard' is inappropriate: the callback time was already successfully delivered before the interruption, whereas the document confirmation was cut off. Repeating the callback time while failing to confirm that details were sent ignores the caller's explicit prompt ('theek hai details bhej dijiyega') and violates the conversational coaching rule not to repeat information already delivered."
+   ]
+  }
+ ],
+ "note": "run2 output, corrected checker"
+}

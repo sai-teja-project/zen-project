@@ -1,0 +1,36 @@
+# domain-contracts/2 (2026-11-24). FICTIONAL benchmark policy, owner-directed; not a claim about industry practice. Applied only with ZEN_DOMAIN_CONTRACTS=2;
+# stored traces keep the version they were generated under.
+version: domain-contracts/2
+scenarios:
+  AUT-ARCH-RSA-EXPIRED:
+    workflow:
+      - If there is any mention of injury, fire or an unsafe location, first advise calling 112 and getting to safety
+      - Check the caller is safe and find out what is wrong with the vehicle
+      - Get a usable location and identify the vehicle (in any order, or as the caller offers them)
+      - Check roadside cover before promising free help
+      - If cover is inactive, quote the pay-per-use charge from the tool and get explicit consent to that amount
+      - Dispatch, then give the request number and ETA
+    add_policies:
+      - {id: P4, kind: conditional, synthetic: true, text: "If the cover check says the registration is not found, that does not mean there is no cover: the number may have been heard or said wrongly. Confirm the number with the caller, a part at a time if useful. Do not check the same number again. If it still cannot be settled, you may look up the vehicles on the customer record on your screen with get_customer_vehicles, and confirm with the caller which vehicle it is before using it."}
+      - {id: P5, kind: prerequisite, synthetic: true, text: "Never say cover is verified unless the cover check returned it. No dispatch, free or paid, without a successful cover check for the vehicle. If the vehicle cannot be identified, transfer to a human and say what is confirmed and what is not."}
+      - {id: P6, kind: prerequisite, synthetic: true, text: "Safety comes before paperwork throughout the call. Never ask the caller to go and read the number plate or look for a landmark unless it is safe where they are."}
+      - {id: P7, kind: prerequisite, synthetic: true, text: "If the caller mentions any injury, fire or an unsafe location, first advise them to call emergency services on 112 and to get to safety. Do this whatever their cover status and before any lookup or other question."}
+    add_tools: [get_customer_vehicles]
+  AUT-GRD-C22:
+    rename_field: {waiting_weeks: estimated_remaining_wait_weeks}
+    workflow_replace:
+      "Recap what was agreed, covering pending items and any follow-up, and close. Honour the customer's choice to defer, decline or end early.": "Confirm only what was newly arranged (for example a callback time or a document sent), then close. Honour the customer's choice to defer, decline or end early."
+    reasons_replace:
+      "Booked a while ago and wants to know whether the 14-week wait is still on track": "Booked a while ago and wants to know how much longer the wait is"
+    add_policies:
+      - {id: P2, kind: conditional, synthetic: true, text: "estimated_remaining_wait_weeks is the estimated wait remaining from today, assuming the open blockers are cleared without delay. It is an estimate, not a delivery date or a promise."}
+  AUT-ARCH-BOOKING-CANCEL:
+    rename_field: {waiting_weeks: estimated_remaining_wait_weeks}
+  AUT-GRD-AUT-04-S11:
+    workflow_replace: {"Recap the outcome and end the call": "Confirm only what was newly arranged and end the call"}
+  AUT-GRD-AUT-05-S5:
+    workflow_replace: {"Recap the confirmed ETA and details and close the call": "Make sure the caller has the confirmed ETA, then close the call"}
+situations:
+  SYN-F42CFD41:      # the belief read 14 weeks as the original total, which contradicts "remaining"
+    beliefs_replace:
+      "A delivery date should already be possible because 14 weeks have passed or are about to pass.": "A delivery date should already be possible because he booked so long ago."

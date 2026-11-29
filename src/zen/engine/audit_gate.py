@@ -1,0 +1,88 @@
+"""audit-gate/1 (owner, Round B, 2026-11-27). The AI audit as a BLOCKING per-call gate: a Claude-family reviewer (never the judge's
+family) reads every call against a fixed checklist; each failed item names a turn and goes to targeted repair like any gate.
+Checklist ids map to Call Spec rules: contradiction (S4, G1), value_before_heard (G2), promise_without_action (A1),
+identity_before_disclosure (business integrity, G3), plant_fits_story (P1), repeated_lines (S3/R1), unanswered_request (S4)."""
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+VERSION = "audit-gate/5"   # /5: agent screen + claimed-success + private-detail items; /3   # /3 (v2.5 A10, 2026-11-28): Gemini family (A1-verified), never the author's; still blocking
+END_RX = re.compile(r"<end_call\s*/>")
+REVIEWER = "litellm-gemini-3.7-flash"
+ITEMS = {
+    "contradiction": ("S4", "an agent turn contradicts an earlier agent turn, the records, a tool result, or an action the agent took"),
+    "value_before_heard": ("G2", "the agent uses an id, number or detail before the caller said it (or a value the recogniser did not give it)"),
+    "promise_without_action": ("A1", "the agent promises to send, call back or transfer and the call has no such tool call and no reason why not"),
+    "identity_before_disclosure": ("BI", "the agent discloses account details (amounts, status, dates) before confirming it is speaking to the customer"),
+    "plant_fits_story": ("P1", "a customer turn answers something the agent never asked, or a planned circumstance is forced and unnatural"),
+    "repeated_lines": ("S3", "a speaker repeats the same sentence or near-identical turn"),
+    "unanswered_request": ("S4", "the customer asks something clear and the agent never answers it or says it cannot"),
+    "claimed_success_after_failure": ("A1", "after a tool call returned an error, the agent says or implies the action happened or the result came"),
+    "unreturned_outcome": ("A1", "after an action, the agent promises an outcome (billing, refund, waiver, timing) that the tool result did not return"),
+    "private_detail_used": ("G3", "the agent mentions a personal detail of the customer (family, health, where they are, what they are doing) before the customer said it"),
+}
+SYSTEM = ("You audit ONE synthetic phone call between an Indian car dealership's voice agent and a customer, for a benchmark. Check ONLY "
+          "these items, strictly from the transcript (turn numbers are given):\n" +
+          "\n".join(f"- {k}: fails if {v[1]}" for k, v in ITEMS.items()) +
+          "\nReport only clear failures; a polite or slightly unusual but plausible turn is NOT a failure. Return ONLY JSON: "
+          "{\"failures\": [{\"item\": \"<id>\", \"turn\": <the turn number most responsible>, \"reason\": \"<under 25 words>\"}]} "
+          "(an empty list if the call is fine).")
+
+
+def transcript(turns: list[dict]) -> str:
+    L = []
+    for i, t in enumerate(turns):
+        sp = t.get("speaker")
+        if sp == "agent":
+            txt = END_RX.sub("", t.get("text") or "").strip()
+            L.append(f"[{i}] AGENT: {txt}")
+        elif sp == "customer":
+            L.append(f"[{i}] CUSTOMER: {'(silence)' if t.get('mode') == 'silent' else (t.get('said') or '')}"
+                     + (f"   [recognised: {t.get('recognised')}]" if t.get("recognised") and t.get("recognised") != t.get("said") else ""))
+        elif sp == "agent_tool":
+            L.append(f"[{i}] TOOL CALL: {t.get('name')}({json.dumps(t.get('arguments') or {}, ensure_ascii=False)})"
+                     + (" [TOOL ERROR]" if t.get("_error") else " [TOOL OK]" if "_error" in t else ""))
+    return "\n".join(L)
+
+
+def mark_tool_outcomes(turns: list[dict], events: list) -> list[dict]:
+    """a copy of the turns where each tool turn carries _error (from the trace's tool_result / tool_error, in order)."""
+    outs = [e.get("type") == "tool_error" for e in events or [] if e.get("type") in ("tool_result", "tool_error")]
+    out, k = [], 0
+    for t in turns:
+        t = dict(t)
+        if t.get("speaker") == "agent_tool":
+            t["_error"] = outs[k] if k < len(outs) else False; k += 1
+        out.append(t)
+    return out
+
+
+def screen_view(agent_prompt: str) -> str:
+    """agent-screen/1 (owner review 2026-11-28): what an agent has on screen before the call = the IDs and record keys in its deployer
+    prompt. The audit judges value_before_heard against this view, so calls with the same screen are judged alike."""
+    ids = sorted(set(re.findall(r"\b[A-Z]{2,5}-\d{2,}\b|\b[A-Z]{2}\d{1,2}[A-Z]{1,3}\d{3,4}\b", agent_prompt or "")))
+    return ", ".join(ids) if ids else "(no records on screen)"
+
+
+async def audit(turns: list[dict], plan: dict | None, language: str, client, screen: str | None = None) -> dict[Any, list[str]]:
+    """{turn index or '_call': [reasons]} for the failed checklist items (empty dict = the call passes the audit)."""
+    from zen.providers.base import LLMRequest, Message
+    plants = [c["condition"] for c in (plan or {}).get("conditions") or []]
+    msg = (f"Language: {language}. Planned conditions: {plants or 'none'}.\n"
+           f"AGENT'S SCREEN before the call (the agent already knows these ids and their records; using them is not value_before_heard): "
+           f"{screen or '(not given)'}\n\nTRANSCRIPT\n{transcript(turns)}")
+    r = await client.complete(LLMRequest(system=SYSTEM, messages=[Message(role="user", content=msg)], stage="audit_gate", max_tokens=4000,   # Gemini reasoning tokens count against output
+                                         metadata={"ref": f"audit-gate-{(plan or {}).get('plan_id')}"}))
+    t = r.text or ""; i = t.find("{")
+    try:
+        data = json.JSONDecoder().raw_decode(t[i:])[0] if i >= 0 else {}
+    except Exception:  # noqa: BLE001
+        return {"_call": ["audit: unparseable reviewer output"]}
+    out: dict[Any, list[str]] = {}
+    for f in data.get("failures") or []:
+        item = str(f.get("item") or ""); rule = ITEMS.get(item, ("?", ""))[0]
+        k = f.get("turn") if isinstance(f.get("turn"), int) and 0 <= f.get("turn") < len(turns) else "_call"
+        out.setdefault(k, []).append(f"audit {item} ({rule}): {f.get('reason')}")
+    return out

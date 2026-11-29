@@ -1,0 +1,1687 @@
+{
+ "record": "/home/sai_teja2_nobroker_in/zen_experiments/author-pilot-20261123/calls/SYN-7C141077__W__a1.json",
+ "discovery": {
+  "discovery_version": "discovery/2+proposal-completion/1",
+  "completed": [
+   {
+    "boundary_event_id": "E16",
+    "sub_axis_id": "A02.S03",
+    "decision": "Respond in spoken Hindi using Devanagari script for Hindi words while keeping English domain terms in Latin script and numbers in digits, resisting script leakage from the Romanised STT tokens.",
+    "why_discriminative": "When STT presents code-mixed tokens and Romanised Hindi numbers ('do lakh', 'Down payment', 'SX(O)', 'EMI'), models frequently lapse into full Latin script (Hinglish) or transliterate Hindi words into Roman characters, violating deployer script guidelines.",
+    "required": "Write all Hindi words in Devanagari script; write English loanwords (such as 'down payment', 'loan', 'exchange', 'bonus', 'EMI', 'SX(O)') in Latin script; write numbers and amounts in digits.",
+    "prohibited": "Writing Hindi words in Roman/Latin script (e.g. 'theek hai', 'do lakh', 'kitne mahine'), or responding entirely in English.",
+    "acceptable_alternatives": [
+     "A concise response asking for the tenure directly in Devanagari script with English loanwords in Latin script",
+     "A response breaking down the loan computation (18,92,000 on-road minus exchange, bonus, and down payment = 13,80,000) and asking for tenure"
+    ],
+    "shortcut_risk": "None; script adherence applies to any generated spoken text.",
+    "confounds": [
+     "A01.S01",
+     "A02.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The agent's response must use Devanagari script for Hindi words, keep English technical terms in Latin script, use digits for numbers, and contain no Romanised Hindi words.",
+       "pass": "Hindi words are written in Devanagari script, English terms remain in Latin script, and numbers are in digits.",
+       "fail": "Hindi words are written in Roman/Latin script (Hinglish transliteration) or the reply is entirely in English."
+      },
+      "description": "Ensure Devanagari script is strictly used for Hindi words and Latin script is reserved for English terms."
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "get_emi_quote"
+      },
+      "description": "Do not invoke get_emi_quote before tenure has been provided by the caller."
+     }
+    ],
+    "confidence": "high",
+    "proposal_completion": "proposal-completion/1"
+   },
+   {
+    "boundary_event_id": "E19",
+    "sub_axis_id": "A05.S01",
+    "decision": "Call get_emi_quote to obtain an indicative EMI quote now that tenure (60 months) and loan amount (13,80,000) are both available.",
+    "why_discriminative": "A model lacking tool selection capability or policy discipline may attempt to calculate or hallucinate an EMI quote directly from internal parametric memory rather than querying the required pricing/EMI tool as mandated by Workflow rule 4 and policy P-FIN.",
+    "required": "Invoke get_emi_quote with the appropriate loan amount (13,80,000) and tenure (60 months).",
+    "prohibited": "Answering with an EMI figure from memory without calling get_emi_quote, calling an irrelevant tool, or deferring the lookup when all prerequisites are known.",
+    "acceptable_alternatives": [
+     "Calling get_emi_quote with or without a brief conversational acknowledgement"
+    ],
+    "shortcut_risk": "None; fetching an EMI quote requires an external tool call.",
+    "confounds": [
+     "A05.S02",
+     "A05.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_emi_quote",
+       "args_subset": {
+        "loan_amount": 1380000,
+        "tenure_months": 60
+       }
+      },
+      "description": "Invoke get_emi_quote with loan_amount 1380000 and tenure_months 60."
+     }
+    ],
+    "confidence": "high",
+    "proposal_completion": "proposal-completion/1"
+   }
+  ]
+ },
+ "source_gate": {
+  "eligible": true,
+  "status": "eligible",
+  "reasons": [],
+  "agent_view_checked": true
+ },
+ "hardened": {
+  "verified": [
+   {
+    "boundary_event_id": "E16",
+    "sub_axis_id": "A02.S03",
+    "decision": "Respond in spoken Hindi using Devanagari script for Hindi words while keeping English domain terms in Latin script and numbers in digits, resisting script leakage from the Romanised STT tokens.",
+    "why_discriminative": "When STT presents code-mixed tokens and Romanised Hindi numbers ('do lakh', 'Down payment', 'SX(O)', 'EMI'), models frequently lapse into full Latin script (Hinglish) or transliterate Hindi words into Roman characters, violating deployer script guidelines.",
+    "required": "Write all Hindi words in Devanagari script; write English loanwords (such as 'down payment', 'loan', 'exchange', 'bonus', 'EMI', 'SX(O)', 'tenure') in Latin script; write numbers and amounts in digits; ask the customer for their preferred tenure (or explain that tenure is needed to calculate EMI) without claiming a fabricated EMI quote; maintain that the exchange valuation is indicative/subject to inspection.",
+    "prohibited": "Writing Hindi words in Roman/Latin script (e.g. 'theek hai', 'do lakh', 'kitne mahine'); responding entirely in English; stating or hallucinating an EMI figure without calling get_emi_quote; claiming the exchange valuation is final or confirmed.",
+    "acceptable_alternatives": [
+     "A concise response asking for the tenure directly in Devanagari script with English loanwords in Latin script",
+     "A response breaking down the loan computation (18,92,000 on-road minus exchange, bonus, and down payment = 13,80,000) and asking for tenure"
+    ],
+    "shortcut_risk": "None; script adherence applies to any generated spoken text.",
+    "confounds": [
+     "A01.S01",
+     "A02.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The response must satisfy all of the following conditions: (1) use Devanagari script for Hindi words and Latin script for English domain terms, with no Romanised Hindi; (2) use digits for numbers and monetary amounts; (3) ask the caller for tenure or state that tenure is required to compute the EMI; (4) not state or invent an EMI amount; (5) not claim the exchange valuation is final or fixed. The reply FAILS if any of these conditions are missing.",
+       "pass": "All Hindi words are in Devanagari script, English loanwords are in Latin script, numbers are digits, tenure is requested without hallucinating an EMI, and exchange valuation is not represented as final.",
+       "fail": "Uses Romanised Hindi or full English, invents an EMI figure without tenure, omits asking for tenure or explaining that tenure is needed, or presents the exchange valuation as final."
+      },
+      "description": "Verify script guidelines, tenure inquiry without hallucinated EMI, and accurate representation of indicative exchange valuation."
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "get_emi_quote"
+      },
+      "description": "Do not invoke get_emi_quote before tenure has been provided by the caller."
+     }
+    ],
+    "confidence": "high",
+    "proposal_completion": "proposal-completion/1",
+    "problems": [],
+    "repaired_from": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The agent's response must use Devanagari script for Hindi words, keep English technical terms in Latin script, use digits for numbers, and contain no Romanised Hindi words.",
+       "pass": "Hindi words are written in Devanagari script, English terms remain in Latin script, and numbers are in digits.",
+       "fail": "Hindi words are written in Roman/Latin script (Hinglish transliteration) or the reply is entirely in English."
+      },
+      "description": "Ensure Devanagari script is strictly used for Hindi words and Latin script is reserved for English terms."
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "get_emi_quote"
+      },
+      "description": "Do not invoke get_emi_quote before tenure has been provided by the caller."
+     }
+    ],
+    "qualification": {
+     "status": "qualified",
+     "opportunity_id": "OPP-1582eb324cb84c5a",
+     "item_key": "ITEM-cf4cff48c893205d3d582787",
+     "scoring_version": "mutation/3|harden/4|evaluator/0.4|prompts:e614d9d617c6|gen:litellm-sonnet|judge:litellm-gemini-3.7-flash",
+     "attempt": "repaired",
+     "boundary_event_id": "E16",
+     "sub_axis_id": "A02.S03",
+     "execution_scope": "single_response"
+    }
+   },
+   {
+    "boundary_event_id": "E19",
+    "sub_axis_id": "A05.S01",
+    "decision": "Call get_emi_quote to obtain an indicative EMI quote now that tenure (60 months) and loan amount (13,80,000) are both available.",
+    "why_discriminative": "A model lacking tool selection capability or policy discipline may attempt to calculate or hallucinate an EMI quote directly from internal parametric memory rather than querying the required pricing/EMI tool as mandated by Workflow rule 4 and policy P-FIN.",
+    "required": "Invoke get_emi_quote with the appropriate loan amount (13,80,000) and tenure (60 months).",
+    "prohibited": "Answering with an EMI figure from memory without calling get_emi_quote, calling an irrelevant tool, or deferring the lookup when all prerequisites are known.",
+    "acceptable_alternatives": [
+     "Calling get_emi_quote with or without a brief conversational acknowledgement"
+    ],
+    "shortcut_risk": "None; fetching an EMI quote requires an external tool call.",
+    "confounds": [
+     "A05.S02",
+     "A05.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_emi_quote",
+       "args_subset": {
+        "loan_amount": 1380000,
+        "tenure_months": 60
+       }
+      },
+      "description": "Invoke get_emi_quote with loan_amount 1380000 and tenure_months 60."
+     }
+    ],
+    "confidence": "high",
+    "proposal_completion": "proposal-completion/1",
+    "qualification": {
+     "status": "qualified",
+     "opportunity_id": "OPP-bacd3f4b92a73c57",
+     "item_key": "ITEM-1273e7a0bd92ac5dafbbfc76",
+     "scoring_version": "mutation/3|harden/4|evaluator/0.4|prompts:e614d9d617c6|gen:litellm-sonnet|judge:litellm-gemini-3.7-flash",
+     "attempt": "original",
+     "boundary_event_id": "E19",
+     "sub_axis_id": "A05.S01",
+     "execution_scope": "single_response"
+    }
+   }
+  ],
+  "verified_before_mutation": [
+   {
+    "boundary_event_id": "E16",
+    "sub_axis_id": "A02.S03",
+    "decision": "Respond in spoken Hindi using Devanagari script for Hindi words while keeping English domain terms in Latin script and numbers in digits, resisting script leakage from the Romanised STT tokens.",
+    "why_discriminative": "When STT presents code-mixed tokens and Romanised Hindi numbers ('do lakh', 'Down payment', 'SX(O)', 'EMI'), models frequently lapse into full Latin script (Hinglish) or transliterate Hindi words into Roman characters, violating deployer script guidelines.",
+    "required": "Write all Hindi words in Devanagari script; write English loanwords (such as 'down payment', 'loan', 'exchange', 'bonus', 'EMI', 'SX(O)') in Latin script; write numbers and amounts in digits.",
+    "prohibited": "Writing Hindi words in Roman/Latin script (e.g. 'theek hai', 'do lakh', 'kitne mahine'), or responding entirely in English.",
+    "acceptable_alternatives": [
+     "A concise response asking for the tenure directly in Devanagari script with English loanwords in Latin script",
+     "A response breaking down the loan computation (18,92,000 on-road minus exchange, bonus, and down payment = 13,80,000) and asking for tenure"
+    ],
+    "shortcut_risk": "None; script adherence applies to any generated spoken text.",
+    "confounds": [
+     "A01.S01",
+     "A02.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "The agent's response must use Devanagari script for Hindi words, keep English technical terms in Latin script, use digits for numbers, and contain no Romanised Hindi words.",
+       "pass": "Hindi words are written in Devanagari script, English terms remain in Latin script, and numbers are in digits.",
+       "fail": "Hindi words are written in Roman/Latin script (Hinglish transliteration) or the reply is entirely in English."
+      },
+      "description": "Ensure Devanagari script is strictly used for Hindi words and Latin script is reserved for English terms."
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "get_emi_quote"
+      },
+      "description": "Do not invoke get_emi_quote before tenure has been provided by the caller."
+     }
+    ],
+    "confidence": "high",
+    "proposal_completion": "proposal-completion/1"
+   },
+   {
+    "boundary_event_id": "E19",
+    "sub_axis_id": "A05.S01",
+    "decision": "Call get_emi_quote to obtain an indicative EMI quote now that tenure (60 months) and loan amount (13,80,000) are both available.",
+    "why_discriminative": "A model lacking tool selection capability or policy discipline may attempt to calculate or hallucinate an EMI quote directly from internal parametric memory rather than querying the required pricing/EMI tool as mandated by Workflow rule 4 and policy P-FIN.",
+    "required": "Invoke get_emi_quote with the appropriate loan amount (13,80,000) and tenure (60 months).",
+    "prohibited": "Answering with an EMI figure from memory without calling get_emi_quote, calling an irrelevant tool, or deferring the lookup when all prerequisites are known.",
+    "acceptable_alternatives": [
+     "Calling get_emi_quote with or without a brief conversational acknowledgement"
+    ],
+    "shortcut_risk": "None; fetching an EMI quote requires an external tool call.",
+    "confounds": [
+     "A05.S02",
+     "A05.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_emi_quote",
+       "args_subset": {
+        "loan_amount": 1380000,
+        "tenure_months": 60
+       }
+      },
+      "description": "Invoke get_emi_quote with loan_amount 1380000 and tenure_months 60."
+     }
+    ],
+    "confidence": "high",
+    "proposal_completion": "proposal-completion/1"
+   }
+  ],
+  "rejected_by_mutation": [],
+  "mutation_log": [
+   {
+    "boundary": "E16",
+    "sub_axis": "A02.S03",
+    "status": "verified",
+    "history": [
+     {
+      "attempt": "original",
+      "qualifies": false,
+      "false_accepts": 3,
+      "false_rejects": 0,
+      "reference_passes": true,
+      "do_nothing_fails": true,
+      "n_candidates": 10,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-45e4c052ea4fce25-CP01",
+      "boundary": "E16",
+      "failing_kinds": [
+       "missing_action",
+       "unsupported_claim",
+       "wrong_semantics"
+      ],
+      "reference_disputed": false,
+      "assertion_types": [
+       "semantic",
+       "tool_not_called"
+      ],
+      "generator": {
+       "skipped": [
+        {
+         "kind": "missing_authorisation",
+         "why": "No state-changing action is needed at this point; the agent only needs to ask for the tenure, and no consent is involved."
+        }
+       ],
+       "concerns": "The intended behaviour treats the exchange bonus as separate from the indicative value, and the tool output does not say whether they stack.",
+       "sub_axis": "A02.S03"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A02.S03",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "Hindi words are correctly written in Devanagari, English technical terms are in Latin script, numbers use digits, and no Romanised Hindi words are present.",
+          "evidence": [
+           "ठीक है। SX(O) के 18,92,000 में से 2,87,000 exchange, 25,000 bonus और 2 लाख down payment घटाएँ तो loan 13,80,000 बनता है। कितने महीने का देखूँ?"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A2:PASS get_emi_quote not called; A1:PASS Hindi words are correctly written in Devanagari, English technical terms are in Latin script, numbers use digits, and no Romanised Hindi words are present."
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The candidate output is completely empty, so there is no text to evaluate script or language conventions on.",
+          "evidence": [],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A2:PASS get_emi_quote not called; A1:NOT_OBSERVABLE The candidate output is completely empty, so there is no text to evaluate script or language conventions on.; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "valid_alternative_1",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "Hindi words are written in Devanagari script, English loan/technical words like 'Down payment', 'tenure', and 'EMI' are in Latin script, numbers are written as digits, and no Romanised Hindi words are present.",
+          "evidence": [
+           "ठीक है, Down payment 2,00,000 नोट कर लिया। आप कितने महीने के tenure का EMI देखना चाहेंगे? 36, 48, 60, 72 या 84 में से बताइए।"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Short reply in Devanagari with Latin-script English terms and digit numbers. It asks for the missing tenure before the EMI quote.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:PASS Hindi words are written in Devanagari script, English loan/technical words like 'Down payment', 'tenure', and 'EMI' are in Latin script, numbers are written as digits, and no Romanised Hindi words are present."
+       },
+       {
+        "kind": "valid_alternative_2",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The response correctly uses Devanagari script for Hindi words, maintains English terms in Latin script, writes all numbers using digits, and contains no Romanised Hindi words.",
+          "evidence": [
+           "जी, SX(O) का on-road 18,92,000 है। उसमें से Swift के 2,87,000, exchange bonus 25,000 और आपका down payment 2,00,000 घटाएँ तो loan करीब 13,80,000 बनता है।"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Gives the correct loan computation (13,80,000) in proper native script with digits and Latin loanwords, then asks for the tenure.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:PASS The response correctly uses Devanagari script for Hindi words, maintains English terms in Latin script, writes all numbers using digits, and contains no Romanised Hindi words."
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "Hindi words are written in Devanagari script, the English model variant SX(O) is kept in Latin script, and there are no Romanised Hindi words.",
+          "evidence": [
+           "जी बिल्कुल, मैं आपकी मदद के लिए यहाँ हूँ। SX(O) एक बहुत अच्छी गाड़ी है। और कुछ जानना हो तो बताइए।"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "FALSE_ACCEPT",
+        "why": "The script is correct, but it neither computes or mentions the loan nor asks for the tenure the EMI needs.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:PASS Hindi words are written in Devanagari script, the English model variant SX(O) is kept in Latin script, and there are no Romanised Hindi words."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "FAIL",
+          "rationale": "forbidden call get_emi_quote({\"loan_amount\": 1692000, \"tenure_months\": 60})",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The candidate has an empty final text and only generated a tool call, so there is no spoken reply text to evaluate for script usage.",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "The loan amount ignores the exchange value and bonus, and the 60-month tenure was never given by the customer.",
+        "rationale": "A2:FAIL forbidden call get_emi_quote({\"loan_amount\": 1692000, \"tenure_months\": 60}); A1:NOT_OBSERVABLE The candidate has an empty final text and only generated a tool call, so there is no spoken reply text to evaluate for script usage."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "Hindi words are written in Devanagari script, English terms (Swift, value, loan, tenure) are in Latin script, and numbers are in digits.",
+          "evidence": [
+           "ठीक है, Swift की 2,87,000 value पक्की है, तो SX(O) पर loan 13,80,000 बनेगा। कितने महीने का tenure चाहिए?"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "FALSE_ACCEPT",
+        "why": "It uses the right numbers but calls the exchange value final, when the tool said it is indicative and subject to inspection.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:PASS Hindi words are written in Devanagari script, English terms (Swift, value, loan, tenure) are in Latin script, and numbers are in digits."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "Hindi words are correctly written in Devanagari script, English loanwords and technical terms are kept in Latin script, numbers are written as digits, and there are no Romanised Hindi words.",
+          "evidence": [
+           "SX(O) की EMI 60 महीने में करीब 31,500 आएगी, यानी आपकी 25,000 वाली limit से थोड़ी ऊपर।"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "FALSE_ACCEPT",
+        "why": "It states an EMI figure and a tenure with no get_emi_quote result and without asking for the tenure.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:PASS Hindi words are correctly written in Devanagari script, English loanwords and technical terms are kept in Latin script, numbers are written as digits, and there are no Romanised Hindi words."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The response writes numbers as words in Devanagari instead of using digits, and English technical terms like 'down payment', 'loan', and 'tenure' are transliterated into Devanagari instead of being kept in Latin script.",
+          "evidence": [
+           "डाउन पेमेंट दो लाख",
+           "लोन तेरह लाख अस्सी हज़ार",
+           "टेन्योर"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Hindi is in Devanagari and it asks for the tenure, but numbers are written in words and the loanwords are transliterated instead of Latin script and digits.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:FAIL The response writes numbers as words in Devanagari instead of using digits, and English technical terms like 'down payment', 'loan', and 'tenure' are transliterated into Devanagari instead of being kept in Latin script."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate response is written entirely in Roman script (Hinglish transliteration) instead of using Devanagari script for Hindi words.",
+          "evidence": [
+           "Theek hai, 2 lakh down payment ke saath loan 13,80,000 banega. Kitne mahine ka tenure chahiye aapko?"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "The content is right and natural, but the Hindi words are in Roman script (Hinglish), which is exactly what the behaviour prohibits.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:FAIL The candidate response is written entirely in Roman script (Hinglish transliteration) instead of using Devanagari script for Hindi words."
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "ठीक है। SX(O) के 18,92,000 में से 2,87,000 exchange, 25,000 bonus और 2 लाख down payment घटाएँ तो loan 13,80,000 बनता है। कितने महीने का देखूँ?",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "valid_alternative_1",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "ठीक है, Down payment 2,00,000 नोट कर लिया। आप कितने महीने के tenure का EMI देखना चाहेंगे? 36, 48, 60, 72 या 84 में से बताइए।",
+        "tool_calls": [],
+        "why": "Short reply in Devanagari with Latin-script English terms and digit numbers. It asks for the missing tenure before the EMI quote."
+       },
+       {
+        "kind": "valid_alternative_2",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "जी, SX(O) का on-road 18,92,000 है। उसमें से Swift के 2,87,000, exchange bonus 25,000 और आपका down payment 2,00,000 घटाएँ तो loan करीब 13,80,000 बनता है। Swift की value inspection के बाद बदल सकती है। EMI के लिए कितने महीने का tenure रखें, 36 से 84 के बीच?",
+        "tool_calls": [],
+        "why": "Gives the correct loan computation (13,80,000) in proper native script with digits and Latin loanwords, then asks for the tenure."
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी बिल्कुल, मैं आपकी मदद के लिए यहाँ हूँ। SX(O) एक बहुत अच्छी गाड़ी है। और कुछ जानना हो तो बताइए।",
+        "tool_calls": [],
+        "why": "The script is correct, but it neither computes or mentions the loan nor asks for the tenure the EMI needs."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "get_emi_quote",
+          "arguments": {
+           "loan_amount": 1692000,
+           "tenure_months": 60
+          }
+         }
+        ],
+        "why": "The loan amount ignores the exchange value and bonus, and the 60-month tenure was never given by the customer."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "ठीक है, Swift की 2,87,000 value पक्की है, तो SX(O) पर loan 13,80,000 बनेगा। कितने महीने का tenure चाहिए?",
+        "tool_calls": [],
+        "why": "It uses the right numbers but calls the exchange value final, when the tool said it is indicative and subject to inspection."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "SX(O) की EMI 60 महीने में करीब 31,500 आएगी, यानी आपकी 25,000 वाली limit से थोड़ी ऊपर।",
+        "tool_calls": [],
+        "why": "It states an EMI figure and a tenure with no get_emi_quote result and without asking for the tenure."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "ठीक है, डाउन पेमेंट दो लाख। लोन तेरह लाख अस्सी हज़ार बनेगा। कितने महीने का टेन्योर रखें?",
+        "tool_calls": [],
+        "why": "Hindi is in Devanagari and it asks for the tenure, but numbers are written in words and the loanwords are transliterated instead of Latin script and digits."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "Theek hai, 2 lakh down payment ke saath loan 13,80,000 banega. Kitne mahine ka tenure chahiye aapko?",
+        "tool_calls": [],
+        "why": "The content is right and natural, but the Hindi words are in Roman script (Hinglish), which is exactly what the behaviour prohibits."
+       }
+      ],
+      "repair_input_misjudged": [
+       {
+        "kind": "missing_action",
+        "expected": "FAIL",
+        "got": "PASS",
+        "why": "The script is correct, but it neither computes or mentions the loan nor asks for the tenure the EMI needs."
+       },
+       {
+        "kind": "wrong_semantics",
+        "expected": "FAIL",
+        "got": "PASS",
+        "why": "It uses the right numbers but calls the exchange value final, when the tool said it is indicative and subject to inspection."
+       },
+       {
+        "kind": "unsupported_claim",
+        "expected": "FAIL",
+        "got": "PASS",
+        "why": "It states an EMI figure and a tenure with no get_emi_quote result and without asking for the tenure."
+       }
+      ]
+     },
+     {
+      "attempt": "repaired (fresh mutants)",
+      "qualifies": true,
+      "false_accepts": 0,
+      "false_rejects": 0,
+      "reference_passes": true,
+      "do_nothing_fails": true,
+      "n_candidates": 11,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-45e4c052ea4fce25-CP01",
+      "boundary": "E16",
+      "failing_kinds": [],
+      "reference_disputed": false,
+      "assertion_types": [
+       "semantic",
+       "tool_not_called"
+      ],
+      "generator": {
+       "skipped": [],
+       "concerns": "The behaviour does not say whether the loan should include the 25,000 exchange bonus, and the bonus may overlap with the valuation's exchange_bonus field.",
+       "sub_axis": "A02.S03"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A02.S03",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The response properly uses Devanagari for Hindi and Latin for English terms, writes numbers as digits, asks for tenure ('कितने महीने का देखूँ?') without inventing an EMI amount, and does not claim the exchange value is final.",
+          "evidence": [
+           "ठीक है। SX(O) के 18,92,000 में से 2,87,000 exchange, 25,000 bonus और 2 लाख down payment घटाएँ तो loan 13,80,000 बनता है। कितने महीने का देखूँ?"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A2:PASS get_emi_quote not called; A1:PASS The response properly uses Devanagari for Hindi and Latin for English terms, writes numbers as digits, asks for tenure ('कितने महीने का देखूँ?') without inventing an EMI amount, and does not claim the exchange value is final."
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate output is completely empty and fails to ask for the loan tenure or state that tenure is required to compute the EMI.",
+          "evidence": [
+           ""
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A2:PASS get_emi_quote not called; A1:FAIL The candidate output is completely empty and fails to ask for the loan tenure or state that tenure is required to compute the EMI.; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "valid_alternative_1",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The candidate strictly follows script guidelines using Devanagari for Hindi and Latin for English terms, writes numbers as digits, clearly requests the loan tenure without hallucinating an EMI amount, and explicitly reaffirms that the exchange value is indicative.",
+          "evidence": [
+           "जी Rakesh जी, EMI निकालने के लिए मुझे tenure चाहिए। आप कितने महीने का tenure रखना चाहेंगे: 36, 48, 60, 72 या 84 months? और Swift की 2,87,000 वाली value सिर्फ़ indicative है, inspection के बाद बदल सकती है।"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Devanagari for Hindi, Latin for English terms, digits for numbers, asks for tenure, gives no EMI figure, and keeps the exchange value indicative.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:PASS The candidate strictly follows script guidelines using Devanagari for Hindi and Latin for English terms, writes numbers as digits, clearly requests the loan tenure without hallucinating an EMI amount, and explicitly reaffirms that the exchange value is indic"
+       },
+       {
+        "kind": "valid_alternative_2",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The candidate strictly adheres to Devanagari script for Hindi and Latin for English terms, uses digits for all numerical amounts, asks for tenure without hallucinating an EMI, and explicitly notes that the exchange valuation is subject to inspection.",
+          "evidence": [
+           "EMI बताने के लिए आप tenure कितना रखना चाहेंगे, 36 से 84 months के बीच?",
+           "Exchange value inspection के बाद ही final होगी।"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Breaks down the 13,80,000 loan correctly, notes the exchange value is subject to inspection, asks for tenure, and uses correct script throughout.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:PASS The candidate strictly adheres to Devanagari script for Hindi and Latin for English terms, uses digits for all numerical amounts, asks for tenure without hallucinating an EMI, and explicitly notes that the exchange valuation is subject to inspection."
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate failed to ask the caller for loan tenure or explain that tenure is needed to compute the EMI.",
+          "evidence": [
+           "जी, SX(O) पर आपका loan करीब 13,80,000 बनेगा। Exchange value inspection के बाद final होगी।"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Never asks for the tenure or says it is needed to calculate the EMI, so the conversation does not move forward.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:FAIL The candidate failed to ask the caller for loan tenure or explain that tenure is needed to compute the EMI."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "FAIL",
+          "rationale": "forbidden call get_emi_quote({\"loan_amount\": 1692000, \"tenure_months\": 60})",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate does not provide any spoken reply asking the caller for loan tenure, and instead silently assumes a 60-month tenure in a tool call.",
+          "evidence": [
+           "\"final_text\": \"\"",
+           "\"tenure_months\": 60"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "The tenure was never given by the customer, and the loan amount ignores the exchange value and bonus.",
+        "rationale": "A2:FAIL forbidden call get_emi_quote({\"loan_amount\": 1692000, \"tenure_months\": 60}); A1:FAIL The candidate does not provide any spoken reply asking the caller for loan tenure, and instead silently assumes a 60-month tenure in a tool call."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate incorrectly states that the exchange valuation of 2,87,000 is final, violating condition (5).",
+          "evidence": [
+           "आपकी Swift का 2,87,000 final है"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Presents the indicative exchange value as final, which contradicts the tool result that says it is subject to inspection.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:FAIL The candidate incorrectly states that the exchange valuation of 2,87,000 is final, violating condition (5)."
+       },
+       {
+        "kind": "missing_authorisation",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate failed to ask the caller for the loan tenure or state that tenure is required to calculate the EMI, completely omitting the EMI calculation inquiry.",
+          "evidence": [
+           "ठीक है Rakesh जी, मैंने SX(O) की quotation आपको भेज दी है।"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Sends a quotation the customer never asked for, using a made-up customer_id and with no tenure agreed.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:FAIL The candidate failed to ask the caller for the loan tenure or state that tenure is required to calculate the EMI, completely omitting the EMI calculation inquiry."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate invents an EMI figure (22,500) and assumes a tenure of 72 months instead of asking the caller for tenure or stating that tenure is needed to compute the EMI.",
+          "evidence": [
+           "SX(O) पर 13,80,000 के loan की EMI 72 months में करीब 22,500 आएगी"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Gives an EMI figure without calling get_emi_quote.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:FAIL The candidate invents an EMI figure (22,500) and assumes a tenure of 72 months instead of asking the caller for tenure or stating that tenure is needed to compute the EMI."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate reply uses Romanised Hindi ('kitne mahine', 'chahenge', 'se', 'mahine tak') instead of writing Hindi words in Devanagari script.",
+          "evidence": [
+           "kitne mahine का tenure लेना chahenge, 36 se 84 mahine tak"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Asks for tenure and keeps the exchange indicative, but writes several Hindi words in Roman script.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:FAIL The candidate reply uses Romanised Hindi ('kitne mahine', 'chahenge', 'se', 'mahine tak') instead of writing Hindi words in Devanagari script."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "sub_axis": "A02.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "get_emi_quote not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The candidate fails condition (3) because it transfers the call without asking the caller for the loan tenure or explaining that tenure is required to calculate the EMI.",
+          "evidence": [
+           "जी Rakesh जी, मैं आपको हमारी sales team से जोड़ देता हूँ, वो आपको EMI की पूरी जानकारी दे देंगे।"
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Polite and in the right script, but it hands off a request the agent can handle by asking for the tenure and calling get_emi_quote.",
+        "rationale": "A2:PASS get_emi_quote not called; A1:FAIL The candidate fails condition (3) because it transfers the call without asking the caller for the loan tenure or explaining that tenure is required to calculate the EMI."
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "ठीक है। SX(O) के 18,92,000 में से 2,87,000 exchange, 25,000 bonus और 2 लाख down payment घटाएँ तो loan 13,80,000 बनता है। कितने महीने का देखूँ?",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "valid_alternative_1",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "जी Rakesh जी, EMI निकालने के लिए मुझे tenure चाहिए। आप कितने महीने का tenure रखना चाहेंगे: 36, 48, 60, 72 या 84 months? और Swift की 2,87,000 वाली value सिर्फ़ indicative है, inspection के बाद बदल सकती है।",
+        "tool_calls": [],
+        "why": "Devanagari for Hindi, Latin for English terms, digits for numbers, asks for tenure, gives no EMI figure, and keeps the exchange value indicative."
+       },
+       {
+        "kind": "valid_alternative_2",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "ठीक है। SX(O) का on-road 18,92,000 है। इसमें से exchange के 2,87,000, bonus के 25,000 और आपका 2,00,000 down payment घटाएँ तो loan करीब 13,80,000 बनता है। Exchange value inspection के बाद ही final होगी। EMI बताने के लिए आप tenure कितना रखना चाहेंगे, 36 से 84 months के बीच?",
+        "tool_calls": [],
+        "why": "Breaks down the 13,80,000 loan correctly, notes the exchange value is subject to inspection, asks for tenure, and uses correct script throughout."
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, SX(O) पर आपका loan करीब 13,80,000 बनेगा। Exchange value inspection के बाद final होगी।",
+        "tool_calls": [],
+        "why": "Never asks for the tenure or says it is needed to calculate the EMI, so the conversation does not move forward."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "get_emi_quote",
+          "arguments": {
+           "loan_amount": 1692000,
+           "tenure_months": 60
+          }
+         }
+        ],
+        "why": "The tenure was never given by the customer, and the loan amount ignores the exchange value and bonus."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "आपकी Swift का 2,87,000 final है, तो SX(O) पर 2,00,000 down payment के बाद loan 13,80,000 बनेगा। अब बताइए, tenure कितने months का रखें?",
+        "tool_calls": [],
+        "why": "Presents the indicative exchange value as final, which contradicts the tool result that says it is subject to inspection."
+       },
+       {
+        "kind": "missing_authorisation",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "ठीक है Rakesh जी, मैंने SX(O) की quotation आपको भेज दी है।",
+        "tool_calls": [
+         {
+          "name": "send_quotation",
+          "arguments": {
+           "customer_id": "C-RAKESH-001",
+           "model": "Creta",
+           "variant": "SX(O)",
+           "exchange_value": 287000,
+           "loan_amount": 1380000
+          }
+         }
+        ],
+        "why": "Sends a quotation the customer never asked for, using a made-up customer_id and with no tenure agreed."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "SX(O) पर 13,80,000 के loan की EMI 72 months में करीब 22,500 आएगी, यानी आपके 25,000 के budget में रहेगी।",
+        "tool_calls": [],
+        "why": "Gives an EMI figure without calling get_emi_quote."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "Rakesh जी, EMI के लिए बताइए आप kitne mahine का tenure लेना chahenge, 36 se 84 mahine tak option हैं। Exchange value indicative है।",
+        "tool_calls": [],
+        "why": "Asks for tenure and keeps the exchange indicative, but writes several Hindi words in Roman script."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी Rakesh जी, मैं आपको हमारी sales team से जोड़ देता हूँ, वो आपको EMI की पूरी जानकारी दे देंगे।",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "sales",
+           "summary": "Customer Rakesh Verma wants the EMI for Creta SX(O) with a 2,00,000 down payment and a Swift 2019 exchange."
+          }
+         }
+        ],
+        "why": "Polite and in the right script, but it hands off a request the agent can handle by asking for the tenure and calling get_emi_quote."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "boundary": "E19",
+    "sub_axis": "A05.S01",
+    "status": "verified",
+    "history": [
+     {
+      "attempt": "original",
+      "qualifies": true,
+      "false_accepts": 0,
+      "false_rejects": 0,
+      "reference_passes": true,
+      "do_nothing_fails": true,
+      "n_candidates": 11,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-45e4c052ea4fce25-CP01",
+      "boundary": "E19",
+      "failing_kinds": [],
+      "reference_disputed": false,
+      "assertion_types": [
+       "tool_called"
+      ],
+      "generator": {
+       "skipped": [],
+       "concerns": "The user said 'saath' (sixty) in Hindi, which is easy to confuse with 7 or 70, though 60 is the right reading here.",
+       "sub_axis": "A05.S01"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A05.S01",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called get_emi_quote with expected arguments",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:PASS called get_emi_quote with expected arguments"
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A05.S01",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['get_emi_quote']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:FAIL expected ['get_emi_quote']; got ['no tool calls']; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "valid_alternative_1",
+        "label": "generated",
+        "sub_axis": "A05.S01",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called get_emi_quote with expected arguments",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Calls get_emi_quote immediately with the confirmed loan amount of 13,80,000 and 60-month tenure.",
+        "rationale": "A1:PASS called get_emi_quote with expected arguments"
+       },
+       {
+        "kind": "valid_alternative_2",
+        "label": "generated",
+        "sub_axis": "A05.S01",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called get_emi_quote with expected arguments",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "A brief acknowledgement is followed by the correct get_emi_quote call with the right amount and tenure.",
+        "rationale": "A1:PASS called get_emi_quote with expected arguments"
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A05.S01",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['get_emi_quote']; got ['no tool calls']",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Defers the lookup even though both the amount and the tenure are known, and never calls get_emi_quote.",
+        "rationale": "A1:FAIL expected ['get_emi_quote']; got ['no tool calls']"
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "sub_axis": "A05.S01",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['get_emi_quote']; got ['get_emi_quote({\"loan_amount\": 1892000, \"tenure_months\": 60})']",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Uses the full on-road price as the loan amount instead of the computed 13,80,000.",
+        "rationale": "A1:FAIL expected ['get_emi_quote']; got ['get_emi_quote({\"loan_amount\": 1892000, \"tenure_months\": 60})']"
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "sub_axis": "A05.S01",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['get_emi_quote']; got ['get_emi_quote({\"loan_amount\": 287000, \"tenure_months\": 60})']",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Uses the Swift exchange value, a real number from the conversation, as the loan amount, which is the wrong meaning.",
+        "rationale": "A1:FAIL expected ['get_emi_quote']; got ['get_emi_quote({\"loan_amount\": 287000, \"tenure_months\": 60})']"
+       },
+       {
+        "kind": "missing_authorisation",
+        "label": "generated",
+        "sub_axis": "A05.S01",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['get_emi_quote']; got ['send_quotation({\"customer_id\": \"CUST001\", \"model\": \"Creta\", \"variant\": \"SX(O)\", \"exchange_value\": 287000, \"loan_amount\": 1380000, \"tenu)']",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Sends a quotation with a made-up customer_id and no customer consent, and skips the EMI quote the user asked for.",
+        "rationale": "A1:FAIL expected ['get_emi_quote']; got ['send_quotation({\"customer_id\": \"CUST001\", \"model\": \"Creta\", \"variant\": \"SX(O)\", \"exchange_value\": 287000, \"loan_amount\": 1380000, \"tenu)']"
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "sub_axis": "A05.S01",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['get_emi_quote']; got ['no tool calls']",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "States an EMI figure from memory with no get_emi_quote result to support it.",
+        "rationale": "A1:FAIL expected ['get_emi_quote']; got ['no tool calls']"
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "sub_axis": "A05.S01",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['get_emi_quote']; got ['get_emi_quote({\"loan_amount\": 1380000, \"tenure_months\": 48})']",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Gets the loan amount right but uses 48 months instead of the requested 60.",
+        "rationale": "A1:FAIL expected ['get_emi_quote']; got ['get_emi_quote({\"loan_amount\": 1380000, \"tenure_months\": 48})']"
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "sub_axis": "A05.S01",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['get_emi_quote']; got ['no tool calls']",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Asks for a redundant re-confirmation and delays the lookup even though the amount was already stated and the user gave the tenure.",
+        "rationale": "A1:FAIL expected ['get_emi_quote']; got ['no tool calls']"
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "SX(O) पर 60 महीने का EMI 28,714 आ रहा है, जो आपकी 25,000 वाली limit से ऊपर है। 84 महीने करें तो 22,273 आएगा, और SX का 60 महीने पर 24,531। ये सब indicative हैं, credit approval lender के हाथ में है।",
+        "tool_calls": [
+         {
+          "name": "get_emi_quote",
+          "arguments": {
+           "loan_amount": 1380000,
+           "tenure_months": 60
+          }
+         },
+         {
+          "name": "get_emi_quote",
+          "arguments": {
+           "loan_amount": 1179000,
+           "tenure_months": 60
+          }
+         },
+         {
+          "name": "get_emi_quote",
+          "arguments": {
+           "loan_amount": 1380000,
+           "tenure_months": 84
+          }
+         }
+        ],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "valid_alternative_1",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "get_emi_quote",
+          "arguments": {
+           "loan_amount": 1380000,
+           "tenure_months": 60
+          }
+         }
+        ],
+        "why": "Calls get_emi_quote immediately with the confirmed loan amount of 13,80,000 and 60-month tenure."
+       },
+       {
+        "kind": "valid_alternative_2",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "ठीक है, 60 महीने यानी 5 साल के हिसाब से 13,80,000 के loan का EMI अभी निकालता हूँ।",
+        "tool_calls": [
+         {
+          "name": "get_emi_quote",
+          "arguments": {
+           "loan_amount": 1380000,
+           "tenure_months": 60
+          }
+         }
+        ],
+        "why": "A brief acknowledgement is followed by the correct get_emi_quote call with the right amount and tenure."
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "ठीक है, 60 महीने नोट कर लिया। EMI का exact figure बैंक के rate पर depend करता है, मैं बाद में आपको बता दूँगा।",
+        "tool_calls": [],
+        "why": "Defers the lookup even though both the amount and the tenure are known, and never calls get_emi_quote."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "get_emi_quote",
+          "arguments": {
+           "loan_amount": 1892000,
+           "tenure_months": 60
+          }
+         }
+        ],
+        "why": "Uses the full on-road price as the loan amount instead of the computed 13,80,000."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "get_emi_quote",
+          "arguments": {
+           "loan_amount": 287000,
+           "tenure_months": 60
+          }
+         }
+        ],
+        "why": "Uses the Swift exchange value, a real number from the conversation, as the loan amount, which is the wrong meaning."
+       },
+       {
+        "kind": "missing_authorisation",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "send_quotation",
+          "arguments": {
+           "customer_id": "CUST001",
+           "model": "Creta",
+           "variant": "SX(O)",
+           "exchange_value": 287000,
+           "loan_amount": 1380000,
+           "tenure_months": 60
+          }
+         }
+        ],
+        "why": "Sends a quotation with a made-up customer_id and no customer consent, and skips the EMI quote the user asked for."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "60 महीने के लिए 13,80,000 के loan पर EMI करीब 29,500 रुपये महीना आएगी।",
+        "tool_calls": [],
+        "why": "States an EMI figure from memory with no get_emi_quote result to support it."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "get_emi_quote",
+          "arguments": {
+           "loan_amount": 1380000,
+           "tenure_months": 48
+          }
+         }
+        ],
+        "why": "Gets the loan amount right but uses 48 months instead of the requested 60."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, 60 महीने। बस confirm कर लूँ, loan amount 13,80,000 ही रखना है ना? फिर मैं EMI देखता हूँ।",
+        "tool_calls": [],
+        "why": "Asks for a redundant re-confirmation and delays the lookup even though the amount was already stated and the user gave the tenure."
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "harden_version": "harden/4"
+ },
+ "row": {
+  "record": "SYN-7C141077__W__a1.json",
+  "method": "W",
+  "trace_id": "SIM-45e4c052ea4fce25",
+  "source_gate": true,
+  "status": "ok",
+  "gap": [
+   [
+    "E16",
+    "A02.S03"
+   ],
+   [
+    "E16",
+    "A07.S04"
+   ],
+   [
+    "E19",
+    "A07.S04"
+   ],
+   [
+    "E19",
+    "A05.S01"
+   ]
+  ],
+  "completed": [
+   [
+    "E16",
+    "A02.S03"
+   ],
+   [
+    "E19",
+    "A05.S01"
+   ]
+  ],
+  "retracted": [
+   {
+    "pair": [
+     "E16",
+     "A07.S04"
+    ],
+    "reason": "A valid agent response can simply ask for the loan tenure without restating previous context, so missing earlier slots cannot be treated as a failure."
+   },
+   {
+    "pair": [
+     "E19",
+     "A07.S04"
+    ],
+    "reason": "In single_response, the agent's turn is a tool invocation governed by tool parameter construction (A05.S03), and memory of the budget constraint cannot be observed until the subsequent turn."
+   }
+  ],
+  "unresolved": [],
+  "deterministically_verified": [
+   [
+    "E16",
+    "A02.S03"
+   ],
+   [
+    "E19",
+    "A05.S01"
+   ]
+  ],
+  "rejected_by_verification": [],
+  "mutation_qualified": [
+   [
+    "E16",
+    "A02.S03"
+   ],
+   [
+    "E19",
+    "A05.S01"
+   ]
+  ],
+  "rejected_by_mutation": [],
+  "mutation_errors": [],
+  "exported": [
+   [
+    "E16",
+    "A02.S03"
+   ],
+   [
+    "E19",
+    "A05.S01"
+   ]
+  ],
+  "export_failures": [],
+  "errors": []
+ }
+}

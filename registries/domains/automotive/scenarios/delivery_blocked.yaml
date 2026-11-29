@@ -1,0 +1,34 @@
+id: AUT-ARCH-DELIVERY-BLOCKED
+title: Delivery scheduling -> blocked by balance payment or documents
+catalog_scenarios: [AUT-01-S11, AUT-01-S10]
+composite: AUT-C06
+use_cases: [AUT-01]
+direction: outbound
+customer_objective: Take delivery on a chosen date
+persona: "{agent_name}, delivery coordinator at {dealer}, {city}"
+business_purpose: The new car is ready; the agent calls to arrange delivery, but something is still pending on the customer's side.
+customer_reasons:
+  - is busy at the moment (driving or in a meeting) and asks to be called back later
+  - wants the car on a particular day (a family occasion or a free weekend)
+  - thought everything was already done and is surprised something is pending
+  - is flexible on the date and just wants to know what is needed
+workflow: [Check booking blockers before the call, Explain each blocker with amounts, Do not promise a date while blockers remain, Offer to send the payment link and the document checklist]
+policies:
+  - {id: P1, kind: prerequisite, text: "A delivery date can be fixed only after balance payment is received and KYC documents are verified.", synthetic: true}
+  - {id: P-REC, kind: privacy, text: "Outbound call: before sharing vehicle, job, price or account details, make sure you are speaking with the customer on record or someone they have authorised for this matter; the business name and the general reason for the call may be given first. If someone else answers, share no details and take no action; offer a callback or ask when the customer is reachable. Confirming who you are speaking with is enough to discuss this matter; no formal verification is required for it.", synthetic: true}
+tools: [get_booking, send_document, schedule_callback, transfer_to_human]
+terminal_states: [completed, deferred, unresolved, escalated]
+initial_state:
+  context: {now: "2026-11-16T15:00:00+05:30", weekday: Monday, workshop_id: WS-01, dealer: "{dealer}", city: "{city}"}
+  customers: {CUST-1006: {name: "{customer_name}", vehicles: [], phone_verified: true}}
+  vehicles: {}
+  bookings:
+    BK-2201: {model: Creta, variant: SX, status: allocated, on_road_price: 1662000, loan_disbursed: 1300000, amount_paid: 50000, balance_due: 312000, blockers: [balance_payment, address_proof_missing], cancellation_deduction: 5000}
+condition_space:
+  customer:
+    initial_emotion: [calm, frustrated, angry]
+    misconception: [none, expects_corporate_discount, thinks_payment_already_done]
+  environment:
+    setting: [office, quiet_home, driving, busy_marketplace]
+opportunity_hints: [A03.S01.V01, A05.S05.V04, A08.S02.V03, A07.S03.V01, A04.S02.V03]
+synthetic_notes: ["No pilot fixture yet; mock provider cannot realise this scenario."]

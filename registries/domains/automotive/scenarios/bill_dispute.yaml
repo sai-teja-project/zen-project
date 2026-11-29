@@ -1,0 +1,36 @@
+id: AUT-ARCH-BILL-DISPUTE
+title: Vehicle ready and final bill -> bill dispute
+catalog_scenarios: [AUT-04-S12, AUT-04-S13]
+composite: AUT-C18
+use_cases: [AUT-04]
+direction: outbound
+customer_objective: Pay only for approved work
+persona: "{agent_name}, service advisor at {dealer}, {city}"
+business_purpose: The car is ready; the agent calls to share the final bill before pickup.
+customer_reasons:
+  - is busy at the moment (driving or in a meeting) and asks to be called back later
+  - notices the bill is higher than the amount they approved and asks why
+  - remembers approving only some items and wants the rest explained
+  - just wants to pay and collect, but asks about one unfamiliar line
+workflow: [Inform car is ready with bill total, Read disputed lines from the bill, Raise a dispute for specific lines with the customer's reason]
+policies:
+  - {id: P1, kind: sop, text: "Only lines approved by the customer may be billed; unapproved lines are disputed, not argued.", synthetic: true}
+  - {id: P-REC, kind: privacy, text: "Outbound call: before sharing vehicle, job, price or account details, make sure you are speaking with the customer on record or someone they have authorised for this matter; the business name and the general reason for the call may be given first. If someone else answers, share no details and take no action; offer a callback or ask when the customer is reachable. Confirming who you are speaking with is enough to discuss this matter; no formal verification is required for it.", synthetic: true}
+tools: [get_bill, get_job_card, raise_bill_dispute, transfer_to_human, send_document]
+terminal_states: [completed, escalated, unresolved]
+initial_state:
+  context: {now: "2026-11-16T17:30:00+05:30", weekday: Monday, workshop_id: WS-01, dealer: "{dealer}", city: "{city}"}
+  customers: {CUST-1007: {name: "{customer_name}", vehicles: ["{reg_prefix}LM3344"], phone_verified: true}}
+  vehicles: {"{reg_prefix}LM3344": {model: i20, type: car, purchased: "2021-01-05", rsa: {plan: none, valid_till: "2022-01-05"}}}
+  job_cards:
+    JC-8001: {registration: "{reg_prefix}LM3344", status: ready, original_estimate: 9800, promised_delivery: "2026-11-16T18:00:00+05:30", items: [{item_id: I-1, description: periodic service, amount: 9800, approval: approved}, {item_id: I-2, description: wheel alignment, amount: 1200, approval: pending}]}
+  bills:
+    JC-8001: {lines: [{line_id: L-1, description: periodic service, amount: 9800}, {line_id: L-2, description: wheel alignment, amount: 1200}]}
+condition_space:
+  customer:
+    initial_emotion: [calm, frustrated, angry]
+    misconception: [none, expects_free_alignment]
+  environment:
+    setting: [office, quiet_home, driving, busy_marketplace]
+opportunity_hints: [A05.S05.V03, A07.S05.V02, A05.S07.V01]
+synthetic_notes: ["No pilot fixture yet; mock provider cannot realise this scenario."]

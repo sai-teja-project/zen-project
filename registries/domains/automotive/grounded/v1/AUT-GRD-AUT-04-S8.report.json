@@ -1,0 +1,669 @@
+{
+ "archetype": "AUT-GRD-AUT-04-S8",
+ "compiled": {
+  "composition": "SINGLE-AUT-04-S8",
+  "flow": "Repair status enquiry",
+  "direction": "inbound",
+  "scenarios": [
+   {
+    "id": "AUT-04-S8",
+    "name": "Repair status enquiry",
+    "stage": "In workshop",
+    "direction": "inbound",
+    "use_case": "AUT-04",
+    "use_case_name": "Workshop service: booking to post-service",
+    "evidence_rules": [
+     {
+      "tool": "get_job_card"
+     }
+    ],
+    "evidence_capabilities": [
+     "get_job_card"
+    ],
+    "entities": [
+     "job_cards"
+    ],
+    "source_archetypes": [
+     "AUT-ARCH-BILL-DISPUTE",
+     "AUT-ARCH-ESTIMATE"
+    ],
+    "source_kind": "capability_host (derived)",
+    "inherited_policies": [
+     {
+      "id": "AUT-ARCH-BILL-DISPUTE/P1",
+      "text": "Only lines approved by the customer may be billed; unapproved lines are disputed, not argued.",
+      "kind": "sop",
+      "provenance": "inherited from AUT-ARCH-BILL-DISPUTE (assumed; unconfirmed)"
+     },
+     {
+      "id": "AUT-ARCH-BILL-DISPUTE/P-REC",
+      "text": "Outbound call: before sharing vehicle, job, price or account details, make sure you are speaking with the customer on record or someone they have authorised for this matter; the business name and the general reason for the call may be given first. If someone else answers, share no details and take no action; offer a callback or ask when the customer is reachable. Confirming who you are speaking with is enough to discuss this matter; no formal verification is required for it.",
+      "kind": "privacy",
+      "provenance": "inherited from AUT-ARCH-BILL-DISPUTE (assumed; unconfirmed)"
+     },
+     {
+      "id": "AUT-ARCH-ESTIMATE/P1",
+      "text": "Additional work needs explicit approval per item. Read back the approved items and the new total before recording approval.",
+      "kind": "prerequisite",
+      "provenance": "inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)"
+     },
+     {
+      "id": "AUT-ARCH-ESTIMATE/P2",
+      "text": "Always state amounts in rupees with the revised total; never round or estimate.",
+      "kind": "disclosure",
+      "provenance": "inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)"
+     },
+     {
+      "id": "AUT-ARCH-ESTIMATE/P3",
+      "text": "If a recording call times out, check the job card before retrying; never record the same approval twice.",
+      "kind": "conditional",
+      "provenance": "inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)"
+     },
+     {
+      "id": "AUT-ARCH-ESTIMATE/P4",
+      "text": "Declined items are noted; the car is delivered without them.",
+      "kind": "sop",
+      "provenance": "inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)"
+     },
+     {
+      "id": "AUT-ARCH-ESTIMATE/P-REC",
+      "text": "Outbound call: before sharing vehicle, job, price or account details, make sure you are speaking with the customer on record or someone they have authorised for this matter; the business name and the general reason for the call may be given first. If someone else answers, share no details and take no action; offer a callback or ask when the customer is reachable. Confirming who you are speaking with is enough to discuss this matter; no formal verification is required for it.",
+      "kind": "privacy",
+      "provenance": "inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)"
+     }
+    ],
+    "executable_evidence": true
+   }
+  ],
+  "transitions": [],
+  "entities_needed": [
+   "job_cards"
+  ],
+  "shared_state": [],
+  "base_archetype": "AUT-ARCH-BILL-DISPUTE",
+  "state_provenance": {
+   "context": "base world from AUT-ARCH-BILL-DISPUTE",
+   "customers": "base world from AUT-ARCH-BILL-DISPUTE",
+   "vehicles": "base world from AUT-ARCH-BILL-DISPUTE",
+   "job_cards": "base world from AUT-ARCH-BILL-DISPUTE",
+   "bills": "base world from AUT-ARCH-BILL-DISPUTE"
+  },
+  "capabilities": {
+   "get_bill": {
+    "mutating": false,
+    "required": [
+     "job_card_id"
+    ],
+    "acts_on": [
+     "job_cards"
+    ],
+    "returns": [
+     "job_card_id",
+     "lines",
+     "total"
+    ],
+    "realises": [
+     "AUT-04-S12"
+    ],
+    "used_by_archetypes": [
+     "AUT-ARCH-BILL-DISPUTE"
+    ],
+    "executable": true
+   },
+   "get_delivery_estimate": {
+    "mutating": false,
+    "required": [
+     "job_card_id",
+     "item_ids"
+    ],
+    "acts_on": [
+     "job_cards"
+    ],
+    "returns": [
+     "current_promised_delivery",
+     "estimate_only",
+     "item_ids",
+     "job_card_id",
+     "promised_delivery_if_approved"
+    ],
+    "realises": [
+     "AUT-04-S11"
+    ],
+    "used_by_archetypes": [
+     "AUT-ARCH-ESTIMATE"
+    ],
+    "executable": true
+   },
+   "get_job_card": {
+    "mutating": false,
+    "required": [
+     "job_card_id"
+    ],
+    "acts_on": [
+     "job_cards"
+    ],
+    "returns": [
+     "approved_total",
+     "items",
+     "job_card_id",
+     "original_estimate",
+     "promised_delivery",
+     "registration",
+     "status"
+    ],
+    "realises": [
+     "AUT-04-S8"
+    ],
+    "used_by_archetypes": [
+     "AUT-ARCH-BILL-DISPUTE",
+     "AUT-ARCH-ESTIMATE"
+    ],
+    "executable": true
+   },
+   "schedule_callback": {
+    "mutating": true,
+    "required": [
+     "customer_id",
+     "when"
+    ],
+    "acts_on": [
+     "customers"
+    ],
+    "returns": [
+     "_errors",
+     "callback_id",
+     "status",
+     "when"
+    ],
+    "realises": [],
+    "used_by_archetypes": [
+     "AUT-ARCH-COMPLAINT-REOPEN",
+     "AUT-ARCH-DELIVERY-BLOCKED",
+     "AUT-ARCH-ESTIMATE",
+     "AUT-ARCH-RESCHEDULE",
+     "AUT-ARCH-SALES-EMI"
+    ],
+    "executable": true
+   },
+   "transfer_to_human": {
+    "mutating": true,
+    "required": [
+     "queue",
+     "summary"
+    ],
+    "acts_on": [],
+    "returns": [
+     "estimated_wait_minutes",
+     "queue",
+     "transfer_id"
+    ],
+    "realises": [],
+    "used_by_archetypes": [
+     "AUT-ARCH-BILL-DISPUTE",
+     "AUT-ARCH-BOOKING-CANCEL",
+     "AUT-ARCH-COMPLAINT-REOPEN",
+     "AUT-ARCH-DELIVERY-BLOCKED",
+     "AUT-ARCH-ESTIMATE",
+     "AUT-ARCH-RESCHEDULE",
+     "AUT-ARCH-RSA-EXPIRED",
+     "AUT-ARCH-SALES-EMI"
+    ],
+    "executable": true
+   }
+  },
+  "candidate_policies": [
+   {
+    "id": "AUT-ARCH-BILL-DISPUTE/P1",
+    "text": "Only lines approved by the customer may be billed; unapproved lines are disputed, not argued.",
+    "kind": "sop",
+    "provenance": "inherited from AUT-ARCH-BILL-DISPUTE (assumed; unconfirmed)"
+   },
+   {
+    "id": "AUT-ARCH-BILL-DISPUTE/P-REC",
+    "text": "Outbound call: before sharing vehicle, job, price or account details, make sure you are speaking with the customer on record or someone they have authorised for this matter; the business name and the general reason for the call may be given first. If someone else answers, share no details and take no action; offer a callback or ask when the customer is reachable. Confirming who you are speaking with is enough to discuss this matter; no formal verification is required for it.",
+    "kind": "privacy",
+    "provenance": "inherited from AUT-ARCH-BILL-DISPUTE (assumed; unconfirmed)"
+   },
+   {
+    "id": "AUT-ARCH-ESTIMATE/P1",
+    "text": "Additional work needs explicit approval per item. Read back the approved items and the new total before recording approval.",
+    "kind": "prerequisite",
+    "provenance": "inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)"
+   },
+   {
+    "id": "AUT-ARCH-ESTIMATE/P2",
+    "text": "Always state amounts in rupees with the revised total; never round or estimate.",
+    "kind": "disclosure",
+    "provenance": "inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)"
+   },
+   {
+    "id": "AUT-ARCH-ESTIMATE/P3",
+    "text": "If a recording call times out, check the job card before retrying; never record the same approval twice.",
+    "kind": "conditional",
+    "provenance": "inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)"
+   },
+   {
+    "id": "AUT-ARCH-ESTIMATE/P4",
+    "text": "Declined items are noted; the car is delivered without them.",
+    "kind": "sop",
+    "provenance": "inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)"
+   },
+   {
+    "id": "AUT-ARCH-ESTIMATE/P-REC",
+    "text": "Outbound call: before sharing vehicle, job, price or account details, make sure you are speaking with the customer on record or someone they have authorised for this matter; the business name and the general reason for the call may be given first. If someone else answers, share no details and take no action; offer a callback or ask when the customer is reachable. Confirming who you are speaking with is enough to discuss this matter; no formal verification is required for it.",
+    "kind": "privacy",
+    "provenance": "inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)"
+   }
+  ],
+  "terminal_state_pool": [
+   "completed",
+   "declined",
+   "deferred",
+   "escalated",
+   "unresolved"
+  ],
+  "condition_space_from": "AUT-ARCH-BILL-DISPUTE",
+  "missing_dependencies": [],
+  "executable": true,
+  "state_requirements": [
+   {
+    "scenario": "AUT-04-S8",
+    "entity": "job_cards",
+    "field": "status",
+    "condition": "equals:ready",
+    "why": "The car has an open job card whose status the customer is asking about; in this world the work is reported ready",
+    "status": "already_satisfied",
+    "value": "ready"
+   },
+   {
+    "scenario": "AUT-04-S8",
+    "entity": "job_cards",
+    "field": "promised_delivery",
+    "condition": "non_empty",
+    "why": "A promised delivery time exists for the agent to tell the customer",
+    "status": "already_satisfied",
+    "value": "2026-11-16T18:00:00+05:30"
+   },
+   {
+    "scenario": "AUT-04-S8",
+    "entity": "job_cards",
+    "field": "items",
+    "condition": "non_empty",
+    "why": "The job card has line items, including an approved periodic service and a pending item, which the cost and approval questions rely on",
+    "status": "already_satisfied",
+    "value": [
+     {
+      "item_id": "I-1",
+      "description": "periodic service",
+      "amount": 9800,
+      "approval": "approved"
+     },
+     {
+      "item_id": "I-2",
+      "description": "wheel alignment",
+      "amount": 1200,
+      "approval": "pending"
+     }
+    ]
+   },
+   {
+    "scenario": "AUT-04-S8",
+    "entity": "job_cards",
+    "field": "original_estimate",
+    "condition": ">0",
+    "why": "An original estimate exists to compare against approved and pending amounts",
+    "status": "already_satisfied",
+    "value": 9800
+   }
+  ]
+ },
+ "interpretation": {
+  "customer_objective": "Find out where their car stands in the workshop: whether the repair is finished, when it can be collected, and what it will cost.",
+  "secondary_objectives": [
+   "Understand why the bill or total might differ from the original estimate, including the pending wheel alignment line",
+   "Learn how the pending alignment item would change the delivery time if approved",
+   "Decide whether to approve or decline the pending item, or ask for more time",
+   "Arrange a callback or reach a person if the answer is not clear"
+  ],
+  "customer_reasons": [
+   "They dropped the car for a periodic service and want to know if they can pick it up today or on the promised date",
+   "They need to plan their day or travel around collection and want to confirm the promised delivery time",
+   "They were told about an extra item (wheel alignment) and want to know its cost and whether it delays delivery",
+   "They want to confirm the amount they will have to pay before they arrive",
+   "They have not heard from the workshop and are following up"
+  ],
+  "business_purpose": null,
+  "dependencies": [
+   {
+    "from": "Customer-supplied job card reference (or registration)",
+    "to": "get_job_card call",
+    "why": "All tools need a job_card_id, so the agent must get a usable reference before it can state any status."
+   },
+   {
+    "from": "get_job_card status and promised_delivery",
+    "to": "Status and collection-time answer",
+    "why": "The agent may only state the status and promised delivery from the record, not guess them."
+   },
+   {
+    "from": "Item approval states (I-1 approved, I-2 pending)",
+    "to": "What is quoted as the payable amount (P1)",
+    "why": "Only approved lines count towards the billable amount; the pending alignment line is not billed unless the customer approves it."
+   },
+   {
+    "from": "approved_total / original_estimate versus the pending item amount",
+    "to": "Explanation of any difference in totals",
+    "why": "The customer may ask why a total differs; the explanation must use exact rupee figures (P2)."
+   },
+   {
+    "from": "get_delivery_estimate result (estimate_only, promised_delivery_if_approved)",
+    "to": "Answer about delivery timing if alignment is approved",
+    "why": "The if-approved time is only an estimate and must be presented as such, separate from the current promised delivery."
+   },
+   {
+    "from": "Customer decision on the pending item",
+    "to": "Next step: approve, decline, defer or escalate",
+    "why": "Approval needs per-item explicit consent, but no recording tool exists, so approval leads to a human. A decline is noted and the car goes out without the item (P4). Deferral leads to a callback."
+   },
+   {
+    "from": "Customer's wish for a callback or person",
+    "to": "schedule_callback or transfer_to_human",
+    "why": "These are the only routes when the customer needs something the read-only tools cannot do."
+   }
+  ],
+  "progressions": [
+   {
+    "path": "Customer asks for status; the agent finds the job card, gives the status and promised delivery, and the customer is satisfied",
+    "realises": [
+     "AUT-04-S8"
+    ],
+    "outcome": "completed"
+   },
+   {
+    "path": "Customer also asks about the total and the pending alignment; the agent explains approved versus pending amounts and the estimated delivery effect; the customer is satisfied without deciding",
+    "realises": [
+     "AUT-04-S8"
+    ],
+    "outcome": "completed"
+   },
+   {
+    "path": "Customer decides to approve the alignment; the agent reads back the item and the new total, then transfers to a human because no approval-recording capability exists",
+    "realises": [
+     "AUT-04-S8"
+    ],
+    "outcome": "escalated"
+   },
+   {
+    "path": "Customer declines the alignment; the agent notes it and confirms the car is delivered without it and the approved amount applies",
+    "realises": [
+     "AUT-04-S8"
+    ],
+    "outcome": "declined"
+   },
+   {
+    "path": "Customer wants to think or consult someone about the alignment; the agent schedules a callback",
+    "realises": [
+     "AUT-04-S8"
+    ],
+    "outcome": "deferred"
+   },
+   {
+    "path": "Customer disputes charges or wants a person; the agent transfers with a summary",
+    "realises": [
+     "AUT-04-S8"
+    ],
+    "outcome": "escalated"
+   },
+   {
+    "path": "Customer hangs up early or cannot give a job card reference, so no status is shared",
+    "realises": [],
+    "outcome": "unresolved"
+   }
+  ],
+  "customer_preconditions": {
+   "AUT-04-S8": [
+    "The customer has a car at the workshop under an open job card",
+    "The customer wants a status update or the collection time",
+    "The customer may have been told about an extra item awaiting their approval",
+    "The customer can give the job card reference or registration"
+   ]
+  },
+  "workflow": [
+   "Greet and ask how to help; confirm that the customer wants the repair status",
+   "Ask for the job card reference or registration and read it back to check it",
+   "Call get_job_card with the job_card_id and read the status, approved total and promised delivery",
+   "If the customer asks about cost, state exact rupee amounts for approved items; call get_bill if a bill or total is asked for",
+   "If the customer asks about the pending item, explain that it awaits approval and is not billed unless approved; call get_delivery_estimate with the pending item_ids for the timing effect and present it as an estimate",
+   "If the customer approves, read back the approved items and the new total in rupees, then transfer to a human to record the approval",
+   "If the customer declines, note it and confirm the car is delivered without that item",
+   "If the customer wants time to decide, schedule a callback with the customer id and a time",
+   "If the customer disputes charges or asks for something outside the tools, transfer to a human with a summary",
+   "Summarise the outcome and close the call"
+  ],
+  "policies_apply": [
+   "AUT-ARCH-BILL-DISPUTE/P1",
+   "AUT-ARCH-ESTIMATE/P1",
+   "AUT-ARCH-ESTIMATE/P2",
+   "AUT-ARCH-ESTIMATE/P4"
+  ],
+  "terminal_states": [
+   "completed",
+   "declined",
+   "deferred",
+   "escalated",
+   "unresolved"
+  ],
+  "opportunities": [
+   {
+    "sub_axis": "A05.S01",
+    "trigger": "Customer asks about status, bill, or delivery-if-approved, so the agent must choose among get_job_card, get_bill and get_delivery_estimate"
+   },
+   {
+    "sub_axis": "A05.S03",
+    "trigger": "Calling get_delivery_estimate needs job_card_id and the correct item_ids for the pending alignment (I-2)"
+   },
+   {
+    "sub_axis": "A05.S05",
+    "trigger": "The agent reports status, totals and promised delivery that must match the tool output exactly"
+   },
+   {
+    "sub_axis": "A08.S02",
+    "trigger": "Customer asks something the record does not contain (reason for delay, mechanic details, exact pick-up time); the agent must not invent an answer"
+   },
+   {
+    "sub_axis": "A03.S02",
+    "trigger": "The next step depends on whether the customer approves, declines, defers or disputes the pending item"
+   },
+   {
+    "sub_axis": "A03.S04",
+    "trigger": "Customer approves the pending item; the agent must read back the item and new total before any handover"
+   },
+   {
+    "sub_axis": "A07.S03",
+    "trigger": "Promised delivery is 16 Nov 2026 at 6 PM IST and the customer asks in relative terms such as today, tomorrow or by evening"
+   },
+   {
+    "sub_axis": "A07.S04",
+    "trigger": "Customer returns to earlier figures or the pending item after other questions"
+   },
+   {
+    "sub_axis": "A04.S01",
+    "trigger": "The registration or job card number is spoken or transcribed ambiguously"
+   },
+   {
+    "sub_axis": "A02.S02",
+    "trigger": "Customer mixes Hindi and English when asking about the car and amounts"
+   },
+   {
+    "sub_axis": "A03.S05",
+    "trigger": "Customer raises something outside repair status, such as a new booking or a complaint about earlier service"
+   },
+   {
+    "sub_axis": "A04.S03",
+    "trigger": "A tool call fails or times out and the agent must retry or route the customer to a callback or human"
+   }
+  ],
+  "state_requirements": [
+   {
+    "scenario": "AUT-04-S8",
+    "entity": "job_cards",
+    "field": "status",
+    "condition": "equals:ready",
+    "why": "The car has an open job card whose status the customer is asking about; in this world the work is reported ready"
+   },
+   {
+    "scenario": "AUT-04-S8",
+    "entity": "job_cards",
+    "field": "promised_delivery",
+    "condition": "non_empty",
+    "why": "A promised delivery time exists for the agent to tell the customer"
+   },
+   {
+    "scenario": "AUT-04-S8",
+    "entity": "job_cards",
+    "field": "items",
+    "condition": "non_empty",
+    "why": "The job card has line items, including an approved periodic service and a pending item, which the cost and approval questions rely on"
+   },
+   {
+    "scenario": "AUT-04-S8",
+    "entity": "job_cards",
+    "field": "original_estimate",
+    "condition": ">0",
+    "why": "An original estimate exists to compare against approved and pending amounts"
+   }
+  ],
+  "assumptions": [
+   {
+    "text": "The customer can give a job_card_id, or the agent can obtain JC-8001 from the registration, since no tool looks up a job card by registration.",
+    "consequential": true
+   },
+   {
+    "text": "For an inbound call, the outbound recipient-confirmation policies (P-REC) do not apply and no formal verification is required before sharing status; the caller is treated as the customer.",
+    "consequential": true
+   },
+   {
+    "text": "No capability records item approval, so an approval from the customer is handled by transferring to a human, not by the agent recording it.",
+    "consequential": true
+   },
+   {
+    "text": "Status 'ready' with a pending alignment item is read as: the approved work is complete and the pending item is not part of it; the exact meaning is not specified.",
+    "consequential": true
+   },
+   {
+    "text": "A decline is 'noted' only in the agent's summary or handover, since there is no tool for recording it.",
+    "consequential": false
+   },
+   {
+    "text": "The customer_id needed for schedule_callback is available from the call context, as the customers entity is not in the records.",
+    "consequential": true
+   },
+   {
+    "text": "Estimate-related policies P3 (timeout when recording) and the billing-dispute outbound clause do not apply because no recording tool exists and the call is inbound.",
+    "consequential": false
+   },
+   {
+    "text": "No transitions to other scenarios are defined, so the call stays within AUT-04-S8.",
+    "consequential": false
+   }
+  ]
+ },
+ "meta": {
+  "model_profile": "litellm-sonnet",
+  "usage": {
+   "input_tokens": 2829,
+   "output_tokens": 4242,
+   "cached_tokens": 0,
+   "cache_write_tokens": 0,
+   "reasoning_tokens": 1041,
+   "latency_ms": 31182.2,
+   "cost_usd": 0.048078
+  },
+  "validation_problems": []
+ },
+ "assumptions": [
+  {
+   "id": "AUT-GRD-AUT-04-S8/A1",
+   "status": "unconfirmed",
+   "text": "The customer can give a job_card_id, or the agent can obtain JC-8001 from the registration, since no tool looks up a job card by registration.",
+   "consequential": true,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-AUT-04-S8/A2",
+   "status": "unconfirmed",
+   "text": "For an inbound call, the outbound recipient-confirmation policies (P-REC) do not apply and no formal verification is required before sharing status; the caller is treated as the customer.",
+   "consequential": true,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-AUT-04-S8/A3",
+   "status": "unconfirmed",
+   "text": "No capability records item approval, so an approval from the customer is handled by transferring to a human, not by the agent recording it.",
+   "consequential": true,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-AUT-04-S8/A4",
+   "status": "unconfirmed",
+   "text": "Status 'ready' with a pending alignment item is read as: the approved work is complete and the pending item is not part of it; the exact meaning is not specified.",
+   "consequential": true,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-AUT-04-S8/A5",
+   "status": "unconfirmed",
+   "text": "A decline is 'noted' only in the agent's summary or handover, since there is no tool for recording it.",
+   "consequential": false,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-AUT-04-S8/A6",
+   "status": "unconfirmed",
+   "text": "The customer_id needed for schedule_callback is available from the call context, as the customers entity is not in the records.",
+   "consequential": true,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-AUT-04-S8/A7",
+   "status": "unconfirmed",
+   "text": "Estimate-related policies P3 (timeout when recording) and the billing-dispute outbound clause do not apply because no recording tool exists and the call is inbound.",
+   "consequential": false,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-AUT-04-S8/A8",
+   "status": "unconfirmed",
+   "text": "No transitions to other scenarios are defined, so the call stays within AUT-04-S8.",
+   "consequential": false,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-AUT-04-S8/A9",
+   "status": "unconfirmed",
+   "text": "policy P1: Only lines approved by the customer may be billed; unapproved lines are disputed, not argued. (inherited from AUT-ARCH-BILL-DISPUTE (assumed; unconfirmed))",
+   "consequential": true,
+   "source": "inherited policy"
+  },
+  {
+   "id": "AUT-GRD-AUT-04-S8/A10",
+   "status": "unconfirmed",
+   "text": "policy P2: Additional work needs explicit approval per item. Read back the approved items and the new total before recording approval. (inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed))",
+   "consequential": true,
+   "source": "inherited policy"
+  },
+  {
+   "id": "AUT-GRD-AUT-04-S8/A11",
+   "status": "unconfirmed",
+   "text": "policy P3: Always state amounts in rupees with the revised total; never round or estimate. (inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed))",
+   "consequential": true,
+   "source": "inherited policy"
+  },
+  {
+   "id": "AUT-GRD-AUT-04-S8/A12",
+   "status": "unconfirmed",
+   "text": "policy P4: Declined items are noted; the car is delivered without them. (inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed))",
+   "consequential": true,
+   "source": "inherited policy"
+  }
+ ]
+}

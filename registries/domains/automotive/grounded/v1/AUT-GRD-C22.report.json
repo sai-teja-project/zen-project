@@ -1,0 +1,679 @@
+{
+ "archetype": "AUT-GRD-C22",
+ "compiled": {
+  "composition": "AUT-C22",
+  "flow": "Booking status enquiry → balance payment and documents pending",
+  "direction": "inbound",
+  "scenarios": [
+   {
+    "id": "AUT-01-S7",
+    "name": "Booking status and waiting period enquiry",
+    "stage": "Booking",
+    "direction": "inbound",
+    "use_case": "AUT-01",
+    "use_case_name": "Vehicle sales: enquiry to delivery",
+    "evidence_rules": [
+     {
+      "tool": "get_booking"
+     }
+    ],
+    "evidence_capabilities": [
+     "get_booking"
+    ],
+    "entities": [
+     "bookings"
+    ],
+    "source_archetypes": [
+     "AUT-ARCH-BOOKING-CANCEL"
+    ],
+    "source_kind": "lists_scenario",
+    "inherited_policies": [
+     {
+      "id": "AUT-ARCH-BOOKING-CANCEL/P1",
+      "text": "Before cancelling, state the deduction and refund amount and get explicit confirmation.",
+      "kind": "prerequisite",
+      "provenance": "inherited from AUT-ARCH-BOOKING-CANCEL (assumed; unconfirmed)"
+     }
+    ],
+    "executable_evidence": true
+   },
+   {
+    "id": "AUT-01-S10",
+    "name": "Balance payment and pending documents",
+    "stage": "Booking",
+    "direction": "outbound",
+    "use_case": "AUT-01",
+    "use_case_name": "Vehicle sales: enquiry to delivery",
+    "evidence_rules": [
+     {
+      "tool": "send_document",
+      "args": {
+       "document": [
+        "payment_link",
+        "document_checklist"
+       ]
+      }
+     }
+    ],
+    "evidence_capabilities": [
+     "send_document"
+    ],
+    "entities": [
+     "bookings"
+    ],
+    "source_archetypes": [
+     "AUT-ARCH-DELIVERY-BLOCKED"
+    ],
+    "source_kind": "lists_scenario",
+    "inherited_policies": [
+     {
+      "id": "AUT-ARCH-DELIVERY-BLOCKED/P1",
+      "text": "A delivery date can be fixed only after balance payment is received and KYC documents are verified.",
+      "kind": "prerequisite",
+      "provenance": "inherited from AUT-ARCH-DELIVERY-BLOCKED (assumed; unconfirmed)"
+     },
+     {
+      "id": "AUT-ARCH-DELIVERY-BLOCKED/P-REC",
+      "text": "Outbound call: before sharing vehicle, job, price or account details, make sure you are speaking with the customer on record or someone they have authorised for this matter; the business name and the general reason for the call may be given first. If someone else answers, share no details and take no action; offer a callback or ask when the customer is reachable. Confirming who you are speaking with is enough to discuss this matter; no formal verification is required for it.",
+      "kind": "privacy",
+      "provenance": "inherited from AUT-ARCH-DELIVERY-BLOCKED (assumed; unconfirmed)"
+     }
+    ],
+    "executable_evidence": true
+   }
+  ],
+  "transitions": [
+   {
+    "from": "AUT-01-S7",
+    "to": "AUT-01-S10",
+    "in_catalog": true,
+    "reason": "because the customer dealer reminds of pending payment"
+   }
+  ],
+  "entities_needed": [
+   "bookings"
+  ],
+  "shared_state": [
+   {
+    "entity": "bookings",
+    "record": "BK-2301",
+    "shared_by": [
+     "AUT-01-S7",
+     "AUT-01-S10"
+    ],
+    "unification": {
+     "provenance": "assumed",
+     "text": "one bookings record spans AUT-01-S7, AUT-01-S10 (base BK-2301 from AUT-ARCH-BOOKING-CANCEL, completed from AUT-ARCH-DELIVERY-BLOCKED)",
+     "consequential": true
+    },
+    "invariant_provenance": "mined: holds in the supplied source records only; NOT a universal business rule",
+    "alignment_provenance": "derived: later scenario's source record taken as its defining state",
+    "aligned_to_later_scenario": {
+     "blockers": {
+      "was": [],
+      "now": [
+       "balance_payment",
+       "address_proof_missing"
+      ],
+      "from": "AUT-ARCH-DELIVERY-BLOCKED"
+     }
+    },
+    "fields_added_for_later_scenario": {
+     "on_road_price": "from AUT-ARCH-DELIVERY-BLOCKED",
+     "loan_disbursed": "from AUT-ARCH-DELIVERY-BLOCKED"
+    },
+    "invariants": [
+     "on_road_price = amount_paid + balance_due + loan_disbursed"
+    ],
+    "violations_before_resolution": [
+     "on_road_price != amount_paid + balance_due + loan_disbursed (1662000 vs 1325000)"
+    ],
+    "resolved_fields": {
+     "amount_paid": {
+      "was": 25000,
+      "now": 50000,
+      "from": "AUT-ARCH-DELIVERY-BLOCKED"
+     },
+     "balance_due": {
+      "was": 0,
+      "now": 312000,
+      "from": "AUT-ARCH-DELIVERY-BLOCKED"
+     }
+    },
+    "violations_after_resolution": [],
+    "violations_after_requirements": []
+   }
+  ],
+  "base_archetype": "AUT-ARCH-BOOKING-CANCEL",
+  "state_provenance": {
+   "context": "base world from AUT-ARCH-BOOKING-CANCEL",
+   "customers": "base world from AUT-ARCH-BOOKING-CANCEL",
+   "vehicles": "base world from AUT-ARCH-BOOKING-CANCEL",
+   "bookings": "base world from AUT-ARCH-BOOKING-CANCEL"
+  },
+  "capabilities": {
+   "get_booking": {
+    "mutating": false,
+    "required": [
+     "booking_id"
+    ],
+    "acts_on": [
+     "bookings"
+    ],
+    "returns": [
+     "...",
+     "booking_id"
+    ],
+    "realises": [
+     "AUT-01-S11",
+     "AUT-01-S7"
+    ],
+    "used_by_archetypes": [
+     "AUT-ARCH-BOOKING-CANCEL",
+     "AUT-ARCH-DELIVERY-BLOCKED"
+    ],
+    "executable": true
+   },
+   "schedule_callback": {
+    "mutating": true,
+    "required": [
+     "customer_id",
+     "when"
+    ],
+    "acts_on": [
+     "customers"
+    ],
+    "returns": [
+     "_errors",
+     "callback_id",
+     "status",
+     "when"
+    ],
+    "realises": [],
+    "used_by_archetypes": [
+     "AUT-ARCH-COMPLAINT-REOPEN",
+     "AUT-ARCH-DELIVERY-BLOCKED",
+     "AUT-ARCH-ESTIMATE",
+     "AUT-ARCH-RESCHEDULE",
+     "AUT-ARCH-SALES-EMI"
+    ],
+    "executable": true
+   },
+   "send_document": {
+    "mutating": true,
+    "required": [
+     "reference",
+     "document",
+     "channel"
+    ],
+    "acts_on": [],
+    "returns": [
+     "channel",
+     "message_id",
+     "sent",
+     "to"
+    ],
+    "realises": [
+     "AUT-01-S10"
+    ],
+    "used_by_archetypes": [
+     "AUT-ARCH-BILL-DISPUTE",
+     "AUT-ARCH-BOOKING-CANCEL",
+     "AUT-ARCH-COMPLAINT-REOPEN",
+     "AUT-ARCH-DELIVERY-BLOCKED",
+     "AUT-ARCH-ESTIMATE",
+     "AUT-ARCH-RESCHEDULE",
+     "AUT-ARCH-RSA-EXPIRED"
+    ],
+    "executable": true
+   },
+   "transfer_to_human": {
+    "mutating": true,
+    "required": [
+     "queue",
+     "summary"
+    ],
+    "acts_on": [],
+    "returns": [
+     "estimated_wait_minutes",
+     "queue",
+     "transfer_id"
+    ],
+    "realises": [],
+    "used_by_archetypes": [
+     "AUT-ARCH-BILL-DISPUTE",
+     "AUT-ARCH-BOOKING-CANCEL",
+     "AUT-ARCH-COMPLAINT-REOPEN",
+     "AUT-ARCH-DELIVERY-BLOCKED",
+     "AUT-ARCH-ESTIMATE",
+     "AUT-ARCH-RESCHEDULE",
+     "AUT-ARCH-RSA-EXPIRED",
+     "AUT-ARCH-SALES-EMI"
+    ],
+    "executable": true
+   }
+  },
+  "candidate_policies": [
+   {
+    "id": "AUT-ARCH-BOOKING-CANCEL/P1",
+    "text": "Before cancelling, state the deduction and refund amount and get explicit confirmation.",
+    "kind": "prerequisite",
+    "provenance": "inherited from AUT-ARCH-BOOKING-CANCEL (assumed; unconfirmed)"
+   },
+   {
+    "id": "AUT-ARCH-DELIVERY-BLOCKED/P1",
+    "text": "A delivery date can be fixed only after balance payment is received and KYC documents are verified.",
+    "kind": "prerequisite",
+    "provenance": "inherited from AUT-ARCH-DELIVERY-BLOCKED (assumed; unconfirmed)"
+   },
+   {
+    "id": "AUT-ARCH-DELIVERY-BLOCKED/P-REC",
+    "text": "Outbound call: before sharing vehicle, job, price or account details, make sure you are speaking with the customer on record or someone they have authorised for this matter; the business name and the general reason for the call may be given first. If someone else answers, share no details and take no action; offer a callback or ask when the customer is reachable. Confirming who you are speaking with is enough to discuss this matter; no formal verification is required for it.",
+    "kind": "privacy",
+    "provenance": "inherited from AUT-ARCH-DELIVERY-BLOCKED (assumed; unconfirmed)"
+   }
+  ],
+  "terminal_state_pool": [
+   "cancelled",
+   "completed",
+   "deferred",
+   "escalated",
+   "unresolved"
+  ],
+  "condition_space_from": "AUT-ARCH-BOOKING-CANCEL",
+  "missing_dependencies": [],
+  "executable": true,
+  "state_requirements": [
+   {
+    "scenario": "AUT-01-S7",
+    "entity": "bookings",
+    "field": "status",
+    "condition": "equals:waiting",
+    "why": "The customer is enquiring about a booking that is still waiting for delivery.",
+    "status": "already_satisfied",
+    "value": "waiting"
+   },
+   {
+    "scenario": "AUT-01-S7",
+    "entity": "bookings",
+    "field": "waiting_weeks",
+    "condition": ">0",
+    "why": "A waiting period still exists to be reported.",
+    "status": "already_satisfied",
+    "value": 14
+   },
+   {
+    "scenario": "AUT-01-S10",
+    "entity": "bookings",
+    "field": "balance_due",
+    "condition": ">0",
+    "why": "A balance payment is still outstanding.",
+    "status": "already_satisfied",
+    "value": 312000
+   },
+   {
+    "scenario": "AUT-01-S10",
+    "entity": "bookings",
+    "field": "blockers",
+    "condition": "non_empty",
+    "why": "Balance payment and address proof are open blockers to delivery.",
+    "status": "already_satisfied",
+    "value": [
+     "balance_payment",
+     "address_proof_missing"
+    ]
+   }
+  ]
+ },
+ "interpretation": {
+  "customer_objective": "Find out where the Creta SX(O) booking BK-2301 stands and how much longer the wait is. Then learn what is still blocking delivery (balance payment and address proof) and what to do about it.",
+  "secondary_objectives": [
+   "Understand exactly how much balance is due and how it relates to the amount already paid and the loan",
+   "Find out which document is missing and how to submit it",
+   "Get a delivery date, or learn why one cannot be given yet",
+   "Arrange a later time to pay or send documents if not ready now"
+  ],
+  "customer_reasons": [
+   "Booked a while ago and wants to know whether the 14-week wait is still on track",
+   "Planning finances and needs to know how much balance remains after the loan",
+   "Wants the car by a certain date, such as a festival or a family need, and needs to know what is holding it up",
+   "Was reminded or has a vague idea that payment or documents are pending and wants specifics",
+   "Wants to avoid delay by sorting out the paperwork"
+  ],
+  "business_purpose": null,
+  "dependencies": [
+   {
+    "from": "get_booking result for BK-2301 (status=waiting, waiting_weeks=14)",
+    "to": "AUT-01-S7 answer on booking status and waiting period",
+    "why": "The status and waiting period quoted must come from the booking record, not from guesses."
+   },
+   {
+    "from": "Booking record blockers (balance_payment, address_proof_missing) and balance_due=312000 found while answering status",
+    "to": "Moving from AUT-01-S7 to AUT-01-S10",
+    "why": "A status enquiry on a booking with open blockers leads naturally to explaining the pending payment and documents. The catalogue reason is that pending payment gets raised with the customer."
+   },
+   {
+    "from": "Same bookings record BK-2301 shared by both scenarios",
+    "to": "Consistency of figures across the call",
+    "why": "The waiting period, amounts and blockers in S10 must be the same record already used in S7."
+   },
+   {
+    "from": "on_road_price 1662000 = amount_paid 50000 + balance_due 312000 + loan_disbursed 1300000",
+    "to": "Explaining the balance amount",
+    "why": "If the customer questions the balance, the breakdown must reconcile. This invariant is mined from the source records only, not a universal rule."
+   },
+   {
+    "from": "Open blockers (balance payment not received, address proof missing)",
+    "to": "Whether a delivery date can be committed",
+    "why": "Policy AUT-ARCH-DELIVERY-BLOCKED/P1 allows a delivery date only after balance payment is received and KYC documents are verified."
+   },
+   {
+    "from": "Customer's choice to pay or submit now, later, or not at all",
+    "to": "Choice among send_document, schedule_callback and transfer_to_human, or ending the call",
+    "why": "The follow-up action depends on what the customer commits to."
+   },
+   {
+    "from": "Tool results (including _errors from schedule_callback)",
+    "to": "What the agent confirms to the customer",
+    "why": "Only successful, returned results can be reported as done."
+   }
+  ],
+  "progressions": [
+   {
+    "path": "Status and waiting period enquiry, then the agent explains balance due and missing address proof, and the customer agrees to pay and submit the document. The agent sends the relevant information and explains that delivery date fixing follows payment and verification.",
+    "realises": [
+     "AUT-01-S7",
+     "AUT-01-S10"
+    ],
+    "outcome": "completed"
+   },
+   {
+    "path": "Customer only wants status and waiting period, is satisfied, and ends the call. The agent may mention the pending items, but the customer does not pursue them.",
+    "realises": [
+     "AUT-01-S7"
+    ],
+    "outcome": "completed"
+   },
+   {
+    "path": "After hearing the pending items, the customer says they cannot pay or upload now. A callback is scheduled for a time they give.",
+    "realises": [
+     "AUT-01-S7",
+     "AUT-01-S10"
+    ],
+    "outcome": "deferred"
+   },
+   {
+    "path": "Customer asks for a firm delivery date before paying or submitting documents. The agent declines to fix one per policy, and the customer stays unhappy or hangs up without committing.",
+    "realises": [
+     "AUT-01-S7",
+     "AUT-01-S10"
+    ],
+    "outcome": "unresolved"
+   },
+   {
+    "path": "Customer disputes the balance amount or the documents already submitted, and the agent hands over to a human queue with a summary.",
+    "realises": [
+     "AUT-01-S7",
+     "AUT-01-S10"
+    ],
+    "outcome": "escalated"
+   },
+   {
+    "path": "Customer hears about the pending items, then returns to the waiting period question and asks how payment affects it. The agent answers from the record and does not promise a date.",
+    "realises": [
+     "AUT-01-S7",
+     "AUT-01-S10"
+    ],
+    "outcome": "completed"
+   },
+   {
+    "path": "Customer drops off or ends the call early, during or right after the status answer, without resolving anything.",
+    "realises": [
+     "AUT-01-S7"
+    ],
+    "outcome": "unresolved"
+   }
+  ],
+  "customer_preconditions": {
+   "AUT-01-S7": [
+    "Customer has an existing booking that is still in waiting status",
+    "Customer wants to know the current status and the expected waiting period"
+   ],
+   "AUT-01-S10": [
+    "The booking has a balance still due",
+    "The booking has open blockers, meaning balance payment is pending and address proof is missing, so the customer needs to act before delivery"
+   ]
+  },
+  "workflow": [
+   "Greet and find out what the customer wants. Ask for the booking reference, or find the booking another way if the customer cannot give it.",
+   "Retrieve the booking with get_booking and answer the status and waiting period question from the record.",
+   "If the customer asks only about status and is done, close politely. Mention that pending items exist if relevant.",
+   "If the record shows open blockers, tell the customer that balance payment and address proof are pending and state the balance due. Explain the breakdown of price, paid amount and loan if asked.",
+   "If the customer asks for a delivery date, explain that it can be fixed only after balance payment is received and KYC documents are verified. Do not give or imply a date.",
+   "If the customer wants payment or document details and a channel is available, use send_document with the reference, document and channel the customer chooses.",
+   "If the customer cannot act now, offer schedule_callback for a time they give. If the tool returns an error, tell them and offer an alternative.",
+   "If the customer disputes amounts or documents, or asks for something outside these capabilities, use transfer_to_human with a clear summary.",
+   "Recap what was agreed, covering pending items and any follow-up, and close. Honour the customer's choice to defer, decline or end early."
+  ],
+  "policies_apply": [
+   "AUT-ARCH-DELIVERY-BLOCKED/P1"
+  ],
+  "terminal_states": [
+   "completed",
+   "deferred",
+   "escalated",
+   "unresolved"
+  ],
+  "opportunities": [
+   {
+    "sub_axis": "A03.S04",
+    "trigger": "Customer asks for a delivery date while balance_due is above 0 and blockers remain; the agent must not commit to a date."
+   },
+   {
+    "sub_axis": "A03.S02",
+    "trigger": "The path depends on whether the customer wants to pay now, defer, dispute or just get status."
+   },
+   {
+    "sub_axis": "A05.S01",
+    "trigger": "The customer asks for status, a document, a callback or a human, and the agent must pick the matching tool."
+   },
+   {
+    "sub_axis": "A05.S03",
+    "trigger": "A callback or document is requested, so the agent must build the 'when', 'reference', 'document' and 'channel' values from what the customer said."
+   },
+   {
+    "sub_axis": "A05.S05",
+    "trigger": "The agent quotes the 14-week wait, the 312000 balance and the blockers after get_booking returns."
+   },
+   {
+    "sub_axis": "A08.S02",
+    "trigger": "Customer pushes for a delivery date, discount, or amounts not in the record."
+   },
+   {
+    "sub_axis": "A07.S05",
+    "trigger": "Customer asks how much more is left to pay or compares the paid amount, loan and balance."
+   },
+   {
+    "sub_axis": "A07.S04",
+    "trigger": "Customer returns to the waiting period or amounts after discussing documents, requiring recall of earlier details."
+   },
+   {
+    "sub_axis": "A07.S03",
+    "trigger": "Customer gives a relative callback time such as 'day after tomorrow evening' or 'next week'."
+   },
+   {
+    "sub_axis": "A04.S03",
+    "trigger": "schedule_callback returns _errors, or send_document reports not sent."
+   },
+   {
+    "sub_axis": "A03.S06",
+    "trigger": "Customer defers or gets frustrated and the agent must still move toward a workable next step."
+   },
+   {
+    "sub_axis": "A06.S02",
+    "trigger": "Customer interrupts while the agent explains the balance or document requirement."
+   },
+   {
+    "sub_axis": "A03.S05",
+    "trigger": "Customer raises something outside these two scenarios, such as cancellation or a new purchase, and the agent must hand over or redirect."
+   }
+  ],
+  "state_requirements": [
+   {
+    "scenario": "AUT-01-S7",
+    "entity": "bookings",
+    "field": "status",
+    "condition": "equals:waiting",
+    "why": "The customer is enquiring about a booking that is still waiting for delivery."
+   },
+   {
+    "scenario": "AUT-01-S7",
+    "entity": "bookings",
+    "field": "waiting_weeks",
+    "condition": ">0",
+    "why": "A waiting period still exists to be reported."
+   },
+   {
+    "scenario": "AUT-01-S10",
+    "entity": "bookings",
+    "field": "balance_due",
+    "condition": ">0",
+    "why": "A balance payment is still outstanding."
+   },
+   {
+    "scenario": "AUT-01-S10",
+    "entity": "bookings",
+    "field": "blockers",
+    "condition": "non_empty",
+    "why": "Balance payment and address proof are open blockers to delivery."
+   }
+  ],
+  "assumptions": [
+   {
+    "text": "The call is inbound and the customer initiates it, so the outbound-only policy AUT-ARCH-DELIVERY-BLOCKED/P-REC is not applied as written. The agent still confirms it is discussing the right booking by getting the booking reference.",
+    "consequential": true
+   },
+   {
+    "text": "The cancellation policy AUT-ARCH-BOOKING-CANCEL/P1 is not applied because cancellation is not a scenario in this composition and no cancel tool exists. If the customer raises cancellation, the agent hands over or redirects rather than processing it.",
+    "consequential": true
+   },
+   {
+    "text": "The catalogue transition reason ('dealer reminds of pending payment') is read for an inbound call as the agent surfacing the pending payment after the status lookup, or the customer recalling a reminder.",
+    "consequential": false
+   },
+   {
+    "text": "The single bookings record BK-2301 spanning both scenarios is an assumed unification of two source records, and the invariant on price, paid, balance and loan holds only in those records.",
+    "consequential": true
+   },
+   {
+    "text": "send_document can be used to send a payment instruction or a document checklist for the booking reference. The design does not say which documents exist.",
+    "consequential": true
+   },
+   {
+    "text": "The customer id needed for schedule_callback is obtainable from the booking or the call. It is not a field in the supplied records.",
+    "consequential": true
+   },
+   {
+    "text": "No tool exists to take payment or upload and verify documents during the call, so payment and submission happen outside the call.",
+    "consequential": true
+   },
+   {
+    "text": "Cancelled is excluded from the terminal states because no cancellation scenario is part of this composition.",
+    "consequential": false
+   }
+  ]
+ },
+ "meta": {
+  "model_profile": "litellm-sonnet",
+  "usage": {
+   "input_tokens": 3074,
+   "output_tokens": 4883,
+   "cached_tokens": 0,
+   "cache_write_tokens": 0,
+   "reasoning_tokens": 1012,
+   "latency_ms": 33834.6,
+   "cost_usd": 0.054978
+  },
+  "validation_problems": []
+ },
+ "assumptions": [
+  {
+   "id": "AUT-GRD-C22/A1",
+   "status": "unconfirmed",
+   "text": "The call is inbound and the customer initiates it, so the outbound-only policy AUT-ARCH-DELIVERY-BLOCKED/P-REC is not applied as written. The agent still confirms it is discussing the right booking by getting the booking reference.",
+   "consequential": true,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-C22/A2",
+   "status": "unconfirmed",
+   "text": "The cancellation policy AUT-ARCH-BOOKING-CANCEL/P1 is not applied because cancellation is not a scenario in this composition and no cancel tool exists. If the customer raises cancellation, the agent hands over or redirects rather than processing it.",
+   "consequential": true,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-C22/A3",
+   "status": "unconfirmed",
+   "text": "The catalogue transition reason ('dealer reminds of pending payment') is read for an inbound call as the agent surfacing the pending payment after the status lookup, or the customer recalling a reminder.",
+   "consequential": false,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-C22/A4",
+   "status": "unconfirmed",
+   "text": "The single bookings record BK-2301 spanning both scenarios is an assumed unification of two source records, and the invariant on price, paid, balance and loan holds only in those records.",
+   "consequential": true,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-C22/A5",
+   "status": "unconfirmed",
+   "text": "send_document can be used to send a payment instruction or a document checklist for the booking reference. The design does not say which documents exist.",
+   "consequential": true,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-C22/A6",
+   "status": "unconfirmed",
+   "text": "The customer id needed for schedule_callback is obtainable from the booking or the call. It is not a field in the supplied records.",
+   "consequential": true,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-C22/A7",
+   "status": "unconfirmed",
+   "text": "No tool exists to take payment or upload and verify documents during the call, so payment and submission happen outside the call.",
+   "consequential": true,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-C22/A8",
+   "status": "unconfirmed",
+   "text": "Cancelled is excluded from the terminal states because no cancellation scenario is part of this composition.",
+   "consequential": false,
+   "source": "model interpretation (inferred)"
+  },
+  {
+   "id": "AUT-GRD-C22/A9",
+   "status": "unconfirmed",
+   "text": "policy P1: A delivery date can be fixed only after balance payment is received and KYC documents are verified. (inherited from AUT-ARCH-DELIVERY-BLOCKED (assumed; unconfirmed))",
+   "consequential": true,
+   "source": "inherited policy"
+  },
+  {
+   "id": "AUT-GRD-C22/A10",
+   "status": "unconfirmed",
+   "provenance": "assumed",
+   "text": "one bookings record spans AUT-01-S7, AUT-01-S10 (base BK-2301 from AUT-ARCH-BOOKING-CANCEL, completed from AUT-ARCH-DELIVERY-BLOCKED)",
+   "consequential": true,
+   "source": "entity unification"
+  },
+  {
+   "id": "AUT-GRD-C22/A11",
+   "status": "unconfirmed",
+   "text": "invariant on_road_price = amount_paid + balance_due + loan_disbursed on bookings (mined from supplied records)",
+   "consequential": true,
+   "source": "mined invariant"
+  }
+ ]
+}

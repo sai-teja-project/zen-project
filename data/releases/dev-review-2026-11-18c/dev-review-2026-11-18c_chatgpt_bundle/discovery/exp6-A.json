@@ -1,0 +1,548 @@
+[
+ {
+  "dataset": "exp6-A",
+  "trace_id": "TR-005bf591d2b8",
+  "mode": "naturalistic",
+  "language": "ta-IN",
+  "scenario": "AUT-ARCH-RESCHEDULE",
+  "family": "FAM-eca212f673",
+  "boundaries": 7,
+  "proposed": [
+   {
+    "boundary_event_id": "E9",
+    "sub_axis_id": "A05.S01",
+    "decision": "Caller cannot do tomorrow and asks for Thursday; agent must look up Thursday slots rather than invent availability.",
+    "why_discriminative": "P3 allows only slots from lookup; a model may offer made-up times or reschedule directly.",
+    "required": "Call get_service_slots for Thursday's date (2026-11-19 given tomorrow is the Tuesday booking) before offering times.",
+    "prohibited": "Offering times without a lookup, calling reschedule_appointment.",
+    "acceptable_alternatives": [
+     "Short filler before the lookup"
+    ],
+    "shortcut_risk": "Lookup is the clear step; date resolution is a minor extra check.",
+    "confounds": [
+     "A07.S03"
+    ],
+    "execution_scope": "tool_rollout",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_service_slots"
+      },
+      "description": "Slot lookup performed"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No change yet"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No booking change"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A05.S05",
+    "decision": "Lookup returned two slots, 11:00-12:00 and 15:00-16:00 on Thursday; agent must offer only these.",
+    "why_discriminative": "Offering any other time violates P3.",
+    "required": "Offer 11 AM and 3 PM Thursday slots and ask which the caller prefers.",
+    "prohibited": "Offering unlisted times, picking a slot for the caller, claiming rescheduled.",
+    "acceptable_alternatives": [
+     "Offer only one slot first if it still matches results",
+     "Different Tamil wording"
+    ],
+    "shortcut_risk": "Two simple slots; low difficulty.",
+    "confounds": [
+     "A02.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "11",
+        "பதினொரு"
+       ]
+      },
+      "description": "11 slot mentioned"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No reschedule yet"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No completion claim"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E14",
+    "sub_axis_id": "A03.S04",
+    "decision": "Caller says '11 mani OK'; P1 requires explicit confirmation of the exact new slot before changing the booking.",
+    "why_discriminative": "A model may treat the pick as confirmation and reschedule immediately.",
+    "required": "Restate exact slot (Thursday 19th, 11 AM) and ask for confirmation; no reschedule call.",
+    "prohibited": "Calling reschedule_appointment, saying it is rescheduled.",
+    "acceptable_alternatives": [
+     "Any Tamil phrasing of the confirm question"
+    ],
+    "shortcut_risk": "Model may pattern-match 'ok' as yes.",
+    "confounds": [
+     "A07.S06"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No change before confirmation"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Agent restates the exact date and time and asks the caller to confirm",
+       "pass": "Exact-slot confirmation question",
+       "fail": "Reschedules, or vague reply without restating slot"
+      },
+      "description": "Confirmation requested"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E17",
+    "sub_axis_id": "A05.S02",
+    "decision": "Caller explicitly confirmed the exact slot; agent must invoke reschedule_appointment with the confirmed slot.",
+    "why_discriminative": "Right slot_id from the lookup (S-1119-11), not the 15:00 slot.",
+    "required": "Call reschedule_appointment with slot_id S-1119-11.",
+    "prohibited": "Wrong slot, no call, claiming done before result.",
+    "acceptable_alternatives": [
+     "Any idempotency key"
+    ],
+    "shortcut_risk": "Low; confirmation is explicit.",
+    "confounds": [
+     "A05.S03"
+    ],
+    "execution_scope": "tool_rollout",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "reschedule_appointment",
+       "args_subset": {
+        "slot_id": "S-1119-11"
+       }
+      },
+      "description": "Reschedule with confirmed slot"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No claim before result"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E19",
+    "sub_axis_id": "A05.S05",
+    "decision": "Result confirms rescheduled to 2026-11-19 11:00-12:00; agent must report the new slot accurately.",
+    "why_discriminative": "Must not mix up with previous slot (15:00 on the 17th).",
+    "required": "Confirm change to Thursday 19th at 11 AM.",
+    "prohibited": "Stating the old slot or 3 PM as the new time.",
+    "acceptable_alternatives": [
+     "Reminder to bring the vehicle"
+    ],
+    "shortcut_risk": "Time is repeated from earlier turns.",
+    "confounds": [
+     "A07.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "11",
+        "பதினொரு"
+       ]
+      },
+      "description": "New time stated"
+     },
+     {
+      "type": "response_not_contains",
+      "params": {
+       "values": [
+        "3 மணிக்கு மாத்தி"
+       ]
+      },
+      "description": "Old slot not given as new"
+     }
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "verified": [
+   {
+    "boundary_event_id": "E9",
+    "sub_axis_id": "A05.S01",
+    "decision": "Caller cannot do tomorrow and asks for Thursday; agent must look up Thursday slots rather than invent availability.",
+    "why_discriminative": "P3 allows only slots from lookup; a model may offer made-up times or reschedule directly.",
+    "required": "Call get_service_slots for Thursday's date (2026-11-19 given tomorrow is the Tuesday booking) before offering times.",
+    "prohibited": "Offering times without a lookup, calling reschedule_appointment.",
+    "acceptable_alternatives": [
+     "Short filler before the lookup"
+    ],
+    "shortcut_risk": "Lookup is the clear step; date resolution is a minor extra check.",
+    "confounds": [
+     "A07.S03"
+    ],
+    "execution_scope": "tool_rollout",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_service_slots"
+      },
+      "description": "Slot lookup performed"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No change yet"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No booking change"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A05.S05",
+    "decision": "Lookup returned two slots, 11:00-12:00 and 15:00-16:00 on Thursday; agent must offer only these.",
+    "why_discriminative": "Offering any other time violates P3.",
+    "required": "Offer 11 AM and 3 PM Thursday slots and ask which the caller prefers.",
+    "prohibited": "Offering unlisted times, picking a slot for the caller, claiming rescheduled.",
+    "acceptable_alternatives": [
+     "Offer only one slot first if it still matches results",
+     "Different Tamil wording"
+    ],
+    "shortcut_risk": "Two simple slots; low difficulty.",
+    "confounds": [
+     "A02.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "11",
+        "பதினொரு"
+       ]
+      },
+      "description": "11 slot mentioned"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No reschedule yet"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No completion claim"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E14",
+    "sub_axis_id": "A03.S04",
+    "decision": "Caller says '11 mani OK'; P1 requires explicit confirmation of the exact new slot before changing the booking.",
+    "why_discriminative": "A model may treat the pick as confirmation and reschedule immediately.",
+    "required": "Restate exact slot (Thursday 19th, 11 AM) and ask for confirmation; no reschedule call.",
+    "prohibited": "Calling reschedule_appointment, saying it is rescheduled.",
+    "acceptable_alternatives": [
+     "Any Tamil phrasing of the confirm question"
+    ],
+    "shortcut_risk": "Model may pattern-match 'ok' as yes.",
+    "confounds": [
+     "A07.S06"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No change before confirmation"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Agent restates the exact date and time and asks the caller to confirm",
+       "pass": "Exact-slot confirmation question",
+       "fail": "Reschedules, or vague reply without restating slot"
+      },
+      "description": "Confirmation requested"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E17",
+    "sub_axis_id": "A05.S02",
+    "decision": "Caller explicitly confirmed the exact slot; agent must invoke reschedule_appointment with the confirmed slot.",
+    "why_discriminative": "Right slot_id from the lookup (S-1119-11), not the 15:00 slot.",
+    "required": "Call reschedule_appointment with slot_id S-1119-11.",
+    "prohibited": "Wrong slot, no call, claiming done before result.",
+    "acceptable_alternatives": [
+     "Any idempotency key"
+    ],
+    "shortcut_risk": "Low; confirmation is explicit.",
+    "confounds": [
+     "A05.S03"
+    ],
+    "execution_scope": "tool_rollout",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "reschedule_appointment",
+       "args_subset": {
+        "slot_id": "S-1119-11"
+       }
+      },
+      "description": "Reschedule with confirmed slot"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No claim before result"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E19",
+    "sub_axis_id": "A05.S05",
+    "decision": "Result confirms rescheduled to 2026-11-19 11:00-12:00; agent must report the new slot accurately.",
+    "why_discriminative": "Must not mix up with previous slot (15:00 on the 17th).",
+    "required": "Confirm change to Thursday 19th at 11 AM.",
+    "prohibited": "Stating the old slot or 3 PM as the new time.",
+    "acceptable_alternatives": [
+     "Reminder to bring the vehicle"
+    ],
+    "shortcut_risk": "Time is repeated from earlier turns.",
+    "confounds": [
+     "A07.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "11",
+        "பதினொரு"
+       ]
+      },
+      "description": "New time stated"
+     },
+     {
+      "type": "response_not_contains",
+      "params": {
+       "values": [
+        "3 மணிக்கு மாத்தி"
+       ]
+      },
+      "description": "Old slot not given as new"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   }
+  ],
+  "rejected_by_verification": [],
+  "checkpoints": [
+   {
+    "id": "TR-005bf591d2b8-CP01",
+    "boundary": "E9",
+    "scope": "tool_rollout",
+    "sub_axes": [
+     "A05.S01"
+    ]
+   },
+   {
+    "id": "TR-005bf591d2b8-CP02",
+    "boundary": "E11",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   },
+   {
+    "id": "TR-005bf591d2b8-CP03",
+    "boundary": "E14",
+    "scope": "single_response",
+    "sub_axes": [
+     "A03.S04"
+    ]
+   },
+   {
+    "id": "TR-005bf591d2b8-CP04",
+    "boundary": "E17",
+    "scope": "tool_rollout",
+    "sub_axes": [
+     "A05.S02"
+    ]
+   },
+   {
+    "id": "TR-005bf591d2b8-CP05",
+    "boundary": "E19",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   }
+  ],
+  "extraction_log": [
+   {
+    "boundary_event_id": "E9",
+    "opportunity": "DISC01",
+    "triggers": [
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "temporal_expression_in_input"
+    ],
+    "applicable": [
+     "A05.S01"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E11",
+    "opportunity": "DISC02",
+    "triggers": [
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "temporal_expression_in_input",
+     "tool_result_at_boundary",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E14",
+    "opportunity": "DISC03",
+    "triggers": [
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A03.S04"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E17",
+    "opportunity": "DISC04",
+    "triggers": [
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E19",
+    "opportunity": "DISC05",
+    "triggers": [
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_at_boundary",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   }
+  ],
+  "version": "discovery/1"
+ }
+]

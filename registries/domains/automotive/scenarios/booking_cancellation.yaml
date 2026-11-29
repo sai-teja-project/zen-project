@@ -1,0 +1,33 @@
+id: AUT-ARCH-BOOKING-CANCEL
+title: Waiting-period enquiry -> cancellation and refund
+catalog_scenarios: [AUT-01-S7, AUT-01-S9]
+composite: AUT-C05
+use_cases: [AUT-01]
+direction: inbound
+customer_objective: Cancel a booking with a long wait and get the refund
+persona: "{agent_name}, sales consultant at {dealer}, {city}"
+customer_reasons:
+  - the waiting period is longer than they can manage
+  - found a better offer elsewhere
+  - family situation changed and they no longer need the car now
+  - does not want to explain; just wants to cancel
+workflow: [State waiting period from the booking record, State the cancellation deduction before cancelling, Cancel only after explicit confirmation of the refund amount]
+policies:
+  - {id: P1, kind: prerequisite, text: "Before cancelling, state the deduction and refund amount and get explicit confirmation.", synthetic: true}
+tools: [get_booking, cancel_booking, transfer_to_human, send_document]
+terminal_states: [completed, cancelled, deferred, escalated]
+initial_state:
+  context: {now: "2026-11-16T13:00:00+05:30", weekday: Monday, workshop_id: WS-01, dealer: "{dealer}", city: "{city}"}
+  customers: {CUST-1008: {name: "{customer_name}", vehicles: [], phone_verified: true}}
+  vehicles: {}
+  bookings:
+    BK-2301: {model: Creta, variant: SX(O), status: waiting, waiting_weeks: 14, amount_paid: 25000, balance_due: 0, blockers: [], cancellation_deduction: 2500}
+condition_space:
+  customer:
+    needs_to_consult: [none, none, spouse, parent]
+    initial_emotion: [calm, frustrated, angry]
+    misconception: [none, expects_full_refund]
+  environment:
+    setting: [office, quiet_home, driving, busy_marketplace]
+opportunity_hints: [A03.S04.V01, A05.S05.V03, A03.S02.V09]
+synthetic_notes: ["No pilot fixture yet; mock provider cannot realise this scenario."]

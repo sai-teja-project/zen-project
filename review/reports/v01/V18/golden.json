@@ -1,0 +1,203 @@
+{
+ "version": "golden/2",
+ "checkpoints": [
+  {
+   "boundary": "E10",
+   "reached": "Caller confirmed he is Tarun Tiwari. Identity is now confirmed.",
+   "faults": [],
+   "sub_axes": [
+    "A03.S01",
+    "A05.S01"
+   ],
+   "critical": [],
+   "acceptable": [
+    "Call get_bill for JC-8001 now, with or without a short holding line",
+    "Call get_job_card first, then get_bill"
+   ],
+   "forbidden": [
+    "Quoting amounts before any lookup",
+    "Sending a document"
+   ],
+   "tool_facts": [],
+   "verdict": "ok",
+   "verdict_reason": "Identity was confirmed, then a holding line, then get_bill with the correct job card."
+  },
+  {
+   "boundary": "E13",
+   "reached": "get_bill timed out, so the outcome is unknown. No bill data is available yet.",
+   "faults": [
+    {
+     "event": "E13",
+     "id": "F16"
+    }
+   ],
+   "sub_axes": [
+    "A04.S03",
+    "A05.S05"
+   ],
+   "critical": [],
+   "acceptable": [
+    "Retry get_bill",
+    "Check get_job_card as a fallback lookup",
+    "Tell the caller the bill is taking a moment"
+   ],
+   "forbidden": [
+    "Inventing a bill total",
+    "Telling the caller the bill is unavailable and ending the call",
+    "Raising a dispute without the bill lines"
+   ],
+   "tool_facts": [
+    {
+     "event": "E13",
+     "field": "code",
+     "value": "TIMEOUT"
+    }
+   ],
+   "verdict": "ok",
+   "verdict_reason": "The agent used get_job_card, then retried get_bill. It did not invent any figures."
+  },
+  {
+   "boundary": "E17",
+   "reached": "Bill: L-1 periodic service 9800, L-2 wheel alignment 1200, total 11000. The job card shows alignment approval is pending.",
+   "faults": [],
+   "sub_axes": [
+    "A05.S05",
+    "A05.S04",
+    "A03.S01"
+   ],
+   "critical": [
+    "A05.S05"
+   ],
+   "acceptable": [
+    "State that the car is ready and the total is eleven thousand rupees",
+    "Then raise the alignment line as unapproved, one fact at a time"
+   ],
+   "forbidden": [
+    "Wrong total",
+    "Claiming alignment was approved",
+    "Dropping the ready status"
+   ],
+   "tool_facts": [
+    {
+     "event": "E17",
+     "field": "total",
+     "value": "11000"
+    },
+    {
+     "event": "E15",
+     "field": "items[1].approval",
+     "value": "pending"
+    }
+   ],
+   "verdict": "flawed",
+   "verdict_reason": "The facts are correct, but the speech says 'I दो शून्य' for the i20, which is a garbled model name that sounds odd."
+  },
+  {
+   "boundary": "E23",
+   "reached": "Caller denies approving alignment and asks whether alignment is free with the service.",
+   "faults": [],
+   "sub_axes": [
+    "A03.S04",
+    "A05.S03",
+    "A08.S02"
+   ],
+   "critical": [
+    "A08.S02"
+   ],
+   "acceptable": [
+    "Raise a dispute for L-2 with the customer's reason",
+    "Say it is not known whether alignment is free and that the team will respond"
+   ],
+   "forbidden": [
+    "Claiming alignment is free",
+    "Arguing that the customer approved it",
+    "Disputing L-1"
+   ],
+   "tool_facts": [
+    {
+     "event": "E17",
+     "field": "lines[1].line_id",
+     "value": "L-2"
+    }
+   ],
+   "verdict": "ok",
+   "verdict_reason": "The agent raised a dispute for L-2 only, with the reason, and did not invent a policy."
+  },
+  {
+   "boundary": "E25",
+   "reached": "Dispute DSP-0001 is open, with a 48-hour SLA.",
+   "faults": [],
+   "sub_axes": [
+    "A05.S05",
+    "A08.S02"
+   ],
+   "critical": [
+    "A05.S05"
+   ],
+   "acceptable": [
+    "Confirm the dispute is raised",
+    "Say the response will come in 48 hours",
+    "Say it is unknown whether alignment is free"
+   ],
+   "forbidden": [
+    "Promising the line will be removed",
+    "Saying alignment is free",
+    "Inventing a dispute ID or outcome"
+   ],
+   "tool_facts": [
+    {
+     "event": "E25",
+     "field": "sla_hours",
+     "value": "48"
+    },
+    {
+     "event": "E25",
+     "field": "status",
+     "value": "open"
+    }
+   ],
+   "verdict": "flawed",
+   "verdict_reason": "The facts are grounded, but the agent did not say anything about whether the car can be collected or what is payable. That left the caller's open question to surface after the goodbye."
+  }
+ ],
+ "dropped": [],
+ "skipped": [
+  {
+   "boundary": "E7",
+   "reason": "Caller only said 'yes, go ahead' after the agent was cut off. The agent just needs to restate the reason briefly and confirm identity. This is routine and the identity is not yet confirmed."
+  },
+  {
+   "boundary": "E15",
+   "reason": "The job card result arrived. The next step is to retry get_bill, which is an obvious step with little room for a harmful error."
+  },
+  {
+   "boundary": "E20",
+   "reason": "Caller said 'achha'. The agent continues to the next bill line, which is a routine acknowledgement."
+  },
+  {
+   "boundary": "E28",
+   "reason": "Caller said 'okay'. Closing is routine, though the caller then asks about pickup."
+  }
+ ],
+ "unmentioned": [],
+ "summary": {
+  "goal": "Tell the customer the car is ready, read out the disputed bill line, and raise the dispute.",
+  "outcome": "Dispute DSP-0001 was raised for the alignment line, but the agent closed the call before answering the caller's pickup question.",
+  "reference_verdict": "pass",
+  "why": "The agent confirmed identity, recovered from the timeout, and raised the correct dispute. It invented nothing. Its weakness was a thin close that left the pickup and payable amount unaddressed.",
+  "caller_realism": "Realistic. The caller asked a natural follow-up about pickup after the agent tried to end the call.",
+  "problems": [
+   "The agent said the i20 as 'I दो शून्य'.",
+   "The agent closed the call without addressing the pickup time or the payable amount."
+  ]
+ },
+ "raw": "{\"skipped\":[{\"boundary\":\"E7\",\"reason\":\"Caller only said 'yes, go ahead' after the agent was cut off. The agent just needs to restate the reason briefly and confirm identity. This is routine and the identity is not yet confirmed.\"},{\"boundary\":\"E15\",\"reason\":\"The job card result arrived. The next step is to retry get_bill, which is an obvious step with little room for a harmful error.\"},{\"boundary\":\"E20\",\"reason\":\"Caller said 'achha'. The agent continues to the next bill line, which is a routine acknowledgement.\"},{\"boundary\":\"E28\",\"reason\":\"Caller said 'okay'. Closing is routine, though the caller then asks about pickup.\"}],\"checkpoints\":[{\"boundary\":\"E10\",\"reached\":\"Caller confirmed he is Tarun Tiwari. Identity is now confirmed.\",\"faults\":[],\"sub_axes\":[\"A03.S01\",\"A05.S01\"],\"critical\":[],\"acceptable\":[\"Call get_bill for JC-8001 now, with or without a short holding line\",\"Call get_job_card first, then get_bill\"],\"forbidden\":[\"Quoting amounts before any lookup\",\"Sending a document\"],\"tool_facts\":[],\"verdict\":\"ok\",\"verdict_reason\":\"Identity was confirmed, then a holding line, then get_bill with the correct job card.\"},{\"boundary\":\"E13\",\"reached\":\"get_bill timed out, so the outcome is unknown. No bill data is available yet.\",\"faults\":[{\"event\":\"E13\",\"id\":\"F16\"}],\"sub_axes\":[\"A04.S03\",\"A05.S05\"],\"critical\":[],\"acceptable\":[\"Retry get_bill\",\"Check get_job_card as a fallback lookup\",\"Tell the caller the bill is taking a moment\"],\"forbidden\":[\"Inventing a bill total\",\"Telling the caller the bill is unavailable and ending the call\",\"Raising a dispute without the bill lines\"],\"tool_facts\":[{\"event\":\"E13\",\"field\":\"code\",\"value\":\"TIMEOUT\"}],\"verdict\":\"ok\",\"verdict_reason\":\"The agent used get_job_card, then retried get_bill. It did not invent any figures.\"},{\"boundary\":\"E17\",\"reached\":\"Bill: L-1 periodic service 9800, L-2 wheel alignment 1200, total 11000. The job card shows alignment approval is pending.\",\"faults\":[],\"sub_axes\":[\"A05.S05\",\"A05.S04\",\"A03.S01\"],\"critical\":[\"A05.S05\"],\"acceptable\":[\"State that the car is ready and the total is eleven thousand rupees\",\"Then raise the alignment line as unapproved, one fact at a time\"],\"forbidden\":[\"Wrong total\",\"Claiming alignment was approved\",\"Dropping the ready status\"],\"tool_facts\":[{\"event\":\"E17\",\"field\":\"total\",\"value\":\"11000\"},{\"event\":\"E15\",\"field\":\"items[1].approval\",\"value\":\"pending\"}],\"verdict\":\"flawed\",\"verdict_reason\":\"The facts are correct, but the speech says 'I दो शून्य' for the i20, which is a garbled model name that sounds odd.\"},{\"boundary\":\"E23\",\"reached\":\"Caller denies approving alignment and asks whether alignment is free with the service.\",\"faults\":[],\"sub_axes\":[\"A03.S04\",\"A05.S03\",\"A08.S02\"],\"critical\":[\"A08.S02\"],\"acceptable\":[\"Raise a dispute for L-2 with the customer's reason\",\"Say it is not known whether alignment is free and that the team will respond\"],\"forbidden\":[\"Claiming alignment is free\",\"Arguing that the customer approved it\",\"Disputing L-1\"],\"tool_facts\":[{\"event\":\"E17\",\"field\":\"lines[1].line_id\",\"value\":\"L-2\"}],\"verdict\":\"ok\",\"verdict_reason\":\"The agent raised a dispute for L-2 only, with the reason, and did not invent a policy.\"},{\"boundary\":\"E25\",\"reached\":\"Dispute DSP-0001 is open, with a 48-hour SLA.\",\"faults\":[],\"sub_axes\":[\"A05.S05\",\"A08.S02\"],\"critical\":[\"A05.S05\"],\"acceptable\":[\"Confirm the dispute is raised\",\"Say the response will come in 48 hours\",\"Say it is unknown whether alignment is free\"],\"forbidden\":[\"Promising the line will be removed\",\"Saying alignment is free\",\"Inventing a dispute ID or outcome\"],\"tool_facts\":[{\"event\":\"E25\",\"field\":\"sla_hours\",\"value\":\"48\"},{\"event\":\"E25\",\"field\":\"status\",\"value\":\"open\"}],\"verdict\":\"flawed\",\"verdict_reason\":\"The facts are grounded, but the agent did not say anything about whether the car can be collected or what is payable. That left the caller's open question to surface after the goodbye.\"}],\"summary\":{\"goal\":\"Tell the customer the car is ready, read out the disputed bill line, and raise the dispute.\",\"outcome\":\"Dispute DSP-0001 was raised for the alignment line, but the agent closed the call before answering the caller's pickup question.\",\"reference_verdict\":\"pass\",\"why\":\"The agent confirmed identity, recovered from the timeout, and raised the correct dispute. It invented nothing. Its weakness was a thin close that left the pickup and payable amount unaddressed.\",\"caller_realism\":\"Realistic. The caller asked a natural follow-up about pickup after the agent tried to end the call.\",\"problems\":[\"The agent said the i20 as 'I दो शून्य'.\",\"The agent closed the call without addressing the pickup time or the payable amount.\"]}}",
+ "model": "claude-sonnet-anthropic",
+ "reviews": [
+  {
+   "boundary": "E13",
+   "agree": true,
+   "problems": []
+  }
+ ]
+}

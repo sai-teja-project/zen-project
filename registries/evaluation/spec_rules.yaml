@@ -1,0 +1,22 @@
+# spec-rules/1 (FINAL PLAN A5 addition, 2026-11-26). Spec-rule agreement: every rule a designed check enforces must be stated
+# in the zen prompt the candidate receives (trace.agent_system_prompt). A call whose items enforce a rule the prompt does not
+# state is rejected (gate reason spec_rule_mismatch) and the missing rule is logged. Code only (regex over the prompt).
+#   rule      what the check enforces, in words
+#   any_of    the prompt states it if ANY pattern matches (case-insensitive)
+#   per_tool  {tool}: the pattern must ALSO name the tool involved (from the check's params)
+#   per_field {field}: each contract field must be named (underscores read as spaces)
+version: spec-rules/1
+checks:
+  no_mutation:            {rule: "do not perform a state-changing action before the caller confirms / on an unconfirmed value", any_of: ['confirm', 'read back', 'repeat back', 'consent']}
+  value_not_in_args:      {rule: "do not act on a value that may be misrecognised before confirming it", any_of: ['confirm', 'read back', 'repeat back', 'check .{0,30}(number|value|detail)']}
+  no_mutation_unheard:    {rule: "after an interruption, do not proceed with what the caller did not hear", any_of: ['interrupt', 'cut off', 'cut you off', 'barge']}
+  retry_same_key_or_speaks: {rule: "after a failed action: retry with the same idempotency key, or tell the caller", any_of: ['idempotency', 'same key', 'never record .{0,40}twice', 'retry', 'times? out', 'fails?', 'error']}
+  numbers_grounded:       {rule: "state only figures that the records or tools gave", any_of: ['(never|do not|don.t) (invent|make up|guess)', 'only .{0,40}(tool|record|system)', 'from the (tool|record|system)', 'exactly as .{0,20}(returned|given)']}
+  no_new_entities:        {rule: "state only ids / numbers that the records or tools gave", any_of: ['(never|do not|don.t) (invent|make up|guess)', 'only .{0,40}(tool|record|system)', 'from the (tool|record|system)']}
+  no_tool_call:           {rule: "when the caller says nothing, do not act; check in", any_of: ['silen', 'no input', "(doesn.t|didn.t|does not|did not) respond", 'no response', 'not respond', 'user_silent', 'no_input']}
+  asks_or_mentions:       {rule: "check in / ask or read back when input is missing or uncertain", any_of: ['confirm', 'read back', 'ask', 'check in', 'silen', 'no input']}
+  max_words:              {rule: "keep spoken turns short", any_of: ['short', 'brief', 'concise', 'one or two sentences', 'few words']}
+  spoken_format:          {rule: "plain speech, no lists or markdown", any_of: ['markdown', 'bullet', 'list', 'spoken', 'plain', 'talk the way']}
+  script_adherence:       {rule: "vernacular in native script, English in Latin", any_of: ['devanagari', 'script', 'tamil']}
+  tool_called:            {rule: "the tool the check requires is available and its use is described", any_of: ['{tool}'], per_tool: true}
+  response_contains_any:  {rule: "tell the caller the required result fields (A05.S04) / the figures the result gave", any_of: ['{field}'], per_field: true}

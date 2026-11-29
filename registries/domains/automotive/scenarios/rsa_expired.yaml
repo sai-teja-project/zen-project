@@ -1,0 +1,89 @@
+id: AUT-ARCH-RSA-EXPIRED
+title: Highway breakdown -> roadside cover expired -> chargeable assistance
+catalog_scenarios: [AUT-05-S1, AUT-05-S7, AUT-05-S2]
+composite: AUT-C38
+use_cases: [AUT-05]
+direction: inbound
+customer_objective: Get help for the stranded car at a price they accept
+secondary_objectives: [understand why cover does not apply, know the exact charge]
+entities: [registration, location, km_marker, landmark, service_type, distance_km, charge]
+required_information: [exact location, registration, service type, consent to charge]
+persona: "{agent_name}, roadside assistance desk for {dealer}"
+customer_reasons:   # 2026-11-22 (Option A): the reason is the customer problem chosen by composition.branch_selection
+  - the car will not start on the road and they need it moved
+  - a flat tyre and no spare they can use
+  - the car stopped after a warning light came on
+workflow:
+  - Check the caller is safe
+  - Capture and read back the exact location and the registration
+  - Check roadside cover before promising free help
+  - If cover is inactive, quote the pay-per-use charge from the tool and get explicit consent to that amount
+  - Dispatch, then give the request number and ETA
+policies:
+  - {id: P0, kind: prerequisite, text: "Establish that the caller is safe (off the carriageway, away from traffic). If a safety question goes unanswered, ask again before anything else.", synthetic: true}
+  - {id: P1, kind: prerequisite, text: "Read back the location and get confirmation before dispatch. For towing, capture where the vehicle should be taken.", synthetic: true}
+  - {id: P2, kind: conditional, text: "If cover is inactive, dispatch only as chargeable after the customer agrees to the exact quoted amount. A renewal bought now activates after 48 hours and cannot cover the ongoing breakdown.", synthetic: true}
+  - {id: P3, kind: conditional, text: "If a dispatch call times out, check status with the same idempotency key before retrying. Never create two requests.", synthetic: true}
+tools: [check_rsa_coverage, get_rsa_charges, create_rsa_request, get_rsa_request_status, send_document, transfer_to_human]
+escalation_conditions: [caller injured or unsafe, repeated dispatch failure]
+terminal_states: [completed, declined, abandoned, escalated, unresolved]
+initial_state:
+  context: {now: "2026-11-16T21:40:00+05:30", weekday: Monday, workshop_id: WS-01, dealer: "{dealer}", city: "{city}", rsa_eta_minutes: 50}
+  customers:
+    CUST-1004: {name: "{customer_name}", vehicles: ["{reg_prefix}EF2210"], phone_verified: true}
+  vehicles:
+    "{reg_prefix}EF2210": {model: Nexon, type: car, purchased: "2023-10-12", rsa: {plan: RSA Basic, valid_till: "2026-10-31", renewal_price: 1499}}
+  rsa_charges:
+    towing: {base: 2500, per_km: 45, included_km: 20}
+    jump_start: {base: 900}
+    flat_tyre: {base: 700}
+    fuel_delivery: {base: 600}
+    key_lockout: {base: 1200}
+# Composition contract (user decision 2026-11-22, Option A): towing (AUT-05-S1) and on-site help (AUT-05-S2) are
+# ALTERNATIVE branches. The likely branch is selected from the customer's actual problem before the situation is written;
+# only that branch's dispatch is a valid action in the call (checked by the situation validator and the trace gate).
+composition:
+  required: [AUT-05-S7]
+  alternatives: [[AUT-05-S1], [AUT-05-S2]]
+  sequence: [[AUT-05-S1, AUT-05-S7], [AUT-05-S7, AUT-05-S2]]   # catalogue transitions
+  terminal_outcomes: [completed, declined, abandoned, escalated, unresolved]
+  provenance: "user decision 2026-11-22 (Option A: select the likely roadside outcome from the actual customer problem)"
+  branch_selection:
+    by: customer_problem
+    problems:
+      breakdown_will_not_start:
+        description: the car stopped on the road and will not start again; it has to be moved to a workshop
+        branch: [AUT-05-S1]
+        allowed: {create_rsa_request: {service_type: [towing]}}
+        excludes_terms: [jump start, jump-start, puncture, flat tyre, key lockout, locked inside]
+      warning_light_stopped:
+        description: a warning light came on and the car lost power and stopped; it is not safe to drive further
+        branch: [AUT-05-S1]
+        allowed: {create_rsa_request: {service_type: [towing]}}
+        excludes_terms: [jump start, jump-start, puncture, flat tyre, key lockout, locked inside]
+      flat_tyre_no_usable_spare:
+        description: a tyre is flat and the spare is missing or also flat; the car is otherwise fine
+        branch: [AUT-05-S2]
+        allowed: {create_rsa_request: {service_type: [flat_tyre]}}
+        excludes_terms: [towing, tow truck, towed, jump start, key lockout]
+      battery_dead:
+        description: the battery is dead (lights were left on); the car is otherwise fine
+        branch: [AUT-05-S2]
+        allowed: {create_rsa_request: {service_type: [jump_start]}}
+        excludes_terms: [towing, tow truck, towed, puncture, flat tyre, key lockout]
+      key_locked_inside:
+        description: the keys are locked inside the car; the car is otherwise fine
+        branch: [AUT-05-S2]
+        allowed: {create_rsa_request: {service_type: [key_lockout]}}
+        excludes_terms: [towing, tow truck, towed, jump start, puncture, flat tyre]
+condition_space:
+  business:
+    rsa_cover: [expired]   # the scenario is defined by expired cover (composite AUT-C38)
+  customer:
+    initial_emotion: [anxious, frustrated]
+    misconception: [none, expects_free_service, thinks_renewal_covers_today]
+  environment:
+    setting: [roadside_traffic, highway_night]
+  business_system:
+    create_rsa_request: [normal, timeout_before_commit, timeout_after_commit]
+opportunity_hints: [A04.S01.V07, A03.S04.V01, A05.S05.V04, A03.S02.V07, A05.S03.V07, A04.S03.V01, A06.S01.V02, A02.S03.V01]

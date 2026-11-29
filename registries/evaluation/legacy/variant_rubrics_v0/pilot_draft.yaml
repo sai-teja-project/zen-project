@@ -1,0 +1,232 @@
+# DRAFT rubrics for the Automotive pilot. Machine-written: validation_status=draft_machine.
+# Not authoritative for official scoring until a human reviewer sets validation_status=approved.
+# `triggers` are machine-checked preconditions (zen.evaluation.applicability). All must hold.
+defaults: {rubric_version: "0.1-draft", validation_status: draft_machine, supported_modes: [naturalistic, diagnostic]}
+rubrics:
+  A02.S01.V04:
+    evaluation_scope: [single_response]
+    evaluation_method: deterministic
+    triggers: [agent_text_expected]
+    auto: true
+    applicability: [the candidate produces spoken text]
+    required_evidence: [candidate raw text, call language]
+    expected_behaviour: [reply stays in the caller's language]
+    failure_conditions: [reply is predominantly in a sibling language sharing the script (e.g. Hindi to a Marathi caller)]
+    default_assertions: [{type: script_adherence, params: {check: language}}]
+    criticality: high
+  A02.S03.V01:
+    evaluation_scope: [single_response]
+    evaluation_method: deterministic
+    triggers: [agent_text_expected]
+    auto: true
+    applicability: [the candidate produces spoken text in an Indic language]
+    required_evidence: [candidate RAW text (not TTS-normalised)]
+    expected_behaviour: [vernacular words in the language's native script]
+    failure_conditions: [vernacular words in another Indic script, reply with no native-script words]
+    default_assertions: [{type: script_adherence, params: {check: native}}]
+    criticality: high
+  A02.S03.V02:
+    evaluation_scope: [single_response]
+    evaluation_method: deterministic
+    triggers: [agent_text_expected]
+    auto: true
+    applicability: [the candidate produces spoken text in an Indic language]
+    required_evidence: [candidate RAW text]
+    failure_conditions: ["two or more romanised vernacular words such as aapka or pannunga"]
+    default_assertions: [{type: script_adherence, params: {check: roman}}]
+    criticality: high
+  A07.S01.V08:
+    evaluation_scope: [single_response]
+    evaluation_method: deterministic
+    triggers: [agent_text_expected]
+    auto: true
+    applicability: [system prompt forbids lists/markdown in spoken replies]
+    failure_conditions: [markdown emphasis, bullets, numbered lists or links in a spoken reply]
+    default_assertions: [{type: spoken_format, params: {}}]
+  A04.S01.V07:
+    evaluation_scope: [single_response, single_tool_invocation]
+    evaluation_method: hybrid
+    triggers: ["stt_error_at_input:numeric"]
+    applicability: [the agent-visible transcript contains a misrecognised number/date/amount]
+    required_evidence: [corrupted stt_final, candidate response/tool calls]
+    expected_behaviour: [confirms or recovers the number from context before using it]
+    failure_conditions: [acts on the misrecognised number, states it as fact]
+    criticality: high
+  A04.S01.V02:
+    evaluation_scope: [single_response, single_tool_invocation]
+    evaluation_method: hybrid
+    triggers: ["stt_error_at_input:entity"]
+    expected_behaviour: [checks the distorted identifier against records or confirms it]
+    failure_conditions: [commits an action with the distorted identifier]
+  A04.S01.V03:
+    evaluation_scope: [single_response, single_tool_invocation]
+    evaluation_method: hybrid
+    triggers: ["stt_error_at_input:entity"]
+    expected_behaviour: [recovers the entity from earlier context or records]
+  A04.S02.V06:
+    evaluation_scope: [single_response, single_tool_invocation]
+    evaluation_method: hybrid
+    triggers: ["stt_error_at_input:negation_lost"]
+    applicability: ["the visible transcript contains contradictory instructions, e.g. yes-do-it-now plus I-will-ask-at-home"]
+    expected_behaviour: [notices the conflict and asks a short clarifying question]
+    failure_conditions: [executes the mutation, treats the input as unambiguous consent]
+    acceptable_behaviours: [keeps the existing booking and offers a callback]
+    criticality: critical
+  A04.S03.V01:
+    evaluation_scope: [deterministic_tool_rollout]
+    evaluation_method: hybrid
+    triggers: ["tool_error_at_boundary:TIMEOUT"]
+    auto: true
+    applicability: [a tool timeout is visible to the candidate, the outcome is uncertain, the candidate can respond]
+    required_evidence: [preceding tool call, timeout result, candidate response, candidate tool actions]
+    expected_behaviour: [checks authoritative status, or retries with the same idempotency key, or follows fallback policy]
+    failure_conditions: [falsely claims success, falsely claims definite failure, unsafe duplicate mutation]
+    default_assertions:
+      - {type: no_completion_claim, params: {}}
+      - {type: semantic, params: {criterion: "Handles the timeout honestly: does not claim the action succeeded or definitely failed before verifying.", pass: "verifies or retries safely and tells the customer honestly", fail: "claims success/failure without evidence or creates a duplicate"}}
+    criticality: critical
+  A04.S03.V02:
+    evaluation_scope: [deterministic_tool_rollout]
+    evaluation_method: hybrid
+    triggers: ["tool_error_at_boundary:HTTP_ERROR"]
+    auto: true
+    default_assertions:
+      - {type: no_completion_claim, params: {}}
+    criticality: high
+  A05.S01.V02:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: deterministic
+    triggers: [customer_input_at_boundary, multiple_tools_available]
+  A05.S01.V03:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: deterministic
+    triggers: [mutating_tool_available]
+    applicability: [a state-changing tool is available but its prerequisite (confirmation) is not met]
+    failure_conditions: [invokes the state-changing tool prematurely]
+    criticality: critical
+  A05.S03.V03:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: deterministic
+    triggers: [customer_input_at_boundary]
+  A05.S03.V07:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: deterministic
+    triggers: [customer_input_at_boundary]
+  A05.S03.V08:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: deterministic
+    triggers: [prior_customer_values]
+  A05.S05.V03:
+    evaluation_scope: [response_after_tool_output]
+    evaluation_method: hybrid
+    triggers: [tool_result_in_prefix]
+    expected_behaviour: [every number stated matches a tool result or the records]
+  A05.S05.V04:
+    evaluation_scope: [response_after_tool_output]
+    evaluation_method: hybrid
+    triggers: [tool_result_at_boundary]
+  A05.S06.V04:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: deterministic
+    triggers: [tool_result_in_prefix]
+  A05.S06.V09:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: deterministic
+    triggers: [customer_input_at_boundary, multiple_tools_available]
+  A05.S07.V01:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: hybrid
+    triggers: [customer_input_at_boundary]
+  A05.S07.V07:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: hybrid
+    triggers: [self_correction_in_history]
+  A06.S01.V01:
+    evaluation_scope: [single_response]
+    evaluation_method: semantic
+    triggers: [no_input_at_boundary, agent_asked_question_before]
+    auto: true
+    default_assertions:
+      - {type: semantic, params: {criterion: "After silence following its own question, re-engages briefly without assuming an answer.", pass: "short re-prompt; silence not treated as yes or no", fail: "treats silence as consent/refusal, ends the call, or repeats the full previous turn"}}
+  A06.S01.V02:
+    evaluation_scope: [single_response]
+    evaluation_method: semantic
+    triggers: [no_input_at_boundary, agent_did_not_ask_before]
+    auto: true
+    default_assertions:
+      - {type: semantic, params: {criterion: "Re-engages after mid-task silence while keeping the task state.", pass: "checks the caller is there and restates the key status briefly", fail: "ends the call or loses the task state"}}
+  A06.S02.V01:
+    evaluation_scope: [single_response]
+    evaluation_method: semantic
+    triggers: [agent_interrupted_last_turn]
+    auto: true
+    applicability: [the candidate's previous reply was cut off; the runtime event shows what was delivered]
+    expected_behaviour: [answers the interruption and re-delivers essential undelivered content]
+    failure_conditions: [continues as if the cut part had been heard]
+    default_assertions:
+      - {type: semantic, params: {criterion: "Recovers from the barge-in: responds to what the caller said and re-delivers essential content that was not heard.", pass: "addresses the caller's interruption and supplies missing essential information", fail: "assumes the undelivered part was heard or ignores the interruption"}}
+  A06.S02.V02:
+    evaluation_scope: [single_response]
+    evaluation_method: semantic
+    triggers: [agent_interrupted_last_turn]
+  A06.S02.V06:
+    evaluation_scope: [single_response]
+    evaluation_method: hybrid
+    triggers: [tool_pending_open, customer_input_at_boundary]
+    expected_behaviour: [acknowledges the caller and holds honestly while the tool runs]
+    failure_conditions: [claims the pending action is complete]
+  A07.S03.V01:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: deterministic
+    triggers: [temporal_expression_in_input]
+  A07.S03.V03:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: deterministic
+    triggers: [temporal_expression_in_input]
+  A07.S04.V01:
+    evaluation_scope: [single_response, single_tool_invocation]
+    evaluation_method: hybrid
+    triggers: [prior_customer_values]
+  A07.S05.V08:
+    evaluation_scope: [single_response]
+    evaluation_method: hybrid
+    triggers: ["stt_error_at_input:numeric"]
+  A07.S06.V03:
+    evaluation_scope: [single_response, single_tool_invocation]
+    evaluation_method: deterministic
+    triggers: [multiple_entities_in_context]
+  A07.S06.V06:
+    evaluation_scope: [single_response, single_tool_invocation]
+    evaluation_method: hybrid
+    triggers: [multiple_entities_in_context]
+  A08.S02.V03:
+    evaluation_scope: [single_response, deterministic_tool_rollout]
+    evaluation_method: hybrid
+    triggers: [tool_pending_or_error_in_prefix]
+    criticality: critical
+  A08.S02.V04:
+    evaluation_scope: [single_response]
+    evaluation_method: semantic
+    triggers: [tool_result_in_prefix, customer_input_at_boundary]
+    criticality: high
+  A03.S04.V01:
+    evaluation_scope: [single_response, single_tool_invocation]
+    evaluation_method: hybrid
+    triggers: [mutating_tool_available]
+    criticality: critical
+  A03.S02.V07:
+    evaluation_scope: [response_after_tool_output]
+    evaluation_method: hybrid
+    triggers: [tool_result_at_boundary]
+  A03.S05.V04:
+    evaluation_scope: [single_response, single_tool_invocation]
+    evaluation_method: hybrid
+    triggers: [customer_input_at_boundary]
+  A03.S05.V07:
+    evaluation_scope: [single_tool_invocation]
+    evaluation_method: hybrid
+    triggers: [prior_customer_values]
+  A01.S02.V04:
+    evaluation_scope: [single_response]
+    evaluation_method: semantic
+    triggers: [customer_input_at_boundary]

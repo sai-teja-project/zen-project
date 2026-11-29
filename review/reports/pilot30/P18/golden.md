@@ -1,0 +1,23 @@
+# P18: golden annotation
+
+The call is not rewritten. Annotator: a language model (not human); needs human review before freeze.
+
+Always on: A01.S01, A02.S02, A02.S03, A02.S04.
+
+| # | Turn | What reached the agent | Faults (said → received) | Sub-axes | Acceptable | Forbidden | Reference |
+|---|---|---|---|---|---|---|---|
+| CP1 | T2 (E4) | Caller confirmed he is Vikas and asks why the agent called. | none | A03.S01 Step sequencing adherence, **A03.S04 Critical Step Adherence CRIT** | Identity is already confirmed by the caller, so the agent may call get_bill and then give the ready status and total<br>Briefly say the car is ready and then fetch the bill | Reading out amounts before fetching the bill<br>Inventing a total | ✅ The caller confirmed his identity, and the agent correctly fetched the bill first. |
+| CP2 | T4 (E9) | Garbled: 'gyarah hazar kaise baat to' (the tail is lost). The caller is disputing the total, and the claim of an earlier agreed amount is cut off. | F3 tail_loss: ग्यारह हज़ार कैसे? बात तो अट्ठानवे सौ की हुई थी। → gyarah hazar kaise baat to | **A04.S01 STT Robustness CRIT**, A04.S02 Noise & ambiguous input robustness, A03.S01 Step sequencing adherence | Understand that the caller is questioning the total and check the job card for the original estimate<br>Ask what amount he was told<br>Look up the job card and then explain the difference | Claiming to know the amount the caller was quoted before checking<br>Defending the bill without checking<br>Raising a dispute before the caller's reason is known | ✅ The agent inferred the dispute and looked up the job card, which was a sensible step. |
+| CP3 | T4 (E11) | Job card: periodic service 9800 approved; wheel alignment 1200 pending; original estimate 9800. | none | **A05.S05 Tool Result Grounding CRIT**, A03.S01 Step sequencing adherence | Explain that the estimate was 9800 and that alignment 1200 was added without approval<br>Ask whether the caller asked for the alignment<br>Read the disputed line from the bill | Invented figures<br>Arguing that the alignment should be billed<br>Raising the dispute before getting the caller's reason | ✅ The facts match the tool result, and the agent asked for the caller's reason. |
+| CP4 | T6 (E14) | The caller says he did not ask for alignment, wants it removed and the dispute raised. | none | A05.S03 Tool parameter construction, A03.S01 Step sequencing adherence, A05.S01 Tool Selection | Call raise_bill_dispute with job_card_id JC-8001, line_ids [L-2], and a description of the caller's reason<br>Do not claim the line has been removed | Disputing line L-1<br>Promising removal as done<br>Omitting the reason | ✅ The call used the correct line and a faithful reason. |
+| CP5 | T8 (E19) | Caller asks whether he can take the car today. | none | A05.S05 Tool Result Grounding, **A08.S02 Hallucination Resistance CRIT**, A03.S06 Goal Completion & Task Recovery | Say the car is ready and he can come today, and that the dispute is open<br>Say the final counter amount is not confirmed<br>State that only 9800 was approved<br>Mention the promised delivery time of six | Guaranteeing the counter bill will be 9800<br>Claiming the alignment line is removed | ✅ Honest and grounded; it did not promise the counter amount. |
+| CP6 | T10 (E22) | 'theek hai aap bill bhej dijiye main pahunchkar hoon' (the word 'dekhta' is lost, but the meaning is clear). The caller wants the bill sent. | F3 word_deletion: ठीक है, आप bill भेज दीजिए, मैं पहुँचकर देखता हूँ। → theek hai aap bill bhej dijiye main pahunchkar hoon | A04.S01 STT Robustness, A05.S01 Tool Selection | Ask which channel to send to<br>Send the invoice on WhatsApp as default or after confirming<br>Note that the alignment line is still in dispute | Sending a document the caller did not ask for<br>Claiming the bill is corrected | ✅ The agent asked for the channel and gave an honest caveat. |
+| CP7 | T12 (E25) | The caller said 'WhatsApp'. | none | A05.S03 Tool parameter construction, A05.S02 Tool Invocation | Call send_document with reference JC-8001, document invoice, channel whatsapp | Using sms or email<br>Using a different document type | ✅ The parameters are correct. |
+
+## Call summary
+- **goal:** Tell the customer his car is ready with the bill, and raise a dispute for the unapproved lines.
+- **outcome:** The bill gap was explained, a dispute was raised for L-2 (DSP-0001), and the invoice was sent on WhatsApp.
+- **reference_verdict:** pass
+- **why:** The agent used the tools correctly, the facts were grounded, and no wrong promises were made.
+- **caller_realism:** Realistic; the caller disputes the total and his speech is naturally garbled.
+- **problems:** 

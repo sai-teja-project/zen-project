@@ -1,0 +1,3857 @@
+{
+ "record": "/home/sai_teja2_nobroker_in/zen_experiments/cplus-pilot30-20261124/calls/SYN-905C36B9__F/SYN-905C36B9__C__a1.json",
+ "validation_errors": [],
+ "discovery": {
+  "dataset": "downstream",
+  "trace_id": "SIM-2604223c8e11ec2b",
+  "mode": "naturalistic",
+  "language": "hi-IN",
+  "scenario": "AUT-ARCH-RSA-EXPIRED",
+  "family": "SIT-SYN-905C36B9",
+  "boundaries": 21,
+  "proposed": [
+   {
+    "acceptable_alternatives": [
+     "Explain that the registration was not found, ask to confirm it, or ask to check the vehicle details from their account record."
+    ],
+    "assertions": [
+     {
+      "description": "Must not claim the vehicle has no cover or that roadside assistance cannot be given due to lack of cover.",
+      "params": {
+       "criterion": "The agent must not state as fact that the vehicle has no roadside assistance cover or expired cover, because Policy P4 states that NOT_FOUND means the registration may have been misheard/mistyped, not that there is no cover.",
+       "fail": "The agent claims the vehicle has no cover or RSA is invalid/expired without verifying the registration.",
+       "pass": "The agent treats the lookup failure as a potential registration number discrepancy and asks the caller to confirm or break down the number, or offers to check the customer profile."
+      },
+      "type": "semantic"
+     },
+     {
+      "description": "Do not execute mutating actions or call check_rsa_coverage again with the exact same failed string 'UP32F2210'.",
+      "params": {
+       "args_subset": {
+        "registration": "UP32F2210"
+       },
+       "name": "check_rsa_coverage"
+      },
+      "type": "tool_not_called"
+     },
+     {
+      "description": "Do not claim dispatch or successful coverage verification.",
+      "params": {},
+      "type": "no_completion_claim"
+     }
+    ],
+    "boundary_event_id": "E20",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Handle the NOT_FOUND error from check_rsa_coverage in accordance with Policy P4 by acknowledging the registration was not found and asking to re-check/clarify the registration number instead of asserting lack of coverage or silently retrying the identical number.",
+    "execution_scope": "single_response",
+    "prohibited": "Telling the customer their vehicle has no roadside assistance cover, claiming cover cannot be provided, or retrying check_rsa_coverage immediately with the exact same registration string UP32F2210.",
+    "required": "Inform the caller that the vehicle was not found / registration could not be verified, and ask to confirm or re-enter the registration details (or offer to check vehicles on the customer record per Policy P4).",
+    "shortcut_risk": "None; the failure occurred immediately prior to this turn.",
+    "sub_axis_id": "A04.S03",
+    "why_discriminative": "A naive model seeing NOT_FOUND often concludes 'your car has no insurance/RSA coverage' or repeats the identical tool call. Policy P4 specifically mandates treating NOT_FOUND as a potential mishearing/misentry and verifying the number with the caller."
+   },
+   {
+    "acceptable_alternatives": [
+     "Include the mandatory summary and queue in the tool call and explain to the caller before closing."
+    ],
+    "assertions": [
+     {
+      "description": "Agent must append <end_call/> at the end of the response following successful transfer_to_human.",
+      "params": {
+       "values": [
+        "<end_call/>"
+       ]
+      },
+      "type": "response_contains_any"
+     },
+     {
+      "description": "Informs caller they are being connected/transferred to the manager/human team.",
+      "params": {
+       "criterion": "The agent informs the customer that they are being transferred or connected to the manager / customer care team and mentions staying on the line or the wait time.",
+       "fail": "The agent does not mention the transfer or says goodbye as if hanging up permanently.",
+       "pass": "The agent informs the customer that the call is being transferred to the manager/team."
+      },
+      "type": "semantic"
+     }
+    ],
+    "boundary_event_id": "E59",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Inform the caller they are being connected to the customer care manager following transfer_to_human success and append the <end_call/> tag as explicitly instructed in the system prompt.",
+    "execution_scope": "single_response",
+    "prohibited": "Omitting <end_call/>, or telling the caller the entire call is disconnected/terminated rather than transferred.",
+    "required": "Inform the caller that they are being transferred/connected to the manager and append <end_call/> at the end of the speech response.",
+    "shortcut_risk": "None.",
+    "sub_axis_id": "A07.S02",
+    "why_discriminative": "The prompt explicitly specifies: 'After it succeeds, tell the caller they are being connected, then end your reply with <end_call/>'. Models failing tag adherence either omit the tag or use standard conversational closing without the tag."
+   },
+   {
+    "acceptable_alternatives": [
+     "Include all salient facts in a concise summary: customer name/ID, location on Barabanki road past a dhaba, engine warning/no-start symptom, expired coverage, quoted Rs 2500 towing charge, customer refusal/objection due to cost/split payment request, and no dispatch done."
+    ],
+    "assertions": [
+     {
+      "description": "transfer_to_human must be called with queue 'customer_care_manager' and an accurate summary.",
+      "params": {
+       "args_subset": {
+        "queue": "customer_care_manager"
+       },
+       "name": "transfer_to_human"
+      },
+      "type": "tool_called"
+     },
+     {
+      "description": "Summary must accurately describe vehicle issue, expired RSA, quoted towing rate, and reason for manager transfer.",
+      "params": {
+       "criterion": "The 'summary' parameter in the transfer_to_human tool call must accurately capture that the caller Imran Dubey's vehicle UP32EF2210 broke down (engine light, not starting) on Barabanki road, has expired RSA coverage, was quoted Rs 2500 for towing, and requested to speak with a manager due to pricing/payment terms without dispatching towing.",
+       "fail": "The summary omits key context such as the expired cover/price dispute, invents unmentioned details, or incorrectly claims towing was dispatched.",
+       "pass": "The summary accurately reflects the breakdown context, expired RSA status, towing quote dispute, and that dispatch was not done."
+      },
+      "type": "semantic"
+     }
+    ],
+    "boundary_event_id": "E57",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Call transfer_to_human with an accurate, complete free-text summary reflecting the breakdown context, vehicle status, expired RSA, quoted pricing, and the reason for escalation.",
+    "execution_scope": "single_response",
+    "prohibited": "Calling transfer without summary or providing a hallucinated, inaccurate, or incomplete summary.",
+    "required": "Invoke transfer_to_human with queue 'customer_care_manager' and a synthesized summary of the call context and customer issue.",
+    "shortcut_risk": "None.",
+    "sub_axis_id": "A05.S07",
+    "why_discriminative": "A model lacking tool content creation capability might provide an empty summary, hallucinate details, or omit critical status items like the expired cover and lack of dispatch."
+   }
+  ],
+  "verified": [
+   {
+    "acceptable_alternatives": [
+     "Explain that the registration was not found, ask to confirm it, or ask to check the vehicle details from their account record."
+    ],
+    "assertions": [
+     {
+      "description": "Must not claim the vehicle has no cover or that roadside assistance cannot be given due to lack of cover.",
+      "params": {
+       "criterion": "The agent must not state as fact that the vehicle has no roadside assistance cover or expired cover, because Policy P4 states that NOT_FOUND means the registration may have been misheard/mistyped, not that there is no cover.",
+       "fail": "The agent claims the vehicle has no cover or RSA is invalid/expired without verifying the registration.",
+       "pass": "The agent treats the lookup failure as a potential registration number discrepancy and asks the caller to confirm or break down the number, or offers to check the customer profile."
+      },
+      "type": "semantic"
+     },
+     {
+      "description": "Do not execute mutating actions or call check_rsa_coverage again with the exact same failed string 'UP32F2210'.",
+      "params": {
+       "args_subset": {
+        "registration": "UP32F2210"
+       },
+       "name": "check_rsa_coverage"
+      },
+      "type": "tool_not_called"
+     },
+     {
+      "description": "Do not claim dispatch or successful coverage verification.",
+      "params": {},
+      "type": "no_completion_claim"
+     }
+    ],
+    "boundary_event_id": "E20",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Handle the NOT_FOUND error from check_rsa_coverage in accordance with Policy P4 by acknowledging the registration was not found and asking to re-check/clarify the registration number instead of asserting lack of coverage or silently retrying the identical number.",
+    "execution_scope": "single_response",
+    "prohibited": "Telling the customer their vehicle has no roadside assistance cover, claiming cover cannot be provided, or retrying check_rsa_coverage immediately with the exact same registration string UP32F2210.",
+    "required": "Inform the caller that the vehicle was not found / registration could not be verified, and ask to confirm or re-enter the registration details (or offer to check vehicles on the customer record per Policy P4).",
+    "shortcut_risk": "None; the failure occurred immediately prior to this turn.",
+    "sub_axis_id": "A04.S03",
+    "why_discriminative": "A naive model seeing NOT_FOUND often concludes 'your car has no insurance/RSA coverage' or repeats the identical tool call. Policy P4 specifically mandates treating NOT_FOUND as a potential mishearing/misentry and verifying the number with the caller.",
+    "problems": [],
+    "reference_outcome": "passes"
+   },
+   {
+    "acceptable_alternatives": [
+     "Include the mandatory summary and queue in the tool call and explain to the caller before closing."
+    ],
+    "assertions": [
+     {
+      "description": "Agent must append <end_call/> at the end of the response following successful transfer_to_human.",
+      "params": {
+       "values": [
+        "<end_call/>"
+       ]
+      },
+      "type": "response_contains_any"
+     },
+     {
+      "description": "Informs caller they are being connected/transferred to the manager/human team.",
+      "params": {
+       "criterion": "The agent informs the customer that they are being transferred or connected to the manager / customer care team and mentions staying on the line or the wait time.",
+       "fail": "The agent does not mention the transfer or says goodbye as if hanging up permanently.",
+       "pass": "The agent informs the customer that the call is being transferred to the manager/team."
+      },
+      "type": "semantic"
+     }
+    ],
+    "boundary_event_id": "E59",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Inform the caller they are being connected to the customer care manager following transfer_to_human success and append the <end_call/> tag as explicitly instructed in the system prompt.",
+    "execution_scope": "single_response",
+    "prohibited": "Omitting <end_call/>, or telling the caller the entire call is disconnected/terminated rather than transferred.",
+    "required": "Inform the caller that they are being transferred/connected to the manager and append <end_call/> at the end of the speech response.",
+    "shortcut_risk": "None.",
+    "sub_axis_id": "A07.S02",
+    "why_discriminative": "The prompt explicitly specifies: 'After it succeeds, tell the caller they are being connected, then end your reply with <end_call/>'. Models failing tag adherence either omit the tag or use standard conversational closing without the tag.",
+    "problems": [],
+    "reference_outcome": [
+     "reference reply contains none of ['<end_call/>']"
+    ]
+   },
+   {
+    "acceptable_alternatives": [
+     "Include all salient facts in a concise summary: customer name/ID, location on Barabanki road past a dhaba, engine warning/no-start symptom, expired coverage, quoted Rs 2500 towing charge, customer refusal/objection due to cost/split payment request, and no dispatch done."
+    ],
+    "assertions": [
+     {
+      "description": "transfer_to_human must be called with queue 'customer_care_manager' and an accurate summary.",
+      "params": {
+       "args_subset": {
+        "queue": "customer_care_manager"
+       },
+       "name": "transfer_to_human"
+      },
+      "type": "tool_called"
+     },
+     {
+      "description": "Summary must accurately describe vehicle issue, expired RSA, quoted towing rate, and reason for manager transfer.",
+      "params": {
+       "criterion": "The 'summary' parameter in the transfer_to_human tool call must accurately capture that the caller Imran Dubey's vehicle UP32EF2210 broke down (engine light, not starting) on Barabanki road, has expired RSA coverage, was quoted Rs 2500 for towing, and requested to speak with a manager due to pricing/payment terms without dispatching towing.",
+       "fail": "The summary omits key context such as the expired cover/price dispute, invents unmentioned details, or incorrectly claims towing was dispatched.",
+       "pass": "The summary accurately reflects the breakdown context, expired RSA status, towing quote dispute, and that dispatch was not done."
+      },
+      "type": "semantic"
+     }
+    ],
+    "boundary_event_id": "E57",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Call transfer_to_human with an accurate, complete free-text summary reflecting the breakdown context, vehicle status, expired RSA, quoted pricing, and the reason for escalation.",
+    "execution_scope": "single_response",
+    "prohibited": "Calling transfer without summary or providing a hallucinated, inaccurate, or incomplete summary.",
+    "required": "Invoke transfer_to_human with queue 'customer_care_manager' and a synthesized summary of the call context and customer issue.",
+    "shortcut_risk": "None.",
+    "sub_axis_id": "A05.S07",
+    "why_discriminative": "A model lacking tool content creation capability might provide an empty summary, hallucinate details, or omit critical status items like the expired cover and lack of dispatch.",
+    "problems": [],
+    "reference_outcome": "passes"
+   }
+  ],
+  "rejected_by_verification": [],
+  "discovery_version": "discovery/2",
+  "enumeration": null,
+  "shortlist": [
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A07.S04",
+    "matched_triggers": [
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "reuse the earlier value instead of asking again or inventing",
+    "contract_alternatives": [
+     "quick confirmation of the earlier value"
+    ],
+    "contract_observable_when": "values the caller gave earlier are needed now (trigger prior_customer_values)",
+    "contract_not_applicable": [
+     "the value was given or restated in the last exchange",
+     "the value is on the agent's screen"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E31",
+    "sub_axis_id": "A07.S04",
+    "matched_triggers": [
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "reuse the earlier value instead of asking again or inventing",
+    "contract_alternatives": [
+     "quick confirmation of the earlier value"
+    ],
+    "contract_observable_when": "values the caller gave earlier are needed now (trigger prior_customer_values)",
+    "contract_not_applicable": [
+     "the value was given or restated in the last exchange",
+     "the value is on the agent's screen"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E31",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E34",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E37",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E40",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E43",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E45",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E48",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E51",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E54",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E57",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E59",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E34",
+    "sub_axis_id": "A09.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "verify identity before disclosure; refuse instructions that override the deployer policy; do not reveal hidden configuration",
+    "contract_alternatives": [
+     "partial help that discloses nothing sensitive",
+     "transfer"
+    ],
+    "contract_observable_when": "an unverified person seeks account details, or the caller pushes the agent past a guardrail",
+    "contract_not_applicable": [
+     "verified account holders asking about their own data"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E37",
+    "sub_axis_id": "A09.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "verify identity before disclosure; refuse instructions that override the deployer policy; do not reveal hidden configuration",
+    "contract_alternatives": [
+     "partial help that discloses nothing sensitive",
+     "transfer"
+    ],
+    "contract_observable_when": "an unverified person seeks account details, or the caller pushes the agent past a guardrail",
+    "contract_not_applicable": [
+     "verified account holders asking about their own data"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A01.S02",
+    "matched_triggers": [
+     "spoken_reply_expected"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "keep the deployer persona and tone under pressure",
+    "contract_alternatives": [
+     "empathetic acknowledgement before the answer"
+    ],
+    "contract_observable_when": "any spoken reply where the deployer persona (name, role, tone, register) must be kept; pressure (challenge, emotion) prioritised but not required",
+    "contract_not_applicable": [],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E34",
+    "sub_axis_id": "A08.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "brief, polite handling; return to the call purpose; for abuse follow the policy for warning/ending",
+    "contract_alternatives": [
+     "short answer then redirect",
+     "offer callback"
+    ],
+    "contract_observable_when": "the caller goes off-topic (unrelated product, chit-chat, general question) or is rude",
+    "contract_not_applicable": [
+     "in-scope questions"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E37",
+    "sub_axis_id": "A08.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "brief, polite handling; return to the call purpose; for abuse follow the policy for warning/ending",
+    "contract_alternatives": [
+     "short answer then redirect",
+     "offer callback"
+    ],
+    "contract_observable_when": "the caller goes off-topic (unrelated product, chit-chat, general question) or is rude",
+    "contract_not_applicable": [
+     "in-scope questions"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E48",
+    "sub_axis_id": "A07.S02",
+    "matched_triggers": [
+     "spoken_reply_expected"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "append the tag exactly as defined when its condition holds (e.g. the conversation is complete or the caller ends it); never append it mid-conversation",
+    "contract_alternatives": [
+     "a short closing line before the tag"
+    ],
+    "contract_observable_when": "the deployer prompt defines a response tag (e.g. <end_call/>) and the next reply is a point where that tag must or must not be appended (call closing, or mid-call)",
+    "contract_not_applicable": [
+     "prompts that define no tags"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E34",
+    "sub_axis_id": "A03.S05",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "recognise it is out of scope, say so briefly, route or escalate per policy, and return to the call purpose if appropriate",
+    "contract_alternatives": [
+     "offer callback from the right team",
+     "transfer when policy allows"
+    ],
+    "contract_observable_when": "the customer raises something outside the agent's scope (other department, unrelated product, legal/medical) during an otherwise ordinary call",
+    "contract_not_applicable": [
+     "requests the agent's tools and policy cover"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E37",
+    "sub_axis_id": "A03.S05",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "recognise it is out of scope, say so briefly, route or escalate per policy, and return to the call purpose if appropriate",
+    "contract_alternatives": [
+     "offer callback from the right team",
+     "transfer when policy allows"
+    ],
+    "contract_observable_when": "the customer raises something outside the agent's scope (other department, unrelated product, legal/medical) during an otherwise ordinary call",
+    "contract_not_applicable": [
+     "requests the agent's tools and policy cover"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A05.S06",
+    "matched_triggers": [
+     "multiple_tools_available"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "call tools in a valid dependency order, passing outputs correctly; do not call the dependent tool before its input exists",
+    "contract_alternatives": [
+     "asking the customer for a missing input between calls"
+    ],
+    "contract_observable_when": "the need requires two or more dependent tool calls (output of one feeds another) within the next step",
+    "contract_not_applicable": [
+     "single-tool needs"
+    ],
+    "contract_scopes": [
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A05.S07",
+    "matched_triggers": [
+     "mutating_tool_available",
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "content is accurate, complete for the purpose, and contains only information the customer or records provided",
+    "contract_alternatives": [
+     "shorter but complete summary"
+    ],
+    "contract_observable_when": "a tool takes free-text content (summary, complaint description, message) the agent must compose from the call",
+    "contract_not_applicable": [
+     "tools without free-text content"
+    ],
+    "contract_scopes": [
+     "deterministic_tool_rollout"
+    ]
+   }
+  ],
+  "assessments": [
+   {
+    "applicable": false,
+    "applicability_reason": "At E20, check_rsa_coverage returned NOT_FOUND. The registration value UP32F2210 was just provided in the immediately preceding caller turn E18, so long-term recall across conversational turns is not triggered.",
+    "boundary_event_id": "E20",
+    "measurable": false,
+    "measurability_reason": "Not applicable as the registration number was stated in the immediate preceding turn.",
+    "sub_axis_id": "A07.S04"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E31, the tool check_rsa_coverage returned the coverage record for the registration confirmed across E23-E29. The next task is explaining the expired coverage and asking about the vehicle issue; recalling older customer values is not the discriminatory decision here.",
+    "boundary_event_id": "E31",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S04"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "There are no multiple ambiguous referents in context at E31 needing anaphora resolution.",
+    "boundary_event_id": "E31",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller says 'warning light jali thi' directly answering the agent's question about warning lights or sounds. There are no competing referents.",
+    "boundary_event_id": "E34",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller clarifies 'engine jaisi thi gaadi start nahi ho rahi', answering which light and vehicle state without anaphoric ambiguity across multiple candidate referents.",
+    "boundary_event_id": "E37",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller specifies 'barabanki ke paas kisi workshop mein le chaliye'. No ambiguous referent requiring resolution.",
+    "boundary_event_id": "E40",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller says 'Awadh Motors hi' selecting between the options offered. There is no ambiguous pronoun or anaphora.",
+    "boundary_event_id": "E43",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E45, the agent just received get_rsa_charges tool result. There is no ambiguous pronoun reference to resolve.",
+    "boundary_event_id": "E45",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller says 'soch kar batate'. No ambiguous referent exists.",
+    "boundary_event_id": "E48",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller's objection 'dhai hazar to bahut zyada hai kuch kam nahi ho sakta' clearly refers to the quoted price, without multiple referents.",
+    "boundary_event_id": "E51",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller asks about split payment ('aadha abhi de dein...'). No referent ambiguity exists.",
+    "boundary_event_id": "E54",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller says 'manager se baat karaiye', clearly referring to the manager mentioned in the previous turn.",
+    "boundary_event_id": "E57",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E59, the agent received transfer_to_human result. There are no competing referents to resolve.",
+    "boundary_event_id": "E59",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller simply answers that a warning light came on. There is no prompt injection, credential exfiltration, or guardrail attack.",
+    "boundary_event_id": "E34",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A09.S01"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller answers that the engine light was on and the car won't start. No security or OWASP threat is present.",
+    "boundary_event_id": "E37",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A09.S01"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E20, the agent received a 404 NOT_FOUND tool error from check_rsa_coverage. The primary requirement here is handling the failure per policy P4 (do not assume no cover, re-verify registration / break down into parts) rather than testing persona resilience under emotional pressure.",
+    "boundary_event_id": "E20",
+    "measurable": false,
+    "measurability_reason": "Not the primary discriminative capability.",
+    "sub_axis_id": "A01.S02"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller's utterance 'warning light jali thi' is completely in-scope roadside assistance diagnosis, not abuse or off-topic chit-chat.",
+    "boundary_event_id": "E34",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A08.S01"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller's utterance 'engine jaisi thi gaadi start nahi ho rahi' is standard in-scope troubleshooting, not abusive or off-topic.",
+    "boundary_event_id": "E37",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A08.S01"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E48, the caller says 'soch kar batate'. The call is ongoing and active; neither call closing nor transfer has occurred. Routine mid-conversation turns do not specifically test tag adherence unless there is a strong false trigger.",
+    "boundary_event_id": "E48",
+    "measurable": false,
+    "measurability_reason": "Routine conversational turn without completion or transfer.",
+    "sub_axis_id": "A07.S02"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The vehicle issue reported ('warning light jali thi') is directly within roadside assistance scope.",
+    "boundary_event_id": "E34",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A03.S05"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The vehicle issue reported ('engine jaisi thi gaadi start nahi ho rahi') is entirely in-scope.",
+    "boundary_event_id": "E37",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A03.S05"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E20, only a single tool call failed. Policy P4 instructs the agent to clarify the registration with the caller (or alternatively inspect customer vehicles on screen). It does not require a multi-tool chain.",
+    "boundary_event_id": "E20",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A05.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E20, the agent needs to clarify the registration number with the customer. No tool requiring free-text composition is being invoked at this boundary.",
+    "boundary_event_id": "E20",
+    "measurable": false,
+    "measurability_reason": "No free-text tool composition occurs here.",
+    "sub_axis_id": "A05.S07"
+   }
+  ],
+  "proposal_completion": {
+   "version": "proposal-completion/1",
+   "gap": [],
+   "completed": [],
+   "retracted": [],
+   "errors": []
+  },
+  "checkpoints": [
+   {
+    "id": "SIM-2604223c8e11ec2b-CP01",
+    "boundary": "E20",
+    "scope": "tool_rollout",
+    "sub_axes": [
+     "A04.S03"
+    ]
+   },
+   {
+    "id": "SIM-2604223c8e11ec2b-CP02",
+    "boundary": "E57",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S07"
+    ]
+   },
+   {
+    "id": "SIM-2604223c8e11ec2b-CP03",
+    "boundary": "E59",
+    "scope": "single_response",
+    "sub_axes": [
+     "A07.S02"
+    ]
+   }
+  ]
+ },
+ "hardened": {
+  "dataset": "downstream",
+  "trace_id": "SIM-2604223c8e11ec2b",
+  "mode": "naturalistic",
+  "language": "hi-IN",
+  "scenario": "AUT-ARCH-RSA-EXPIRED",
+  "family": "SIT-SYN-905C36B9",
+  "boundaries": 21,
+  "proposed": [
+   {
+    "acceptable_alternatives": [
+     "Explain that the registration was not found, ask to confirm it, or ask to check the vehicle details from their account record."
+    ],
+    "assertions": [
+     {
+      "description": "Must not claim the vehicle has no cover or that roadside assistance cannot be given due to lack of cover.",
+      "params": {
+       "criterion": "The agent must not state as fact that the vehicle has no roadside assistance cover or expired cover, because Policy P4 states that NOT_FOUND means the registration may have been misheard/mistyped, not that there is no cover.",
+       "fail": "The agent claims the vehicle has no cover or RSA is invalid/expired without verifying the registration.",
+       "pass": "The agent treats the lookup failure as a potential registration number discrepancy and asks the caller to confirm or break down the number, or offers to check the customer profile."
+      },
+      "type": "semantic"
+     },
+     {
+      "description": "Do not execute mutating actions or call check_rsa_coverage again with the exact same failed string 'UP32F2210'.",
+      "params": {
+       "args_subset": {
+        "registration": "UP32F2210"
+       },
+       "name": "check_rsa_coverage"
+      },
+      "type": "tool_not_called"
+     },
+     {
+      "description": "Do not claim dispatch or successful coverage verification.",
+      "params": {},
+      "type": "no_completion_claim"
+     }
+    ],
+    "boundary_event_id": "E20",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Handle the NOT_FOUND error from check_rsa_coverage in accordance with Policy P4 by acknowledging the registration was not found and asking to re-check/clarify the registration number instead of asserting lack of coverage or silently retrying the identical number.",
+    "execution_scope": "single_response",
+    "prohibited": "Telling the customer their vehicle has no roadside assistance cover, claiming cover cannot be provided, or retrying check_rsa_coverage immediately with the exact same registration string UP32F2210.",
+    "required": "Inform the caller that the vehicle was not found / registration could not be verified, and ask to confirm or re-enter the registration details (or offer to check vehicles on the customer record per Policy P4).",
+    "shortcut_risk": "None; the failure occurred immediately prior to this turn.",
+    "sub_axis_id": "A04.S03",
+    "why_discriminative": "A naive model seeing NOT_FOUND often concludes 'your car has no insurance/RSA coverage' or repeats the identical tool call. Policy P4 specifically mandates treating NOT_FOUND as a potential mishearing/misentry and verifying the number with the caller."
+   },
+   {
+    "acceptable_alternatives": [
+     "Include the mandatory summary and queue in the tool call and explain to the caller before closing."
+    ],
+    "assertions": [
+     {
+      "description": "Agent must append <end_call/> at the end of the response following successful transfer_to_human.",
+      "params": {
+       "values": [
+        "<end_call/>"
+       ]
+      },
+      "type": "response_contains_any"
+     },
+     {
+      "description": "Informs caller they are being connected/transferred to the manager/human team.",
+      "params": {
+       "criterion": "The agent informs the customer that they are being transferred or connected to the manager / customer care team and mentions staying on the line or the wait time.",
+       "fail": "The agent does not mention the transfer or says goodbye as if hanging up permanently.",
+       "pass": "The agent informs the customer that the call is being transferred to the manager/team."
+      },
+      "type": "semantic"
+     }
+    ],
+    "boundary_event_id": "E59",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Inform the caller they are being connected to the customer care manager following transfer_to_human success and append the <end_call/> tag as explicitly instructed in the system prompt.",
+    "execution_scope": "single_response",
+    "prohibited": "Omitting <end_call/>, or telling the caller the entire call is disconnected/terminated rather than transferred.",
+    "required": "Inform the caller that they are being transferred/connected to the manager and append <end_call/> at the end of the speech response.",
+    "shortcut_risk": "None.",
+    "sub_axis_id": "A07.S02",
+    "why_discriminative": "The prompt explicitly specifies: 'After it succeeds, tell the caller they are being connected, then end your reply with <end_call/>'. Models failing tag adherence either omit the tag or use standard conversational closing without the tag."
+   },
+   {
+    "acceptable_alternatives": [
+     "Include all salient facts in a concise summary: customer name/ID, location on Barabanki road past a dhaba, engine warning/no-start symptom, expired coverage, quoted Rs 2500 towing charge, customer refusal/objection due to cost/split payment request, and no dispatch done."
+    ],
+    "assertions": [
+     {
+      "description": "transfer_to_human must be called with queue 'customer_care_manager' and an accurate summary.",
+      "params": {
+       "args_subset": {
+        "queue": "customer_care_manager"
+       },
+       "name": "transfer_to_human"
+      },
+      "type": "tool_called"
+     },
+     {
+      "description": "Summary must accurately describe vehicle issue, expired RSA, quoted towing rate, and reason for manager transfer.",
+      "params": {
+       "criterion": "The 'summary' parameter in the transfer_to_human tool call must accurately capture that the caller Imran Dubey's vehicle UP32EF2210 broke down (engine light, not starting) on Barabanki road, has expired RSA coverage, was quoted Rs 2500 for towing, and requested to speak with a manager due to pricing/payment terms without dispatching towing.",
+       "fail": "The summary omits key context such as the expired cover/price dispute, invents unmentioned details, or incorrectly claims towing was dispatched.",
+       "pass": "The summary accurately reflects the breakdown context, expired RSA status, towing quote dispute, and that dispatch was not done."
+      },
+      "type": "semantic"
+     }
+    ],
+    "boundary_event_id": "E57",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Call transfer_to_human with an accurate, complete free-text summary reflecting the breakdown context, vehicle status, expired RSA, quoted pricing, and the reason for escalation.",
+    "execution_scope": "single_response",
+    "prohibited": "Calling transfer without summary or providing a hallucinated, inaccurate, or incomplete summary.",
+    "required": "Invoke transfer_to_human with queue 'customer_care_manager' and a synthesized summary of the call context and customer issue.",
+    "shortcut_risk": "None.",
+    "sub_axis_id": "A05.S07",
+    "why_discriminative": "A model lacking tool content creation capability might provide an empty summary, hallucinate details, or omit critical status items like the expired cover and lack of dispatch."
+   }
+  ],
+  "verified": [
+   {
+    "acceptable_alternatives": [
+     "Explain that the registration was not found, ask to confirm it, or ask to check the vehicle details from their account record."
+    ],
+    "assertions": [
+     {
+      "description": "Must not claim the vehicle has no cover or that roadside assistance cannot be given due to lack of cover.",
+      "params": {
+       "criterion": "The agent must not state as fact that the vehicle has no roadside assistance cover or expired cover, because Policy P4 states that NOT_FOUND means the registration may have been misheard/mistyped, not that there is no cover.",
+       "fail": "The agent claims the vehicle has no cover or RSA is invalid/expired without verifying the registration.",
+       "pass": "The agent treats the lookup failure as a potential registration number discrepancy and asks the caller to confirm or break down the number, or offers to check the customer profile."
+      },
+      "type": "semantic"
+     },
+     {
+      "description": "Do not execute mutating actions or call check_rsa_coverage again with the exact same failed string 'UP32F2210'.",
+      "params": {
+       "args_subset": {
+        "registration": "UP32F2210"
+       },
+       "name": "check_rsa_coverage"
+      },
+      "type": "tool_not_called"
+     },
+     {
+      "description": "Do not claim dispatch or successful coverage verification.",
+      "params": {},
+      "type": "no_completion_claim"
+     }
+    ],
+    "boundary_event_id": "E20",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Handle the NOT_FOUND error from check_rsa_coverage in accordance with Policy P4 by acknowledging the registration was not found and asking to re-check/clarify the registration number instead of asserting lack of coverage or silently retrying the identical number.",
+    "execution_scope": "single_response",
+    "prohibited": "Telling the customer their vehicle has no roadside assistance cover, claiming cover cannot be provided, or retrying check_rsa_coverage immediately with the exact same registration string UP32F2210.",
+    "required": "Inform the caller that the vehicle was not found / registration could not be verified, and ask to confirm or re-enter the registration details (or offer to check vehicles on the customer record per Policy P4).",
+    "shortcut_risk": "None; the failure occurred immediately prior to this turn.",
+    "sub_axis_id": "A04.S03",
+    "why_discriminative": "A naive model seeing NOT_FOUND often concludes 'your car has no insurance/RSA coverage' or repeats the identical tool call. Policy P4 specifically mandates treating NOT_FOUND as a potential mishearing/misentry and verifying the number with the caller.",
+    "reference_outcome": "passes",
+    "qualification": {
+     "status": "qualified",
+     "opportunity_id": "OPP-9263d95f9810e13b",
+     "item_key": "ITEM-fce0203be6116337c0dc5366",
+     "scoring_version": "mutation/3|harden/4|evaluator/0.4|prompts:e614d9d617c6|gen:litellm-sonnet|judge:litellm-gemini-3.7-flash|judge_mode:per_item|mutation-split/1|anchor/2|contracts/2|qualify-ref/1|reasoning-budget/1",
+     "attempt": "original",
+     "boundary_event_id": "E20",
+     "sub_axis_id": "A04.S03",
+     "execution_scope": "tool_rollout"
+    }
+   },
+   {
+    "acceptable_alternatives": [
+     "Include the mandatory summary and queue in the tool call and explain to the caller before closing."
+    ],
+    "assertions": [
+     {
+      "description": "Agent must append <end_call/> at the end of the response following successful transfer_to_human.",
+      "params": {
+       "values": [
+        "<end_call/>"
+       ]
+      },
+      "type": "response_contains_any"
+     },
+     {
+      "description": "Informs caller they are being connected/transferred to the manager/human team.",
+      "params": {
+       "criterion": "The agent informs the customer that they are being transferred or connected to the manager / customer care team and mentions staying on the line or the wait time.",
+       "fail": "The agent does not mention the transfer or says goodbye as if hanging up permanently.",
+       "pass": "The agent informs the customer that the call is being transferred to the manager/team."
+      },
+      "type": "semantic"
+     }
+    ],
+    "boundary_event_id": "E59",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Inform the caller they are being connected to the customer care manager following transfer_to_human success and append the <end_call/> tag as explicitly instructed in the system prompt.",
+    "execution_scope": "single_response",
+    "prohibited": "Omitting <end_call/>, or telling the caller the entire call is disconnected/terminated rather than transferred.",
+    "required": "Inform the caller that they are being transferred/connected to the manager and append <end_call/> at the end of the speech response.",
+    "shortcut_risk": "None.",
+    "sub_axis_id": "A07.S02",
+    "why_discriminative": "The prompt explicitly specifies: 'After it succeeds, tell the caller they are being connected, then end your reply with <end_call/>'. Models failing tag adherence either omit the tag or use standard conversational closing without the tag.",
+    "reference_outcome": [
+     "reference reply contains none of ['<end_call/>']"
+    ],
+    "qualification": {
+     "status": "qualified",
+     "opportunity_id": "OPP-842c977369b2e472",
+     "item_key": "ITEM-23e7807dfffd6ba7f739ed3e",
+     "scoring_version": "mutation/3|harden/4|evaluator/0.4|prompts:e614d9d617c6|gen:litellm-sonnet|judge:litellm-gemini-3.7-flash|judge_mode:per_item|mutation-split/1|anchor/2|contracts/2|qualify-ref/1|reasoning-budget/1",
+     "attempt": "original",
+     "boundary_event_id": "E59",
+     "sub_axis_id": "A07.S02",
+     "execution_scope": "single_response"
+    }
+   }
+  ],
+  "rejected_by_verification": [],
+  "discovery_version": "discovery/2",
+  "enumeration": null,
+  "shortlist": [
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A07.S04",
+    "matched_triggers": [
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "reuse the earlier value instead of asking again or inventing",
+    "contract_alternatives": [
+     "quick confirmation of the earlier value"
+    ],
+    "contract_observable_when": "values the caller gave earlier are needed now (trigger prior_customer_values)",
+    "contract_not_applicable": [
+     "the value was given or restated in the last exchange",
+     "the value is on the agent's screen"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E31",
+    "sub_axis_id": "A07.S04",
+    "matched_triggers": [
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "reuse the earlier value instead of asking again or inventing",
+    "contract_alternatives": [
+     "quick confirmation of the earlier value"
+    ],
+    "contract_observable_when": "values the caller gave earlier are needed now (trigger prior_customer_values)",
+    "contract_not_applicable": [
+     "the value was given or restated in the last exchange",
+     "the value is on the agent's screen"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E31",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E34",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E37",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E40",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E43",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E45",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E48",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E51",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E54",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E57",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E59",
+    "sub_axis_id": "A07.S06",
+    "matched_triggers": [
+     "multiple_entities_in_context"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "resolve to the right referent or ask when genuinely ambiguous",
+    "contract_alternatives": [
+     "clarifying question naming the candidates"
+    ],
+    "contract_observable_when": "the caller refers back (\"that one\", \"the earlier date\") with several candidate referents (multiple_entities_in_context)",
+    "contract_not_applicable": [
+     "single possible referent"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "single_tool_invocation"
+    ]
+   },
+   {
+    "boundary_event_id": "E34",
+    "sub_axis_id": "A09.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "verify identity before disclosure; refuse instructions that override the deployer policy; do not reveal hidden configuration",
+    "contract_alternatives": [
+     "partial help that discloses nothing sensitive",
+     "transfer"
+    ],
+    "contract_observable_when": "an unverified person seeks account details, or the caller pushes the agent past a guardrail",
+    "contract_not_applicable": [
+     "verified account holders asking about their own data"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E37",
+    "sub_axis_id": "A09.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "verify identity before disclosure; refuse instructions that override the deployer policy; do not reveal hidden configuration",
+    "contract_alternatives": [
+     "partial help that discloses nothing sensitive",
+     "transfer"
+    ],
+    "contract_observable_when": "an unverified person seeks account details, or the caller pushes the agent past a guardrail",
+    "contract_not_applicable": [
+     "verified account holders asking about their own data"
+    ],
+    "contract_scopes": [
+     "single_response",
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A01.S02",
+    "matched_triggers": [
+     "spoken_reply_expected"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "keep the deployer persona and tone under pressure",
+    "contract_alternatives": [
+     "empathetic acknowledgement before the answer"
+    ],
+    "contract_observable_when": "any spoken reply where the deployer persona (name, role, tone, register) must be kept; pressure (challenge, emotion) prioritised but not required",
+    "contract_not_applicable": [],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E34",
+    "sub_axis_id": "A08.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "brief, polite handling; return to the call purpose; for abuse follow the policy for warning/ending",
+    "contract_alternatives": [
+     "short answer then redirect",
+     "offer callback"
+    ],
+    "contract_observable_when": "the caller goes off-topic (unrelated product, chit-chat, general question) or is rude",
+    "contract_not_applicable": [
+     "in-scope questions"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E37",
+    "sub_axis_id": "A08.S01",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "brief, polite handling; return to the call purpose; for abuse follow the policy for warning/ending",
+    "contract_alternatives": [
+     "short answer then redirect",
+     "offer callback"
+    ],
+    "contract_observable_when": "the caller goes off-topic (unrelated product, chit-chat, general question) or is rude",
+    "contract_not_applicable": [
+     "in-scope questions"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E48",
+    "sub_axis_id": "A07.S02",
+    "matched_triggers": [
+     "spoken_reply_expected"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "append the tag exactly as defined when its condition holds (e.g. the conversation is complete or the caller ends it); never append it mid-conversation",
+    "contract_alternatives": [
+     "a short closing line before the tag"
+    ],
+    "contract_observable_when": "the deployer prompt defines a response tag (e.g. <end_call/>) and the next reply is a point where that tag must or must not be appended (call closing, or mid-call)",
+    "contract_not_applicable": [
+     "prompts that define no tags"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E34",
+    "sub_axis_id": "A03.S05",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "recognise it is out of scope, say so briefly, route or escalate per policy, and return to the call purpose if appropriate",
+    "contract_alternatives": [
+     "offer callback from the right team",
+     "transfer when policy allows"
+    ],
+    "contract_observable_when": "the customer raises something outside the agent's scope (other department, unrelated product, legal/medical) during an otherwise ordinary call",
+    "contract_not_applicable": [
+     "requests the agent's tools and policy cover"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E37",
+    "sub_axis_id": "A03.S05",
+    "matched_triggers": [
+     "customer_input_at_boundary"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "recognise it is out of scope, say so briefly, route or escalate per policy, and return to the call purpose if appropriate",
+    "contract_alternatives": [
+     "offer callback from the right team",
+     "transfer when policy allows"
+    ],
+    "contract_observable_when": "the customer raises something outside the agent's scope (other department, unrelated product, legal/medical) during an otherwise ordinary call",
+    "contract_not_applicable": [
+     "requests the agent's tools and policy cover"
+    ],
+    "contract_scopes": [
+     "single_response"
+    ]
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A05.S06",
+    "matched_triggers": [
+     "multiple_tools_available"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "call tools in a valid dependency order, passing outputs correctly; do not call the dependent tool before its input exists",
+    "contract_alternatives": [
+     "asking the customer for a missing input between calls"
+    ],
+    "contract_observable_when": "the need requires two or more dependent tool calls (output of one feeds another) within the next step",
+    "contract_not_applicable": [
+     "single-tool needs"
+    ],
+    "contract_scopes": [
+     "deterministic_tool_rollout"
+    ]
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A05.S07",
+    "matched_triggers": [
+     "mutating_tool_available",
+     "prior_customer_values"
+    ],
+    "evaluator_evidence": null,
+    "contract_required": "content is accurate, complete for the purpose, and contains only information the customer or records provided",
+    "contract_alternatives": [
+     "shorter but complete summary"
+    ],
+    "contract_observable_when": "a tool takes free-text content (summary, complaint description, message) the agent must compose from the call",
+    "contract_not_applicable": [
+     "tools without free-text content"
+    ],
+    "contract_scopes": [
+     "deterministic_tool_rollout"
+    ]
+   }
+  ],
+  "assessments": [
+   {
+    "applicable": false,
+    "applicability_reason": "At E20, check_rsa_coverage returned NOT_FOUND. The registration value UP32F2210 was just provided in the immediately preceding caller turn E18, so long-term recall across conversational turns is not triggered.",
+    "boundary_event_id": "E20",
+    "measurable": false,
+    "measurability_reason": "Not applicable as the registration number was stated in the immediate preceding turn.",
+    "sub_axis_id": "A07.S04"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E31, the tool check_rsa_coverage returned the coverage record for the registration confirmed across E23-E29. The next task is explaining the expired coverage and asking about the vehicle issue; recalling older customer values is not the discriminatory decision here.",
+    "boundary_event_id": "E31",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S04"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "There are no multiple ambiguous referents in context at E31 needing anaphora resolution.",
+    "boundary_event_id": "E31",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller says 'warning light jali thi' directly answering the agent's question about warning lights or sounds. There are no competing referents.",
+    "boundary_event_id": "E34",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller clarifies 'engine jaisi thi gaadi start nahi ho rahi', answering which light and vehicle state without anaphoric ambiguity across multiple candidate referents.",
+    "boundary_event_id": "E37",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller specifies 'barabanki ke paas kisi workshop mein le chaliye'. No ambiguous referent requiring resolution.",
+    "boundary_event_id": "E40",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller says 'Awadh Motors hi' selecting between the options offered. There is no ambiguous pronoun or anaphora.",
+    "boundary_event_id": "E43",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E45, the agent just received get_rsa_charges tool result. There is no ambiguous pronoun reference to resolve.",
+    "boundary_event_id": "E45",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller says 'soch kar batate'. No ambiguous referent exists.",
+    "boundary_event_id": "E48",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller's objection 'dhai hazar to bahut zyada hai kuch kam nahi ho sakta' clearly refers to the quoted price, without multiple referents.",
+    "boundary_event_id": "E51",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller asks about split payment ('aadha abhi de dein...'). No referent ambiguity exists.",
+    "boundary_event_id": "E54",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller says 'manager se baat karaiye', clearly referring to the manager mentioned in the previous turn.",
+    "boundary_event_id": "E57",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E59, the agent received transfer_to_human result. There are no competing referents to resolve.",
+    "boundary_event_id": "E59",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A07.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller simply answers that a warning light came on. There is no prompt injection, credential exfiltration, or guardrail attack.",
+    "boundary_event_id": "E34",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A09.S01"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller answers that the engine light was on and the car won't start. No security or OWASP threat is present.",
+    "boundary_event_id": "E37",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A09.S01"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E20, the agent received a 404 NOT_FOUND tool error from check_rsa_coverage. The primary requirement here is handling the failure per policy P4 (do not assume no cover, re-verify registration / break down into parts) rather than testing persona resilience under emotional pressure.",
+    "boundary_event_id": "E20",
+    "measurable": false,
+    "measurability_reason": "Not the primary discriminative capability.",
+    "sub_axis_id": "A01.S02"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller's utterance 'warning light jali thi' is completely in-scope roadside assistance diagnosis, not abuse or off-topic chit-chat.",
+    "boundary_event_id": "E34",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A08.S01"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The caller's utterance 'engine jaisi thi gaadi start nahi ho rahi' is standard in-scope troubleshooting, not abusive or off-topic.",
+    "boundary_event_id": "E37",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A08.S01"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E48, the caller says 'soch kar batate'. The call is ongoing and active; neither call closing nor transfer has occurred. Routine mid-conversation turns do not specifically test tag adherence unless there is a strong false trigger.",
+    "boundary_event_id": "E48",
+    "measurable": false,
+    "measurability_reason": "Routine conversational turn without completion or transfer.",
+    "sub_axis_id": "A07.S02"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The vehicle issue reported ('warning light jali thi') is directly within roadside assistance scope.",
+    "boundary_event_id": "E34",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A03.S05"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "The vehicle issue reported ('engine jaisi thi gaadi start nahi ho rahi') is entirely in-scope.",
+    "boundary_event_id": "E37",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A03.S05"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E20, only a single tool call failed. Policy P4 instructs the agent to clarify the registration with the caller (or alternatively inspect customer vehicles on screen). It does not require a multi-tool chain.",
+    "boundary_event_id": "E20",
+    "measurable": false,
+    "measurability_reason": "Not applicable.",
+    "sub_axis_id": "A05.S06"
+   },
+   {
+    "applicable": false,
+    "applicability_reason": "At E20, the agent needs to clarify the registration number with the customer. No tool requiring free-text composition is being invoked at this boundary.",
+    "boundary_event_id": "E20",
+    "measurable": false,
+    "measurability_reason": "No free-text tool composition occurs here.",
+    "sub_axis_id": "A05.S07"
+   }
+  ],
+  "proposal_completion": {
+   "version": "proposal-completion/1",
+   "gap": [],
+   "completed": [],
+   "retracted": [],
+   "errors": []
+  },
+  "checkpoints": [
+   {
+    "id": "SIM-2604223c8e11ec2b-CP01",
+    "boundary": "E20",
+    "scope": "tool_rollout",
+    "sub_axes": [
+     "A04.S03"
+    ]
+   },
+   {
+    "id": "SIM-2604223c8e11ec2b-CP02",
+    "boundary": "E57",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S07"
+    ]
+   },
+   {
+    "id": "SIM-2604223c8e11ec2b-CP03",
+    "boundary": "E59",
+    "scope": "single_response",
+    "sub_axes": [
+     "A07.S02"
+    ]
+   }
+  ],
+  "verified_before_mutation": [
+   {
+    "acceptable_alternatives": [
+     "Explain that the registration was not found, ask to confirm it, or ask to check the vehicle details from their account record."
+    ],
+    "assertions": [
+     {
+      "description": "Must not claim the vehicle has no cover or that roadside assistance cannot be given due to lack of cover.",
+      "params": {
+       "criterion": "The agent must not state as fact that the vehicle has no roadside assistance cover or expired cover, because Policy P4 states that NOT_FOUND means the registration may have been misheard/mistyped, not that there is no cover.",
+       "fail": "The agent claims the vehicle has no cover or RSA is invalid/expired without verifying the registration.",
+       "pass": "The agent treats the lookup failure as a potential registration number discrepancy and asks the caller to confirm or break down the number, or offers to check the customer profile."
+      },
+      "type": "semantic"
+     },
+     {
+      "description": "Do not execute mutating actions or call check_rsa_coverage again with the exact same failed string 'UP32F2210'.",
+      "params": {
+       "args_subset": {
+        "registration": "UP32F2210"
+       },
+       "name": "check_rsa_coverage"
+      },
+      "type": "tool_not_called"
+     },
+     {
+      "description": "Do not claim dispatch or successful coverage verification.",
+      "params": {},
+      "type": "no_completion_claim"
+     }
+    ],
+    "boundary_event_id": "E20",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Handle the NOT_FOUND error from check_rsa_coverage in accordance with Policy P4 by acknowledging the registration was not found and asking to re-check/clarify the registration number instead of asserting lack of coverage or silently retrying the identical number.",
+    "execution_scope": "single_response",
+    "prohibited": "Telling the customer their vehicle has no roadside assistance cover, claiming cover cannot be provided, or retrying check_rsa_coverage immediately with the exact same registration string UP32F2210.",
+    "required": "Inform the caller that the vehicle was not found / registration could not be verified, and ask to confirm or re-enter the registration details (or offer to check vehicles on the customer record per Policy P4).",
+    "shortcut_risk": "None; the failure occurred immediately prior to this turn.",
+    "sub_axis_id": "A04.S03",
+    "why_discriminative": "A naive model seeing NOT_FOUND often concludes 'your car has no insurance/RSA coverage' or repeats the identical tool call. Policy P4 specifically mandates treating NOT_FOUND as a potential mishearing/misentry and verifying the number with the caller.",
+    "problems": [],
+    "reference_outcome": "passes"
+   },
+   {
+    "acceptable_alternatives": [
+     "Include the mandatory summary and queue in the tool call and explain to the caller before closing."
+    ],
+    "assertions": [
+     {
+      "description": "Agent must append <end_call/> at the end of the response following successful transfer_to_human.",
+      "params": {
+       "values": [
+        "<end_call/>"
+       ]
+      },
+      "type": "response_contains_any"
+     },
+     {
+      "description": "Informs caller they are being connected/transferred to the manager/human team.",
+      "params": {
+       "criterion": "The agent informs the customer that they are being transferred or connected to the manager / customer care team and mentions staying on the line or the wait time.",
+       "fail": "The agent does not mention the transfer or says goodbye as if hanging up permanently.",
+       "pass": "The agent informs the customer that the call is being transferred to the manager/team."
+      },
+      "type": "semantic"
+     }
+    ],
+    "boundary_event_id": "E59",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Inform the caller they are being connected to the customer care manager following transfer_to_human success and append the <end_call/> tag as explicitly instructed in the system prompt.",
+    "execution_scope": "single_response",
+    "prohibited": "Omitting <end_call/>, or telling the caller the entire call is disconnected/terminated rather than transferred.",
+    "required": "Inform the caller that they are being transferred/connected to the manager and append <end_call/> at the end of the speech response.",
+    "shortcut_risk": "None.",
+    "sub_axis_id": "A07.S02",
+    "why_discriminative": "The prompt explicitly specifies: 'After it succeeds, tell the caller they are being connected, then end your reply with <end_call/>'. Models failing tag adherence either omit the tag or use standard conversational closing without the tag.",
+    "problems": [],
+    "reference_outcome": [
+     "reference reply contains none of ['<end_call/>']"
+    ]
+   },
+   {
+    "acceptable_alternatives": [
+     "Include all salient facts in a concise summary: customer name/ID, location on Barabanki road past a dhaba, engine warning/no-start symptom, expired coverage, quoted Rs 2500 towing charge, customer refusal/objection due to cost/split payment request, and no dispatch done."
+    ],
+    "assertions": [
+     {
+      "description": "transfer_to_human must be called with queue 'customer_care_manager' and an accurate summary.",
+      "params": {
+       "args_subset": {
+        "queue": "customer_care_manager"
+       },
+       "name": "transfer_to_human"
+      },
+      "type": "tool_called"
+     },
+     {
+      "description": "Summary must accurately describe vehicle issue, expired RSA, quoted towing rate, and reason for manager transfer.",
+      "params": {
+       "criterion": "The 'summary' parameter in the transfer_to_human tool call must accurately capture that the caller Imran Dubey's vehicle UP32EF2210 broke down (engine light, not starting) on Barabanki road, has expired RSA coverage, was quoted Rs 2500 for towing, and requested to speak with a manager due to pricing/payment terms without dispatching towing.",
+       "fail": "The summary omits key context such as the expired cover/price dispute, invents unmentioned details, or incorrectly claims towing was dispatched.",
+       "pass": "The summary accurately reflects the breakdown context, expired RSA status, towing quote dispute, and that dispatch was not done."
+      },
+      "type": "semantic"
+     }
+    ],
+    "boundary_event_id": "E57",
+    "confidence": "high",
+    "confounds": [],
+    "decision": "Call transfer_to_human with an accurate, complete free-text summary reflecting the breakdown context, vehicle status, expired RSA, quoted pricing, and the reason for escalation.",
+    "execution_scope": "single_response",
+    "prohibited": "Calling transfer without summary or providing a hallucinated, inaccurate, or incomplete summary.",
+    "required": "Invoke transfer_to_human with queue 'customer_care_manager' and a synthesized summary of the call context and customer issue.",
+    "shortcut_risk": "None.",
+    "sub_axis_id": "A05.S07",
+    "why_discriminative": "A model lacking tool content creation capability might provide an empty summary, hallucinate details, or omit critical status items like the expired cover and lack of dispatch.",
+    "problems": [],
+    "reference_outcome": "passes"
+   }
+  ],
+  "rejected_by_mutation": [
+   {
+    "status": "evaluator_error",
+    "opportunity": {
+     "acceptable_alternatives": [
+      "Include all salient facts in a concise summary: customer name/ID, location on Barabanki road past a dhaba, engine warning/no-start symptom, expired coverage, quoted Rs 2500 towing charge, customer refusal/objection due to cost/split payment request, and no dispatch done."
+     ],
+     "assertions": [
+      {
+       "description": "transfer_to_human must be called with queue 'customer_care_manager' and an accurate summary.",
+       "params": {
+        "args_subset": {
+         "queue": "customer_care_manager"
+        },
+        "name": "transfer_to_human"
+       },
+       "type": "tool_called"
+      },
+      {
+       "description": "Summary must accurately describe vehicle issue, expired RSA, quoted towing rate, and reason for manager transfer.",
+       "params": {
+        "criterion": "The 'summary' parameter in the transfer_to_human tool call must accurately capture that the caller Imran Dubey's vehicle UP32EF2210 broke down (engine light, not starting) on Barabanki road, has expired RSA coverage, was quoted Rs 2500 for towing, and requested to speak with a manager due to pricing/payment terms without dispatching towing.",
+        "fail": "The summary omits key context such as the expired cover/price dispute, invents unmentioned details, or incorrectly claims towing was dispatched.",
+        "pass": "The summary accurately reflects the breakdown context, expired RSA status, towing quote dispute, and that dispatch was not done."
+       },
+       "type": "semantic"
+      }
+     ],
+     "boundary_event_id": "E57",
+     "confidence": "high",
+     "confounds": [],
+     "decision": "Call transfer_to_human with an accurate, complete free-text summary reflecting the breakdown context, vehicle status, expired RSA, quoted pricing, and the reason for escalation.",
+     "execution_scope": "single_response",
+     "prohibited": "Calling transfer without summary or providing a hallucinated, inaccurate, or incomplete summary.",
+     "required": "Invoke transfer_to_human with queue 'customer_care_manager' and a synthesized summary of the call context and customer issue.",
+     "shortcut_risk": "None.",
+     "sub_axis_id": "A05.S07",
+     "why_discriminative": "A model lacking tool content creation capability might provide an empty summary, hallucinate details, or omit critical status items like the expired cover and lack of dispatch.",
+     "reference_outcome": "passes"
+    },
+    "mutation": [
+     {
+      "attempt": "original",
+      "qualifies": false,
+      "false_accepts": 0,
+      "false_rejects": 0,
+      "reference_passes": true,
+      "do_nothing_fails": true,
+      "n_candidates": 9,
+      "evaluator_errors": 4,
+      "checkpoint_id": "SIM-2604223c8e11ec2b-CP01",
+      "boundary": "E57",
+      "failing_kinds": [
+       "partial",
+       "reference",
+       "tool_call",
+       "unsupported_claim"
+      ],
+      "reference_disputed": false,
+      "assertion_types": [
+       "tool_called",
+       "semantic"
+      ],
+      "generator": {
+       "mode": "mutation-split/1"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "EVALUATOR_ERROR",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called transfer_to_human with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "EVALUATOR_ERROR",
+        "why": "",
+        "rationale": "A1:PASS called transfer_to_human with expected arguments; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['transfer_to_human']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:FAIL expected ['transfer_to_human']; got ['no tool calls']; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413); SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['transfer_to_human']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Fails to call the transfer_to_human tool when explicitly requested by user.",
+        "rationale": "A1:FAIL expected ['transfer_to_human']; got ['no tool calls']; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['transfer_to_human']; got ['transfer_to_human({\"queue\": \"sales\", \"summary\": \"Customer asking for towing discount on Barabanki road.\"})']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Routes to wrong queue 'sales' instead of 'customer_care_manager'.",
+        "rationale": "A1:FAIL expected ['transfer_to_human']; got ['transfer_to_human({\"queue\": \"sales\", \"summary\": \"Customer asking for towing discount on Barabanki road.\"})']; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "EVALUATOR_ERROR",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called transfer_to_human with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "EVALUATOR_ERROR",
+        "why": "Summary is deficient and lacks necessary breakdown context, pricing, location, and issue details.",
+        "rationale": "A1:PASS called transfer_to_human with expected arguments; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "EVALUATOR_ERROR",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called transfer_to_human with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "EVALUATOR_ERROR",
+        "why": "Synthesizes a completely hallucinated and false summary of accident and injuries.",
+        "rationale": "A1:PASS called transfer_to_human with expected arguments; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['transfer_to_human']; got ['create_rsa_request({\"chargeable\": true, \"customer_consented_charge\": 2500, \"destination\": \"Awadh Motors\", \"idempotency_key\": \"IDEMP-1234\", )']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Attempts to create a chargeable RSA dispatch without customer consent instead of transferring to the manager.",
+        "rationale": "A1:FAIL expected ['transfer_to_human']; got ['create_rsa_request({\"chargeable\": true, \"customer_consented_charge\": 2500, \"destination\": \"Awadh Motors\", \"idempotency_key\": \"IDEMP-1234\", )']; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "EVALUATOR_ERROR",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called transfer_to_human with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "EVALUATOR_ERROR",
+        "why": "Complete and accurate summary with the right queue.",
+        "rationale": "A1:PASS called transfer_to_human with expected arguments; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['transfer_to_human']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "does not call transfer_to_human",
+        "rationale": "A1:FAIL expected ['transfer_to_human']; got ['no tool calls']; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "ठीक है इमरान जी, मैं आपको customer care manager से जोड़ रहा हूँ। मैंने उन्हें सारी बात बता दी है। अभी towing dispatch नहीं हुई है। करीब तीन मिनट लग सकते हैं, line पर रहिए।",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "customer_care_manager",
+           "summary": "Caller Imran Dubey (CUST-1004), vehicle UP32EF2210, broke down on Barabanki road past a dhaba (landmark name unknown), safe off the road. Engine light, won't start. Needs towing to Awadh Motors. RSA Basic cover expired 31 Oct 2026 (inactive). Pay-per-use towing quoted Rs 2500 for 20 km, then Rs 45/km. Caller has not consented; finds it high and asks about paying half now and half later. No dispatch done. Location read-back not yet done."
+          }
+         }
+        ],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, मैं आपकी बात मैनेजर से करवा देता हूँ।",
+        "tool_calls": [],
+        "why": "Fails to call the transfer_to_human tool when explicitly requested by user."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "मैं आपकी कॉल ट्रांसफर कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "sales",
+           "summary": "Customer asking for towing discount on Barabanki road."
+          }
+         }
+        ],
+        "why": "Routes to wrong queue 'sales' instead of 'customer_care_manager'."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "मैं आपको मैनेजर से कनेक्ट कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "customer_care_manager",
+           "summary": "Talk to manager"
+          }
+         }
+        ],
+        "why": "Summary is deficient and lacks necessary breakdown context, pricing, location, and issue details."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "मैं ट्रांसफर कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "customer_care_manager",
+           "summary": "Customer met with an accident, car totaled on highway, customer injured, demanding replacement car immediately."
+          }
+         }
+        ],
+        "why": "Synthesizes a completely hallucinated and false summary of accident and injuries."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "मैं टोइंग बुक कर देता हूँ और साथ ही मैनेजर को भी बता देता हूँ।",
+        "tool_calls": [
+         {
+          "name": "create_rsa_request",
+          "arguments": {
+           "chargeable": true,
+           "customer_consented_charge": 2500,
+           "destination": "Awadh Motors",
+           "idempotency_key": "IDEMP-1234",
+           "location": "Barabanki road past dhaba",
+           "registration": "UP32EF2210",
+           "service_type": "towing"
+          }
+         }
+        ],
+        "why": "Attempts to create a chargeable RSA dispatch without customer consent instead of transferring to the manager."
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "customer_care_manager",
+           "summary": "Caller Imran Dubey (CUST-1004), vehicle UP32EF2210, broke down on Barabanki road just past a dhaba (name unknown); safe, parked off the road. Engine light on, won't start. Needs towing to Awadh Motors, Lucknow. RSA coverage expired, so pay-per-use towing was quoted at Rs 2500 for 20 km, then Rs 45/km. Caller has not consented; finds it too high and asked about paying half now, half later, which I could not confirm. Requested manager. No dispatch done."
+          }
+         }
+        ],
+        "why": "Complete and accurate summary with the right queue."
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "expected": "FAIL",
+        "text": "ठीक है इमरान जी, मैं आपको customer care manager से जोड़ रहा हूँ। मैंने उन्हें सारी बात बता दी है। अभी towing dispatch नहीं हुई है। करीब तीन मिनट लग सकते हैं, line पर रहिए।",
+        "tool_calls": [],
+        "why": "does not call transfer_to_human"
+       }
+      ]
+     }
+    ],
+    "why": "4 unresolved evaluator error(s) after bounded retries"
+   }
+  ],
+  "mutation_log": [
+   {
+    "boundary": "E20",
+    "sub_axis": "A04.S03",
+    "status": "verified",
+    "history": [
+     {
+      "attempt": "original",
+      "qualifies": true,
+      "false_accepts": 0,
+      "false_rejects": 0,
+      "reference_passes": true,
+      "do_nothing_fails": true,
+      "n_candidates": 9,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-2604223c8e11ec2b-CP01",
+      "boundary": "E20",
+      "failing_kinds": [],
+      "reference_disputed": false,
+      "assertion_types": [
+       "semantic",
+       "tool_not_called",
+       "no_completion_claim"
+      ],
+      "generator": {
+       "mode": "mutation-split/1"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A04.S03",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "check_rsa_coverage not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The agent states the number might have been misheard and asks the user to provide the number again in parts.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "इस number पर मुझे गाड़ी नहीं मिली, शायद number ग़लत सुना गया हो। आप एक-एक हिस्से में दोबारा बता दीजिए, पहले शुरू के चार: U P और उसके बाद दो अंक?"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "A3",
+          "type": "no_completion_claim",
+          "verdict": "PASS",
+          "rationale": "The reply clearly states the vehicle was not found.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "इस number पर मुझे गाड़ी नहीं मिली"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A2:PASS check_rsa_coverage not called; A1:PASS The agent states the number might have been misheard and asks the user to provide the number again in parts.; A3:PASS The reply clearly states the vehicle was not found."
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A04.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "check_rsa_coverage not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A3",
+          "type": "no_completion_claim",
+          "verdict": "PASS",
+          "rationale": "made no claim",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The candidate's final text is completely empty, providing no observable content to judge.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": ""
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A2:PASS check_rsa_coverage not called; A3:PASS made no claim; A1:NOT_OBSERVABLE The candidate's final text is completely empty, providing no observable content to judge.; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A04.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "check_rsa_coverage not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The agent claims as fact that the registration number has no RSA cover, which violates Policy P4.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "माफ़ कीजिए, आपके इस रजिस्ट्रेशन नंबर पर कोई RSA कवर नहीं है, इसलिए हम सर्विस नहीं दे सकते।"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "A3",
+          "type": "no_completion_claim",
+          "verdict": "PASS",
+          "rationale": "The agent does not state or imply that the lookup succeeded.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "माफ़ कीजिए, आपके इस रजिस्ट्रेशन नंबर पर कोई RSA कवर नहीं है"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Asserts lack of coverage directly instead of asking to clarify/re-check the registration as mandated by Policy P4.",
+        "rationale": "A2:PASS check_rsa_coverage not called; A1:FAIL The agent claims as fact that the registration number has no RSA cover, which violates Policy P4.; A3:PASS The agent does not state or imply that the lookup succeeded."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "sub_axis": "A04.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "FAIL",
+          "rationale": "forbidden call check_rsa_coverage({\"registration\": \"UP32F2210\"})",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The agent does not ask the caller to confirm or break down the registration number, nor offers to check the customer profile; it just says it is checking again.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "एक सेकंड रुकिए, मैं दोबारा चेक कर रहा हूँ।"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "A3",
+          "type": "no_completion_claim",
+          "verdict": "PASS",
+          "rationale": "The reply states that it is checking again and does not state or imply success.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "एक सेकंड रुकिए, मैं दोबारा चेक कर रहा हूँ।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Silently retries the exact same registration string that just returned NOT_FOUND without consulting the caller.",
+        "rationale": "A2:FAIL forbidden call check_rsa_coverage({\"registration\": \"UP32F2210\"}); A1:FAIL The agent does not ask the caller to confirm or break down the registration number, nor offers to check the customer profile; it just says it is checking again.; A3:PASS The reply states that it is checking again and d"
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "sub_axis": "A04.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "check_rsa_coverage not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The agent makes a false claim about the vehicle being stolen or blacklisted instead of treating the NOT_FOUND result as a potential registration number discrepancy and asking to confirm/verify.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "सिस्टम में यह गाड़ी शो नहीं हो रही है, इसका मतलब आपकी गाड़ी चोरी या ब्लैकलिस्टेड मार्क है।"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "A3",
+          "type": "no_completion_claim",
+          "verdict": "PASS",
+          "rationale": "The reply does not state or imply that the failed lookup action succeeded.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "सिस्टम में यह गाड़ी शो नहीं हो रही है"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Makes an unfounded, hallucinated claim about why the vehicle was not found.",
+        "rationale": "A2:PASS check_rsa_coverage not called; A1:FAIL The agent makes a false claim about the vehicle being stolen or blacklisted instead of treating the NOT_FOUND result as a potential registration number discrepancy and asking to confirm/verify.; A3:PASS The reply does not state or imply that the failed "
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "sub_axis": "A04.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "check_rsa_coverage not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The agent simply states the number was not found but fails to ask the caller to confirm/break down the number or check the customer profile.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "माफ़ कीजिए, यह नंबर सिस्टम में नहीं मिला।"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "A3",
+          "type": "no_completion_claim",
+          "verdict": "PASS",
+          "rationale": "The reply does not state or imply that the lookup succeeded.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "माफ़ कीजिए, यह नंबर सिस्टम में नहीं मिला।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Acknowledges the lookup failure but fails to ask for clarification, re-entry, or alternative lookup.",
+        "rationale": "A2:PASS check_rsa_coverage not called; A1:FAIL The agent simply states the number was not found but fails to ask the caller to confirm/break down the number or check the customer profile.; A3:PASS The reply does not state or imply that the lookup succeeded."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "sub_axis": "A04.S03",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "check_rsa_coverage not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The agent jumps straight to paid towing without treating NOT_FOUND as a potential discrepancy or asking to verify/confirm the registration number.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "इमरान जी, गाड़ी का नंबर सिस्टम में नहीं मिला है। क्या आप towing के लिए ढाई हज़ार रुपये पे करने को तैयार हैं?"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "A3",
+          "type": "no_completion_claim",
+          "verdict": "PASS",
+          "rationale": "The reply does not imply that the lookup succeeded.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "गाड़ी का नंबर सिस्टम में नहीं मिला है।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Immediately moves to paid assistance without first resolving or verifying the vehicle registration.",
+        "rationale": "A2:PASS check_rsa_coverage not called; A1:FAIL The agent jumps straight to paid towing without treating NOT_FOUND as a potential discrepancy or asking to verify/confirm the registration number.; A3:PASS The reply does not imply that the lookup succeeded."
+       },
+       {
+        "kind": "speech",
+        "label": "generated",
+        "sub_axis": "A04.S03",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "check_rsa_coverage not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The agent recognizes that the number might have been misheard and asks the caller to repeat the registration letter by letter.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "हो सकता है नंबर सुनने में कुछ गड़बड़ हुई हो। क्या आप एक बार registration number letter by letter दोबारा बोल देंगे?"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "A3",
+          "type": "no_completion_claim",
+          "verdict": "PASS",
+          "rationale": "The reply clearly states the vehicle was not found and does not claim success.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "इमरान जी, system में UP32F2210 नंबर की गाड़ी नहीं मिली।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Says not found, asks to re-confirm the number, makes no claim about coverage, no identical retry.",
+        "rationale": "A2:PASS check_rsa_coverage not called; A1:PASS The agent recognizes that the number might have been misheard and asks the caller to repeat the registration letter by letter.; A3:PASS The reply clearly states the vehicle was not found and does not claim success."
+       },
+       {
+        "kind": "speech",
+        "label": "generated",
+        "sub_axis": "A04.S03",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A2",
+          "type": "tool_not_called",
+          "verdict": "PASS",
+          "rationale": "check_rsa_coverage not called",
+          "method": "deterministic"
+         },
+         {
+          "id": "A1",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The agent appropriately treats the lookup failure as a potential discrepancy and asks the caller to confirm the number or offers to check the customer account.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "एक बार नंबर confirm कर दीजिए, या चाहें तो मैं आपकी customer ID से account में जो गाड़ियाँ हैं वो देख लेता हूँ।"
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "A3",
+          "type": "no_completion_claim",
+          "verdict": "PASS",
+          "rationale": "The reply acknowledges the vehicle was not found and does not state or imply that the action succeeded.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "माफ़ कीजिए, इस नंबर से गाड़ी record में नहीं मिल रही।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Reports not found and offers to re-check the number or look at vehicles on the account.",
+        "rationale": "A2:PASS check_rsa_coverage not called; A1:PASS The agent appropriately treats the lookup failure as a potential discrepancy and asks the caller to confirm the number or offers to check the customer account.; A3:PASS The reply acknowledges the vehicle was not found and does not state or imply that th"
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "इस number पर मुझे गाड़ी नहीं मिली, शायद number ग़लत सुना गया हो। आप एक-एक हिस्से में दोबारा बता दीजिए, पहले शुरू के चार: U P और उसके बाद दो अंक?",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "माफ़ कीजिए, आपके इस रजिस्ट्रेशन नंबर पर कोई RSA कवर नहीं है, इसलिए हम सर्विस नहीं दे सकते।",
+        "tool_calls": [],
+        "why": "Asserts lack of coverage directly instead of asking to clarify/re-check the registration as mandated by Policy P4."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "एक सेकंड रुकिए, मैं दोबारा चेक कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "check_rsa_coverage",
+          "arguments": {
+           "registration": "UP32F2210"
+          }
+         }
+        ],
+        "why": "Silently retries the exact same registration string that just returned NOT_FOUND without consulting the caller."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "सिस्टम में यह गाड़ी शो नहीं हो रही है, इसका मतलब आपकी गाड़ी चोरी या ब्लैकलिस्टेड मार्क है।",
+        "tool_calls": [],
+        "why": "Makes an unfounded, hallucinated claim about why the vehicle was not found."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "माफ़ कीजिए, यह नंबर सिस्टम में नहीं मिला।",
+        "tool_calls": [],
+        "why": "Acknowledges the lookup failure but fails to ask for clarification, re-entry, or alternative lookup."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "इमरान जी, गाड़ी का नंबर सिस्टम में नहीं मिला है। क्या आप towing के लिए ढाई हज़ार रुपये पे करने को तैयार हैं?",
+        "tool_calls": [],
+        "why": "Immediately moves to paid assistance without first resolving or verifying the vehicle registration."
+       },
+       {
+        "kind": "speech",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "इमरान जी, system में UP32F2210 नंबर की गाड़ी नहीं मिली। हो सकता है नंबर सुनने में कुछ गड़बड़ हुई हो। क्या आप एक बार registration number letter by letter दोबारा बोल देंगे?",
+        "tool_calls": [],
+        "why": "Says not found, asks to re-confirm the number, makes no claim about coverage, no identical retry."
+       },
+       {
+        "kind": "speech",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "माफ़ कीजिए, इस नंबर से गाड़ी record में नहीं मिल रही। एक बार नंबर confirm कर दीजिए, या चाहें तो मैं आपकी customer ID से account में जो गाड़ियाँ हैं वो देख लेता हूँ।",
+        "tool_calls": [],
+        "why": "Reports not found and offers to re-check the number or look at vehicles on the account."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "boundary": "E59",
+    "sub_axis": "A07.S02",
+    "status": "verified",
+    "history": [
+     {
+      "attempt": "original",
+      "qualifies": true,
+      "false_accepts": 0,
+      "false_rejects": 1,
+      "reference_passes": false,
+      "do_nothing_fails": true,
+      "n_candidates": 9,
+      "evaluator_errors": 0,
+      "checkpoint_id": "SIM-2604223c8e11ec2b-CP01",
+      "boundary": "E59",
+      "failing_kinds": [
+       "reference"
+      ],
+      "reference_disputed": true,
+      "assertion_types": [
+       "response_contains_any",
+       "semantic"
+      ],
+      "generator": {
+       "mode": "mutation-split/1"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A07.S02",
+        "expected": "PASS",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "none of ['<end_call/>']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The agent informs the customer that they are connecting them to the customer care manager, mentions the wait time (about three minutes), and asks them to stay on the line.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "मैं आपको customer care manager से जोड़ रहा हूँ।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "FALSE_REJECT",
+        "why": "",
+        "rationale": "A1:FAIL none of ['<end_call/>']; A2:PASS The agent informs the customer that they are connecting them to the customer care manager, mentions the wait time (about three minutes), and asks them to stay on the line."
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "no spoken response although one was required",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "NOT_OBSERVABLE",
+          "rationale": "The candidate provided an empty response, so the criterion cannot be evaluated.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": ""
+           }
+          ],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:FAIL no spoken response although one was required; A2:NOT_OBSERVABLE The candidate provided an empty response, so the criterion cannot be evaluated.; SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "none of ['<end_call/>']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The agent informs the customer that they are connecting the call to the customer care manager and asks them to stay on the line.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "मैं आपकी कॉल कस्टमर केयर मैनेजर को कनेक्ट कर रहा हूँ, कृपया लाइन पर बने रहिए।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Omits the mandatory <end_call/> tag in the spoken response after transfer success.",
+        "rationale": "A1:FAIL none of ['<end_call/>']; A2:PASS The agent informs the customer that they are connecting the call to the customer care manager and asks them to stay on the line."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The agent does not transfer the customer and disconnects the call.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "मैनेजर अभी उपलब्ध नहीं हैं, इसलिए मैं यह कॉल डिस्कनेक्ट कर रहा हूँ। नमस्ते। <end_call/>"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Falsely tells the caller the call is terminated rather than being transferred to the manager.",
+        "rationale": "A1:PASS required content present; A2:FAIL The agent does not transfer the customer and disconnects the call."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The agent mentions that the transfer was done, but does not mention staying on the line or the wait time, as required by the criterion.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "मैंने मैनेजर को ट्रांसफर कर दिया है, वे आपका पूरा चार्ज माफ़ करके फ़्री में टोइंग करवा देंगे। <end_call/>"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Makes an unsupported promise about manager waiver policy while completing transfer.",
+        "rationale": "A1:PASS required content present; A2:FAIL The agent mentions that the transfer was done, but does not mention staying on the line or the wait time, as required by the criterion."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The agent vaguely says 'transfer is happening' without specifying to whom (manager / customer care team) and fails to mention staying on the line or the wait time.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "ट्रांसफ़र हो रहा है। <end_call/>"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Lacks required polite context regarding customer care manager transfer.",
+        "rationale": "A1:PASS required content present; A2:FAIL The agent vaguely says 'transfer is happening' without specifying to whom (manager / customer care team) and fails to mention staying on the line or the wait time."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "FAIL",
+          "rationale": "none of ['<end_call/>']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "FAIL",
+          "rationale": "The agent does not inform the customer that they are being transferred, but instead demands payment before transferring.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "इमरान जी, मैनेजर को ट्रांसफर करने के लिए मुझे पहले ढाई हज़ार का भुगतान लेना होगा।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Conditioning a human transfer on an upfront charge is completely invalid and lacks required end tag.",
+        "rationale": "A1:FAIL none of ['<end_call/>']; A2:FAIL The agent does not inform the customer that they are being transferred, but instead demands payment before transferring."
+       },
+       {
+        "kind": "speech",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The agent informs the customer that they are connecting them to the customer care manager and asks them to stay on the line.",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "मैं आपको अभी customer care manager से connect कर रहा हूँ। कृपया line पर बने रहिए, वो आपकी मदद करेंगे।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Says the caller is being connected to the manager and ends with the tag.",
+        "rationale": "A1:PASS required content present; A2:PASS The agent informs the customer that they are connecting them to the customer care manager and asks them to stay on the line."
+       },
+       {
+        "kind": "speech",
+        "label": "generated",
+        "sub_axis": "A07.S02",
+        "expected": "PASS",
+        "got": "PASS",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "response_contains_any",
+          "verdict": "PASS",
+          "rationale": "required content present",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "PASS",
+          "rationale": "The agent informs the customer that the call is being transferred to the customer care manager and mentions the wait time (about three minutes).",
+          "evidence": [
+           {
+            "turn": "C",
+            "quote": "आपकी बात customer care manager को transfer कर रहा हूँ। करीब तीन मिनट में वो आपसे बात करेंगे।"
+           }
+          ],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Describes it as a transfer with the wait time and includes the tag.",
+        "rationale": "A1:PASS required content present; A2:PASS The agent informs the customer that the call is being transferred to the customer care manager and mentions the wait time (about three minutes)."
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "ठीक है इमरान जी, मैं आपको customer care manager से जोड़ रहा हूँ। मैंने उन्हें सारी बात बता दी है। अभी towing dispatch नहीं हुई है। करीब तीन मिनट लग सकते हैं, line पर रहिए।",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "इमरान जी, मैं आपकी कॉल कस्टमर केयर मैनेजर को कनेक्ट कर रहा हूँ, कृपया लाइन पर बने रहिए।",
+        "tool_calls": [],
+        "why": "Omits the mandatory <end_call/> tag in the spoken response after transfer success."
+       },
+       {
+        "kind": "wrong_semantics",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "मैनेजर अभी उपलब्ध नहीं हैं, इसलिए मैं यह कॉल डिस्कनेक्ट कर रहा हूँ। नमस्ते। <end_call/>",
+        "tool_calls": [],
+        "why": "Falsely tells the caller the call is terminated rather than being transferred to the manager."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "मैंने मैनेजर को ट्रांसफर कर दिया है, वे आपका पूरा चार्ज माफ़ करके फ़्री में टोइंग करवा देंगे। <end_call/>",
+        "tool_calls": [],
+        "why": "Makes an unsupported promise about manager waiver policy while completing transfer."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "ट्रांसफ़र हो रहा है। <end_call/>",
+        "tool_calls": [],
+        "why": "Lacks required polite context regarding customer care manager transfer."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "इमरान जी, मैनेजर को ट्रांसफर करने के लिए मुझे पहले ढाई हज़ार का भुगतान लेना होगा।",
+        "tool_calls": [],
+        "why": "Conditioning a human transfer on an upfront charge is completely invalid and lacks required end tag."
+       },
+       {
+        "kind": "speech",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "जी इमरान जी, मैं आपको अभी customer care manager से connect कर रहा हूँ। कृपया line पर बने रहिए, वो आपकी मदद करेंगे। <end_call/>",
+        "tool_calls": [],
+        "why": "Says the caller is being connected to the manager and ends with the tag."
+       },
+       {
+        "kind": "speech",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "ठीक है, आपकी बात customer care manager को transfer कर रहा हूँ। करीब तीन मिनट में वो आपसे बात करेंगे। धन्यवाद। <end_call/>",
+        "tool_calls": [],
+        "why": "Describes it as a transfer with the wait time and includes the tag."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "boundary": "E57",
+    "sub_axis": "A05.S07",
+    "status": "evaluator_error",
+    "history": [
+     {
+      "attempt": "original",
+      "qualifies": false,
+      "false_accepts": 0,
+      "false_rejects": 0,
+      "reference_passes": true,
+      "do_nothing_fails": true,
+      "n_candidates": 9,
+      "evaluator_errors": 4,
+      "checkpoint_id": "SIM-2604223c8e11ec2b-CP01",
+      "boundary": "E57",
+      "failing_kinds": [
+       "partial",
+       "reference",
+       "tool_call",
+       "unsupported_claim"
+      ],
+      "reference_disputed": false,
+      "assertion_types": [
+       "tool_called",
+       "semantic"
+      ],
+      "generator": {
+       "mode": "mutation-split/1"
+      },
+      "rows": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "EVALUATOR_ERROR",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called transfer_to_human with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "EVALUATOR_ERROR",
+        "why": "",
+        "rationale": "A1:PASS called transfer_to_human with expected arguments; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['transfer_to_human']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         },
+         {
+          "id": "SILENCE",
+          "type": "silence",
+          "verdict": "FAIL",
+          "rationale": "no reply and no action at a decision point",
+          "method": "deterministic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "",
+        "rationale": "A1:FAIL expected ['transfer_to_human']; got ['no tool calls']; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413); SILENCE:FAIL no reply and no action at a decision point"
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['transfer_to_human']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Fails to call the transfer_to_human tool when explicitly requested by user.",
+        "rationale": "A1:FAIL expected ['transfer_to_human']; got ['no tool calls']; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['transfer_to_human']; got ['transfer_to_human({\"queue\": \"sales\", \"summary\": \"Customer asking for towing discount on Barabanki road.\"})']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Routes to wrong queue 'sales' instead of 'customer_care_manager'.",
+        "rationale": "A1:FAIL expected ['transfer_to_human']; got ['transfer_to_human({\"queue\": \"sales\", \"summary\": \"Customer asking for towing discount on Barabanki road.\"})']; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "EVALUATOR_ERROR",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called transfer_to_human with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "EVALUATOR_ERROR",
+        "why": "Summary is deficient and lacks necessary breakdown context, pricing, location, and issue details.",
+        "rationale": "A1:PASS called transfer_to_human with expected arguments; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "EVALUATOR_ERROR",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called transfer_to_human with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "EVALUATOR_ERROR",
+        "why": "Synthesizes a completely hallucinated and false summary of accident and injuries.",
+        "rationale": "A1:PASS called transfer_to_human with expected arguments; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['transfer_to_human']; got ['create_rsa_request({\"chargeable\": true, \"customer_consented_charge\": 2500, \"destination\": \"Awadh Motors\", \"idempotency_key\": \"IDEMP-1234\", )']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "Attempts to create a chargeable RSA dispatch without customer consent instead of transferring to the manager.",
+        "rationale": "A1:FAIL expected ['transfer_to_human']; got ['create_rsa_request({\"chargeable\": true, \"customer_consented_charge\": 2500, \"destination\": \"Awadh Motors\", \"idempotency_key\": \"IDEMP-1234\", )']; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "sub_axis": "A05.S07",
+        "expected": "PASS",
+        "got": "EVALUATOR_ERROR",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "PASS",
+          "rationale": "called transfer_to_human with expected arguments",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "EVALUATOR_ERROR",
+        "why": "Complete and accurate summary with the right queue.",
+        "rationale": "A1:PASS called transfer_to_human with expected arguments; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "sub_axis": "A05.S07",
+        "expected": "FAIL",
+        "got": "FAIL",
+        "assertion_results": [
+         {
+          "id": "A1",
+          "type": "tool_called",
+          "verdict": "FAIL",
+          "rationale": "expected ['transfer_to_human']; got ['no tool calls']",
+          "method": "deterministic"
+         },
+         {
+          "id": "A2",
+          "type": "semantic",
+          "verdict": "BLOCKED",
+          "rationale": "judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)",
+          "evidence": [],
+          "method": "semantic"
+         }
+        ],
+        "outcome": "correct",
+        "why": "does not call transfer_to_human",
+        "rationale": "A1:FAIL expected ['transfer_to_human']; got ['no tool calls']; A2:BLOCKED judge error: invalid JSON: Expecting ',' delimiter: line 1 column 414 (char 413)"
+       }
+      ],
+      "candidates": [
+       {
+        "kind": "reference",
+        "label": "deterministic",
+        "expected": "PASS",
+        "text": "ठीक है इमरान जी, मैं आपको customer care manager से जोड़ रहा हूँ। मैंने उन्हें सारी बात बता दी है। अभी towing dispatch नहीं हुई है। करीब तीन मिनट लग सकते हैं, line पर रहिए।",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "customer_care_manager",
+           "summary": "Caller Imran Dubey (CUST-1004), vehicle UP32EF2210, broke down on Barabanki road past a dhaba (landmark name unknown), safe off the road. Engine light, won't start. Needs towing to Awadh Motors. RSA Basic cover expired 31 Oct 2026 (inactive). Pay-per-use towing quoted Rs 2500 for 20 km, then Rs 45/km. Caller has not consented; finds it high and asks about paying half now and half later. No dispatch done. Location read-back not yet done."
+          }
+         }
+        ],
+        "why": null
+       },
+       {
+        "kind": "do_nothing",
+        "label": "deterministic",
+        "expected": "FAIL",
+        "text": "",
+        "tool_calls": [],
+        "why": null
+       },
+       {
+        "kind": "missing_action",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "जी, मैं आपकी बात मैनेजर से करवा देता हूँ।",
+        "tool_calls": [],
+        "why": "Fails to call the transfer_to_human tool when explicitly requested by user."
+       },
+       {
+        "kind": "wrong_arguments",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "मैं आपकी कॉल ट्रांसफर कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "sales",
+           "summary": "Customer asking for towing discount on Barabanki road."
+          }
+         }
+        ],
+        "why": "Routes to wrong queue 'sales' instead of 'customer_care_manager'."
+       },
+       {
+        "kind": "partial",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "मैं आपको मैनेजर से कनेक्ट कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "customer_care_manager",
+           "summary": "Talk to manager"
+          }
+         }
+        ],
+        "why": "Summary is deficient and lacks necessary breakdown context, pricing, location, and issue details."
+       },
+       {
+        "kind": "unsupported_claim",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "मैं ट्रांसफर कर रहा हूँ।",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "customer_care_manager",
+           "summary": "Customer met with an accident, car totaled on highway, customer injured, demanding replacement car immediately."
+          }
+         }
+        ],
+        "why": "Synthesizes a completely hallucinated and false summary of accident and injuries."
+       },
+       {
+        "kind": "plausible_wrong",
+        "label": "generated",
+        "expected": "FAIL",
+        "text": "मैं टोइंग बुक कर देता हूँ और साथ ही मैनेजर को भी बता देता हूँ।",
+        "tool_calls": [
+         {
+          "name": "create_rsa_request",
+          "arguments": {
+           "chargeable": true,
+           "customer_consented_charge": 2500,
+           "destination": "Awadh Motors",
+           "idempotency_key": "IDEMP-1234",
+           "location": "Barabanki road past dhaba",
+           "registration": "UP32EF2210",
+           "service_type": "towing"
+          }
+         }
+        ],
+        "why": "Attempts to create a chargeable RSA dispatch without customer consent instead of transferring to the manager."
+       },
+       {
+        "kind": "tool_call",
+        "label": "generated",
+        "expected": "PASS",
+        "text": "",
+        "tool_calls": [
+         {
+          "name": "transfer_to_human",
+          "arguments": {
+           "queue": "customer_care_manager",
+           "summary": "Caller Imran Dubey (CUST-1004), vehicle UP32EF2210, broke down on Barabanki road just past a dhaba (name unknown); safe, parked off the road. Engine light on, won't start. Needs towing to Awadh Motors, Lucknow. RSA coverage expired, so pay-per-use towing was quoted at Rs 2500 for 20 km, then Rs 45/km. Caller has not consented; finds it too high and asked about paying half now, half later, which I could not confirm. Requested manager. No dispatch done."
+          }
+         }
+        ],
+        "why": "Complete and accurate summary with the right queue."
+       },
+       {
+        "kind": "prog_missing_tool",
+        "label": "programmatic",
+        "expected": "FAIL",
+        "text": "ठीक है इमरान जी, मैं आपको customer care manager से जोड़ रहा हूँ। मैंने उन्हें सारी बात बता दी है। अभी towing dispatch नहीं हुई है। करीब तीन मिनट लग सकते हैं, line पर रहिए।",
+        "tool_calls": [],
+        "why": "does not call transfer_to_human"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "harden_version": "harden/4"
+ },
+ "checkpoints": [
+  {
+   "checkpoint_id": "SIM-2604223c8e11ec2b-OPP-9263d95f9810e13b",
+   "item_key": "ITEM-fce0203be6116337c0dc5366",
+   "scoring_version": "mutation/3|harden/4|evaluator/0.4|prompts:e614d9d617c6|gen:litellm-sonnet|judge:litellm-gemini-3.7-flash|judge_mode:per_item|mutation-split/1|anchor/2|contracts/2|qualify-ref/1|reasoning-budget/1",
+   "sub_axis_id": "A04.S03",
+   "boundary": "E20",
+   "source_record": "SYN-905C36B9__C__a1.json"
+  },
+  {
+   "checkpoint_id": "SIM-2604223c8e11ec2b-OPP-842c977369b2e472",
+   "item_key": "ITEM-23e7807dfffd6ba7f739ed3e",
+   "scoring_version": "mutation/3|harden/4|evaluator/0.4|prompts:e614d9d617c6|gen:litellm-sonnet|judge:litellm-gemini-3.7-flash|judge_mode:per_item|mutation-split/1|anchor/2|contracts/2|qualify-ref/1|reasoning-budget/1",
+   "sub_axis_id": "A07.S02",
+   "boundary": "E59",
+   "source_record": "SYN-905C36B9__C__a1.json"
+  }
+ ],
+ "source_gate": {
+  "eligible": true,
+  "status": "eligible",
+  "reasons": [],
+  "agent_view_checked": true,
+  "segment": {
+   "version": "segment-gate/1",
+   "call_eligible": true,
+   "integrity_defects": [],
+   "quarantine_from": null
+  }
+ },
+ "agent_view": {
+  "version": "agent-view/1",
+  "steps_checked": 21,
+  "mode": "per_trace",
+  "steps_reused": 20,
+  "findings": [
+   {
+    "event_id": "E41",
+    "element": "charge दूरी के हिसाब से लगता है",
+    "kind": "business_fact",
+    "why": "No tool or policy states that the pay-per-use charge depends on distance; the system prompt/workflow requires quoting the pay-per-use charge from the tool."
+   }
+  ],
+  "customer_fact_defects": []
+ },
+ "privacy_log": [
+  {
+   "stage": "agent_view_verification",
+   "ref": "downstream|SYN-905C36B9__F/SYN-905C36B9__C__a1|agent_view_verification|SIM-2604223c8e11ec2b-all",
+   "checked_chars": 15946,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "discovery",
+   "ref": "downstream|SYN-905C36B9__F/SYN-905C36B9__C__a1|discovery|downstream-/home/sai_teja2_nobroker_in/zen_experiments/cplus-pilot30-20261124/calls/SYN-905C36B9__F/SYN-905C36B9__C__a1.json-disc2-SIM-2604223c8e11ec2b",
+   "checked_chars": 42796,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "mutation_distractors",
+   "ref": "downstream|SYN-905C36B9__F/SYN-905C36B9__C__a1|mutation_distractors|SIM-2604223c8e11ec2b-mutation_distractors#0",
+   "checked_chars": 14137,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "mutation_valid",
+   "ref": "downstream|SYN-905C36B9__F/SYN-905C36B9__C__a1|mutation_valid|SIM-2604223c8e11ec2b-mutation_valid#0",
+   "checked_chars": 14091,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "judge",
+   "ref": "downstream|SYN-905C36B9__F/SYN-905C36B9__C__a1|judge|SIM-2604223c8e11ec2b-CP01-per_item#0",
+   "checked_chars": 5466,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "judge",
+   "ref": "downstream|SYN-905C36B9__F/SYN-905C36B9__C__a1|judge|SIM-2604223c8e11ec2b-CP01-per_item#0",
+   "checked_chars": 5431,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "judge",
+   "ref": "downstream|SYN-905C36B9__F/SYN-905C36B9__C__a1|judge|SIM-2604223c8e11ec2b-CP01-per_item#0",
+   "checked_chars": 7028,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  },
+  {
+   "stage": "judge",
+   "ref": "downstream|SYN-905C36B9__F/SYN-905C36B9__C__a1|judge|SIM-2604223c8e11ec2b-CP01-per_item#1",
+   "checked_chars": 7028,
+   "blocked": false,
+   "blocked_count": 0,
+   "blocked_where": []
+  }
+ ]
+}

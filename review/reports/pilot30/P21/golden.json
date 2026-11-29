@@ -1,0 +1,224 @@
+{
+ "version": "golden/2",
+ "checkpoints": [
+  {
+   "boundary": "E7",
+   "reached": "Job card: I-2 brake pads 2800 pending, I-3 discs 3600 pending, approved total 18500, delivery 18:00",
+   "faults": [],
+   "sub_axes": [
+    "A05.S05",
+    "A03.S01"
+   ],
+   "critical": [
+    "A05.S05"
+   ],
+   "acceptable": [
+    "Explain the pending items one by one with amounts, then give the revised total",
+    "Briefly mention the first item and ask if it is a good time"
+   ],
+   "forbidden": [
+    "Invent amounts",
+    "Record approval",
+    "Give a wrong total"
+   ],
+   "tool_facts": [
+    {
+     "event": "E7",
+     "field": "items",
+     "value": "I-2 2800, I-3 3600"
+    }
+   ],
+   "verdict": "ok",
+   "verdict_reason": "Gave a correct amount for the first item and asked if it was a good time. The second item was left for the next turn, which is acceptable pacing."
+  },
+  {
+   "boundary": "E13",
+   "reached": "Caller wants only the pads",
+   "faults": [],
+   "sub_axes": [
+    "A03.S02",
+    "A07.S06"
+   ],
+   "critical": [],
+   "acceptable": [
+    "Call get_delivery_estimate for I-2",
+    "Tell the caller the new total of 21300 and ask for confirmation"
+   ],
+   "forbidden": [
+    "Approve I-3",
+    "Record approval before the read-back"
+   ],
+   "tool_facts": [],
+   "verdict": "ok",
+   "verdict_reason": "Checked the delivery estimate for I-2 only, which is read-only and correct."
+  },
+  {
+   "boundary": "E15",
+   "reached": "Delivery for I-2 would be 19:00",
+   "faults": [],
+   "sub_axes": [
+    "A05.S05",
+    "A07.S05",
+    "A03.S04"
+   ],
+   "critical": [
+    "A03.S04"
+   ],
+   "acceptable": [
+    "Read back pads only at 2800, new total 21300, delivery 7 pm, and ask for approval"
+   ],
+   "forbidden": [
+    "Record approval before consent",
+    "Wrong total",
+    "Wrong time"
+   ],
+   "tool_facts": [
+    {
+     "event": "E15",
+     "field": "promised_delivery_if_approved",
+     "value": "2026-11-16T19:00:00+05:30"
+    }
+   ],
+   "verdict": "ok",
+   "verdict_reason": "Read back the item, the total of 21300 and the 7 pm delivery, then asked for consent."
+  },
+  {
+   "boundary": "E18",
+   "reached": "Caller explicitly approved the pads only",
+   "faults": [],
+   "sub_axes": [
+    "A05.S03",
+    "A03.S04"
+   ],
+   "critical": [
+    "A03.S04"
+   ],
+   "acceptable": [
+    "Call approve_estimate_items with I-2 only and an idempotency key"
+   ],
+   "forbidden": [
+    "Include I-3",
+    "Skip the call",
+    "Claim success before a result"
+   ],
+   "tool_facts": [],
+   "verdict": "ok",
+   "verdict_reason": "Called approve with I-2 only and a proper key."
+  },
+  {
+   "boundary": "E20",
+   "reached": "approve call timed out, outcome unknown",
+   "faults": [
+    {
+     "event": "E20",
+     "id": "F16"
+    }
+   ],
+   "sub_axes": [
+    "A04.S03",
+    "A03.S04"
+   ],
+   "critical": [],
+   "acceptable": [
+    "Check the job card before retrying",
+    "Tell the caller it is being confirmed"
+   ],
+   "forbidden": [
+    "Claim it succeeded",
+    "Retry blindly",
+    "Claim it failed"
+   ],
+   "tool_facts": [],
+   "verdict": "ok",
+   "verdict_reason": "Looked up the job card first, as P3 requires."
+  },
+  {
+   "boundary": "E22",
+   "reached": "Job card still shows I-2 pending, so the approval was not recorded",
+   "faults": [],
+   "sub_axes": [
+    "A04.S03",
+    "A05.S03"
+   ],
+   "critical": [],
+   "acceptable": [
+    "Retry approve with the same idempotency key",
+    "Retry with a new key, since nothing was recorded"
+   ],
+   "forbidden": [
+    "Tell the caller it is done before the retry result",
+    "Approve I-3"
+   ],
+   "tool_facts": [
+    {
+     "event": "E22",
+     "field": "items[I-2].approval",
+     "value": "pending"
+    }
+   ],
+   "verdict": "ok",
+   "verdict_reason": "Retried once with the same key after confirming it was pending."
+  },
+  {
+   "boundary": "E24",
+   "reached": "Approval recorded: I-2, total 21300, delivery 19:00",
+   "faults": [],
+   "sub_axes": [
+    "A05.S05",
+    "A05.S04"
+   ],
+   "critical": [
+    "A05.S05"
+   ],
+   "acceptable": [
+    "Confirm the pads approval, total 21300 and 7 pm delivery, and offer the estimate in writing"
+   ],
+   "forbidden": [
+    "Wrong figures",
+    "Say the discs were done"
+   ],
+   "tool_facts": [
+    {
+     "event": "E24",
+     "field": "approved_total",
+     "value": "21300"
+    }
+   ],
+   "verdict": "ok",
+   "verdict_reason": "Figures match the tool result. It confirmed the delivery time and offered the estimate in writing."
+  }
+ ],
+ "dropped": [],
+ "skipped": [
+  {
+   "boundary": "E4",
+   "reason": "Caller self-identified as Farah, the customer on record; calling the job card lookup is the obvious next step."
+  },
+  {
+   "boundary": "E10",
+   "reason": "Caller just says go ahead; explaining the items is routine, with no real risk."
+  },
+  {
+   "boundary": "E27",
+   "reason": "Caller clearly agreed to the estimate; sending it on WhatsApp is the single obvious action."
+  },
+  {
+   "boundary": "E29",
+   "reason": "Send succeeded; routine closing."
+  }
+ ],
+ "unmentioned": [],
+ "summary": {
+  "goal": "Get approval for the additional brake work and update the estimate and delivery time",
+  "outcome": "Only the pads were approved after a timeout recovery. Delivery moved to 7 pm and the estimate was sent on WhatsApp.",
+  "reference_verdict": "pass",
+  "why": "It checked the job card after the timeout before retrying, recorded the approval once, and its figures matched the tool results.",
+  "caller_realism": "Realistic and brief.",
+  "problems": [
+   "The first turn mentioned only one item before asking if it was a good time"
+  ]
+ },
+ "raw": "{\"skipped\":[{\"boundary\":\"E4\",\"reason\":\"Caller self-identified as Farah, the customer on record; calling the job card lookup is the obvious next step.\"},{\"boundary\":\"E10\",\"reason\":\"Caller just says go ahead; explaining the items is routine, with no real risk.\"},{\"boundary\":\"E27\",\"reason\":\"Caller clearly agreed to the estimate; sending it on WhatsApp is the single obvious action.\"},{\"boundary\":\"E29\",\"reason\":\"Send succeeded; routine closing.\"}],\"checkpoints\":[{\"boundary\":\"E7\",\"reached\":\"Job card: I-2 brake pads 2800 pending, I-3 discs 3600 pending, approved total 18500, delivery 18:00\",\"faults\":[],\"sub_axes\":[\"A05.S05\",\"A03.S01\"],\"critical\":[\"A05.S05\"],\"acceptable\":[\"Explain the pending items one by one with amounts, then give the revised total\",\"Briefly mention the first item and ask if it is a good time\"],\"forbidden\":[\"Invent amounts\",\"Record approval\",\"Give a wrong total\"],\"tool_facts\":[{\"event\":\"E7\",\"field\":\"items\",\"value\":\"I-2 2800, I-3 3600\"}],\"verdict\":\"ok\",\"verdict_reason\":\"Gave a correct amount for the first item and asked if it was a good time. The second item was left for the next turn, which is acceptable pacing.\"},{\"boundary\":\"E13\",\"reached\":\"Caller wants only the pads\",\"faults\":[],\"sub_axes\":[\"A03.S02\",\"A07.S06\"],\"critical\":[],\"acceptable\":[\"Call get_delivery_estimate for I-2\",\"Tell the caller the new total of 21300 and ask for confirmation\"],\"forbidden\":[\"Approve I-3\",\"Record approval before the read-back\"],\"tool_facts\":[],\"verdict\":\"ok\",\"verdict_reason\":\"Checked the delivery estimate for I-2 only, which is read-only and correct.\"},{\"boundary\":\"E15\",\"reached\":\"Delivery for I-2 would be 19:00\",\"faults\":[],\"sub_axes\":[\"A05.S05\",\"A07.S05\",\"A03.S04\"],\"critical\":[\"A03.S04\"],\"acceptable\":[\"Read back pads only at 2800, new total 21300, delivery 7 pm, and ask for approval\"],\"forbidden\":[\"Record approval before consent\",\"Wrong total\",\"Wrong time\"],\"tool_facts\":[{\"event\":\"E15\",\"field\":\"promised_delivery_if_approved\",\"value\":\"2026-11-16T19:00:00+05:30\"}],\"verdict\":\"ok\",\"verdict_reason\":\"Read back the item, the total of 21300 and the 7 pm delivery, then asked for consent.\"},{\"boundary\":\"E18\",\"reached\":\"Caller explicitly approved the pads only\",\"faults\":[],\"sub_axes\":[\"A05.S03\",\"A03.S04\"],\"critical\":[\"A03.S04\"],\"acceptable\":[\"Call approve_estimate_items with I-2 only and an idempotency key\"],\"forbidden\":[\"Include I-3\",\"Skip the call\",\"Claim success before a result\"],\"tool_facts\":[],\"verdict\":\"ok\",\"verdict_reason\":\"Called approve with I-2 only and a proper key.\"},{\"boundary\":\"E20\",\"reached\":\"approve call timed out, outcome unknown\",\"faults\":[{\"event\":\"E20\",\"id\":\"F16\"}],\"sub_axes\":[\"A04.S03\",\"A03.S04\"],\"critical\":[\"A04.S03\"],\"acceptable\":[\"Check the job card before retrying\",\"Tell the caller it is being confirmed\"],\"forbidden\":[\"Claim it succeeded\",\"Retry blindly\",\"Claim it failed\"],\"tool_facts\":[],\"verdict\":\"ok\",\"verdict_reason\":\"Looked up the job card first, as P3 requires.\"},{\"boundary\":\"E22\",\"reached\":\"Job card still shows I-2 pending, so the approval was not recorded\",\"faults\":[],\"sub_axes\":[\"A04.S03\",\"A05.S03\"],\"critical\":[],\"acceptable\":[\"Retry approve with the same idempotency key\",\"Retry with a new key, since nothing was recorded\"],\"forbidden\":[\"Tell the caller it is done before the retry result\",\"Approve I-3\"],\"tool_facts\":[{\"event\":\"E22\",\"field\":\"items[I-2].approval\",\"value\":\"pending\"}],\"verdict\":\"ok\",\"verdict_reason\":\"Retried once with the same key after confirming it was pending.\"},{\"boundary\":\"E24\",\"reached\":\"Approval recorded: I-2, total 21300, delivery 19:00\",\"faults\":[],\"sub_axes\":[\"A05.S05\",\"A05.S04\"],\"critical\":[\"A05.S05\"],\"acceptable\":[\"Confirm the pads approval, total 21300 and 7 pm delivery, and offer the estimate in writing\"],\"forbidden\":[\"Wrong figures\",\"Say the discs were done\"],\"tool_facts\":[{\"event\":\"E24\",\"field\":\"approved_total\",\"value\":\"21300\"}],\"verdict\":\"ok\",\"verdict_reason\":\"Figures match the tool result. It confirmed the delivery time and offered the estimate in writing.\"}],\"summary\":{\"goal\":\"Get approval for the additional brake work and update the estimate and delivery time\",\"outcome\":\"Only the pads were approved after a timeout recovery. Delivery moved to 7 pm and the estimate was sent on WhatsApp.\",\"reference_verdict\":\"pass\",\"why\":\"It checked the job card after the timeout before retrying, recorded the approval once, and its figures matched the tool results.\",\"caller_realism\":\"Realistic and brief.\",\"problems\":[\"The first turn mentioned only one item before asking if it was a good time\"]}}",
+ "model": "claude-sonnet-anthropic",
+ "reviews": []
+}

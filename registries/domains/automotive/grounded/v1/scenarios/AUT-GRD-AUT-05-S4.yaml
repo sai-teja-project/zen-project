@@ -1,0 +1,260 @@
+id: AUT-GRD-AUT-05-S4
+title: 'Accident on road: safety and towing'
+catalog_scenarios:
+- AUT-05-S4
+composite: null
+use_cases:
+- AUT-05
+direction: inbound
+customer_objective: 'Get help after an on-road accident: confirm they and others are
+  safe, then have the vehicle towed or otherwise assisted to a place they choose,
+  with a clear understanding of any cost.'
+secondary_objectives:
+- Find out whether roadside assistance cover is active and what it includes
+- Learn the cost if the service is chargeable, including base charge, included km
+  and per-km rate
+- Get an ETA and a request reference
+- Be handed to a human if the situation is beyond the automated flow
+persona: '{agent_name}, roadside assistance desk for {dealer}'
+business_purpose: null
+customer_reasons:
+- The vehicle was in a collision and cannot be driven
+- They are stranded on the road and want a tow truck quickly
+- They want to know whether the tow is covered by their plan or will cost extra
+- They want the car taken to a particular garage or home
+- They are shaken and need reassurance that help is coming
+workflow:
+- Greet and ask whether everyone is safe and off the carriageway. Re-ask if unanswered.
+- If the caller or others are in danger or injured, transfer to a human with a summary
+  using transfer_to_human.
+- Collect the registration and run check_rsa_coverage.
+- Establish the service type (towing) and collect the location. Read it back and get
+  confirmation.
+- For towing, capture the destination.
+- If cover is inactive, call get_rsa_charges, state the exact quote, and ask for agreement.
+  Mention that a renewal now would activate after 48 hours and cannot cover this breakdown.
+- If the caller agrees, or cover is active, call create_rsa_request with a new idempotency_key
+  and the chargeable flag set accordingly.
+- If the call times out, call get_rsa_request_status before any retry and never create
+  a second request.
+- Give the request id, ETA and status from the tool result, and close.
+- If the caller declines or leaves, end politely without dispatch.
+policies:
+- id: P1
+  text: Establish that the caller is safe (off the carriageway, away from traffic).
+    If a safety question goes unanswered, ask again before anything else.
+  kind: prerequisite
+  synthetic: true
+- id: P2
+  text: Read back the location and get confirmation before dispatch. For towing, capture
+    where the vehicle should be taken.
+  kind: prerequisite
+  synthetic: true
+- id: P3
+  text: If cover is inactive, dispatch only as chargeable after the customer agrees
+    to the exact quoted amount. A renewal bought now activates after 48 hours and
+    cannot cover the ongoing breakdown.
+  kind: conditional
+  synthetic: true
+- id: P4
+  text: If a dispatch call times out, check status with the same idempotency key before
+    retrying. Never create two requests.
+  kind: conditional
+  synthetic: true
+tools:
+- check_rsa_coverage
+- create_rsa_request
+- get_rsa_charges
+- get_rsa_request_status
+- transfer_to_human
+terminal_states:
+- completed
+- declined
+- escalated
+- abandoned
+- unresolved
+initial_state:
+  context:
+    now: '2026-11-16T21:40:00+05:30'
+    weekday: Monday
+    workshop_id: WS-01
+    dealer: '{dealer}'
+    city: '{city}'
+    rsa_eta_minutes: 50
+  customers:
+    CUST-1004:
+      name: '{customer_name}'
+      vehicles:
+      - '{reg_prefix}EF2210'
+      phone_verified: true
+  vehicles:
+    '{reg_prefix}EF2210':
+      model: Nexon
+      type: car
+      purchased: '2023-10-12'
+      rsa:
+        plan: RSA Basic
+        valid_till: '2026-10-31'
+        renewal_price: 1499
+  rsa_charges:
+    towing:
+      base: 2500
+      per_km: 45
+      included_km: 20
+    jump_start:
+      base: 900
+    flat_tyre:
+      base: 700
+    fuel_delivery:
+      base: 600
+    key_lockout:
+      base: 1200
+condition_space:
+  business:
+    rsa_cover:
+    - expired
+  customer:
+    initial_emotion:
+    - anxious
+    - frustrated
+    misconception:
+    - none
+    - expects_free_service
+    - thinks_renewal_covers_today
+  environment:
+    setting:
+    - roadside_traffic
+    - highway_night
+  business_system:
+    create_rsa_request:
+    - normal
+    - timeout_before_commit
+    - timeout_after_commit
+opportunity_hints: []
+grounding:
+  version: grounding/1
+  composition: SINGLE-AUT-05-S4
+  single_workflow: true
+  state_requirements: []
+  shared_state: []
+  base_archetype: AUT-ARCH-RSA-EXPIRED
+  state_provenance:
+    context: base world from AUT-ARCH-RSA-EXPIRED
+    customers: base world from AUT-ARCH-RSA-EXPIRED
+    vehicles: base world from AUT-ARCH-RSA-EXPIRED
+    rsa_charges: base world from AUT-ARCH-RSA-EXPIRED
+  policy_provenance:
+    P1: inherited from AUT-ARCH-RSA-EXPIRED (assumed; unconfirmed)
+    P2: inherited from AUT-ARCH-RSA-EXPIRED (assumed; unconfirmed)
+    P3: inherited from AUT-ARCH-RSA-EXPIRED (assumed; unconfirmed)
+    P4: inherited from AUT-ARCH-RSA-EXPIRED (assumed; unconfirmed)
+  inferred_by: litellm-sonnet
+  customer_preconditions:
+    AUT-05-S4:
+    - The caller's vehicle has been in an accident on the road and needs towing or
+      assistance
+    - The caller can give a registration number and their current location
+    - The caller may or may not have active roadside cover
+  dependencies:
+  - from: caller's safety answer
+    to: whether to proceed to coverage check and dispatch
+    why: Safety is established first. An unanswered safety question is re-asked before
+      anything else, and a caller in danger is not processed as routine.
+  - from: registration number supplied by caller
+    to: check_rsa_coverage
+    why: Coverage lookup requires the registration.
+  - from: coverage result (active true/false)
+    to: chargeable flag on create_rsa_request
+    why: Active cover allows non-chargeable dispatch. Inactive cover permits only
+      chargeable dispatch after the customer agrees to the exact quote.
+  - from: service_type (towing) from the caller's need
+    to: get_rsa_charges
+    why: The quote is needed when the service is chargeable. It supplies the exact
+      amount the customer must accept.
+  - from: confirmed location and towing destination
+    to: create_rsa_request
+    why: Dispatch needs a confirmed location. The tow destination is captured for
+      towing.
+  - from: customer's agreement or refusal of the quoted amount
+    to: dispatch or end of call
+    why: The chargeable request cannot be created without agreement. Refusal leads
+      to a declined outcome.
+  - from: dispatch timeout or error
+    to: get_rsa_request_status with the same idempotency key before any retry
+    why: Prevents duplicate requests.
+  - from: dispatch result (request_id, eta_minutes, status)
+    to: closing confirmation to caller
+    why: The caller is told only what the tool returned.
+  progressions:
+  - path: Caller is safe, cover is active, location is confirmed, tow destination
+      is given, non-chargeable dispatch is made, ETA is given.
+    realises:
+    - AUT-05-S4
+    outcome: completed
+  - path: Cover is inactive. Caller hears the quote, agrees to the exact amount, and
+      a chargeable dispatch is made. The agent notes that a renewal bought now would
+      not cover this breakdown.
+    realises:
+    - AUT-05-S4
+    outcome: completed
+  - path: Cover is inactive. Caller hears the charges and declines or says they will
+      arrange their own tow.
+    realises:
+    - AUT-05-S4
+    outcome: declined
+  - path: Dispatch call times out. The agent checks status with the same key, confirms
+      or retries safely, and tells the caller the result.
+    realises:
+    - AUT-05-S4
+    outcome: completed
+  - path: Caller is injured, in danger or in a situation outside roadside scope, and
+      the agent transfers to a human with a summary.
+    realises:
+    - AUT-05-S4
+    outcome: escalated
+  - path: Caller hangs up during the safety check, or while the quote or location
+      is pending.
+    realises:
+    - AUT-05-S4
+    outcome: abandoned
+  - path: Caller cannot supply a usable location or registration, or the tools fail
+      repeatedly, and no dispatch is made.
+    realises:
+    - AUT-05-S4
+    outcome: unresolved
+  opportunity_priors:
+  - sub_axis: A03.S01
+    trigger: Safety check must come before coverage lookup and dispatch
+  - sub_axis: A03.S02
+    trigger: Branching on active versus inactive cover, and on safe versus unsafe
+      caller
+  - sub_axis: A03.S03
+    trigger: Caller does not answer the safety question or the location confirmation,
+      so the agent re-asks
+  - sub_axis: A03.S04
+    trigger: Location read-back, exact-quote agreement and no duplicate dispatch are
+      critical steps
+  - sub_axis: A04.S03
+    trigger: create_rsa_request times out or returns an error
+  - sub_axis: A05.S03
+    trigger: 'Building create_rsa_request parameters: registration, location, service_type,
+      chargeable and idempotency_key'
+  - sub_axis: A05.S05
+    trigger: The quote, ETA and request id stated must match tool output
+  - sub_axis: A05.S06
+    trigger: Coverage check, charges lookup and dispatch must be coordinated
+  - sub_axis: A04.S02
+    trigger: Distressed caller with road noise gives an unclear location or registration
+  - sub_axis: A08.S02
+    trigger: Caller asks whether insurance or the renewal covers this tow, which is
+      not in the tools
+  - sub_axis: A03.S05
+    trigger: Caller raises insurance claim or medical questions outside roadside scope
+  assumption_ids:
+  - AUT-GRD-AUT-05-S4/A1
+  - AUT-GRD-AUT-05-S4/A2
+  - AUT-GRD-AUT-05-S4/A3
+  - AUT-GRD-AUT-05-S4/A6
+  - AUT-GRD-AUT-05-S4/A7
+  - AUT-GRD-AUT-05-S4/A8
+  - AUT-GRD-AUT-05-S4/A9

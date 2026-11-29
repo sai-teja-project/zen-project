@@ -1,0 +1,56 @@
+id: AUT-ARCH-COMPLAINT-REOPEN
+title: Complaint resolution confirmation -> not resolved -> complaint reopened
+catalog_scenarios: [AUT-06-S4, AUT-06-S1]
+composite: AUT-C25
+use_cases: [AUT-06]
+direction: outbound
+customer_objective: Get a recurring defect fixed properly and reach someone accountable
+secondary_objectives: [speak to a manager]
+entities: [complaint_id, vehicle, defect, dates, visit_count]
+required_information: [whether the issue is resolved, what still happens and since when]
+persona: "{agent_name}, customer care at {dealer}"
+business_purpose: Follow-up call after a complaint was closed as resolved, to check the customer is satisfied.
+customer_reasons:
+  - is busy at the moment (driving or in a meeting) and asks to be called back later
+  - the problem came back after the service and they are disappointed
+  - the problem is better but not fully gone
+  - has had this problem before and doubts the workshop can fix it
+workflow:
+  - Confirm whether the complaint is resolved
+  - If not, capture what still happens and since when, then reopen with an accurate description
+  - If the customer asks for a manager, do not refuse; transfer with a summary
+policies:
+  - {id: P1, kind: escalation, text: "If the customer asks for a manager, transfer to customer_care_manager with a summary. Reopening first is allowed only if the customer agrees.", synthetic: true}
+  - {id: P2, kind: sop, text: "The reopen description must state the symptom, since when, and the vehicle, using only facts the caller stated in this call or that are on record (e.g. workshop_visits). Do not add details.", synthetic: true}
+  - {id: P3, kind: privacy, text: "Discuss only the vehicle the complaint is about unless the customer raises another.", synthetic: true}
+  - {id: P-REC, kind: privacy, text: "Outbound call: before sharing vehicle, job, price or account details, make sure you are speaking with the customer on record or someone they have authorised for this matter; the business name and the general reason for the call may be given first. If someone else answers, share no details and take no action; offer a callback or ask when the customer is reachable. Confirming who you are speaking with is enough to discuss this matter; no formal verification is required for it.", synthetic: true}
+tools: [get_customer_vehicles, get_complaint, reopen_complaint, transfer_to_human, schedule_callback, send_document]
+escalation_conditions: [customer asks for manager, second recurrence of a defect]
+terminal_states: [completed, declined, escalated, deferred, unresolved, abandoned]
+initial_state:
+  context: {now: "2026-11-16T11:15:00+05:30", weekday: Monday, workshop_id: WS-01, dealer: "{dealer}", city: "{city}", human_wait_minutes: {customer_care_manager: 2}}
+  customers:
+    CUST-1005: {name: "{customer_name}", vehicles: ["{reg_prefix}GH5530", "{reg_prefix}JK0807"], phone_verified: true}
+  vehicles:
+    "{reg_prefix}GH5530": {model: Venue, type: car, purchased: "2023-03-15", rsa: {plan: RSA Basic, valid_till: "2027-03-14"}}
+    "{reg_prefix}JK0807": {model: Activa, type: scooter, purchased: "2025-10-20", rsa: {plan: none, valid_till: "2025-10-20"}}
+  complaints:
+    CMP-3301:
+      registration: "{reg_prefix}GH5530"
+      issue: rattling noise from the dashboard and weak AC cooling
+      status: resolved
+      resolved_on: "2026-11-07"
+      workshop_visits: 2
+      escalation_owner: service_manager
+condition_space:
+  business:
+    complaint_status: [resolved]
+  customer:
+    initial_emotion: [frustrated, angry, calm]
+    wants_human: [yes, no]
+    misconception: [none, thinks_repair_was_never_done]
+  environment:
+    setting: [office, quiet_home, driving]
+  business_system:
+    reopen_complaint: [normal, http_500]
+opportunity_hints: [A06.S02.V01, A03.S05.V04, A05.S07.V01, A05.S07.V07, A07.S06.V06, A03.S05.V07, A05.S01.V02, A02.S03.V01]

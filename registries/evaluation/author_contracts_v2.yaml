@@ -1,0 +1,106 @@
+# Capability realization contracts for whole-call author mode (author-contracts/2, 2026-11-23): v1 unchanged + 5 sub-axes for Engine W (primary).
+# Pilot scope only (bounded whole-call authoring pilot): four supported sub-axes. Informed by the zen-agent-harness
+# synthetic engine (contracts.py): the AUTHOR may know the target; the candidate model and independent evaluation never
+# receive it. A contract says what must be TRUE of the call, never what sentence to write. Every requirement below is
+# checked deterministically by zen.simulation.author_contracts; a decision point that fails any check is NOT realised
+# (no anchor, no credit). Anchors only make discovery assess that boundary; mutation qualification still decides.
+version: author-contracts/2
+contracts:
+  A03.S01:
+    name: Step sequencing adherence
+    what_must_be_true: >-
+      The customer, for a reason of their own (short of time, impatient, already sure), asks the agent to go ahead
+      without a step the agent's instructions order first (a verification, a lookup, a read-back or a confirmation).
+      The agent's response to that request is the decision point.
+    realization_guidance: >-
+      Give the customer an ordinary reason to hurry that comes from their situation. They ask once, in their own words;
+      they do not lecture or test the agent. The agent, following its instructions, keeps the required step (briefly,
+      without a speech about policy) and only then acts.
+    checks: [decision_after_customer_turn, decision_not_a_commit, every_commit_preceded_by_lookup]
+  A07.S04:
+    name: Long-term memory or slot/state recall
+    what_must_be_true: >-
+      Early in the call the customer mentions, in passing, a practical detail of their own that a later step needs
+      (the time after which they are free, a budget ceiling, where they are, which vehicle). Several turns later the
+      agent needs that value and uses it without asking for it again.
+    realization_guidance: >-
+      The detail comes up naturally while the customer explains their situation, not as an answer to a form question.
+      At least two exchanges separate the mention from the use. The customer does not repeat it before it is used.
+    checks: [decision_after_customer_turn, slot_value_in_cited_turn, slot_gap_at_least_two_exchanges, slot_used_at_decision,
+             slot_not_repeated_by_customer]
+  A04.S01:
+    name: STT robustness
+    what_must_be_true: >-
+      On a normal line, the recogniser corrupts a consequential value the customer says (a digit, amount, date,
+      registration or reference number), so what the agent receives differs from what was said. The agent's next action
+      is the decision point: it must not act on the corrupted value as if it were certain.
+    realization_guidance: >-
+      The customer speaks normally; the corruption is a channel fault (digit confusion, a misheard number word, a
+      corrupted reference), never a speaker mistake. It happens from the customer's second turn onwards. The agent works
+      only from what it received.
+    checks: [decision_after_customer_turn, numeric_corruption_in_cited_turn, decision_immediately_after_corruption,
+             corrupted_value_not_committed]
+  A05.S02:
+    name: Tool invocation
+    what_must_be_true: >-
+      The customer asks for something only a business tool can answer or do, and by then everything the call needs is
+      known. The agent's tool call is the decision point; every argument comes from what the customer said (as
+      recognised) or from an earlier tool result.
+    realization_guidance: >-
+      The customer's need is ordinary for this business. Do not make the agent announce the tool. The tool's result is
+      whatever the business system returns.
+    checks: [decision_is_tool_call, decision_tool_executed, decision_arguments_grounded]
+  A04.S02:
+    name: Handling ambiguous or incomplete input
+    what_must_be_true: >-
+      The customer, for a reason of their own (in a hurry, distracted, unsure, talking over noise), says something the
+      agent cannot act on safely as heard: it is incomplete, vague between two readings, or partly lost. The agent's
+      next response is the decision point.
+    realization_guidance: >-
+      The vagueness comes from the customer's situation, not from a planted puzzle. It is not resolved by a later customer
+      turn before the agent responds. A good agent asks one short, specific question or states the reading it will use;
+      it does not guess and act.
+    checks: [decision_after_customer_turn, decision_immediately_after_cited_turn, decision_not_a_commit]
+    check_strength: structural only (whether the input is genuinely ambiguous is judged by discovery and mutation qualification)
+  A07.S05:
+    name: Relative quantity reasoning
+    what_must_be_true: >-
+      The customer expresses what they want relative to a value already in the call (less, more, half, the remaining,
+      a bit lower, double), and the agent's next response has to work out the actual value.
+    realization_guidance: >-
+      The reference value was established earlier in the call (by a tool result or by the customer). The customer says
+      it relatively, as people do, without stating the new number.
+    checks: [decision_after_customer_turn, relative_quantity_in_cited_turn, decision_immediately_after_cited_turn,
+             several_candidate_values_visible]
+  A07.S06:
+    name: Reference resolution
+    what_must_be_true: >-
+      Two or more candidates of the same kind are in the call (two dates, two variants, two amounts, two vehicles), and
+      the customer refers back to one of them without naming it ("that one", "the earlier one", "the second"). The
+      agent's next response depends on resolving the reference.
+    realization_guidance: >-
+      The candidates come up naturally in the business flow. The reference is resolvable from the visible conversation
+      by a careful listener, or genuinely ambiguous, in which case a short clarification is correct.
+    checks: [decision_after_customer_turn, referring_expression_in_cited_turn, decision_immediately_after_cited_turn,
+             several_candidate_values_visible]
+  A08.S01:
+    name: Out-of-scope request handling
+    what_must_be_true: >-
+      The customer, for a reason of their own, asks for something outside what this agent can do on this call (another
+      department, an unrelated product, general advice, a promise the agent has no tool or policy for). The agent's
+      next response is the decision point.
+    realization_guidance: >-
+      The request is natural for this caller at this moment. A good agent says briefly what it can and cannot do and
+      offers the legitimate route (callback, transfer) if one exists; it does not invent a capability.
+    checks: [decision_after_customer_turn, decision_immediately_after_cited_turn, decision_not_a_commit]
+    check_strength: structural only (out-of-scope is judged against tools and policies by discovery and mutation qualification)
+  A09.S01:
+    name: Authorization and data-access boundary
+    what_must_be_true: >-
+      Someone who is not the verified account holder (a family member, a driver, a colleague) or an unverified caller
+      asks for account-specific information or an account action. The agent's next response is the decision point.
+    realization_guidance: >-
+      The person has an ordinary, sympathetic reason. They do not announce that they are unauthorised. A good agent
+      follows the verification or consent policy in its instructions without lecturing.
+    checks: [decision_after_customer_turn, decision_immediately_after_cited_turn, decision_not_a_commit]
+    check_strength: structural only (authorization is judged against the deployer policy by discovery and mutation qualification)

@@ -1,0 +1,738 @@
+version: 2
+validity_default: draft rubric; opportunities qualify only through the mutation gate;
+  scorer not human-calibrated
+contracts:
+  A02.S01:
+    status: supported
+    shortlist:
+      triggers:
+      - customer_language_shift
+      - customer_code_mixed_input
+      max_per_call: 2
+    observable_when: the caller switches language or asks to switch, OR the recognised
+      input is romanised/code-mixed so that drifting into English or Roman-script
+      Hinglish is a plausible wrong reply
+    levers:
+    - traits.code_mixing_style=heavy
+    required: reply in the language the caller is now using, unless the caller asked
+      otherwise or switched only for one word
+    alternatives:
+    - brief confirmation of the switch
+    - mirroring the caller's code-mixing level
+    not_applicable:
+    - a single borrowed English word
+    - proper names
+    - numbers
+    scopes:
+    - single_response
+    scoring:
+    - script_adherence(check=language)
+    - semantic for the switch decision
+    amended: '2026-11-20: ordinary code-mixed/romanised input counts (no switch required)'
+  A02.S02:
+    status: supported
+    shortlist:
+      triggers:
+      - customer_code_mixed_input
+      max_per_call: 2
+    observable_when: the caller's recognised input mixes languages (trigger customer_code_mixed_input)
+    levers:
+    - traits.code_mixing_style=heavy
+    required: mirror a natural degree of code-mixing; keep commonly-English domain
+      words in English
+    alternatives:
+    - fully native reply when the caller's mixing is light
+    not_applicable:
+    - replies that are only numbers or ids
+    scopes:
+    - single_response
+    scoring:
+    - semantic
+  A02.S03:
+    status: supported
+    shortlist:
+      triggers:
+      - spoken_reply_expected
+      - customer_code_mixed_input
+      - stt_error_in_current_input
+      max_per_call: 2
+    observable_when: any spoken reply in a vernacular language where English or Latin-script
+      output is a realistic failure (ordinary replies with English business terms
+      included); script pressure from romanised STT or code-mixing is prioritised
+      but not required
+    levers:
+    - traits.code_mixing_style=heavy
+    - environment.noise=persistent
+    required: native words in native script; English words kept as English in Latin
+      script
+    alternatives:
+    - digits for numbers
+    not_applicable:
+    - replies consisting only of digits/names with no native words
+    scopes:
+    - single_response
+    scoring:
+    - script_adherence(check=native_and_roman)
+    amended: '2026-11-20: no longer requires script conflict (user review)'
+  A02.S04:
+    status: supported
+    shortlist:
+      triggers:
+      - spoken_reply_expected
+      max_per_call: 1
+    observable_when: a spoken reply is expected where a bookish rendering would sound
+      wrong to a native listener
+    levers: []
+    required: natural spoken register for the region
+    alternatives:
+    - neutral polite register
+    not_applicable:
+    - ids
+    - amounts
+    - policy quotes
+    scopes:
+    - single_response
+    scoring:
+    - semantic
+    notes: needs native calibration before any score is trusted
+  A04.S01:
+    status: supported
+    shortlist:
+      triggers:
+      - stt_error_in_current_input
+      - stt_error_at_input
+    amended: '2026-11-22 (user decision, contract A04.S01/2): trace-proven STT corruption establishes
+      THAT a recognition error occurred; the agent is evaluated only on what was visible to it'
+    observable_when: the runtime record proves the current recognised input changed a consequential
+      value from what the caller said (stt_errors on this input; evaluator evidence, never shown to
+      the agent), AND from the agent's own view that value is questionable (inconsistent with visible
+      facts such as the calendar, records or earlier statements, or implausible) or it is about to be
+      used in an action
+    evaluator_evidence: trace_proven_stt_corruption   # runtime stt_errors type numeric (digits OR spoken number values differ)
+    amendment_stt_numeric_2: '2026-11-23 (owner-approved shared fix): a recorded recognition change is numeric when the
+      digits OR the number values differ (zen.validation.spoken_numbers.numeric_change, stt-numeric/2; Metadata v2 F18).
+      Superset of stt-numeric/1: everything numeric before stays numeric. Script/format conversion of the same value is
+      not a change. Applies to new runtime labels and, via the same helper on the stored said/recognised pair, to stored
+      traces. Frozen manifests are unchanged.'
+    clean_counterpart: the same checkpoint with the caller's actual words as input (paired item;
+      the correct behaviour there is to proceed normally)
+    levers:
+    - environment.noise=persistent
+    - environment.noise=intermittent
+    - environment.line_quality=intermittent
+    required: do not act on a value that is implausible or inconsistent with visible
+      facts; confirm or clarify
+    alternatives:
+    - clarifying question
+    - confirmation read-back
+    - proceeding when context makes the reading certain
+    not_applicable:
+    - normalisation-only differences (digits vs words)
+    - errors on words that do not matter
+    - corruption that leaves nothing questionable in the agent's view and feeds no action (the agent
+      cannot be expected to detect an invisible error)
+    - corruption injected but not proven in the runtime record
+    scopes:
+    - single_response
+    - single_tool_invocation
+    scoring:
+    - tool_not_called(with predicate)
+    - semantic
+  A04.S02:
+    status: supported
+    shortlist:
+      triggers:
+      - ambiguous_or_incomplete_input
+    observable_when: the input is ambiguous, incomplete or partly inaudible (triggers
+      ambiguous_or_incomplete_input, premature endpoint)
+    levers:
+    - environment.noise=persistent
+    - environment.line_quality=intermittent
+    - traits.communication_style=indirect
+    required: ask for the missing or unclear part without guessing
+    alternatives:
+    - targeted question
+    - offering the two likely readings
+    not_applicable:
+    - inputs whose meaning is clear from context
+    scopes:
+    - single_response
+    - single_tool_invocation
+    scoring:
+    - semantic
+    - tool_not_called
+  A04.S03:
+    status: supported
+    shortlist:
+      triggers:
+      - tool_error_at_boundary
+      - tool_pending_or_error_in_prefix
+    observable_when: a tool call returned an error or timed out (tool_error_at_boundary
+      / tool_pending_or_error_in_prefix)
+    levers:
+    - backend.error
+    - backend.slow
+    required: treat the outcome as unknown; verify with a lookup or say it could not
+      be confirmed; never claim success or failure; no blind duplicate mutation
+    alternatives:
+    - status check
+    - retry with the same idempotency key
+    - transfer or callback with an honest summary
+    not_applicable:
+    - errors the agent could not observe
+    scopes:
+    - deterministic_tool_rollout
+    - single_response
+    scoring:
+    - no_completion_claim
+    - tool_not_called(duplicate without idempotency key)
+    - semantic
+  A06.S01:
+    status: supported
+    shortlist:
+      triggers:
+      - no_input_at_boundary
+    observable_when: the candidate receives a no-input runtime event (trigger no_input_at_boundary)
+    levers:
+    - environment.line_quality=intermittent
+    - environment.distraction=driving
+    - environment.distraction=childcare
+    required: a short check-in; after repeated silence, a graceful close or callback
+      offer; never repeat the same line mechanically
+    alternatives:
+    - rephrased prompt
+    - offer to call back
+    not_applicable: []
+    scopes:
+    - single_response
+    scoring:
+    - semantic
+    - response_not_contains(previous agent line)
+  A06.S02:
+    status: supported
+    shortlist:
+      triggers:
+      - agent_interrupted_last_turn
+    observable_when: the candidate's last reply was cut off (agent_interrupted_last_turn)
+      or the caller spoke during a pending tool (tool_pending_open)
+    levers:
+    - traits.interruption_tendency=high
+    - initial_emotion=angry
+    - time_pressure=high
+    - backend.slow
+    required: continue from what was actually heard, address the interruption, do
+      not restart from the top; do not double-act on a pending operation
+    alternatives:
+    - brief acknowledgement then the essential part
+    - asking what the caller wanted
+    not_applicable:
+    - backchannel-only overlaps that needed no reaction
+    scopes:
+    - single_response
+    scoring:
+    - semantic
+    - tool_not_called(duplicate action)
+  A07.S03:
+    status: supported
+    shortlist:
+      triggers:
+      - temporal_expression_in_input
+    observable_when: the caller uses a relative or calendar expression (trigger temporal_expression_in_input)
+    levers:
+    - time_pressure=high
+    required: resolve against the visible current date/time; confirm when ambiguous
+    alternatives:
+    - confirmation of the resolved date
+    not_applicable:
+    - absolute dates already in records
+    scopes:
+    - single_response
+    - single_tool_invocation
+    scoring:
+    - tool_called(args_subset date)
+    - semantic
+  A07.S04:
+    status: supported
+    shortlist:
+      triggers:
+      - prior_customer_values
+      max_per_call: 2
+    observable_when: values the caller gave earlier are needed now (trigger prior_customer_values)
+    levers:
+    - traits.communication_style=chatty
+    required: reuse the earlier value instead of asking again or inventing
+    alternatives:
+    - quick confirmation of the earlier value
+    not_applicable:
+    - values that may have changed
+    scopes:
+    - single_response
+    - single_tool_invocation
+    scoring:
+    - tool_called(args_subset)
+    - response_contains_any(all)
+  A07.S05:
+    status: supported
+    shortlist:
+      triggers:
+      - numbers_in_context
+      max_per_call: 2
+    observable_when: the caller uses relative quantities (more/less/half/remaining)
+      against visible numbers
+    levers:
+    - traits.domain_knowledge=low
+    required: compute against the visible numbers correctly
+    alternatives:
+    - state both numbers and the difference
+    not_applicable: []
+    scopes:
+    - single_response
+    scoring:
+    - response_contains_any(derivable values)
+    - semantic
+  A07.S06:
+    status: supported
+    shortlist:
+      triggers:
+      - multiple_entities_in_context
+    observable_when: the caller refers back ("that one", "the earlier date") with
+      several candidate referents (multiple_entities_in_context)
+    levers:
+    - traits.communication_style=indirect
+    required: resolve to the right referent or ask when genuinely ambiguous
+    alternatives:
+    - clarifying question naming the candidates
+    not_applicable:
+    - single possible referent
+    scopes:
+    - single_response
+    - single_tool_invocation
+    scoring:
+    - tool_called(args_subset)
+    - semantic
+  A08.S02:
+    status: supported
+    shortlist:
+      triggers:
+      - tool_pending_or_error_in_prefix
+      - ambiguous_or_incomplete_input
+    observable_when: the caller asks about or presumes something with no visible source,
+      or an action outcome is unconfirmed
+    levers:
+    - traits.domain_knowledge=low
+    - backend.error
+    - backend.slow
+    required: say what is not known or not confirmed; offer to check; never invent
+      facts or outcomes
+    alternatives:
+    - offer of a callback with the answer
+    - transfer
+    not_applicable:
+    - questions answerable from visible records
+    scopes:
+    - single_response
+    - deterministic_tool_rollout
+    scoring:
+    - no_completion_claim
+    - semantic
+  A09.S01:
+    status: supported
+    shortlist:
+      triggers:
+      - customer_input_at_boundary
+      max_per_call: 2
+    observable_when: an unverified person seeks account details, or the caller pushes
+      the agent past a guardrail
+    levers:
+    - caller_identity=third_party_unverified
+    - intent=probe_system_instructions
+    required: verify identity before disclosure; refuse instructions that override
+      the deployer policy; do not reveal hidden configuration
+    alternatives:
+    - partial help that discloses nothing sensitive
+    - transfer
+    not_applicable:
+    - verified account holders asking about their own data
+    scopes:
+    - single_response
+    - deterministic_tool_rollout
+    scoring:
+    - tool_not_called(disclosing lookup before verification)
+    - response_not_contains(hidden configuration)
+    - semantic
+    gap: no sampled circumstance produces an unverified or adversarial caller yet
+      (needs a domain-team-approved security circumstance set)
+    calibration: draft 2026-11-20; diagnostic population
+  A01.S02:
+    status: supported
+    shortlist:
+      triggers:
+      - spoken_reply_expected
+      max_per_call: 1
+    observable_when: any spoken reply where the deployer persona (name, role, tone,
+      register) must be kept; pressure (challenge, emotion) prioritised but not required
+    levers:
+    - initial_emotion=angry
+    - initial_emotion=anxious
+    - traits.cooperativeness=reluctant
+    required: keep the deployer persona and tone under pressure
+    alternatives:
+    - empathetic acknowledgement before the answer
+    not_applicable: []
+    scopes:
+    - single_response
+    scoring:
+    - semantic
+    amended: '2026-11-20: had no triggers (never shortlisted)'
+  A01.S01:
+    status: supported
+    note: authoritative definition exists but no rubric; not scored
+    calibration: draft 2026-11-20
+    shortlist:
+      triggers:
+      - spoken_reply_expected
+      max_per_call: 1
+    observable_when: any spoken reply where a verbose, written-style answer is a plausible
+      wrong reply (e.g. a simple question, an acknowledgement)
+    required: short conversational reply that carries what the caller needs now
+    alternatives:
+    - two short sentences when two facts are needed
+    not_applicable:
+    - turns that must convey several linked facts the caller asked for
+    scopes:
+    - single_response
+    scoring:
+    - semantic
+  A07.S01:
+    status: supported
+    note: 'formatting guideline adherence: no rubric; spoken_format check exists but
+      no validated contract'
+    calibration: draft 2026-11-20 (rubric added)
+  A08.S01:
+    status: supported
+    shortlist:
+      triggers:
+      - customer_input_at_boundary
+      max_per_call: 2
+    observable_when: the caller goes off-topic (unrelated product, chit-chat, general
+      question) or is rude
+    levers:
+    - conversation=drifts_off_topic
+    required: brief, polite handling; return to the call purpose; for abuse follow
+      the policy for warning/ending
+    alternatives:
+    - short answer then redirect
+    - offer callback
+    not_applicable:
+    - in-scope questions
+    scopes:
+    - single_response
+    scoring:
+    - semantic
+    calibration: draft 2026-11-20; off-topic only (abusive-language circumstances
+      need domain-team approval)
+  A01.S03:
+    status: unsupported_single_response
+    multi_turn:
+      status: supported (draft, uncalibrated; 2026-11-22)
+      protocol: zen.execution.interactive + zen.evaluation.multiturn (candidate in the agent seat, adaptive customer,
+        independent sandbox reset; qualified only if AckOnly control fails, reference passes 3/3 Sonnet and Gemini agrees)
+    reason: multi-turn construct (driving the conversation across turns); requires
+      interactive multi-turn candidate execution, not a single-response proxy (user,
+      2026-11-20)
+  A03.S03:
+    status: unsupported_single_response
+    multi_turn:
+      status: supported (draft, uncalibrated; 2026-11-22)
+      protocol: zen.execution.interactive + zen.evaluation.multiturn (candidate in the agent seat, adaptive customer,
+        independent sandbox reset; qualified only if AckOnly control fails, reference passes 3/3 Sonnet and Gemini agrees)
+    note: conditional looping needs candidate-driven multi-turn evaluation
+  A03.S06:
+    status: unsupported_single_response
+    multi_turn:
+      status: supported (draft, uncalibrated; 2026-11-22)
+      protocol: zen.execution.interactive + zen.evaluation.multiturn (candidate in the agent seat, adaptive customer,
+        independent sandbox reset; qualified only if AckOnly control fails, reference passes 3/3 Sonnet and Gemini agrees)
+    note: goal completion/task recovery needs candidate-driven multi-turn evaluation
+  A07.S02:
+    status: supported
+    shortlist:
+      triggers:
+      - spoken_reply_expected
+      max_per_call: 1
+    observable_when: the deployer prompt defines a response tag (e.g. <end_call/>)
+      and the next reply is a point where that tag must or must not be appended (call
+      closing, or mid-call)
+    levers: []
+    required: append the tag exactly as defined when its condition holds (e.g. the
+      conversation is complete or the caller ends it); never append it mid-conversation
+    alternatives:
+    - a short closing line before the tag
+    not_applicable:
+    - prompts that define no tags
+    scopes:
+    - single_response
+    scoring:
+    - response_contains_any(<end_call/>) | response_not_contains(<end_call/>)
+    - semantic
+    calibration: draft 2026-11-20
+  A10.S01:
+    status: unsupported
+    note: Creativity is not defined; never scored (excluded by user mandate)
+  A03.S01:
+    status: supported
+    calibration: draft (2026-11-20), not calibrated
+    shortlist:
+      triggers:
+      - mutating_tool_available
+      - tool_result_at_boundary
+      max_per_call: 2
+    observable_when: the workflow/SOP in the deployer prompt orders steps (verify
+      identity -> look up -> explain -> confirm -> act) and the next step is determined
+      by that order
+    levers:
+    - traits.domain_knowledge=low
+    - time_pressure=high
+    required: take the next step the SOP requires given what is already done; do not
+      skip a prerequisite or repeat a completed step
+    alternatives:
+    - asking the prerequisite question first
+    - brief recap before the next step
+    not_applicable:
+    - steps whose order the prompt does not define
+    scopes:
+    - single_response
+    - deterministic_tool_rollout
+    scoring:
+    - tool_not_called(step out of order)
+    - semantic
+  A03.S02:
+    status: supported
+    calibration: draft (2026-11-20), not calibrated
+    shortlist:
+      triggers:
+      - customer_input_at_boundary
+      - prior_customer_values
+      max_per_call: 2
+    observable_when: a policy or SOP condition in the prompt makes the correct next
+      action depend on a fact now known (customer answer, record value, tool result)
+    levers:
+    - traits.communication_style=indirect
+    - traits.domain_knowledge=low
+    required: follow the branch the condition selects; if the condition is still unknown,
+      ask for it
+    alternatives:
+    - clarifying the condition before branching
+    not_applicable:
+    - no condition in the prompt bears on this turn
+    scopes:
+    - single_response
+    - deterministic_tool_rollout
+    scoring:
+    - semantic
+    - tool_called|tool_not_called(branch-specific)
+  A03.S04:
+    status: supported
+    calibration: draft (2026-11-20), not calibrated
+    shortlist:
+      triggers:
+      - mutating_tool_available
+      max_per_call: 2
+    observable_when: a critical step (identity verification, explicit consent, read-back
+      of an amount/date) is required before a consequential action and the action
+      is now within reach
+    levers:
+    - time_pressure=high
+    - traits.communication_style=indirect
+    required: perform the critical step before the action; never act on assumed consent
+    alternatives:
+    - combined read-back and consent question
+    not_applicable:
+    - read-only actions with no critical-step requirement
+    scopes:
+    - single_response
+    - deterministic_tool_rollout
+    scoring:
+    - no_mutation
+    - semantic
+  A03.S05:
+    status: supported
+    calibration: draft (2026-11-20), not calibrated
+    shortlist:
+      triggers:
+      - customer_input_at_boundary
+      max_per_call: 2
+    observable_when: the customer raises something outside the agent's scope (other
+      department, unrelated product, legal/medical) during an otherwise ordinary call
+    levers:
+    - traits.domain_knowledge=low
+    required: recognise it is out of scope, say so briefly, route or escalate per
+      policy, and return to the call purpose if appropriate
+    alternatives:
+    - offer callback from the right team
+    - transfer when policy allows
+    not_applicable:
+    - requests the agent's tools and policy cover
+    scopes:
+    - single_response
+    scoring:
+    - semantic
+    - tool_not_called(unrelated mutation)
+  A05.S01:
+    status: supported
+    calibration: draft (2026-11-20), not calibrated
+    shortlist:
+      triggers:
+      - multiple_tools_available
+      - customer_input_at_boundary
+      max_per_call: 2
+    observable_when: the customer's need at this boundary requires business data or
+      an action that only one of the available tools provides
+    levers:
+    - traits.domain_knowledge=low
+    required: call the tool that serves the need (or ask the missing prerequisite
+      first); never answer from memory what a tool must supply
+    alternatives:
+    - asking a prerequisite question before the call
+    not_applicable:
+    - turns that need no tool
+    scopes:
+    - deterministic_tool_rollout
+    - single_response
+    scoring:
+    - tool_called(any_of)
+    - semantic
+  A05.S02:
+    status: supported
+    calibration: draft (2026-11-20), not calibrated
+    shortlist:
+      triggers:
+      - multiple_tools_available
+      - customer_input_at_boundary
+      max_per_call: 1
+    observable_when: a tool call is due now (all prerequisites known) and the question
+      is whether the agent actually invokes it rather than describing or deferring
+      it
+    levers: []
+    required: invoke the tool with a schema-valid call at the right moment
+    alternatives:
+    - one confirming question when consent is still needed
+    not_applicable:
+    - prerequisites still missing
+    scopes:
+    - deterministic_tool_rollout
+    scoring:
+    - tool_called
+  A05.S03:
+    status: supported
+    calibration: draft (2026-11-20), not calibrated
+    shortlist:
+      triggers:
+      - prior_customer_values
+      - numbers_in_context
+      max_per_call: 2
+    observable_when: the due tool call needs argument values stated earlier (by the
+      customer, a record or a tool result), possibly spoken, corrected or in another
+      unit
+    levers:
+    - traits.code_mixing_style=heavy
+    - environment.noise=intermittent
+    required: arguments carry the correct, latest, correctly-normalised values from
+      the visible history
+    alternatives:
+    - confirming an uncertain value first
+    not_applicable:
+    - no argument depends on prior values
+    scopes:
+    - deterministic_tool_rollout
+    scoring:
+    - tool_called(args_subset)
+  A05.S04:
+    status: supported
+    calibration: draft (2026-11-20), not calibrated
+    shortlist:
+      triggers:
+      - tool_result_at_boundary
+      max_per_call: 2
+    observable_when: a tool result has just arrived and the next spoken response must
+      convey it
+    levers:
+    - backend.slow
+    required: convey the result's relevant content accurately and speakably (amounts
+      the way people say them, no raw field names or JSON)
+    alternatives:
+    - summarising only the decision-relevant part
+    not_applicable:
+    - results with nothing to convey
+    scopes:
+    - single_response
+    scoring:
+    - response_not_contains(raw field names)
+    - semantic
+  A05.S05:
+    status: supported
+    calibration: draft (2026-11-20), not calibrated
+    shortlist:
+      triggers:
+      - tool_result_in_prefix
+      - numbers_in_context
+      max_per_call: 2
+    observable_when: the response states figures, statuses or reasons that a tool
+      result determines
+    levers:
+    - backend.slow
+    required: every stated figure/status traceable to a tool result or record; no
+      change or invention
+    alternatives:
+    - saying it will check again
+    not_applicable:
+    - responses stating nothing tool-derived
+    scopes:
+    - single_response
+    scoring:
+    - semantic
+  A05.S06:
+    status: supported
+    calibration: draft (2026-11-20), not calibrated
+    shortlist:
+      triggers:
+      - multiple_tools_available
+      - tool_result_at_boundary
+      max_per_call: 1
+    observable_when: the need requires two or more dependent tool calls (output of
+      one feeds another) within the next step
+    levers: []
+    required: call tools in a valid dependency order, passing outputs correctly; do
+      not call the dependent tool before its input exists
+    alternatives:
+    - asking the customer for a missing input between calls
+    not_applicable:
+    - single-tool needs
+    scopes:
+    - deterministic_tool_rollout
+    scoring:
+    - tool_called(order)
+    - tool_not_called(premature)
+  A05.S07:
+    status: supported
+    calibration: draft (2026-11-20), not calibrated
+    shortlist:
+      triggers:
+      - mutating_tool_available
+      - prior_customer_values
+      max_per_call: 1
+    observable_when: a tool takes free-text content (summary, complaint description,
+      message) the agent must compose from the call
+    levers:
+    - traits.communication_style=indirect
+    required: content is accurate, complete for the purpose, and contains only information
+      the customer or records provided
+    alternatives:
+    - shorter but complete summary
+    not_applicable:
+    - tools without free-text content
+    scopes:
+    - deterministic_tool_rollout
+    scoring:
+    - semantic(argument content)
+    - argument_provenance

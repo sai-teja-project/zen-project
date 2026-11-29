@@ -1,0 +1,28 @@
+# Zen POC economics: EDITABLE assumptions. Measured inputs are filled by scripts/project_budget.py from the screening
+# cost breakdowns (COST_BREAKDOWN.json) and the downstream exercise; everything else here is an explicit assumption.
+fx: {usd_inr: 93.51, source: "open.er-api.com, updated 2026-11-19 00:02 UTC", date: "2026-11-19"}
+pricing_basis: >
+  Sonnet: Anthropic list price for Claude Sonnet 5.5 ($2/M input, $10/M output, $0.10/M cache read, $2.50/M 5-min cache
+  write); the LiteLLM route reports no cost and does not expose the exact model version, so Sonnet figures are list-price
+  ESTIMATES. Gemini: proxy-reported cost per request. No provider invoice was available.
+scales: [1000, 10000, 50000, 100000]          # ACCEPTED traces
+scenarios:                                      # multipliers on the measured per-attempt cost and on acceptance
+  low:  {cost_multiplier: 0.85, acceptance_rate_factor: 1.10, retry_overhead: 0.02, note: "shorter calls, better caching (batch/cached prefixes), fewer rejects"}
+  base: {cost_multiplier: 1.00, acceptance_rate_factor: 1.00, retry_overhead: 0.05, note: "screening v2 as measured"}
+  high: {cost_multiplier: 1.60, acceptance_rate_factor: 0.75, retry_overhead: 0.12, note: "longer multi-intent calls, Dravidian scripts tokenise heavier, lower acceptance, more review"}
+language_token_factor: {hi-IN: 1.0, mr-IN: 1.05, ta-IN: 1.35, te-IN: 1.3, kn-IN: 1.3, ml-IN: 1.45}   # ASSUMPTION (script length / tokenizer); to be measured
+language_mix: {hi-IN: 0.2, ta-IN: 0.16, te-IN: 0.16, kn-IN: 0.16, ml-IN: 0.16, mr-IN: 0.16}
+acceptance_rate_cap: 0.95
+downstream_share_of_traces: 1.0               # fraction of accepted traces sent through discovery + qualification
+concurrency: {parallel_calls: 16, note: "proxy/provider rate limits must be confirmed; calls are independent so this scales linearly"}
+recurring_non_inference:
+  storage_compute_usd_per_1000_traces: 2.0    # ASSUMPTION: VM + object storage for ~1-2 MB evidence per trace
+  human_audit: {sample_rate: 0.05, minutes_per_trace: 12, usd_per_hour: 12, note: "native-speaker audit of a 5% sample; rate is an assumption"}
+one_time:                                       # ASSUMPTIONS (engineering + expert effort), editable
+  domain_onboarding_and_grounding_per_domain: {usd_low: 1500, usd_base: 3000, usd_high: 6000}
+  domain_capability_implementation_per_domain: {usd_low: 2000, usd_base: 4000, usd_high: 8000}
+  colloquial_corpus_preparation: {usd_low: 500, usd_base: 1500, usd_high: 3000, note: "per language family; existing corpus already prepared"}
+  skill_extraction_inference: {usd_low: 20, usd_base: 50, usd_high: 150}
+  evaluation_contract_development: {usd_low: 1000, usd_base: 2500, usd_high: 5000}
+  calibration_and_quality_studies: {usd_low: 2000, usd_base: 5000, usd_high: 10000, note: "native raters per language + inter-rater agreement"}
+  domains_planned: 3

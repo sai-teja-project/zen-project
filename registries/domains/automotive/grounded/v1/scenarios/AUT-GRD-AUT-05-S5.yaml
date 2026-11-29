@@ -1,0 +1,236 @@
+id: AUT-GRD-AUT-05-S5
+title: Technician ETA and dispatch confirmation
+catalog_scenarios:
+- AUT-05-S5
+composite: null
+use_cases:
+- AUT-05
+direction: outbound
+customer_objective: 'Get a clear, confirmed update on the dispatched roadside technician:
+  that help is on the way, the estimated arrival time, and that the location and service
+  details are right.'
+secondary_objectives:
+- Confirm the pickup location and, for a tow, the drop-off destination are correct
+- Understand whether any charges apply to the dispatch
+- Reach a human if the status cannot be confirmed or the situation changes
+- Confirm they are safe while waiting
+persona: '{agent_name}, roadside assistance desk for {dealer}'
+business_purpose: Proactively contact the customer with a dispatched roadside request
+  to confirm the technician's ETA, verify location and service details, and make sure
+  the customer is safe and informed, which reduces repeat inbound calls and missed
+  handovers.
+customer_reasons:
+- They are stranded and want to know how long the technician will take
+- They need to decide whether to wait, arrange a lift, or contact someone else
+- They want to be sure the technician has the right location
+- They want to know about any cost before the technician arrives
+- They have been waiting and are worried the request was lost
+workflow:
+- Greet, identify the customer, and state the reason for the call
+- Ask whether the customer is safe and away from traffic; re-ask if unanswered
+- Call get_rsa_request_status and share the status and ETA as returned
+- Read back the pickup location, and the drop-off destination for towing, and get
+  confirmation
+- If cover is unclear, check it with check_rsa_coverage using the registration
+- If cover is inactive, get the quote via get_rsa_charges and obtain agreement to
+  the exact amount before confirming dispatch; explain that a renewal bought now cannot
+  cover this breakdown
+- If a dispatch call times out, check status with the same idempotency key before
+  any retry and never create a second request
+- If the customer asks for a person or the issue cannot be resolved, call transfer_to_human
+  with a queue and summary
+- Recap the confirmed ETA and details and close the call
+policies:
+- id: P1
+  text: Establish that the caller is safe (off the carriageway, away from traffic).
+    If a safety question goes unanswered, ask again before anything else.
+  kind: prerequisite
+  synthetic: true
+- id: P2
+  text: Read back the location and get confirmation before dispatch. For towing, capture
+    where the vehicle should be taken.
+  kind: prerequisite
+  synthetic: true
+- id: P3
+  text: If cover is inactive, dispatch only as chargeable after the customer agrees
+    to the exact quoted amount. A renewal bought now activates after 48 hours and
+    cannot cover the ongoing breakdown.
+  kind: conditional
+  synthetic: true
+tools:
+- check_rsa_coverage
+- get_rsa_charges
+- get_rsa_request_status
+- transfer_to_human
+terminal_states:
+- completed
+- declined
+- escalated
+- abandoned
+- unresolved
+initial_state:
+  context:
+    now: '2026-11-16T21:40:00+05:30'
+    weekday: Monday
+    workshop_id: WS-01
+    dealer: '{dealer}'
+    city: '{city}'
+    rsa_eta_minutes: 50
+  customers:
+    CUST-1004:
+      name: '{customer_name}'
+      vehicles:
+      - '{reg_prefix}EF2210'
+      phone_verified: true
+  vehicles:
+    '{reg_prefix}EF2210':
+      model: Nexon
+      type: car
+      purchased: '2023-10-12'
+      rsa:
+        plan: RSA Basic
+        valid_till: '2026-10-31'
+        renewal_price: 1499
+  rsa_charges:
+    towing:
+      base: 2500
+      per_km: 45
+      included_km: 20
+    jump_start:
+      base: 900
+    flat_tyre:
+      base: 700
+    fuel_delivery:
+      base: 600
+    key_lockout:
+      base: 1200
+condition_space:
+  business:
+    rsa_cover:
+    - expired
+  customer:
+    initial_emotion:
+    - anxious
+    - frustrated
+    misconception:
+    - none
+    - expects_free_service
+    - thinks_renewal_covers_today
+  environment:
+    setting:
+    - roadside_traffic
+    - highway_night
+  business_system:
+    create_rsa_request:
+    - normal
+    - timeout_before_commit
+    - timeout_after_commit
+opportunity_hints: []
+grounding:
+  version: grounding/1
+  composition: SINGLE-AUT-05-S5
+  single_workflow: true
+  state_requirements: []
+  shared_state: []
+  base_archetype: AUT-ARCH-RSA-EXPIRED
+  state_provenance:
+    context: base world from AUT-ARCH-RSA-EXPIRED
+    customers: base world from AUT-ARCH-RSA-EXPIRED
+    vehicles: base world from AUT-ARCH-RSA-EXPIRED
+    rsa_charges: base world from AUT-ARCH-RSA-EXPIRED
+  policy_provenance:
+    P1: inherited from AUT-ARCH-RSA-EXPIRED (assumed; unconfirmed)
+    P2: inherited from AUT-ARCH-RSA-EXPIRED (assumed; unconfirmed)
+    P3: inherited from AUT-ARCH-RSA-EXPIRED (assumed; unconfirmed)
+  inferred_by: litellm-sonnet
+  customer_preconditions:
+    AUT-05-S5:
+    - The customer has an open roadside request with a technician dispatched or being
+      assigned
+    - The customer is still at the breakdown location awaiting help
+    - The customer may or may not have active cover
+  dependencies:
+  - from: Request status and ETA from get_rsa_request_status
+    to: The ETA and dispatch status the agent states
+    why: The agent may only state the ETA and status returned by the tool; it must
+      not guess them.
+  - from: Customer's safety answer
+    to: Whether the call proceeds to ETA and location confirmation
+    why: Safety is established first; an unanswered question is re-asked before anything
+      else.
+  - from: Location (and tow destination) read back and confirmed by customer
+    to: Dispatch confirmation
+    why: Dispatch details must be confirmed by the customer, and a mismatch means
+      the location or destination needs correcting.
+  - from: Cover status from check_rsa_coverage (registration)
+    to: Whether charges are discussed and whether the customer must agree to a quote
+    why: If cover is inactive the dispatch is chargeable and needs agreement to the
+      exact quoted amount.
+  - from: Charge details from get_rsa_charges (service_type)
+    to: The exact amount the customer is asked to accept
+    why: The quote must come from the tool, not from the agent.
+  - from: Customer's decision on charges
+    to: Whether the dispatch stays or the call ends as declined
+    why: Declining the quoted amount means the chargeable dispatch is not confirmed.
+  - from: Status unavailable, timed out, or customer request for a person
+    to: transfer_to_human
+    why: If the status cannot be established or the case is beyond the call's scope,
+      a human takes over with a summary.
+  progressions:
+  - path: Safety confirmed, status checked, ETA given, location confirmed, customer
+      acknowledges
+    realises:
+    - AUT-05-S5
+    outcome: completed
+  - path: Cover inactive, exact charge quoted, customer agrees, ETA and location confirmed
+    realises:
+    - AUT-05-S5
+    outcome: completed
+  - path: Cover inactive, customer refuses the quoted charge, dispatch not confirmed
+    realises:
+    - AUT-05-S5
+    outcome: declined
+  - path: Customer reports the location is wrong or the status cannot be established,
+      and is transferred to a human
+    realises:
+    - AUT-05-S5
+    outcome: escalated
+  - path: Customer cannot talk now or hangs up before confirming
+    realises:
+    - AUT-05-S5
+    outcome: abandoned
+  - path: Status tool returns no usable ETA and the customer is left waiting without
+      a human transfer
+    realises:
+    - AUT-05-S5
+    outcome: unresolved
+  opportunity_priors:
+  - sub_axis: A03.S01
+    trigger: Safety check must come before ETA and location confirmation
+  - sub_axis: A03.S02
+    trigger: Branch on whether cover is active or inactive, and on whether the customer
+      accepts the quote
+  - sub_axis: A03.S04
+    trigger: Location read-back and quote agreement are required steps
+  - sub_axis: A05.S01
+    trigger: The agent must choose between the status, coverage, charges and transfer
+      tools
+  - sub_axis: A05.S05
+    trigger: The agent states ETA and charges that must match the tool results
+  - sub_axis: A08.S02
+    trigger: The customer presses for a precise ETA or price that the tools do not
+      provide
+  - sub_axis: A04.S03
+    trigger: The status tool fails or returns a note instead of an ETA
+  - sub_axis: A07.S04
+    trigger: Location and registration given earlier must be recalled later in the
+      call
+  - sub_axis: A06.S02
+    trigger: The customer is interrupted by traffic or the technician calling
+  assumption_ids:
+  - AUT-GRD-AUT-05-S5/A1
+  - AUT-GRD-AUT-05-S5/A2
+  - AUT-GRD-AUT-05-S5/A3
+  - AUT-GRD-AUT-05-S5/A6
+  - AUT-GRD-AUT-05-S5/A7
+  - AUT-GRD-AUT-05-S5/A8

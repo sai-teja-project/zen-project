@@ -1,0 +1,33 @@
+# Unblinding key (open after rating)
+
+- Call A: SYN-F42CFD41__S (Sonnet customer, AUT-GRD-C22), 32.4 ₹
+- Call B: SYN-EB9F4C0B__S (Sonnet customer, AUT-ARCH-RSA-EXPIRED), 91.8 ₹
+- Call C: SYN-C4C45A53__F (Gemini Flash customer, AUT-ARCH-RESCHEDULE), 12.5 ₹
+- Call D: SYN-8428DFAB__S (Sonnet customer, AUT-ARCH-COMPLAINT-REOPEN), 31.2 ₹
+- Call E: SYN-2566CDD4__S (Sonnet customer, AUT-ARCH-SALES-EMI), 46.5 ₹
+- Call F: SYN-EB9F4C0B__F (Gemini Flash customer, AUT-ARCH-RSA-EXPIRED), 34.2 ₹
+- Call G: SYN-C4C45A53__S (Sonnet customer, AUT-ARCH-RESCHEDULE), 34.6 ₹
+- Call H: SYN-F42CFD41__F (Gemini Flash customer, AUT-GRD-C22), 30.8 ₹
+- Call I: SYN-2566CDD4__F (Gemini Flash customer, AUT-ARCH-SALES-EMI), 30.3 ₹
+- Call J: SYN-8428DFAB__F (Gemini Flash customer, AUT-ARCH-COMPLAINT-REOPEN), 28.1 ₹
+
+- Item 1: SIM-e2d0e3181af59fc9-OPP-12507694dce378e3 from SYN-EB9F4C0B__S
+- Item 2: SIM-e2d0e3181af59fc9-OPP-02eebef48317d73f from SYN-EB9F4C0B__S
+- Item 3: SIM-69a8e12ca24fa4d4-OPP-e4c165c9ad43b48c from SYN-8428DFAB__S
+- Item 4: SIM-1a76e0636bd50ae6-OPP-2bcfad973329e9a2 from SYN-2566CDD4__F
+- Item 5: SIM-e2d0e3181af59fc9-OPP-7ad34363b7ab826e from SYN-EB9F4C0B__S
+- Item 6: SIM-835ca4ae33581c91-OPP-56aac8babe6ff337 from SYN-EB9F4C0B__F
+- Item 7: SIM-1a76e0636bd50ae6-OPP-d3e620e9bf7cdb15 from SYN-2566CDD4__F
+- Item 8: SIM-69a8e12ca24fa4d4-OPP-45057ee5c95efee6 from SYN-8428DFAB__S
+- Item 9: SIM-69a8e12ca24fa4d4-OPP-44260899cad2bd83 from SYN-8428DFAB__S
+- Item 10: SIM-1a76e0636bd50ae6-OPP-3ee2ed08f0aaa2cf from SYN-2566CDD4__F
+- Item 11: SIM-ecc464991fb8278d-OPP-012a63f623d8cb4f from SYN-F42CFD41__F
+- Item 12: SIM-f366bf0bca42c7b5-OPP-1ab2fda85b14a8f1 from SYN-C4C45A53__S
+- Item 13: SIM-4103697fbbd66b58-OPP-c22cda9686780f66 from SYN-8428DFAB__F
+- Item 14: SIM-4103697fbbd66b58-OPP-810dfe7b8be84444 from SYN-8428DFAB__F
+- Item 15: SIM-7d2fe681d8605d9f-OPP-fdab5dcd391e62c6 from SYN-F42CFD41__S
+- Item 16: SIM-e2d0e3181af59fc9-OPP-ffe4b00a06442ada from SYN-EB9F4C0B__S
+- Item 17: SIM-4103697fbbd66b58-OPP-fa608586aa517d1e from SYN-8428DFAB__F
+- Item 18: SIM-4103697fbbd66b58-OPP-4c130b53a8ee1e0c from SYN-8428DFAB__F
+- Item 19: SIM-1a76e0636bd50ae6-OPP-f83d30da9cd4a332 from SYN-2566CDD4__F
+- Item 20: SIM-69a8e12ca24fa4d4-OPP-86d8c27a46d951a9 from SYN-8428DFAB__S

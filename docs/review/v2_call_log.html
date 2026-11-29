@@ -1,0 +1,158 @@
+<title>v2single40 Call Log</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+Devanagari:wght@400;500&family=Noto+Sans+Tamil:wght@400;500&display=swap">
+<style>
+/* Layout: a call log. Summary strip, coverage table, sticky filter bar, then one expandable record per call with the chat inside. */
+:root{
+  --bg:#f5f6f4; --panel:#ffffff; --fg:#1d2420; --muted:#5d6a63; --line:#d9ded9;
+  --accent:#1f6f5c; --accent-soft:#dcede7;
+  --agent:#eef3f8; --caller:#f4f1e8; --tool:#f1f1f6;
+  --ok:#1e7a46; --ok-soft:#dff2e6; --bad:#b3261e; --bad-soft:#fbe4e1; --warn:#9a5b00; --warn-soft:#fdf0d9;
+  --sans:"IBM Plex Sans","Noto Sans Devanagari","Noto Sans Tamil",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#121614; --panel:#1a201d; --fg:#e3e9e5; --muted:#9aa8a0; --line:#2d3631;
+  --accent:#5cc3a6; --accent-soft:#1f3a32; --agent:#1c2530; --caller:#29261d; --tool:#22222c;
+  --ok:#6fd39a; --ok-soft:#183626; --bad:#ff8a80; --bad-soft:#3b1d1b; --warn:#f2b55c; --warn-soft:#3a2c14; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121614; --panel:#1a201d; --fg:#e3e9e5; --muted:#9aa8a0; --line:#2d3631;
+  --accent:#5cc3a6; --accent-soft:#1f3a32; --agent:#1c2530; --caller:#29261d; --tool:#22222c;
+  --ok:#6fd39a; --ok-soft:#183626; --bad:#ff8a80; --bad-soft:#3b1d1b; --warn:#f2b55c; --warn-soft:#3a2c14; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.5}
+.wrap{max-width:1080px;margin:0 auto;padding-block:28px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:22px}
+h1{font-size:22px;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+.sub{color:var(--muted);margin:4px 0 0;max-width:70ch}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.tile b{display:block;font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.tile span{color:var(--muted);font-size:12px}
+.tablebox{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;color:var(--muted);font-weight:500}
+tr:last-child td{border-bottom:0}
+.bar{height:6px;background:var(--line);border-radius:3px;min-width:120px;position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--accent);border-radius:3px}
+.filters{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-block:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-bottom:1px solid var(--line)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:var(--panel);color:var(--fg);padding:6px 11px;font:inherit;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--bg)}
+select,input{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.count{color:var(--muted);margin-left:auto;font-variant-numeric:tabular-nums}
+.calls{display:grid;gap:10px}
+details.call{background:var(--panel);border:1px solid var(--line);border-radius:8px}
+details.call>summary{list-style:none;cursor:pointer;padding:12px 14px;display:grid;gap:6px}
+details.call>summary::-webkit-details-marker{display:none}
+.hl{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;font-family:var(--mono);font-size:13px}
+.hl .id{font-weight:500}
+.pill{font-family:var(--sans);font-size:12px;font-weight:500;padding:1px 8px;border-radius:999px}
+.pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill.chg{background:var(--warn-soft);color:var(--warn)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12px;border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:var(--muted)}
+.chip b{color:var(--fg);font-weight:500}
+.body{padding:0 14px 14px;display:grid;gap:12px}
+.reasons{background:var(--bad-soft);color:var(--fg);border-radius:6px;padding:8px 10px;font-size:13px;display:grid;gap:4px;overflow-wrap:anywhere}
+.reasons div::before{content:"✕ ";color:var(--bad)}
+.repairs{font-size:13px;color:var(--muted);display:grid;gap:4px;overflow-wrap:anywhere}
+.chat{display:grid;gap:6px}
+.t{border-radius:8px;padding:8px 10px;max-width:min(720px,92%);min-width:0;overflow-wrap:anywhere}
+.t .who{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);display:flex;gap:8px;align-items:center}
+.t.agent{background:var(--agent);justify-self:end}
+.t.caller{background:var(--caller);justify-self:start}
+.t.tool{background:var(--tool);justify-self:center;font-family:var(--mono);font-size:12px;max-width:100%;width:100%}
+.t.tool pre{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.t.err{outline:1px solid var(--bad)}
+.ev{justify-self:center;font-size:12px;color:var(--muted);border:1px dashed var(--line);border-radius:999px;padding:2px 10px}
+.heard{font-size:12.5px;color:var(--muted);margin-top:3px}
+mark{background:var(--warn-soft);color:var(--warn);border-radius:3px;padding:0 2px}
+.wc{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.wc.over{color:var(--bad);font-weight:600}
+.tag{font-size:11px;border-radius:4px;padding:0 5px;background:var(--accent-soft);color:var(--accent);text-transform:none;letter-spacing:0}
+.tag.e{background:var(--bad-soft);color:var(--bad)}
+.empty{color:var(--muted);padding:24px;text-align:center}
+.note{font-size:12px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>v2 Call Log · v2single20b</h1>
+    <p class="sub">Batch v2single20b: 11 synthetic calls from zen-v2-single (Sonnet author, automotive, hi-IN and ta-IN), generated with all round-8 rules (neutral situations, language profile, confusion-first, inserted reference calls, script-per-word, promise and region gates). The batch stopped itself after 11 of 20 calls: ₹21.2 per accepted call, above the ₹20 rule. Customer names, phone numbers and emails are masked. No production text.</p>
+  </header>
+
+  <section aria-label="Summary"><div class="tiles" id="tiles"><div class="tile"><b>…</b><span>Loading calls</span></div></div></section>
+
+  <section aria-label="Coverage">
+    <h2>Coverage by sub-axis (accepted calls)</h2>
+    <div class="tablebox"><table><thead><tr><th>Sub-axis</th><th>Tier</th><th>Counted</th><th>Target</th><th>Progress</th></tr></thead><tbody id="cov"></tbody></table></div>
+  </section>
+
+  <div class="filters" role="toolbar" aria-label="Filters">
+    <div class="seg" id="fStatus">
+      <button id="s-all" aria-pressed="true" data-v="all">All</button><button id="s-acc" aria-pressed="false" data-v="acc">Accepted</button><button id="s-rej" aria-pressed="false" data-v="rej">Rejected</button>
+    </div>
+    <div class="seg" id="fLang">
+      <button id="l-all" aria-pressed="true" data-v="all">Both</button><button id="l-hi" aria-pressed="false" data-v="hi-IN">hi-IN</button><button id="l-ta" aria-pressed="false" data-v="ta-IN">ta-IN</button>
+    </div>
+    <label class="note" for="fSub">Sub-axis</label>
+    <select id="fSub"><option value="all">Any</option></select>
+    <input id="fId" placeholder="Call id" size="10" aria-label="Filter by call id">
+    <span class="count" id="count"></span>
+  </div>
+
+  <section class="calls" id="calls" aria-live="polite"><div class="empty">Loading the calls…</div></section>
+  <p class="note">Sub-axis filter matches a call that planted that sub-axis or produced an item for it. Agent turns over 25 words are flagged in red. Calls marked "inserted" had that tool call written by code, not by the author.</p>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const st={status:"all",lang:"all",sub:"all",id:""};
+let DATA=null;
+function markStt(heard,errs){let h=esc(heard);for(const e of errs||[]){const v=e.corrupted_span||e.heard||e.value;if(v){const ev=esc(v);h=h.split(ev).join(`<mark title="${esc(e.type||"stt")}: said ${esc(e.clean_span||e.said||"")}">${ev}</mark>`);}}return h;}
+function turnHTML(t){
+  if(t.k==="agent")return `<div class="t agent"><div class="who">Agent <span class="wc ${t.words>25?"over":""}">${t.words} w${t.words>25?" · over 25":""}</span>${t.end?'<span class="tag">ends call</span>':""}</div>${esc(t.text)}</div>`;
+  if(t.k==="caller"){const diff=t.heard&&t.heard.replace(/\W/g,"")!==t.said.replace(/\W/g,"");const conf=(t.stt||[]).length>0;
+    return `<div class="t caller"><div class="who">Caller ${conf?'<span class="tag e">STT confusion</span>':""}</div>${esc(t.said)}${t.heard?`<div class="heard">recognised: ${conf||diff?markStt(t.heard,t.stt):esc(t.heard)}</div>`:""}</div>`;}
+  if(t.k==="silence")return `<div class="ev">silence (no input)</div>`;
+  if(t.k==="barge")return `<div class="ev">caller barges in</div>`;
+  if(t.k==="cut")return `<div class="ev">agent cut off · unheard: ${esc(t.undelivered).slice(0,140)||"—"}</div>`;
+  if(t.k==="tool"&&!t.name)return `<div class="ev">${esc(t.event||"event")}</div>`;
+  if(t.k==="tool")return `<div class="t tool ${t.error?"err":""}"><div class="who">Tool · ${esc(t.name)} ${t.inserted?'<span class="tag">inserted by code</span>':""}${t.error?'<span class="tag e">error</span>':""}</div><pre>args ${esc(JSON.stringify(t.args))}</pre>${t.out!==undefined?`<pre>${t.error?"error":"result"} ${esc(JSON.stringify(t.out)).slice(0,700)}</pre>`:""}</div>`;
+  return `<div class="ev">${esc(t.k||"event")}</div>`;
+}
+function callHTML(c){
+  const conds=c.conds.length?c.conds.map(x=>`<span class="chip">turn ${x.turn} · ${esc(x.c)} → <b>${esc(x.s)}</b></span>`).join(""):'<span class="chip">naturalistic (no plants)</span>';
+  const items=c.items.length?`<span class="chip">items: <b>${c.items.length}</b></span>`:"";
+  const chg=c.accepted!==c.was_accepted?`<span class="pill chg">${c.accepted?"now accepted":"now rejected"} on rescore</span>`:"";
+  const rep=c.repairs.length?c.repairs.map((r,i)=>`<div>Repair ${i+1}: turns ${esc((r.turns||[]).join(", "))} · ${esc(Object.values(r.reasons||{}).flat().join(" | ")).slice(0,300)}</div>`).join(""):"<div>No repairs.</div>";
+  return `<details class="call" id="c-${esc(c.id)}"><summary>
+    <div class="hl"><span class="id">${esc(c.id)}</span><span>${esc(c.lang)}</span><span>${esc(c.dir)}</span><span>${esc(c.arch)}</span><span>${esc(c.composite||"")}</span>
+    <span class="pill ${c.accepted?"ok":"bad"}">${c.accepted?"accepted":"rejected"}</span>${chg}</div>
+    <div class="chips">${conds}${items}</div></summary>
+    <div class="body">${c.accepted?"":`<div class="reasons">${c.reasons.map(r=>`<div>${esc(r)}</div>`).join("")}</div>`}
+    <div class="repairs">${rep}</div><div class="chat">${c.turns.map(turnHTML).join("")}</div></div></details>`;
+}
+function render(){
+  const cs=DATA.calls.filter(c=>(st.status==="all"||(st.status==="acc")===c.accepted)&&(st.lang==="all"||c.lang===st.lang)&&
+    (st.sub==="all"||c.conds.some(x=>x.s===st.sub)||c.items.includes(st.sub))&&(!st.id||c.id.toLowerCase().includes(st.id.toLowerCase())));
+  $("#count").textContent=`${cs.length} of ${DATA.calls.length} calls`;
+  $("#calls").innerHTML=cs.length?cs.map(callHTML).join(""):'<div class="empty">No call matches these filters. Clear the call id or pick "All".</div>';
+}
+function seg(id,key){$(id).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;st[key]=b.dataset.v;$(id).querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));render();});}
+fetch("calls.json").then(r=>r.json()).then(d=>{DATA=d;const s=d.summary;
+  $("#tiles").innerHTML=[[`${s.accepted} / ${s.calls}`,"calls accepted"],[`₹${s.inr_per_accepted.toFixed(1)}`,"per accepted call"],[s.items,"items in accepted calls"],[s.validated,"validated-tier items"],[`₹${s.spend_inr.toFixed(0)}`,"total spend"]]
+    .map(([b,t])=>`<div class="tile"><b>${b}</b><span>${t}</span></div>`).join("");
+  $("#cov").innerHTML=s.coverage.map(r=>`<tr><td>${r.s}</td><td>${r.tier}</td><td>${r.n}</td><td>${r.target??"—"}</td><td><div class="bar"><i style="width:${r.target?Math.min(100,100*r.n/r.target):0}%"></i></div></td></tr>`).join("");
+  for(const r of s.coverage){const o=document.createElement("option");o.value=r.s;o.textContent=r.s;$("#fSub").appendChild(o);}
+  render();}).catch(()=>{$("#calls").innerHTML='<div class="empty">The call data did not load. Reload the page.</div>';});
+seg("#fStatus","status");seg("#fLang","lang");
+$("#fSub").addEventListener("change",e=>{st.sub=e.target.value;render();});
+$("#fId").addEventListener("input",e=>{st.id=e.target.value;render();});
+</script>

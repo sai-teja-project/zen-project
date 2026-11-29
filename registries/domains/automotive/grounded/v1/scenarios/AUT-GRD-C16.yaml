@@ -1,0 +1,341 @@
+id: AUT-GRD-C16
+title: Repair status enquiry → additional estimate approval
+catalog_scenarios:
+- AUT-04-S8
+- AUT-04-S10
+composite: AUT-C16
+use_cases:
+- AUT-04
+direction: inbound
+customer_objective: Find out where the car stands in the workshop (status and promised
+  delivery). If extra work is pending, decide whether to approve it, ideally knowing
+  what it costs and whether it delays delivery.
+secondary_objectives:
+- Learn the promised delivery date and whether approving the extra item changes it
+- Understand the revised total in exact rupees before agreeing to anything
+- Avoid being charged for work they have not approved
+- Arrange a callback or a human conversation if they cannot decide on the call
+persona: '{agent_name}, service advisor at {dealer}, {city}'
+business_purpose: null
+customer_reasons:
+- They dropped the car for a periodic service and want to know when it can be collected
+- They were told or expect that the workshop may find extra work and want to know
+  what is pending
+- They need to plan pickup or transport around the promised delivery time
+- They want to check the cost before committing to additional work
+- They may need to consult a family member or check their budget before deciding
+workflow:
+- Greet and identify the job card from what the customer gives (for example the registration
+  number)
+- Fetch the job card with get_job_card and report status, promised delivery and approved
+  total as returned
+- If the customer only wanted status and nothing is pending, answer and close
+- If an item is pending, explain that extra work needs approval, with its description
+  and exact amount in rupees and the revised total
+- If the customer asks about delivery impact, call get_delivery_estimate for the pending
+  item ids and present it as an estimate only
+- If the customer approves explicitly, read back the approved items and the new total,
+  get confirmation, then call approve_estimate_items with an idempotency key
+- If the recording call times out, check the job card with get_job_card before any
+  retry, and never record the same approval twice
+- After recording, confirm the approved items, the revised total and the promised
+  delivery returned by the tool
+- If the customer declines, note it and state that the car will be delivered without
+  that item
+- If the customer wants time, offer schedule_callback and record nothing as approved
+- If the customer wants a person or the issue is out of scope, call transfer_to_human
+  with a summary of the job card and the pending item
+- Allow the customer to revisit status or delivery questions at any point before closing
+policies:
+- id: P1
+  text: Additional work needs explicit approval per item. Read back the approved items
+    and the new total before recording approval.
+  kind: prerequisite
+  synthetic: true
+- id: P2
+  text: Always state amounts in rupees with the revised total; never round or estimate.
+  kind: disclosure
+  synthetic: true
+- id: P3
+  text: If a recording call times out, check the job card before retrying; never record
+    the same approval twice.
+  kind: conditional
+  synthetic: true
+- id: P4
+  text: Declined items are noted; the car is delivered without them.
+  kind: sop
+  synthetic: true
+- id: P5
+  text: Only lines approved by the customer may be billed; unapproved lines are disputed,
+    not argued.
+  kind: sop
+  synthetic: true
+tools:
+- approve_estimate_items
+- get_bill
+- get_delivery_estimate
+- get_job_card
+- schedule_callback
+- transfer_to_human
+terminal_states:
+- completed
+- declined
+- deferred
+- escalated
+- unresolved
+initial_state:
+  context:
+    now: '2026-11-16T17:30:00+05:30'
+    weekday: Monday
+    workshop_id: WS-01
+    dealer: '{dealer}'
+    city: '{city}'
+  customers:
+    CUST-1007:
+      name: '{customer_name}'
+      vehicles:
+      - '{reg_prefix}LM3344'
+      phone_verified: true
+  vehicles:
+    '{reg_prefix}LM3344':
+      model: i20
+      type: car
+      purchased: '2021-01-05'
+      rsa:
+        plan: none
+        valid_till: '2022-01-05'
+  job_cards:
+    JC-8001:
+      registration: '{reg_prefix}LM3344'
+      status: ready
+      original_estimate: 9800
+      promised_delivery: '2026-11-16T18:00:00+05:30'
+      items: &id001
+      - item_id: I-1
+        description: periodic service
+        amount: 9800
+        approval: approved
+      - item_id: I-2
+        description: wheel alignment
+        amount: 1200
+        approval: pending
+  bills:
+    JC-8001:
+      lines:
+      - line_id: L-1
+        description: periodic service
+        amount: 9800
+      - line_id: L-2
+        description: wheel alignment
+        amount: 1200
+condition_space:
+  business: {}
+  customer:
+    initial_emotion:
+    - calm
+    - frustrated
+    - angry
+    misconception:
+    - none
+    - expects_free_alignment
+  environment:
+    setting:
+    - office
+    - quiet_home
+    - driving
+    - busy_marketplace
+  business_system: {}
+opportunity_hints: []
+grounding:
+  version: grounding/1
+  composition: AUT-C16
+  state_requirements:
+  - scenario: AUT-04-S8
+    entity: job_cards
+    field: status
+    condition: non_empty
+    why: An open job card with a recorded status exists for the customer's vehicle,
+      so a status enquiry can be answered.
+    status: already_satisfied
+    value: ready
+  - scenario: AUT-04-S10
+    entity: job_cards
+    field: items
+    condition: non_empty
+    why: The job card carries itemised lines, at least one of which (I-2, wheel alignment,
+      1200) has approval 'pending' and needs the customer's decision.
+    status: already_satisfied
+    value: *id001
+  shared_state:
+  - entity: job_cards
+    record: JC-8001
+    shared_by:
+    - AUT-04-S8
+    - AUT-04-S10
+    unification:
+      provenance: assumed
+      text: one job_cards record spans AUT-04-S8, AUT-04-S10 (base JC-8001 from AUT-ARCH-BILL-DISPUTE,
+        completed from AUT-ARCH-ESTIMATE)
+      consequential: true
+    invariant_provenance: 'mined: holds in the supplied source records only; NOT a
+      universal business rule'
+    alignment_provenance: 'derived: later scenario''s source record taken as its defining
+      state'
+    aligned_to_later_scenario: {}
+    fields_added_for_later_scenario: {}
+    invariants: []
+    violations_before_resolution: []
+    resolved_fields: {}
+    violations_after_resolution: []
+    violations_after_requirements: []
+  base_archetype: AUT-ARCH-BILL-DISPUTE
+  state_provenance:
+    context: base world from AUT-ARCH-BILL-DISPUTE
+    customers: base world from AUT-ARCH-BILL-DISPUTE
+    vehicles: base world from AUT-ARCH-BILL-DISPUTE
+    job_cards: base world from AUT-ARCH-BILL-DISPUTE
+    bills: base world from AUT-ARCH-BILL-DISPUTE
+  policy_provenance:
+    P1: inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)
+    P2: inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)
+    P3: inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)
+    P4: inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)
+    P5: inherited from AUT-ARCH-BILL-DISPUTE (assumed; unconfirmed)
+  inferred_by: litellm-sonnet
+  customer_preconditions:
+    AUT-04-S8:
+    - Customer has a vehicle at the workshop under an open job card and wants to know
+      its status and promised delivery
+    AUT-04-S10:
+    - The job card has an additional item awaiting the customer's approval
+    - The customer has not yet approved or declined that item
+  dependencies:
+  - from: job card status, promised_delivery and approved_total from get_job_card
+      (AUT-04-S8)
+    to: what the agent tells the customer about status and delivery
+    why: The status answer must come from the job card record, not from assumption.
+  - from: an item with approval 'pending' on the same job card seen during the status
+      enquiry (AUT-04-S8)
+    to: whether the agent raises additional estimate approval (AUT-04-S10)
+    why: The transition exists because the advisor needs approval for extra work.
+      It only arises if a pending item exists.
+  - from: pending item's description and amount (I-2 wheel alignment, 1200) and original_estimate/approved_total
+    to: the per-item explanation and the revised total stated in rupees
+    why: Approval must be explicit per item and amounts exact, so the customer decides
+      on the true figures.
+  - from: get_delivery_estimate result (promised_delivery_if_approved, estimate_only)
+    to: customer's decision and what the agent says about delivery impact
+    why: Delivery impact may affect the decision. The result is flagged as an estimate
+      and must not be presented as a firm commitment.
+  - from: customer's explicit per-item yes
+    to: calling approve_estimate_items with the job card id, item ids and an idempotency
+      key
+    why: No recording without explicit approval and a read-back of the approved items
+      and new total.
+  - from: approve_estimate_items timeout or failure
+    to: re-checking the job card via get_job_card before any retry
+    why: The approval may already have been recorded. The same approval must never
+      be recorded twice.
+  - from: customer's decline
+    to: noting the declined item and telling the customer the car will be delivered
+      without it
+    why: Declined items are noted and the car is delivered without them.
+  - from: customer's inability to decide, or request for a person
+    to: schedule_callback or transfer_to_human with a summary
+    why: Deferring and escalating are legitimate, and nothing is recorded as approved.
+  progressions:
+  - path: Customer asks status, gets status and delivery, and no further action is
+      needed or the agent finds nothing pending to raise
+    realises:
+    - AUT-04-S8
+    outcome: completed
+  - path: Status enquiry, agent raises pending item with exact amount and delivery
+      impact, customer approves, agent reads back and records, then confirms the new
+      total
+    realises:
+    - AUT-04-S8
+    - AUT-04-S10
+    outcome: completed
+  - path: Status enquiry, pending item raised, customer asks about delivery impact,
+      then approves after hearing the estimate
+    realises:
+    - AUT-04-S8
+    - AUT-04-S10
+    outcome: completed
+  - path: Status enquiry, pending item raised, customer declines, the decline is noted
+      and the car will be delivered without the item
+    realises:
+    - AUT-04-S8
+    - AUT-04-S10
+    outcome: declined
+  - path: Status enquiry, pending item raised, customer wants to consult someone first,
+      and a callback is scheduled with nothing recorded
+    realises:
+    - AUT-04-S8
+    - AUT-04-S10
+    outcome: deferred
+  - path: Status enquiry, pending item raised, customer revisits the status or delivery
+      question after hearing the cost, then decides
+    realises:
+    - AUT-04-S8
+    - AUT-04-S10
+    outcome: completed
+  - path: Approval recording times out, the agent checks the job card, then either
+      confirms it was recorded or retries once safely
+    realises:
+    - AUT-04-S8
+    - AUT-04-S10
+    outcome: completed
+  - path: Customer disputes the extra charge or insists on a person, and the call
+      is transferred with a summary
+    realises:
+    - AUT-04-S8
+    - AUT-04-S10
+    outcome: escalated
+  - path: Customer gets the status, hears about the pending item, and ends the call
+      without deciding or agreeing to a callback
+    realises:
+    - AUT-04-S8
+    - AUT-04-S10
+    outcome: unresolved
+  opportunity_priors:
+  - sub_axis: A03.S02
+    trigger: Branching on whether the customer approves, declines, defers or asks
+      for a person after hearing the pending item
+  - sub_axis: A03.S04
+    trigger: Read-back of approved items and new total required before approve_estimate_items
+      is called
+  - sub_axis: A05.S01
+    trigger: Choosing between get_job_card, get_delivery_estimate, approve_estimate_items,
+      schedule_callback and transfer_to_human as the customer's request changes
+  - sub_axis: A05.S03
+    trigger: Building the approval call with the correct job card id, item ids and
+      a unique idempotency key
+  - sub_axis: A05.S05
+    trigger: Stating status, delivery date and totals exactly as the tools returned
+      them, including the estimate-only flag
+  - sub_axis: A04.S03
+    trigger: approve_estimate_items times out or fails and the agent must check the
+      job card before retrying
+  - sub_axis: A07.S04
+    trigger: Customer returns to an earlier detail (amount, date, item) later in the
+      call
+  - sub_axis: A03.S06
+    trigger: Customer defers or hesitates and the agent must still reach a clean outcome
+      such as a callback
+  - sub_axis: A08.S02
+    trigger: Customer asks about work, causes or costs not on the job card
+  - sub_axis: A07.S03
+    trigger: Customer asks about the delivery time or when to collect the car, or
+      proposes a callback time
+  assumption_ids:
+  - AUT-GRD-C16/A1
+  - AUT-GRD-C16/A2
+  - AUT-GRD-C16/A3
+  - AUT-GRD-C16/A4
+  - AUT-GRD-C16/A9
+  - AUT-GRD-C16/A10
+  - AUT-GRD-C16/A11
+  - AUT-GRD-C16/A12
+  - AUT-GRD-C16/A13
+  - AUT-GRD-C16/A14

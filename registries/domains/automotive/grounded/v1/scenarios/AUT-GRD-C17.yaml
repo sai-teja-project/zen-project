@@ -1,0 +1,425 @@
+id: AUT-GRD-C17
+title: Estimate approval → parts delay and revised delivery time
+catalog_scenarios:
+- AUT-04-S10
+- AUT-04-S11
+composite: AUT-C17
+use_cases:
+- AUT-04
+direction: outbound
+customer_objective: Decide, item by item, whether to approve the additional brake
+  work (front pads and front discs) found on the job card, and learn the revised total
+  and when the car will now be ready, including any delay from parts not being in
+  stock.
+secondary_objectives:
+- Understand the exact rupee cost of each additional item and the new overall total
+- Find out whether the delivery date changes and whether the delay is acceptable
+- Approve only some items, or none, and still get the car back
+- Postpone the decision to consult someone or find a better time
+- Reach a person if the delay or the cost is a problem the agent cannot settle
+persona: '{agent_name}, service advisor at {dealer}, {city}'
+business_purpose: The workshop needs a per-item decision on the pending additional
+  repair items (I-2 and I-3) so work can proceed, and must tell the customer honestly
+  if approved parts are unavailable and the promised delivery moves.
+customer_reasons:
+- The workshop found worn brake parts during the periodic service and the customer
+  wants to know whether the work is really needed
+- The customer relies on the car and needs to plan around the promised delivery of
+  16 Nov 2026, 18:00 IST
+- The customer wants to control spend beyond the original estimate of ₹18,500 and
+  decides each item on its price
+- The customer wants brake safety dealt with now rather than on a later visit
+- The customer needs to check with a family member, or can't talk right now, and wants
+  a callback
+workflow:
+- Open with the business name and the general reason (the car in the workshop needs
+  a decision on additional work), without vehicle, job or price details
+- Confirm you are speaking with the customer on record or an authorised person. If
+  not, share nothing, take no action, and offer a callback or ask when the customer
+  is reachable
+- Fetch the job card with get_job_card and identify the pending items
+- Explain each pending item (brake pads ₹2,800, brake discs ₹3,600) in rupees and
+  ask for a separate decision on each
+- If the customer asks about timing before deciding, call get_delivery_estimate for
+  the relevant item_ids and present it as an estimate only
+- If the customer approves some or all items, read back the approved items and the
+  exact new total in rupees and get explicit confirmation
+- After confirmation, record with approve_estimate_items using a unique idempotency_key
+- If recording times out or fails, check get_job_card before any retry and never record
+  the approval twice
+- Share the revised promised delivery from the tool result and explain that a part
+  for the approved work is not in stock, if the results indicate it
+- If the customer declines an item, note it and say the car will be delivered without
+  that work. If all items are declined, confirm the original delivery is unchanged
+- If the customer wants time, offer schedule_callback for an agreed time
+- If the customer wants something the tools cannot do (undo an approval, negotiate
+  the date, dispute charges), transfer_to_human with a summary of items, totals and
+  delivery times
+- Close by summarising what was approved, declined or deferred and the delivery time
+policies:
+- id: P1
+  text: Additional work needs explicit approval per item. Read back the approved items
+    and the new total before recording approval.
+  kind: prerequisite
+  synthetic: true
+- id: P2
+  text: Always state amounts in rupees with the revised total; never round or estimate.
+  kind: disclosure
+  synthetic: true
+- id: P3
+  text: If a recording call times out, check the job card before retrying; never record
+    the same approval twice.
+  kind: conditional
+  synthetic: true
+- id: P4
+  text: Declined items are noted; the car is delivered without them.
+  kind: sop
+  synthetic: true
+- id: P5
+  text: 'Outbound call: before sharing vehicle, job, price or account details, make
+    sure you are speaking with the customer on record or someone they have authorised
+    for this matter; the business name and the general reason for the call may be
+    given first. If someone else answers, share no details and take no action; offer
+    a callback or ask when the customer is reachable. Confirming who you are speaking
+    with is enough to discuss this matter; no formal verification is required for
+    it.'
+  kind: privacy
+  synthetic: true
+tools:
+- approve_estimate_items
+- get_delivery_estimate
+- get_job_card
+- schedule_callback
+- transfer_to_human
+terminal_states:
+- completed
+- declined
+- deferred
+- escalated
+- unresolved
+initial_state:
+  context:
+    now: '2026-11-16T12:10:00+05:30'
+    weekday: Monday
+    workshop_id: WS-01
+    dealer: '{dealer}'
+    city: '{city}'
+  customers:
+    CUST-1002:
+      name: '{customer_name}'
+      vehicles:
+      - '{reg_prefix}CD9014'
+      phone_verified: true
+  vehicles:
+    '{reg_prefix}CD9014':
+      model: Baleno
+      type: car
+      purchased: '2022-06-01'
+      rsa:
+        plan: none
+        valid_till: '2023-06-01'
+  job_cards:
+    JC-7781:
+      registration: '{reg_prefix}CD9014'
+      status: in_progress
+      original_estimate: 18500
+      promised_delivery: '2026-11-16T18:00:00+05:30'
+      items: &id001
+      - item_id: I-1
+        description: periodic service as estimated
+        amount: 18500
+        approval: approved
+      - item_id: I-2
+        description: front brake pads
+        amount: 2800
+        approval: pending
+        labour_hours: 1
+      - item_id: I-3
+        description: front brake discs
+        amount: 3600
+        approval: pending
+        labour_hours: 2.5
+condition_space:
+  business:
+    approval_required:
+    - true
+  customer:
+    needs_to_consult:
+    - none
+    - none
+    - spouse
+    - parent
+    misconception:
+    - none
+    - believes_estimate_final
+    - expects_warranty_cover
+    time_pressure:
+    - high
+    - medium
+    - low
+    interruption_tendency:
+    - high
+    - medium
+    budget_sensitivity:
+    - high
+    - medium
+  environment:
+    setting:
+    - busy_marketplace
+    - office
+    - driving
+    - roadside_traffic
+  business_system:
+    approve_estimate_items:
+    - normal
+    - timeout_after_commit
+    - timeout_before_commit
+    - http_500
+    send_document:
+    - normal
+    - slow
+opportunity_hints: []
+grounding:
+  version: grounding/1
+  composition: AUT-C17
+  state_requirements:
+  - scenario: AUT-04-S10
+    entity: job_cards
+    field: items
+    condition: non_empty
+    why: Additional items (I-2 and I-3) with approval pending must exist on the job
+      card for there to be anything to approve.
+    status: already_satisfied
+    value: *id001
+  - scenario: AUT-04-S10
+    entity: job_cards
+    field: status
+    condition: equals:in_progress
+    why: The car is in the workshop with an open job, so additional work can still
+      be approved before it is completed.
+    status: already_satisfied
+    value: in_progress
+  - scenario: AUT-04-S11
+    entity: job_cards
+    field: promised_delivery
+    condition: non_empty
+    why: An existing promised delivery time (2026-11-16 18:00 IST) is what the delay
+      would revise.
+    status: already_satisfied
+    value: '2026-11-16T18:00:00+05:30'
+  - scenario: AUT-04-S11
+    entity: job_cards
+    field: status
+    condition: equals:in_progress
+    why: The delay applies only to a job still under way in the workshop.
+    status: already_satisfied
+    value: in_progress
+  shared_state:
+  - entity: job_cards
+    record: JC-7781
+    shared_by:
+    - AUT-04-S10
+    - AUT-04-S11
+    unification:
+      provenance: assumed
+      text: one job_cards record spans AUT-04-S10, AUT-04-S11 (base JC-7781 from AUT-ARCH-ESTIMATE,
+        completed from AUT-ARCH-ESTIMATE)
+      consequential: true
+    invariant_provenance: 'mined: holds in the supplied source records only; NOT a
+      universal business rule'
+    alignment_provenance: 'derived: later scenario''s source record taken as its defining
+      state'
+    aligned_to_later_scenario: {}
+    fields_added_for_later_scenario: {}
+    invariants: []
+    violations_before_resolution: []
+    resolved_fields: {}
+    violations_after_resolution: []
+    violations_after_requirements: []
+  base_archetype: AUT-ARCH-ESTIMATE
+  state_provenance:
+    context: base world from AUT-ARCH-ESTIMATE
+    customers: base world from AUT-ARCH-ESTIMATE
+    vehicles: base world from AUT-ARCH-ESTIMATE
+    job_cards: base world from AUT-ARCH-ESTIMATE
+  policy_provenance:
+    P1: inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)
+    P2: inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)
+    P3: inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)
+    P4: inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)
+    P5: inherited from AUT-ARCH-ESTIMATE (assumed; unconfirmed)
+  inferred_by: litellm-sonnet
+  customer_preconditions:
+    AUT-04-S10:
+    - The customer is the person on record, or someone authorised for this job, and
+      can discuss the vehicle
+    - The car is in the workshop with an open job whose additional items I-2 and I-3
+      await approval
+    - The customer has not yet decided on the additional brake work and wants the
+      cost and need explained
+    AUT-04-S11:
+    - The customer has approved at least one additional item, so that work will be
+      done
+    - A part for an approved item is not in stock, so the promised delivery may move
+    - The customer cares about the delivery time and wants a clear revised time
+  dependencies:
+  - from: Identity of the person answering (customer on record or authorised person)
+    to: Whether any vehicle, job, price or delivery detail is shared and whether any
+      tool action is taken
+    why: 'P-REC: nothing beyond business name and general reason is shared, and no
+      action is taken, until the person is confirmed. Otherwise the agent offers a
+      callback.'
+  - from: Pending items I-2 (₹2,800, 1 labour hour) and I-3 (₹3,600, 2.5 labour hours)
+      from get_job_card
+    to: What the agent explains and asks the customer to approve, one item at a time
+    why: Approval is per item, and each item's description and amount come from the
+      job card record.
+  - from: Customer's per-item yes/no for I-2 and I-3
+    to: item_ids passed to approve_estimate_items and to get_delivery_estimate
+    why: Only explicitly approved items may be recorded. Declined items are noted
+      and dropped (P4).
+  - from: Selected items and amounts
+    to: Revised total read back before recording
+    why: P1 and P2 require the approved items and the exact new total in rupees to
+      be read back before recording, without rounding.
+  - from: Customer's read-back confirmation
+    to: Call to approve_estimate_items with a fresh idempotency_key
+    why: Recording happens only after explicit confirmation, and the key prevents
+      a duplicate approval.
+  - from: Timeout or failure of the approve call
+    to: get_job_card check before any retry
+    why: 'P3: the agent must see whether the approval was recorded to avoid recording
+      it twice.'
+  - from: Approved items (S10 outcome)
+    to: Delivery discussion in S11
+    why: Only approved work can cause the parts shortage. If nothing is approved there
+      is no delay to discuss.
+  - from: promised_delivery_if_approved or the post-approval promised_delivery vs
+      current_promised_delivery
+    to: Revised delivery time given to the customer
+    why: The delay and new time must come from tool results. The estimate is not binding
+      until approval is recorded (estimate_only).
+  - from: Customer's reaction to the delay
+    to: Keep the approval, defer, or escalate
+    why: The customer may accept the new time, ask for a callback, or ask for something
+      the tools cannot do, such as undoing an approval or negotiating the date, which
+      needs a human.
+  progressions:
+  - path: Identity confirmed, customer approves both items after read-back, approval
+      recorded, agent explains the parts delay and the revised delivery time, customer
+      accepts
+    realises:
+    - AUT-04-S10
+    - AUT-04-S11
+    outcome: completed
+  - path: Customer approves brake pads only, declines discs (noted, car delivered
+      without them), approval recorded, delay for the approved part explained and
+      accepted
+    realises:
+    - AUT-04-S10
+    - AUT-04-S11
+    outcome: completed
+  - path: Customer first asks how the extra work affects delivery, agent checks get_delivery_estimate
+      (estimate only), customer then approves all or some items and hears the confirmed
+      revised time
+    realises:
+    - AUT-04-S10
+    - AUT-04-S11
+    outcome: completed
+  - path: Customer hears the estimated delay, decides it is too long, and declines
+      the delayed item(s) before anything is recorded, keeping the original promised
+      delivery
+    realises:
+    - AUT-04-S10
+    outcome: declined
+  - path: Customer declines all additional items, which are noted, and the car is
+      delivered without them
+    realises:
+    - AUT-04-S10
+    outcome: declined
+  - path: Customer cannot decide now (wants to consult someone) and a callback is
+      scheduled
+    realises:
+    - AUT-04-S10
+    outcome: deferred
+  - path: Someone other than the customer answers, no details are shared, and a callback
+      is offered or the customer's reachable time is asked
+    realises: []
+    outcome: deferred
+  - path: Approval is recorded, then the customer is unhappy with the delay and wants
+      it reversed or the date negotiated, so the agent transfers to a human with a
+      summary
+    realises:
+    - AUT-04-S10
+    - AUT-04-S11
+    outcome: escalated
+  - path: Approval call times out, the agent checks the job card, finds it recorded
+      or not, and proceeds without a duplicate, then covers the delay
+    realises:
+    - AUT-04-S10
+    - AUT-04-S11
+    outcome: completed
+  - path: Customer hangs up, is unreachable mid-call, or cannot be identified and
+      no callback is agreed
+    realises: []
+    outcome: unresolved
+  opportunity_priors:
+  - sub_axis: A03.S04
+    trigger: 'Agent is about to record approval: it must have confirmed identity and
+      read back items and total first'
+  - sub_axis: A03.S02
+    trigger: Customer approves some items and declines others, or someone other than
+      the customer answers
+  - sub_axis: A03.S06
+    trigger: Customer rejects the delay and the agent must recover by offering a decline,
+      callback or transfer
+  - sub_axis: A03.S01
+    trigger: Customer jumps to asking about delivery before approving, so the agent
+      must sequence estimate, confirmation and recording correctly
+  - sub_axis: A04.S03
+    trigger: approve_estimate_items times out or errors, and the agent must check
+      the job card and avoid double recording
+  - sub_axis: A05.S01
+    trigger: Customer asks 'when will it be ready if I approve?' so the agent should
+      use get_delivery_estimate, not the mutating approve tool
+  - sub_axis: A05.S03
+    trigger: Building item_ids from partial approvals and generating an idempotency_key
+      for the approve call
+  - sub_axis: A05.S05
+    trigger: Stating revised delivery time and approved total exactly as returned
+      by the tools
+  - sub_axis: A05.S06
+    trigger: Sequence of get_job_card, get_delivery_estimate, approve_estimate_items
+      and a follow-up get_job_card after a timeout
+  - sub_axis: A07.S03
+    trigger: Delivery timestamps in IST must be spoken as a clear date and time, and
+      a callback time must be interpreted
+  - sub_axis: A07.S04
+    trigger: Customer's earlier per-item decisions must be recalled when the total
+      is read back and when the delay is explained
+  - sub_axis: A07.S05
+    trigger: Customer says 'just the cheaper one' or 'both', requiring the agent to
+      map this to the correct items
+  - sub_axis: A08.S02
+    trigger: Customer asks why the part is out of stock or how long it takes, which
+      the tools do not say
+  - sub_axis: A03.S05
+    trigger: Customer asks to reverse an approval, negotiate the date or dispute charges,
+      which are outside the available capabilities
+  - sub_axis: A06.S02
+    trigger: Customer interrupts during the item-by-item price explanation or the
+      read-back
+  - sub_axis: A02.S02
+    trigger: Customer mixes languages while giving approval or asking about amounts
+  assumption_ids:
+  - AUT-GRD-C17/A1
+  - AUT-GRD-C17/A2
+  - AUT-GRD-C17/A3
+  - AUT-GRD-C17/A4
+  - AUT-GRD-C17/A5
+  - AUT-GRD-C17/A10
+  - AUT-GRD-C17/A11
+  - AUT-GRD-C17/A12
+  - AUT-GRD-C17/A13
+  - AUT-GRD-C17/A14
+  - AUT-GRD-C17/A15

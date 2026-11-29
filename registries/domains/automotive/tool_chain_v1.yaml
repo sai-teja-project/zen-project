@@ -1,0 +1,23 @@
+# tool-chain/1 (2026-11-25, flag ZEN_TOOL_CHAIN=1). A05.S06 needs a step whose second tool call consumes an output of the
+# first. In v1/v1.1 no such step existed: get_service_slots took workshop_id from the call context and get_emi_quote took a
+# free amount, so 0 of 7 designed A05.S06 points could ever be written as a check. Here the dependent input is an opaque
+# reference that only the first tool returns; the sandbox rejects an unknown reference (INVALID_REF).
+version: tool-chain/1
+tools:
+  get_service_slots:
+    description: "List open service slots for a date at the workshop that holds this appointment."
+    parameters:
+      date: {type: string, description: "ISO date YYYY-MM-DD"}
+      appointment_id: {type: string, description: "appointment_id returned by get_appointment"}
+    required: [date, appointment_id]
+    depends_on: [get_appointment]
+  get_on_road_price:
+    returns: {model: "", variant: "", city: "", ex_showroom: int, registration: int, insurance: int, other: int, offers: list, valid_till: str, on_road: "ex_showroom+registration+insurance+other", price_ref: "PR-0001 (sequential); needed by get_emi_quote"}
+  get_emi_quote:
+    description: "Indicative EMI from the captive finance partner for a loan on a priced vehicle."
+    parameters:
+      price_ref: {type: string, description: "price_ref returned by get_on_road_price for the vehicle being financed"}
+      loan_amount: {type: integer, description: "Rupees; cannot exceed the on-road price of price_ref"}
+      tenure_months: {type: integer, enum: [36, 48, 60, 72, 84]}
+    required: [price_ref, loan_amount, tenure_months]
+    depends_on: [get_on_road_price]

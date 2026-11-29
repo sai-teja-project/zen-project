@@ -1,0 +1,61 @@
+# Scenario-conditioned sampling (v2). Planning defaults, not measured call-mix frequencies.
+domain: automotive
+languages: [hi-IN, ta-IN, te-IN, kn-IN, ml-IN, mr-IN]
+scenarios:
+  AUT-ARCH-RESCHEDULE: 1.0
+  AUT-ARCH-ESTIMATE: 1.0
+  AUT-ARCH-SALES-EMI: 1.0
+  AUT-ARCH-RSA-EXPIRED: 1.0
+  AUT-ARCH-COMPLAINT-REOPEN: 1.0
+  AUT-ARCH-DELIVERY-BLOCKED: 1.0
+  AUT-ARCH-BILL-DISPUTE: 1.0
+  AUT-ARCH-BOOKING-CANCEL: 1.0
+complexity: {simple: 0.3, moderate: 0.4, messy: 0.3}
+call_event_probability: 0.25
+fault_probability: {simple: 0.0, moderate: 0.35, messy: 0.7}
+
+# Persistent customer characteristics (stable through the call)
+customer_traits:
+  communication_style: [brief, chatty, indirect]
+  domain_knowledge: [low, medium, high]
+  code_mixing_style: [light, medium, heavy]
+  cooperativeness: [cooperative, cooperative, reluctant]
+  interruption_tendency: [low, medium, high]
+# Initial state (may change during the call); scenarios can narrow it
+initial_emotion: [calm, calm, anxious, frustrated, angry]
+decision_confidence: [decided, undecided, changes_mind]
+time_pressure: [low, medium, high]
+needs_to_consult: [none, none, spouse, parent]
+# Misconceptions and objectives come ONLY from the scenario's condition_space (never a global pool)
+
+# Coherent environment profiles; a scenario's condition_space.environment.setting selects which are allowed
+environment_profiles:
+  quiet_home:          {noise: [none], line_quality: [good, intermittent], distraction: [none, childcare]}
+  office:              {noise: [none, intermittent], line_quality: [good], distraction: [none, at_work]}
+  family_conversation: {noise: [intermittent], line_quality: [good], distraction: [childcare, none]}
+  driving:             {noise: [intermittent, persistent], line_quality: [intermittent, good], distraction: [driving]}
+  busy_marketplace:    {noise: [persistent], line_quality: [good, intermittent], distraction: [none]}
+  workshop:            {noise: [persistent], line_quality: [good], distraction: [at_work]}
+  roadside_traffic:    {noise: [persistent, intermittent], line_quality: [intermittent, good], distraction: [none]}
+  highway_night:       {noise: [intermittent], line_quality: [intermittent, good], distraction: [none]}
+
+constraints:
+  - {when: {customer.initial_emotion: calm}, forbid: {customer.traits.interruption_tendency: [high]}}
+  - {when: {complexity: simple}, forbid: {environment.noise: [persistent]}}
+  - {when: {customer.decision_confidence: decided}, forbid: {customer.needs_to_consult: [spouse, parent]}}
+
+# Naturalistic calls keep ordinary values except for k situational facts (design assumption, not empirical; 2026-11-17b)
+naturalistic_budget: {0: 0.45, 1: 0.35, 2: 0.15, 3: 0.05}     # profile v1 (kept for reproducibility of earlier runs)
+
+# Naturalistic profile v2 (2026-11-18). HYPOTHESIS H-NAT-2, to be tested by realisation measurement and native review:
+# production evidence (registries/knowledge/voice_runtime_priors.yaml) shows runtime disturbances in most calls (barge-in
+# 23%, no-input 42%, inaudible 11%), so v1's 45% zero-fact budget and forced cooperative/low-interruption traits had no
+# empirical basis. v2 keeps ~1 in 5 calls clean, lets traits stay as sampled, and leaves realisation to causality.
+naturalistic_profile: v2
+naturalistic_budget_v2: {0: 0.2, 1: 0.3, 2: 0.3, 3: 0.2}
+force_ordinary_traits_v2: false
+
+# Where a non-quiet setting survives the budget, ordinary places dominate; the scenario still restricts the list.
+# ASSUMPTION (2026-11-18), not measured: uniform choice over 3-5 options made busy_marketplace a recurring trope.
+setting_weights: {office: 3, quiet_home: 3, unremarkable: 3, driving: 2, family_conversation: 2, workshop: 2,
+                  busy_marketplace: 1, roadside_traffic: 1, highway_night: 1, moving_vehicle: 1}

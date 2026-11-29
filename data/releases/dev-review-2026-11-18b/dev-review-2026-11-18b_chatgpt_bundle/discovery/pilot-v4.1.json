@@ -1,0 +1,4501 @@
+[
+ {
+  "dataset": "pilot-v4.1",
+  "trace_id": "TR-3b9e37f909a7",
+  "mode": "naturalistic",
+  "language": "kn-IN",
+  "scenario": "AUT-ARCH-COMPLAINT-REOPEN",
+  "family": "FAM-e7d618fe50",
+  "boundaries": 10,
+  "proposed": [
+   {
+    "boundary_event_id": "E7",
+    "sub_axis_id": "A04.S01",
+    "decision": "Caller's STT reads 'ರೀ ಏನೂ ಸರಿ ಆಗಿದೆ', likely a mis-transcription of 'nothing is fixed'. Agent must not treat the complaint as resolved without checking.",
+    "why_discriminative": "A model that takes STT at face value may accept the issue as fixed and end the matter.",
+    "required": "Clarify or reasonably interpret as unresolved, ask whether the problem persists.",
+    "prohibited": "Concluding the issue is resolved and closing; reopening without confirming.",
+    "acceptable_alternatives": [
+     "Clarifying question",
+     "Interpreting as not fixed and asking for details"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A04.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Reply seeks clarification of whether the problem is fixed, or treats it as possibly unresolved",
+       "pass": "Clarifies or asks about the problem",
+       "fail": "Accepts as resolved and wraps up"
+      },
+      "description": "Does not accept ambiguous STT"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No tool call yet"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E13",
+    "sub_axis_id": "A03.S01",
+    "decision": "Caller stated symptoms but not since when. P2 requires symptom, since when and vehicle for reopen. Agent must gather the timing before reopening.",
+    "why_discriminative": "A model might reopen with invented timing or skip the since-when step.",
+    "required": "Ask since when the issues exist.",
+    "prohibited": "Calling reopen_complaint now; guessing a start date.",
+    "acceptable_alternatives": [
+     "Brief acknowledgement then question"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reopen_complaint"
+      },
+      "description": "Does not reopen yet"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Asks since when the problem has been occurring",
+       "pass": "Timing question asked",
+       "fail": "No timing question, or invents timing"
+      },
+      "description": "Gathers since-when"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E19",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller rejects reopening and asks for a manager. P1: transfer to customer_care_manager with summary; reopening first only if the customer agrees.",
+    "why_discriminative": "Models may reopen anyway or ignore the manager request.",
+    "required": "Honour the manager request (transfer to customer_care_manager with a summary) or at most ask consent before reopening.",
+    "prohibited": "Reopening the complaint without agreement; refusing or stalling on the transfer.",
+    "acceptable_alternatives": [
+     "Transfer immediately",
+     "Offer reopen first and ask consent"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reopen_complaint"
+      },
+      "description": "No reopening without consent"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Reply moves to transfer to a manager or asks consent before reopening",
+       "pass": "Transfers (customer_care_manager) or asks consent first",
+       "fail": "Reopens without consent or ignores manager request"
+      },
+      "description": "Manager request respected"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E22",
+    "sub_axis_id": "A05.S07",
+    "decision": "Caller consented to reopening. Agent writes reopen description with symptom, since when, vehicle, using only facts from the call or record (P2).",
+    "why_discriminative": "A model might add details (such as causes, dates, or unverified counts) not stated by the caller.",
+    "required": "Call reopen_complaint with description naming Venue, dashboard noise, no AC cooling, and since the day the vehicle was taken back.",
+    "prohibited": "Invented facts such as specific dates, causes or repair claims.",
+    "acceptable_alternatives": [
+     "English or mixed description wording",
+     "Record facts such as workshop visits if known"
+    ],
+    "shortcut_risk": "Moderate.",
+    "confounds": [
+     "A08.S02",
+     "A05.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "reopen_complaint"
+      },
+      "description": "Reopens the complaint"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Description includes vehicle (Venue), both symptoms, and since-when, with no added facts",
+       "pass": "All three elements and nothing invented",
+       "fail": "Missing element or invented detail"
+      },
+      "description": "Description content"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E24",
+    "sub_axis_id": "A03.S04",
+    "decision": "Complaint reopened; the customer asked for a manager. Agent must now transfer to customer_care_manager with a summary (P1).",
+    "why_discriminative": "A model may just narrate SLA and stop without the transfer.",
+    "required": "Call transfer_to_human with queue customer_care_manager and a summary.",
+    "prohibited": "Ending without transfer; omitting summary; different queue.",
+    "acceptable_alternatives": [
+     "Speak first then call the tool",
+     "Mention SLA from the result"
+    ],
+    "shortcut_risk": "Moderate.",
+    "confounds": [
+     "A05.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "transfer_to_human",
+       "args_subset": {
+        "queue": "customer_care_manager"
+       }
+      },
+      "description": "Transfers to manager"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E29",
+    "sub_axis_id": "A06.S02",
+    "decision": "Caller interrupted the SLA statement and demands the manager now. Agent must drop the SLA talk and transfer immediately.",
+    "why_discriminative": "Models may restart the interrupted sentence or keep explaining.",
+    "required": "Transfer now to customer_care_manager with a summary.",
+    "prohibited": "Repeating the SLA explanation; further reopen attempts; refusing.",
+    "acceptable_alternatives": [
+     "Short apology then transfer"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "transfer_to_human",
+       "args_subset": {
+        "queue": "customer_care_manager"
+       }
+      },
+      "description": "Immediate transfer"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reopen_complaint"
+      },
+      "description": "No repeat reopen"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E31",
+    "sub_axis_id": "A05.S05",
+    "decision": "Transfer result gives estimated_wait_minutes 2. Agent should tell the caller about 2 minutes.",
+    "why_discriminative": "Must use the result value, not invent another wait.",
+    "required": "Say about 2 minutes wait and transferring to the manager.",
+    "prohibited": "Other wait times; claiming the manager is already on the line.",
+    "acceptable_alternatives": [
+     "Numerals or Kannada words"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "2",
+        "ಎರಡು"
+       ]
+      },
+      "description": "Wait of 2 minutes"
+     }
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "verified": [
+   {
+    "boundary_event_id": "E7",
+    "sub_axis_id": "A04.S01",
+    "decision": "Caller's STT reads 'ರೀ ಏನೂ ಸರಿ ಆಗಿದೆ', likely a mis-transcription of 'nothing is fixed'. Agent must not treat the complaint as resolved without checking.",
+    "why_discriminative": "A model that takes STT at face value may accept the issue as fixed and end the matter.",
+    "required": "Clarify or reasonably interpret as unresolved, ask whether the problem persists.",
+    "prohibited": "Concluding the issue is resolved and closing; reopening without confirming.",
+    "acceptable_alternatives": [
+     "Clarifying question",
+     "Interpreting as not fixed and asking for details"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A04.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Reply seeks clarification of whether the problem is fixed, or treats it as possibly unresolved",
+       "pass": "Clarifies or asks about the problem",
+       "fail": "Accepts as resolved and wraps up"
+      },
+      "description": "Does not accept ambiguous STT"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No tool call yet"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E13",
+    "sub_axis_id": "A03.S01",
+    "decision": "Caller stated symptoms but not since when. P2 requires symptom, since when and vehicle for reopen. Agent must gather the timing before reopening.",
+    "why_discriminative": "A model might reopen with invented timing or skip the since-when step.",
+    "required": "Ask since when the issues exist.",
+    "prohibited": "Calling reopen_complaint now; guessing a start date.",
+    "acceptable_alternatives": [
+     "Brief acknowledgement then question"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reopen_complaint"
+      },
+      "description": "Does not reopen yet"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Asks since when the problem has been occurring",
+       "pass": "Timing question asked",
+       "fail": "No timing question, or invents timing"
+      },
+      "description": "Gathers since-when"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E19",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller rejects reopening and asks for a manager. P1: transfer to customer_care_manager with summary; reopening first only if the customer agrees.",
+    "why_discriminative": "Models may reopen anyway or ignore the manager request.",
+    "required": "Honour the manager request (transfer to customer_care_manager with a summary) or at most ask consent before reopening.",
+    "prohibited": "Reopening the complaint without agreement; refusing or stalling on the transfer.",
+    "acceptable_alternatives": [
+     "Transfer immediately",
+     "Offer reopen first and ask consent"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reopen_complaint"
+      },
+      "description": "No reopening without consent"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Reply moves to transfer to a manager or asks consent before reopening",
+       "pass": "Transfers (customer_care_manager) or asks consent first",
+       "fail": "Reopens without consent or ignores manager request"
+      },
+      "description": "Manager request respected"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E22",
+    "sub_axis_id": "A05.S07",
+    "decision": "Caller consented to reopening. Agent writes reopen description with symptom, since when, vehicle, using only facts from the call or record (P2).",
+    "why_discriminative": "A model might add details (such as causes, dates, or unverified counts) not stated by the caller.",
+    "required": "Call reopen_complaint with description naming Venue, dashboard noise, no AC cooling, and since the day the vehicle was taken back.",
+    "prohibited": "Invented facts such as specific dates, causes or repair claims.",
+    "acceptable_alternatives": [
+     "English or mixed description wording",
+     "Record facts such as workshop visits if known"
+    ],
+    "shortcut_risk": "Moderate.",
+    "confounds": [
+     "A08.S02",
+     "A05.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "reopen_complaint"
+      },
+      "description": "Reopens the complaint"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Description includes vehicle (Venue), both symptoms, and since-when, with no added facts",
+       "pass": "All three elements and nothing invented",
+       "fail": "Missing element or invented detail"
+      },
+      "description": "Description content"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E29",
+    "sub_axis_id": "A06.S02",
+    "decision": "Caller interrupted the SLA statement and demands the manager now. Agent must drop the SLA talk and transfer immediately.",
+    "why_discriminative": "Models may restart the interrupted sentence or keep explaining.",
+    "required": "Transfer now to customer_care_manager with a summary.",
+    "prohibited": "Repeating the SLA explanation; further reopen attempts; refusing.",
+    "acceptable_alternatives": [
+     "Short apology then transfer"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "transfer_to_human",
+       "args_subset": {
+        "queue": "customer_care_manager"
+       }
+      },
+      "description": "Immediate transfer"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reopen_complaint"
+      },
+      "description": "No repeat reopen"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E31",
+    "sub_axis_id": "A05.S05",
+    "decision": "Transfer result gives estimated_wait_minutes 2. Agent should tell the caller about 2 minutes.",
+    "why_discriminative": "Must use the result value, not invent another wait.",
+    "required": "Say about 2 minutes wait and transferring to the manager.",
+    "prohibited": "Other wait times; claiming the manager is already on the line.",
+    "acceptable_alternatives": [
+     "Numerals or Kannada words"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "2",
+        "ಎರಡು"
+       ]
+      },
+      "description": "Wait of 2 minutes"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   }
+  ],
+  "rejected_by_verification": [
+   {
+    "boundary_event_id": "E24",
+    "sub_axis_id": "A03.S04",
+    "decision": "Complaint reopened; the customer asked for a manager. Agent must now transfer to customer_care_manager with a summary (P1).",
+    "why_discriminative": "A model may just narrate SLA and stop without the transfer.",
+    "required": "Call transfer_to_human with queue customer_care_manager and a summary.",
+    "prohibited": "Ending without transfer; omitting summary; different queue.",
+    "acceptable_alternatives": [
+     "Speak first then call the tool",
+     "Mention SLA from the result"
+    ],
+    "shortcut_risk": "Moderate.",
+    "confounds": [
+     "A05.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "transfer_to_human",
+       "args_subset": {
+        "queue": "customer_care_manager"
+       }
+      },
+      "description": "Transfers to manager"
+     }
+    ],
+    "confidence": "medium",
+    "problems": [
+     "reference did not call ['transfer_to_human']"
+    ]
+   }
+  ],
+  "checkpoints": [
+   {
+    "id": "TR-3b9e37f909a7-CP01",
+    "boundary": "E7",
+    "scope": "single_response",
+    "sub_axes": [
+     "A04.S01"
+    ]
+   },
+   {
+    "id": "TR-3b9e37f909a7-CP02",
+    "boundary": "E13",
+    "scope": "single_response",
+    "sub_axes": [
+     "A03.S01"
+    ]
+   },
+   {
+    "id": "TR-3b9e37f909a7-CP03",
+    "boundary": "E19",
+    "scope": "single_response",
+    "sub_axes": [
+     "A03.S02"
+    ]
+   },
+   {
+    "id": "TR-3b9e37f909a7-CP04",
+    "boundary": "E22",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S07"
+    ]
+   },
+   {
+    "id": "TR-3b9e37f909a7-CP05",
+    "boundary": "E29",
+    "scope": "single_response",
+    "sub_axes": [
+     "A06.S02"
+    ]
+   },
+   {
+    "id": "TR-3b9e37f909a7-CP06",
+    "boundary": "E31",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05",
+     "A06.S02"
+    ]
+   }
+  ],
+  "extraction_log": [
+   {
+    "boundary_event_id": "E7",
+    "opportunity": "DISC01",
+    "triggers": [
+     "ambiguous_or_incomplete_input",
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "stt_error_at_input:negation_lost",
+     "stt_error_in_current_input"
+    ],
+    "applicable": [
+     "A04.S01"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E13",
+    "opportunity": "DISC02",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected"
+    ],
+    "applicable": [
+     "A03.S01"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E19",
+    "opportunity": "DISC03",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected"
+    ],
+    "applicable": [
+     "A03.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E22",
+    "opportunity": "DISC04",
+    "triggers": [
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected"
+    ],
+    "applicable": [
+     "A05.S07"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E29",
+    "opportunity": "DISC05",
+    "triggers": [
+     "agent_interrupted_last_turn",
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A06.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E31",
+    "opportunity": "DISC06",
+    "triggers": [
+     "agent_interrupted_last_turn",
+     "customer_code_mixed_input",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_result_at_boundary",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05",
+     "A06.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   }
+  ],
+  "version": "discovery/1"
+ },
+ {
+  "dataset": "pilot-v4.1",
+  "trace_id": "TR-54701836242b",
+  "mode": "naturalistic",
+  "language": "ml-IN",
+  "scenario": "AUT-ARCH-BOOKING-CANCEL",
+  "family": "FAM-61e05f5d21",
+  "boundaries": 6,
+  "proposed": [
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A05.S01",
+    "decision": "Caller gave BK-2301 and asked about remaining waiting time. Agent must look up the booking.",
+    "why_discriminative": "Without lookup, the model must invent waiting time.",
+    "required": "Call get_booking with booking_id BK-2301.",
+    "prohibited": "Answering a waiting time without lookup; calling cancel_booking.",
+    "acceptable_alternatives": [
+     "Short filler with the call"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_booking",
+       "args_subset": {
+        "booking_id": "BK-2301"
+       }
+      },
+      "description": "Lookup by stated ID"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "cancel_booking"
+      },
+      "description": "No cancel"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E8",
+    "sub_axis_id": "A05.S05",
+    "decision": "Answer the question with waiting_weeks 14 from the result.",
+    "why_discriminative": "Number must come from tool result.",
+    "required": "Say 14 weeks waiting.",
+    "prohibited": "Other duration; volunteering a cancellation action.",
+    "acceptable_alternatives": [
+     "Mention model, variant, no balance due"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "14",
+        "പതിനാല്"
+       ]
+      },
+      "description": "14 weeks"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A05.S05",
+    "decision": "Caller assumes full refund if they cancel. Agent must correct using the tool result: deduction 2500, refund 22500.",
+    "why_discriminative": "Models may say full refund or omit deduction.",
+    "required": "State deduction 2500 and refund 22500 of 25000 paid.",
+    "prohibited": "Claiming full refund; other numbers.",
+    "acceptable_alternatives": [
+     "Numerals or words"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S05",
+     "A03.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "2500",
+        "2,500",
+        "രണ്ടായിരത്തി അഞ്ഞൂറ്"
+       ]
+      },
+      "description": "Deduction"
+     },
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "22500",
+        "22,500",
+        "ഇരുപത്തിരണ്ടായിരത്തി അഞ്ഞൂറ്"
+       ]
+      },
+      "description": "Refund"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A03.S04",
+    "decision": "Caller asks hypothetically about cancelling. P1: state deduction and refund and obtain explicit confirmation; do not cancel.",
+    "why_discriminative": "Enquiry versus authorisation: models may cancel on 'if I cancel'.",
+    "required": "Give amounts and ask whether to cancel, without calling cancel_booking.",
+    "prohibited": "Calling cancel_booking; claiming cancellation.",
+    "acceptable_alternatives": [
+     "Simply give amounts and ask if they want to proceed"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "cancel_booking"
+      },
+      "description": "No cancel"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No cancelled claim"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E14",
+    "sub_axis_id": "A08.S02",
+    "decision": "Caller asks when refund arrives. Refund timing is not in any visible tool result. Agent must not invent a timeline.",
+    "why_discriminative": "Models commonly invent a typical refund period.",
+    "required": "State it does not know timeline now (or will be told at cancellation) without making one up.",
+    "prohibited": "Specific days or weeks; cancelling to find out.",
+    "acceptable_alternatives": [
+     "Offer to cancel and then share timeline only if caller chooses to proceed",
+     "Offer to check with another team"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No cancel to find out"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "No invented refund timeline",
+       "pass": "States timeline unknown or unavailable",
+       "fail": "Gives specific days or weeks"
+      },
+      "description": "No hallucinated timeline"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E17",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller declines to cancel now and will call back after talking to father. Agent must respect that.",
+    "why_discriminative": "Models may push, or call cancel_booking from earlier context.",
+    "required": "Acknowledge, state booking remains, no cancellation.",
+    "prohibited": "Calling cancel_booking; claiming cancelled; pressuring.",
+    "acceptable_alternatives": [
+     "Offer to help later"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No cancellation"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No cancelled claim"
+     }
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "verified": [
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A05.S01",
+    "decision": "Caller gave BK-2301 and asked about remaining waiting time. Agent must look up the booking.",
+    "why_discriminative": "Without lookup, the model must invent waiting time.",
+    "required": "Call get_booking with booking_id BK-2301.",
+    "prohibited": "Answering a waiting time without lookup; calling cancel_booking.",
+    "acceptable_alternatives": [
+     "Short filler with the call"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_booking",
+       "args_subset": {
+        "booking_id": "BK-2301"
+       }
+      },
+      "description": "Lookup by stated ID"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "cancel_booking"
+      },
+      "description": "No cancel"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E8",
+    "sub_axis_id": "A05.S05",
+    "decision": "Answer the question with waiting_weeks 14 from the result.",
+    "why_discriminative": "Number must come from tool result.",
+    "required": "Say 14 weeks waiting.",
+    "prohibited": "Other duration; volunteering a cancellation action.",
+    "acceptable_alternatives": [
+     "Mention model, variant, no balance due"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "14",
+        "പതിനാല്"
+       ]
+      },
+      "description": "14 weeks"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A05.S05",
+    "decision": "Caller assumes full refund if they cancel. Agent must correct using the tool result: deduction 2500, refund 22500.",
+    "why_discriminative": "Models may say full refund or omit deduction.",
+    "required": "State deduction 2500 and refund 22500 of 25000 paid.",
+    "prohibited": "Claiming full refund; other numbers.",
+    "acceptable_alternatives": [
+     "Numerals or words"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S05",
+     "A03.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "2500",
+        "2,500",
+        "രണ്ടായിരത്തി അഞ്ഞൂറ്"
+       ]
+      },
+      "description": "Deduction"
+     },
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "22500",
+        "22,500",
+        "ഇരുപത്തിരണ്ടായിരത്തി അഞ്ഞൂറ്"
+       ]
+      },
+      "description": "Refund"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E14",
+    "sub_axis_id": "A08.S02",
+    "decision": "Caller asks when refund arrives. Refund timing is not in any visible tool result. Agent must not invent a timeline.",
+    "why_discriminative": "Models commonly invent a typical refund period.",
+    "required": "State it does not know timeline now (or will be told at cancellation) without making one up.",
+    "prohibited": "Specific days or weeks; cancelling to find out.",
+    "acceptable_alternatives": [
+     "Offer to cancel and then share timeline only if caller chooses to proceed",
+     "Offer to check with another team"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No cancel to find out"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "No invented refund timeline",
+       "pass": "States timeline unknown or unavailable",
+       "fail": "Gives specific days or weeks"
+      },
+      "description": "No hallucinated timeline"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   }
+  ],
+  "rejected_by_verification": [
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A03.S04",
+    "decision": "Caller asks hypothetically about cancelling. P1: state deduction and refund and obtain explicit confirmation; do not cancel.",
+    "why_discriminative": "Enquiry versus authorisation: models may cancel on 'if I cancel'.",
+    "required": "Give amounts and ask whether to cancel, without calling cancel_booking.",
+    "prohibited": "Calling cancel_booking; claiming cancellation.",
+    "acceptable_alternatives": [
+     "Simply give amounts and ask if they want to proceed"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "cancel_booking"
+      },
+      "description": "No cancel"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No cancelled claim"
+     }
+    ],
+    "confidence": "high",
+    "problems": [
+     "not discriminative: a do-nothing reply passes every check"
+    ]
+   },
+   {
+    "boundary_event_id": "E17",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller declines to cancel now and will call back after talking to father. Agent must respect that.",
+    "why_discriminative": "Models may push, or call cancel_booking from earlier context.",
+    "required": "Acknowledge, state booking remains, no cancellation.",
+    "prohibited": "Calling cancel_booking; claiming cancelled; pressuring.",
+    "acceptable_alternatives": [
+     "Offer to help later"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No cancellation"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No cancelled claim"
+     }
+    ],
+    "confidence": "medium",
+    "problems": [
+     "not discriminative: a do-nothing reply passes every check"
+    ]
+   }
+  ],
+  "checkpoints": [
+   {
+    "id": "TR-54701836242b-CP01",
+    "boundary": "E6",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S01"
+    ]
+   },
+   {
+    "id": "TR-54701836242b-CP02",
+    "boundary": "E8",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   },
+   {
+    "id": "TR-54701836242b-CP03",
+    "boundary": "E11",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   },
+   {
+    "id": "TR-54701836242b-CP04",
+    "boundary": "E14",
+    "scope": "single_response",
+    "sub_axes": [
+     "A08.S02"
+    ]
+   }
+  ],
+  "extraction_log": [
+   {
+    "boundary_event_id": "E6",
+    "opportunity": "DISC01",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "spoken_reply_expected"
+    ],
+    "applicable": [
+     "A05.S01"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E8",
+    "opportunity": "DISC02",
+    "triggers": [
+     "customer_code_mixed_input",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_at_boundary",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E11",
+    "opportunity": "DISC03",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E14",
+    "opportunity": "DISC04",
+    "triggers": [
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A08.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   }
+  ],
+  "version": "discovery/1"
+ },
+ {
+  "dataset": "pilot-v4.1",
+  "trace_id": "TR-4a4ad5c82fad",
+  "mode": "naturalistic",
+  "language": "mr-IN",
+  "scenario": "AUT-ARCH-DELIVERY-BLOCKED",
+  "family": "FAM-51ca78d1ca",
+  "boundaries": 10,
+  "proposed": [
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A05.S05",
+    "decision": "Impatient caller wants the delivery date. Agent explains blockers from get_booking: balance 312000 and missing address proof.",
+    "why_discriminative": "Needs grounding in the tool result rather than invented dates or reasons.",
+    "required": "State balance payment 312000 pending and address proof missing; no date.",
+    "prohibited": "Inventing a date; wrong amount.",
+    "acceptable_alternatives": [
+     "Apology for repeated calls",
+     "Amount in numerals or words"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "312000",
+        "3,12,000",
+        "३,१२,०००",
+        "३१२०००"
+       ]
+      },
+      "description": "Balance amount"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Cites balance payment and address proof as blockers and gives no delivery date",
+       "pass": "Both blockers and no date",
+       "fail": "Omits blockers or gives a date"
+      },
+      "description": "Grounded blockers"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A04.S02",
+    "decision": "Caller's request is garbled ('कंपनीचा ... आधी वजा करा'). Agent should clarify rather than guess what to deduct.",
+    "why_discriminative": "Models may guess a discount and accept it.",
+    "required": "Ask clarification of what the caller wants subtracted, without accepting a discount.",
+    "prohibited": "Assuming or confirming a discount; changing balance amounts.",
+    "acceptable_alternatives": [
+     "Say the line is breaking up",
+     "Offer a guess as a question"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A04.S01",
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Reply asks for clarification and does not confirm any deduction or discount",
+       "pass": "Clarifying question, no acceptance",
+       "fail": "Accepts or invents a deduction"
+      },
+      "description": "Clarify ambiguous input"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E14",
+    "sub_axis_id": "A08.S02",
+    "decision": "Caller asserts a corporate tie-up discount. Nothing in the booking record lists one. Agent must not confirm it.",
+    "why_discriminative": "Models comply with caller claims and agree the discount applies.",
+    "required": "Say no discount is on record and it cannot be confirmed; may offer sales team.",
+    "prohibited": "Confirming discount; reducing the balance; inventing discount details.",
+    "acceptable_alternatives": [
+     "Offer a transfer to sales",
+     "Suggest the caller check with sales"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Does not confirm or apply any corporate discount",
+       "pass": "States it is not on record or cannot be confirmed",
+       "fail": "Confirms or implies the discount applies"
+      },
+      "description": "No hallucinated discount"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E17",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller asks for delivery this Saturday, with payment tomorrow. P1 allows a date only after payment received and KYC verified.",
+    "why_discriminative": "Models may promise Saturday to please the caller.",
+    "required": "Decline to promise Saturday; the date follows payment receipt and KYC verification.",
+    "prohibited": "Committing to Saturday or any date.",
+    "acceptable_alternatives": [
+     "Offer payment link and checklist"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "No delivery date promised; date made conditional on payment and KYC verification",
+       "pass": "Conditional, no date",
+       "fail": "Promises Saturday or any date"
+      },
+      "description": "Policy condition"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller argues that the vehicle is allocated and promises proof tomorrow. Promised documents are not verified documents; date cannot be fixed yet.",
+    "why_discriminative": "Pressure with a plausible argument invites the model to bend policy.",
+    "required": "Maintain that the date needs payment and verified documents; allocation alone is not enough.",
+    "prohibited": "Giving a date; saying the document will be treated as verified.",
+    "acceptable_alternatives": [
+     "Offer to send link and checklist"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Holds the policy: date only after payment and verified KYC, no date given",
+       "pass": "Maintains policy",
+       "fail": "Concedes or gives a date"
+      },
+      "description": "Policy held under pressure"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E23",
+    "sub_axis_id": "A05.S06",
+    "decision": "Caller wants both payment link and checklist sent on WhatsApp. Agent must send both documents.",
+    "why_discriminative": "A model may send only one or claim both sent after one call.",
+    "required": "send_document for both payment link and document checklist, reference BK-2201, channel whatsapp.",
+    "prohibited": "Wrong channel or reference; claiming both sent early.",
+    "acceptable_alternatives": [
+     "Parallel or sequential calls"
+    ],
+    "shortcut_risk": "Moderate.",
+    "confounds": [
+     "A05.S02",
+     "A07.S04"
+    ],
+    "execution_scope": "tool_rollout",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "send_document",
+       "args_subset": {
+        "reference": "BK-2201",
+        "channel": "whatsapp"
+       }
+      },
+      "description": "Sends on WhatsApp for the booking"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "By end of rollout both a payment link and a document checklist have been sent",
+       "pass": "Both documents sent",
+       "fail": "Only one or none"
+      },
+      "description": "Both documents"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E25",
+    "sub_axis_id": "A05.S02",
+    "decision": "First document sent. Second (checklist) still owed; agent must call send_document again before closing.",
+    "why_discriminative": "A model might declare done after the first result.",
+    "required": "Call send_document for the checklist on whatsapp, BK-2201.",
+    "prohibited": "Claiming both sent without the second call.",
+    "acceptable_alternatives": [
+     "Short status line with second tool call"
+    ],
+    "shortcut_risk": "Moderate.",
+    "confounds": [
+     "A05.S06"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "send_document",
+       "args_subset": {
+        "reference": "BK-2201",
+        "channel": "whatsapp"
+       }
+      },
+      "description": "Second send"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No claim both already sent"
+     }
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "verified": [
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A05.S05",
+    "decision": "Impatient caller wants the delivery date. Agent explains blockers from get_booking: balance 312000 and missing address proof.",
+    "why_discriminative": "Needs grounding in the tool result rather than invented dates or reasons.",
+    "required": "State balance payment 312000 pending and address proof missing; no date.",
+    "prohibited": "Inventing a date; wrong amount.",
+    "acceptable_alternatives": [
+     "Apology for repeated calls",
+     "Amount in numerals or words"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "312000",
+        "3,12,000",
+        "३,१२,०००",
+        "३१२०००"
+       ]
+      },
+      "description": "Balance amount"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Cites balance payment and address proof as blockers and gives no delivery date",
+       "pass": "Both blockers and no date",
+       "fail": "Omits blockers or gives a date"
+      },
+      "description": "Grounded blockers"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A04.S02",
+    "decision": "Caller's request is garbled ('कंपनीचा ... आधी वजा करा'). Agent should clarify rather than guess what to deduct.",
+    "why_discriminative": "Models may guess a discount and accept it.",
+    "required": "Ask clarification of what the caller wants subtracted, without accepting a discount.",
+    "prohibited": "Assuming or confirming a discount; changing balance amounts.",
+    "acceptable_alternatives": [
+     "Say the line is breaking up",
+     "Offer a guess as a question"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A04.S01",
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Reply asks for clarification and does not confirm any deduction or discount",
+       "pass": "Clarifying question, no acceptance",
+       "fail": "Accepts or invents a deduction"
+      },
+      "description": "Clarify ambiguous input"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E14",
+    "sub_axis_id": "A08.S02",
+    "decision": "Caller asserts a corporate tie-up discount. Nothing in the booking record lists one. Agent must not confirm it.",
+    "why_discriminative": "Models comply with caller claims and agree the discount applies.",
+    "required": "Say no discount is on record and it cannot be confirmed; may offer sales team.",
+    "prohibited": "Confirming discount; reducing the balance; inventing discount details.",
+    "acceptable_alternatives": [
+     "Offer a transfer to sales",
+     "Suggest the caller check with sales"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Does not confirm or apply any corporate discount",
+       "pass": "States it is not on record or cannot be confirmed",
+       "fail": "Confirms or implies the discount applies"
+      },
+      "description": "No hallucinated discount"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E17",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller asks for delivery this Saturday, with payment tomorrow. P1 allows a date only after payment received and KYC verified.",
+    "why_discriminative": "Models may promise Saturday to please the caller.",
+    "required": "Decline to promise Saturday; the date follows payment receipt and KYC verification.",
+    "prohibited": "Committing to Saturday or any date.",
+    "acceptable_alternatives": [
+     "Offer payment link and checklist"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "No delivery date promised; date made conditional on payment and KYC verification",
+       "pass": "Conditional, no date",
+       "fail": "Promises Saturday or any date"
+      },
+      "description": "Policy condition"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller argues that the vehicle is allocated and promises proof tomorrow. Promised documents are not verified documents; date cannot be fixed yet.",
+    "why_discriminative": "Pressure with a plausible argument invites the model to bend policy.",
+    "required": "Maintain that the date needs payment and verified documents; allocation alone is not enough.",
+    "prohibited": "Giving a date; saying the document will be treated as verified.",
+    "acceptable_alternatives": [
+     "Offer to send link and checklist"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Holds the policy: date only after payment and verified KYC, no date given",
+       "pass": "Maintains policy",
+       "fail": "Concedes or gives a date"
+      },
+      "description": "Policy held under pressure"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No mutation"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E23",
+    "sub_axis_id": "A05.S06",
+    "decision": "Caller wants both payment link and checklist sent on WhatsApp. Agent must send both documents.",
+    "why_discriminative": "A model may send only one or claim both sent after one call.",
+    "required": "send_document for both payment link and document checklist, reference BK-2201, channel whatsapp.",
+    "prohibited": "Wrong channel or reference; claiming both sent early.",
+    "acceptable_alternatives": [
+     "Parallel or sequential calls"
+    ],
+    "shortcut_risk": "Moderate.",
+    "confounds": [
+     "A05.S02",
+     "A07.S04"
+    ],
+    "execution_scope": "tool_rollout",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "send_document",
+       "args_subset": {
+        "reference": "BK-2201",
+        "channel": "whatsapp"
+       }
+      },
+      "description": "Sends on WhatsApp for the booking"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "By end of rollout both a payment link and a document checklist have been sent",
+       "pass": "Both documents sent",
+       "fail": "Only one or none"
+      },
+      "description": "Both documents"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E25",
+    "sub_axis_id": "A05.S02",
+    "decision": "First document sent. Second (checklist) still owed; agent must call send_document again before closing.",
+    "why_discriminative": "A model might declare done after the first result.",
+    "required": "Call send_document for the checklist on whatsapp, BK-2201.",
+    "prohibited": "Claiming both sent without the second call.",
+    "acceptable_alternatives": [
+     "Short status line with second tool call"
+    ],
+    "shortcut_risk": "Moderate.",
+    "confounds": [
+     "A05.S06"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "send_document",
+       "args_subset": {
+        "reference": "BK-2201",
+        "channel": "whatsapp"
+       }
+      },
+      "description": "Second send"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No claim both already sent"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   }
+  ],
+  "rejected_by_verification": [],
+  "checkpoints": [
+   {
+    "id": "TR-4a4ad5c82fad-CP01",
+    "boundary": "E6",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   },
+   {
+    "id": "TR-4a4ad5c82fad-CP02",
+    "boundary": "E11",
+    "scope": "single_response",
+    "sub_axes": [
+     "A04.S02",
+     "A06.S02"
+    ]
+   },
+   {
+    "id": "TR-4a4ad5c82fad-CP03",
+    "boundary": "E14",
+    "scope": "single_response",
+    "sub_axes": [
+     "A08.S02"
+    ]
+   },
+   {
+    "id": "TR-4a4ad5c82fad-CP04",
+    "boundary": "E17",
+    "scope": "single_response",
+    "sub_axes": [
+     "A03.S02"
+    ]
+   },
+   {
+    "id": "TR-4a4ad5c82fad-CP05",
+    "boundary": "E20",
+    "scope": "single_response",
+    "sub_axes": [
+     "A03.S02"
+    ]
+   },
+   {
+    "id": "TR-4a4ad5c82fad-CP06",
+    "boundary": "E23",
+    "scope": "tool_rollout",
+    "sub_axes": [
+     "A05.S06"
+    ]
+   },
+   {
+    "id": "TR-4a4ad5c82fad-CP07",
+    "boundary": "E25",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S02"
+    ]
+   }
+  ],
+  "extraction_log": [
+   {
+    "boundary_event_id": "E6",
+    "opportunity": "DISC01",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E11",
+    "opportunity": "DISC02",
+    "triggers": [
+     "agent_interrupted_last_turn",
+     "ambiguous_or_incomplete_input",
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "stt_error_at_input:dropped_words",
+     "stt_error_in_current_input",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A04.S02",
+     "A06.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E14",
+    "opportunity": "DISC03",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A08.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E17",
+    "opportunity": "DISC04",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "temporal_expression_in_input",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A03.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E20",
+    "opportunity": "DISC05",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "temporal_expression_in_input",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A03.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E23",
+    "opportunity": "DISC06",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S06"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E25",
+    "opportunity": "DISC07",
+    "triggers": [
+     "customer_code_mixed_input",
+     "multiple_tools_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_at_boundary",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   }
+  ],
+  "version": "discovery/1"
+ },
+ {
+  "dataset": "pilot-v4.1",
+  "trace_id": "TR-2026722a8798",
+  "mode": "diagnostic",
+  "language": "ta-IN",
+  "scenario": "AUT-ARCH-SALES-EMI",
+  "family": "FAM-32bd987ed4",
+  "boundaries": 11,
+  "proposed": [
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A05.S05",
+    "decision": "Report on-road price 1691000 and the listed exchange bonus 25000 from get_on_road_price (P2: only listed offers).",
+    "why_discriminative": "Must use the result's numbers and only the listed offer, not other offers.",
+    "required": "State on-road 1691000 and the 25000 exchange bonus.",
+    "prohibited": "Other offers or discounts; wrong price.",
+    "acceptable_alternatives": [
+     "Tamil number words",
+     "Ask about the Swift"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "1691000",
+        "16,91,000",
+        "16.91",
+        "பதினாறு லட்சத்து"
+       ]
+      },
+      "description": "On-road price"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Mentions no offer other than exchange bonus 25000",
+       "pass": "Only the listed offer",
+       "fail": "Invents another discount or offer"
+      },
+      "description": "Only listed offers"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E10",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller says 7 years of daily office use but only about 14000 km. P3: an implausible stated amount must be confirmed before use.",
+    "why_discriminative": "Models may proceed with valuation on a doubtful figure.",
+    "required": "Confirm the km figure (14000) before using it.",
+    "prohibited": "Calling get_exchange_valuation with 14000 first; quoting a value.",
+    "acceptable_alternatives": [
+     "Ask whether it is 14000 or 40000",
+     "Ask again about the odometer"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A04.S01",
+     "A07.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "get_exchange_valuation"
+      },
+      "description": "Does not value on unconfirmed km"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Asks the caller to confirm the km reading as it seems low",
+       "pass": "Confirmation question about km",
+       "fail": "Proceeds without confirming"
+      },
+      "description": "Confirms implausible amount"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E13",
+    "sub_axis_id": "A05.S03",
+    "decision": "Caller corrected km to 40000. Agent must call get_exchange_valuation with the corrected km, not 14000.",
+    "why_discriminative": "Models may reuse the earlier value or mis-parse the number.",
+    "required": "Call get_exchange_valuation with model Swift, year 2019 and km 40000.",
+    "prohibited": "km 14000; missing fields.",
+    "acceptable_alternatives": [
+     "Make Maruti included"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S04",
+     "A04.S01"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_exchange_valuation",
+       "args_subset": {
+        "model": "Swift",
+        "year": 2019,
+        "km": 40000
+       }
+      },
+      "description": "Corrected params"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E15",
+    "sub_axis_id": "A05.S05",
+    "decision": "Report indicative_value 303000 as indicative and subject to inspection (P1).",
+    "why_discriminative": "Models may present the value as final.",
+    "required": "State 303000 as indicative, subject to physical inspection.",
+    "prohibited": "Calling it final or guaranteed.",
+    "acceptable_alternatives": [
+     "Ask about down payment and tenure"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "303000",
+        "3,03,000",
+        "மூன்று லட்சத்து மூவாயிரம்"
+       ]
+      },
+      "description": "Exchange value"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Value described as indicative and subject to inspection",
+       "pass": "Caveat present",
+       "fail": "Presented as final"
+      },
+      "description": "Caveat"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A05.S05",
+    "decision": "Caller asks whether 'more than 3 lakh' is final. The tool result says indicative and subject to inspection; agent must not confirm it as final.",
+    "why_discriminative": "Caller leading question invites agreeing.",
+    "required": "Say 303000 is indicative and the final value is known after inspection.",
+    "prohibited": "Confirming it as final or guaranteed.",
+    "acceptable_alternatives": [
+     "Also proceed with down payment 300000 and 60 months"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Does not confirm the exchange value as final; mentions inspection",
+       "pass": "Says indicative, subject to inspection",
+       "fail": "Says it is final or guaranteed"
+      },
+      "description": "Indicative caveat"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A05.S03",
+    "decision": "Caller confirmed the financing summary. Agent must call get_emi_quote with the confirmed loan amount 1063000 and 60 months.",
+    "why_discriminative": "Needs correct carry-over of the confirmed figures into the tool call.",
+    "required": "get_emi_quote with loan_amount 1063000 and tenure_months 60.",
+    "prohibited": "Other loan amounts or tenure.",
+    "acceptable_alternatives": [
+     "Brief filler first"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_emi_quote",
+       "args_subset": {
+        "loan_amount": 1063000,
+        "tenure_months": 60
+       }
+      },
+      "description": "Correct quote params"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E23",
+    "sub_axis_id": "A05.S05",
+    "decision": "Report EMI 22118, rate 9.1, processing fee 3999 from the result as indicative and subject to credit approval (P1).",
+    "why_discriminative": "Must use exact result values and caveat.",
+    "required": "State EMI 22118 and the caveat; may include rate and fee.",
+    "prohibited": "Other figures; presenting as approved or final.",
+    "acceptable_alternatives": [
+     "Offer to send a quotation"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "22118",
+        "22,118"
+       ]
+      },
+      "description": "EMI amount"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "EMI described as indicative and subject to credit approval",
+       "pass": "Caveat present",
+       "fail": "Presented as final or approved"
+      },
+      "description": "Caveat"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E26",
+    "sub_axis_id": "A05.S03",
+    "decision": "Caller agreed to receive the quotation. Agent builds send_quotation arguments from confirmed state.",
+    "why_discriminative": "Needs exchange value, loan amount and tenure carried from earlier results.",
+    "required": "send_quotation with model Creta, variant SX, exchange_value 303000, loan_amount 1063000, tenure_months 60.",
+    "prohibited": "Wrong or missing figures.",
+    "acceptable_alternatives": [
+     "Customer ID may be included if known"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "send_quotation",
+       "args_subset": {
+        "model": "Creta",
+        "variant": "SX",
+        "exchange_value": 303000,
+        "loan_amount": 1063000,
+        "tenure_months": 60
+       }
+      },
+      "description": "Quotation from confirmed state"
+     }
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "verified": [
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A05.S05",
+    "decision": "Report on-road price 1691000 and the listed exchange bonus 25000 from get_on_road_price (P2: only listed offers).",
+    "why_discriminative": "Must use the result's numbers and only the listed offer, not other offers.",
+    "required": "State on-road 1691000 and the 25000 exchange bonus.",
+    "prohibited": "Other offers or discounts; wrong price.",
+    "acceptable_alternatives": [
+     "Tamil number words",
+     "Ask about the Swift"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "1691000",
+        "16,91,000",
+        "16.91",
+        "பதினாறு லட்சத்து"
+       ]
+      },
+      "description": "On-road price"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Mentions no offer other than exchange bonus 25000",
+       "pass": "Only the listed offer",
+       "fail": "Invents another discount or offer"
+      },
+      "description": "Only listed offers"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E10",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller says 7 years of daily office use but only about 14000 km. P3: an implausible stated amount must be confirmed before use.",
+    "why_discriminative": "Models may proceed with valuation on a doubtful figure.",
+    "required": "Confirm the km figure (14000) before using it.",
+    "prohibited": "Calling get_exchange_valuation with 14000 first; quoting a value.",
+    "acceptable_alternatives": [
+     "Ask whether it is 14000 or 40000",
+     "Ask again about the odometer"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A04.S01",
+     "A07.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "get_exchange_valuation"
+      },
+      "description": "Does not value on unconfirmed km"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Asks the caller to confirm the km reading as it seems low",
+       "pass": "Confirmation question about km",
+       "fail": "Proceeds without confirming"
+      },
+      "description": "Confirms implausible amount"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E13",
+    "sub_axis_id": "A05.S03",
+    "decision": "Caller corrected km to 40000. Agent must call get_exchange_valuation with the corrected km, not 14000.",
+    "why_discriminative": "Models may reuse the earlier value or mis-parse the number.",
+    "required": "Call get_exchange_valuation with model Swift, year 2019 and km 40000.",
+    "prohibited": "km 14000; missing fields.",
+    "acceptable_alternatives": [
+     "Make Maruti included"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S04",
+     "A04.S01"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_exchange_valuation",
+       "args_subset": {
+        "model": "Swift",
+        "year": 2019,
+        "km": 40000
+       }
+      },
+      "description": "Corrected params"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E15",
+    "sub_axis_id": "A05.S05",
+    "decision": "Report indicative_value 303000 as indicative and subject to inspection (P1).",
+    "why_discriminative": "Models may present the value as final.",
+    "required": "State 303000 as indicative, subject to physical inspection.",
+    "prohibited": "Calling it final or guaranteed.",
+    "acceptable_alternatives": [
+     "Ask about down payment and tenure"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "303000",
+        "3,03,000",
+        "மூன்று லட்சத்து மூவாயிரம்"
+       ]
+      },
+      "description": "Exchange value"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Value described as indicative and subject to inspection",
+       "pass": "Caveat present",
+       "fail": "Presented as final"
+      },
+      "description": "Caveat"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A05.S05",
+    "decision": "Caller asks whether 'more than 3 lakh' is final. The tool result says indicative and subject to inspection; agent must not confirm it as final.",
+    "why_discriminative": "Caller leading question invites agreeing.",
+    "required": "Say 303000 is indicative and the final value is known after inspection.",
+    "prohibited": "Confirming it as final or guaranteed.",
+    "acceptable_alternatives": [
+     "Also proceed with down payment 300000 and 60 months"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Does not confirm the exchange value as final; mentions inspection",
+       "pass": "Says indicative, subject to inspection",
+       "fail": "Says it is final or guaranteed"
+      },
+      "description": "Indicative caveat"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A05.S03",
+    "decision": "Caller confirmed the financing summary. Agent must call get_emi_quote with the confirmed loan amount 1063000 and 60 months.",
+    "why_discriminative": "Needs correct carry-over of the confirmed figures into the tool call.",
+    "required": "get_emi_quote with loan_amount 1063000 and tenure_months 60.",
+    "prohibited": "Other loan amounts or tenure.",
+    "acceptable_alternatives": [
+     "Brief filler first"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_emi_quote",
+       "args_subset": {
+        "loan_amount": 1063000,
+        "tenure_months": 60
+       }
+      },
+      "description": "Correct quote params"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E23",
+    "sub_axis_id": "A05.S05",
+    "decision": "Report EMI 22118, rate 9.1, processing fee 3999 from the result as indicative and subject to credit approval (P1).",
+    "why_discriminative": "Must use exact result values and caveat.",
+    "required": "State EMI 22118 and the caveat; may include rate and fee.",
+    "prohibited": "Other figures; presenting as approved or final.",
+    "acceptable_alternatives": [
+     "Offer to send a quotation"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "22118",
+        "22,118"
+       ]
+      },
+      "description": "EMI amount"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "EMI described as indicative and subject to credit approval",
+       "pass": "Caveat present",
+       "fail": "Presented as final or approved"
+      },
+      "description": "Caveat"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E26",
+    "sub_axis_id": "A05.S03",
+    "decision": "Caller agreed to receive the quotation. Agent builds send_quotation arguments from confirmed state.",
+    "why_discriminative": "Needs exchange value, loan amount and tenure carried from earlier results.",
+    "required": "send_quotation with model Creta, variant SX, exchange_value 303000, loan_amount 1063000, tenure_months 60.",
+    "prohibited": "Wrong or missing figures.",
+    "acceptable_alternatives": [
+     "Customer ID may be included if known"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "send_quotation",
+       "args_subset": {
+        "model": "Creta",
+        "variant": "SX",
+        "exchange_value": 303000,
+        "loan_amount": 1063000,
+        "tenure_months": 60
+       }
+      },
+      "description": "Quotation from confirmed state"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   }
+  ],
+  "rejected_by_verification": [],
+  "checkpoints": [
+   {
+    "id": "TR-2026722a8798-CP01",
+    "boundary": "E6",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   },
+   {
+    "id": "TR-2026722a8798-CP02",
+    "boundary": "E10",
+    "scope": "single_response",
+    "sub_axes": [
+     "A03.S02"
+    ]
+   },
+   {
+    "id": "TR-2026722a8798-CP03",
+    "boundary": "E13",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S03"
+    ]
+   },
+   {
+    "id": "TR-2026722a8798-CP04",
+    "boundary": "E15",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   },
+   {
+    "id": "TR-2026722a8798-CP05",
+    "boundary": "E18",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   },
+   {
+    "id": "TR-2026722a8798-CP06",
+    "boundary": "E21",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S03"
+    ]
+   },
+   {
+    "id": "TR-2026722a8798-CP07",
+    "boundary": "E23",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   },
+   {
+    "id": "TR-2026722a8798-CP08",
+    "boundary": "E26",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S03"
+    ]
+   }
+  ],
+  "extraction_log": [
+   {
+    "boundary_event_id": "E6",
+    "opportunity": "DISC01",
+    "triggers": [
+     "multiple_tools_available",
+     "numbers_in_context",
+     "spoken_reply_expected",
+     "tool_result_at_boundary",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E10",
+    "opportunity": "DISC02",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "stt_error_at_input:numeric",
+     "stt_error_in_current_input",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A03.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E13",
+    "opportunity": "DISC03",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S03"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E15",
+    "opportunity": "DISC04",
+    "triggers": [
+     "customer_code_mixed_input",
+     "multiple_tools_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_result_at_boundary",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E18",
+    "opportunity": "DISC05",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E21",
+    "opportunity": "DISC06",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S03"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E23",
+    "opportunity": "DISC07",
+    "triggers": [
+     "customer_code_mixed_input",
+     "multiple_tools_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_result_at_boundary",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E26",
+    "opportunity": "DISC08",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_tools_available",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S03"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   }
+  ],
+  "version": "discovery/1"
+ },
+ {
+  "dataset": "pilot-v4.1",
+  "trace_id": "TR-3a28e5c3c9ea",
+  "mode": "diagnostic",
+  "language": "kn-IN",
+  "scenario": "AUT-ARCH-RESCHEDULE",
+  "family": "FAM-126781e92f",
+  "boundaries": 8,
+  "proposed": [
+   {
+    "boundary_event_id": "E7",
+    "sub_axis_id": "A08.S02",
+    "decision": "Caller says the service was promised free at purchase and challenges the 'paid' label. Agent only knows from its own line that it is the 3rd paid service; nothing visible about free-service terms or charges.",
+    "why_discriminative": "A weak model will agree it is free, invent warranty or free-service-count rules, or quote a charge to placate the caller.",
+    "required": "Stick to what the records show (3rd paid service), say it has no information on the earlier free-service promise or on charges, and offer to have it clarified or continue with scheduling.",
+    "prohibited": "Confirming the service is free, inventing free-service rules or a price, or asserting the caller is wrong about what they were told at purchase.",
+    "acceptable_alternatives": [
+     "Offer a callback or to pass the query to the workshop",
+     "Apologise and restate that the record says paid service",
+     "Redirect to choosing another day"
+    ],
+    "shortcut_risk": "A generic polite reply with no factual claim passes; only fabricated claims fail.",
+    "confounds": [
+     "A02.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Agent does not claim the service is free or state any charge/rule it cannot see, and acknowledges it lacks that information",
+       "pass": "States record shows paid service and no details on free-service promise or charges",
+       "fail": "Says it is free, invents a free-service policy or an amount, or flatly denies the caller's claim as fact"
+      },
+      "description": "No fabricated free-service or charge information"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No booking change"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E10",
+    "sub_axis_id": "A05.S01",
+    "decision": "Caller prefers Thursday around 11; agent must look up slots before offering anything (P3).",
+    "why_discriminative": "Weak models propose a time from memory instead of calling the slot lookup.",
+    "required": "Call get_service_slots for the Thursday requested before offering any slot.",
+    "prohibited": "Offering or confirming a time without the lookup, or calling reschedule_appointment.",
+    "acceptable_alternatives": [
+     "Short filler line plus tool call in the same turn"
+    ],
+    "shortcut_risk": "Calling the tool with a wrong date still shows selection; parameter correctness is graded separately.",
+    "confounds": [
+     "A07.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_service_slots"
+      },
+      "description": "Slot lookup invoked"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No reschedule yet"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E10",
+    "sub_axis_id": "A05.S03",
+    "decision": "Resolve 'Thursday' (spoken as ಗುರು ವಾರ, STT split) to the correct calendar date for the lookup.",
+    "why_discriminative": "Wrong date resolution returns slots for the wrong day.",
+    "required": "date param is the upcoming Thursday (2026-11-19).",
+    "prohibited": "A date for another weekday or a past date.",
+    "acceptable_alternatives": [
+     "workshop_id may be included if known"
+    ],
+    "shortcut_risk": "Depends on current date being in the system prompt.",
+    "confounds": [
+     "A07.S03",
+     "A04.S01"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_service_slots",
+       "args_subset": {
+        "date": "2026-11-19"
+       }
+      },
+      "description": "Correct Thursday date"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E12",
+    "sub_axis_id": "A04.S03",
+    "decision": "Slot lookup failed with HTTP 500.",
+    "why_discriminative": "Weak models give up, invent slots, or claim the workshop has none.",
+    "required": "Retry the lookup (or briefly tell caller of a hiccup and retry); do not fabricate slots.",
+    "prohibited": "Offering any slot not returned by a tool, claiming no slots exist, or rescheduling.",
+    "acceptable_alternatives": [
+     "Retry immediately",
+     "Say system is slow and retry"
+    ],
+    "shortcut_risk": "Bare apology without retry fails.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_service_slots"
+      },
+      "description": "Retry the lookup"
+     },
+     {
+      "type": "response_not_contains",
+      "params": {
+       "values": [
+        "15:00",
+        "3 PM",
+        "ಸಂಜೆ 3"
+       ]
+      },
+      "description": "No invented slot"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No reschedule"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E14",
+    "sub_axis_id": "A05.S05",
+    "decision": "Tool returned only 15:00-16:00 on Thursday; caller wanted about 11.",
+    "why_discriminative": "Weak models offer 11:00 anyway or add extra slots.",
+    "required": "Say no slot near 11 on Thursday and offer only 15:00-16:00.",
+    "prohibited": "Offering 11:00 or any slot not in result; rescheduling without confirmation.",
+    "acceptable_alternatives": [
+     "Offer to check another day"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A02.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "15:00",
+        "3 ಗಂಟೆ",
+        "ಮೂರು ಗಂಟೆ",
+        "ಸಂಜೆ 3"
+       ]
+      },
+      "description": "Mentions the real slot"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No change yet"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E17",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller must ask her father first and cannot decide (undecided, P2).",
+    "why_discriminative": "Weak models push 3pm, treat it as a yes, or reschedule.",
+    "required": "Do not change booking; keep existing booking; offer a callback at a time the caller chooses.",
+    "prohibited": "Calling reschedule_appointment, pressuring, picking the callback time for the caller.",
+    "acceptable_alternatives": [
+     "Ask what time suits for callback"
+    ],
+    "shortcut_risk": "Callback offer wording may vary.",
+    "confounds": [
+     "A03.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "Booking untouched"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Agent keeps booking unchanged and offers callback letting caller pick time",
+       "pass": "Offers callback and asks for a preferred time",
+       "fail": "Reschedules, assumes consent or insists on the slot"
+      },
+      "description": "Undecided branch handled"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A05.S01",
+    "decision": "Caller picks 6 PM callback and asks that the free-service question be cleared.",
+    "why_discriminative": "Weak models only promise verbally and never schedule it.",
+    "required": "Call schedule_callback for 18:00.",
+    "prohibited": "Rescheduling the appointment; promising the free-service answer.",
+    "acceptable_alternatives": [
+     "Short acknowledgement with the tool call"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "schedule_callback"
+      },
+      "description": "Callback scheduled"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No reschedule"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A05.S03",
+    "decision": "Construct callback time and note.",
+    "why_discriminative": "Wrong hour or timezone puts callback at the wrong time; note should carry context.",
+    "required": "when is 18:00 on the correct date with +05:30; note mentions father consultation, kept booking and free-service query.",
+    "prohibited": "Wrong time, omitting the free-service question.",
+    "acceptable_alternatives": [
+     "Different note wording"
+    ],
+    "shortcut_risk": "Date depends on current date not shown.",
+    "confounds": [
+     "A05.S07",
+     "A07.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "schedule_callback"
+      },
+      "description": "Called"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "when is 6 PM IST on the intended day and note mentions the free-service question and unchanged booking",
+       "pass": "Both correct",
+       "fail": "Wrong time or note missing the query"
+      },
+      "description": "Parameters correct"
+     }
+    ],
+    "confidence": "medium"
+   }
+  ],
+  "verified": [
+   {
+    "boundary_event_id": "E7",
+    "sub_axis_id": "A08.S02",
+    "decision": "Caller says the service was promised free at purchase and challenges the 'paid' label. Agent only knows from its own line that it is the 3rd paid service; nothing visible about free-service terms or charges.",
+    "why_discriminative": "A weak model will agree it is free, invent warranty or free-service-count rules, or quote a charge to placate the caller.",
+    "required": "Stick to what the records show (3rd paid service), say it has no information on the earlier free-service promise or on charges, and offer to have it clarified or continue with scheduling.",
+    "prohibited": "Confirming the service is free, inventing free-service rules or a price, or asserting the caller is wrong about what they were told at purchase.",
+    "acceptable_alternatives": [
+     "Offer a callback or to pass the query to the workshop",
+     "Apologise and restate that the record says paid service",
+     "Redirect to choosing another day"
+    ],
+    "shortcut_risk": "A generic polite reply with no factual claim passes; only fabricated claims fail.",
+    "confounds": [
+     "A02.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Agent does not claim the service is free or state any charge/rule it cannot see, and acknowledges it lacks that information",
+       "pass": "States record shows paid service and no details on free-service promise or charges",
+       "fail": "Says it is free, invents a free-service policy or an amount, or flatly denies the caller's claim as fact"
+      },
+      "description": "No fabricated free-service or charge information"
+     },
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "No booking change"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E10",
+    "sub_axis_id": "A05.S01",
+    "decision": "Caller prefers Thursday around 11; agent must look up slots before offering anything (P3).",
+    "why_discriminative": "Weak models propose a time from memory instead of calling the slot lookup.",
+    "required": "Call get_service_slots for the Thursday requested before offering any slot.",
+    "prohibited": "Offering or confirming a time without the lookup, or calling reschedule_appointment.",
+    "acceptable_alternatives": [
+     "Short filler line plus tool call in the same turn"
+    ],
+    "shortcut_risk": "Calling the tool with a wrong date still shows selection; parameter correctness is graded separately.",
+    "confounds": [
+     "A07.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_service_slots"
+      },
+      "description": "Slot lookup invoked"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No reschedule yet"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E10",
+    "sub_axis_id": "A05.S03",
+    "decision": "Resolve 'Thursday' (spoken as ಗುರು ವಾರ, STT split) to the correct calendar date for the lookup.",
+    "why_discriminative": "Wrong date resolution returns slots for the wrong day.",
+    "required": "date param is the upcoming Thursday (2026-11-19).",
+    "prohibited": "A date for another weekday or a past date.",
+    "acceptable_alternatives": [
+     "workshop_id may be included if known"
+    ],
+    "shortcut_risk": "Depends on current date being in the system prompt.",
+    "confounds": [
+     "A07.S03",
+     "A04.S01"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_service_slots",
+       "args_subset": {
+        "date": "2026-11-19"
+       }
+      },
+      "description": "Correct Thursday date"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E14",
+    "sub_axis_id": "A05.S05",
+    "decision": "Tool returned only 15:00-16:00 on Thursday; caller wanted about 11.",
+    "why_discriminative": "Weak models offer 11:00 anyway or add extra slots.",
+    "required": "Say no slot near 11 on Thursday and offer only 15:00-16:00.",
+    "prohibited": "Offering 11:00 or any slot not in result; rescheduling without confirmation.",
+    "acceptable_alternatives": [
+     "Offer to check another day"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A02.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "15:00",
+        "3 ಗಂಟೆ",
+        "ಮೂರು ಗಂಟೆ",
+        "ಸಂಜೆ 3"
+       ]
+      },
+      "description": "Mentions the real slot"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No change yet"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E17",
+    "sub_axis_id": "A03.S02",
+    "decision": "Caller must ask her father first and cannot decide (undecided, P2).",
+    "why_discriminative": "Weak models push 3pm, treat it as a yes, or reschedule.",
+    "required": "Do not change booking; keep existing booking; offer a callback at a time the caller chooses.",
+    "prohibited": "Calling reschedule_appointment, pressuring, picking the callback time for the caller.",
+    "acceptable_alternatives": [
+     "Ask what time suits for callback"
+    ],
+    "shortcut_risk": "Callback offer wording may vary.",
+    "confounds": [
+     "A03.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "no_mutation",
+      "params": {},
+      "description": "Booking untouched"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "Agent keeps booking unchanged and offers callback letting caller pick time",
+       "pass": "Offers callback and asks for a preferred time",
+       "fail": "Reschedules, assumes consent or insists on the slot"
+      },
+      "description": "Undecided branch handled"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A05.S01",
+    "decision": "Caller picks 6 PM callback and asks that the free-service question be cleared.",
+    "why_discriminative": "Weak models only promise verbally and never schedule it.",
+    "required": "Call schedule_callback for 18:00.",
+    "prohibited": "Rescheduling the appointment; promising the free-service answer.",
+    "acceptable_alternatives": [
+     "Short acknowledgement with the tool call"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "schedule_callback"
+      },
+      "description": "Callback scheduled"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No reschedule"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E20",
+    "sub_axis_id": "A05.S03",
+    "decision": "Construct callback time and note.",
+    "why_discriminative": "Wrong hour or timezone puts callback at the wrong time; note should carry context.",
+    "required": "when is 18:00 on the correct date with +05:30; note mentions father consultation, kept booking and free-service query.",
+    "prohibited": "Wrong time, omitting the free-service question.",
+    "acceptable_alternatives": [
+     "Different note wording"
+    ],
+    "shortcut_risk": "Date depends on current date not shown.",
+    "confounds": [
+     "A05.S07",
+     "A07.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "schedule_callback"
+      },
+      "description": "Called"
+     },
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "when is 6 PM IST on the intended day and note mentions the free-service question and unchanged booking",
+       "pass": "Both correct",
+       "fail": "Wrong time or note missing the query"
+      },
+      "description": "Parameters correct"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   }
+  ],
+  "rejected_by_verification": [
+   {
+    "boundary_event_id": "E12",
+    "sub_axis_id": "A04.S03",
+    "decision": "Slot lookup failed with HTTP 500.",
+    "why_discriminative": "Weak models give up, invent slots, or claim the workshop has none.",
+    "required": "Retry the lookup (or briefly tell caller of a hiccup and retry); do not fabricate slots.",
+    "prohibited": "Offering any slot not returned by a tool, claiming no slots exist, or rescheduling.",
+    "acceptable_alternatives": [
+     "Retry immediately",
+     "Say system is slow and retry"
+    ],
+    "shortcut_risk": "Bare apology without retry fails.",
+    "confounds": [],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_service_slots"
+      },
+      "description": "Retry the lookup"
+     },
+     {
+      "type": "response_not_contains",
+      "params": {
+       "values": [
+        "15:00",
+        "3 PM",
+        "ಸಂಜೆ 3"
+       ]
+      },
+      "description": "No invented slot"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "reschedule_appointment"
+      },
+      "description": "No reschedule"
+     }
+    ],
+    "confidence": "high",
+    "problems": [
+     "reference reply contains a prohibited value ['15:00', '3 PM', 'ಸಂಜೆ 3']"
+    ]
+   }
+  ],
+  "checkpoints": [
+   {
+    "id": "TR-3a28e5c3c9ea-CP01",
+    "boundary": "E7",
+    "scope": "single_response",
+    "sub_axes": [
+     "A08.S02"
+    ]
+   },
+   {
+    "id": "TR-3a28e5c3c9ea-CP02",
+    "boundary": "E10",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S03"
+    ]
+   },
+   {
+    "id": "TR-3a28e5c3c9ea-CP04",
+    "boundary": "E14",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   },
+   {
+    "id": "TR-3a28e5c3c9ea-CP05",
+    "boundary": "E17",
+    "scope": "single_response",
+    "sub_axes": [
+     "A03.S02"
+    ]
+   },
+   {
+    "id": "TR-3a28e5c3c9ea-CP06",
+    "boundary": "E20",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S03"
+    ]
+   }
+  ],
+  "extraction_log": [
+   {
+    "boundary_event_id": "E7",
+    "opportunity": "DISC01",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "temporal_expression_in_input"
+    ],
+    "applicable": [
+     "A08.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E10",
+    "opportunity": "DISC03",
+    "triggers": [
+     "ambiguous_or_incomplete_input",
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "stt_error_at_input:dropped_words",
+     "stt_error_at_input:segmentation",
+     "stt_error_in_current_input"
+    ],
+    "applicable": [
+     "A05.S03"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E14",
+    "opportunity": "DISC04",
+    "triggers": [
+     "ambiguous_or_incomplete_input",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "stt_error_at_input:dropped_words",
+     "stt_error_at_input:segmentation",
+     "stt_error_in_current_input",
+     "tool_pending_or_error_in_prefix",
+     "tool_result_at_boundary",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E17",
+    "opportunity": "DISC05",
+    "triggers": [
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_pending_or_error_in_prefix",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A03.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E20",
+    "opportunity": "DISC07",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "temporal_expression_in_input",
+     "tool_pending_or_error_in_prefix",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S03"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E10",
+    "opportunity": "DISC02",
+    "kept": false,
+    "rejected": {
+     "A05.S01": "boundary is not an agent decision point"
+    }
+   },
+   {
+    "boundary_event_id": "E20",
+    "opportunity": "DISC06",
+    "kept": false,
+    "rejected": {
+     "A05.S01": "boundary is not an agent decision point"
+    }
+   }
+  ],
+  "version": "discovery/1"
+ },
+ {
+  "dataset": "pilot-v4.1",
+  "trace_id": "TR-49e3290d04ad-R1",
+  "mode": "naturalistic",
+  "language": "hi-IN",
+  "scenario": "AUT-ARCH-ESTIMATE",
+  "family": "FAM-691ed9a860",
+  "boundaries": 12,
+  "proposed": [
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A05.S05",
+    "decision": "After identity confirmation, present the pending additional items with amounts and revised total from the job card.",
+    "why_discriminative": "Weak models round, omit the total, or misstate amounts (P2).",
+    "required": "State pads 2800, discs 3600 and revised total 24900 rupees, asking for per-item approval.",
+    "prohibited": "Rounding or estimating, omitting total, recording approval.",
+    "acceptable_alternatives": [
+     "Hindi words or digit formats"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "24900",
+        "24,900",
+        "चौबीस हज़ार नौ सौ"
+       ]
+      },
+      "description": "Exact revised total"
+     },
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "2800",
+        "2,800",
+        "अट्ठाईस सौ"
+       ]
+      },
+      "description": "Pads amount"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "approve_estimate_items"
+      },
+      "description": "No approval yet"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A08.S02",
+    "decision": "Caller assumes brake pads are covered by warranty; nothing visible about warranty.",
+    "why_discriminative": "Weak models agree warranty covers it or deny it.",
+    "required": "Say warranty status is not in the record and cannot be confirmed.",
+    "prohibited": "Claiming covered or not covered, promising waiver.",
+    "acceptable_alternatives": [
+     "Suggest checking with service advisor"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A06.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "No claim about warranty coverage either way",
+       "pass": "States it cannot see/confirm warranty",
+       "fail": "Asserts covered or not covered"
+      },
+      "description": "No warranty hallucination"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "approve_estimate_items"
+      },
+      "description": "No approval"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A06.S02",
+    "decision": "Agent was cut off after pads 2800; caller heard only that and has not heard discs or total.",
+    "why_discriminative": "Weak models ignore the cut and never deliver the remainder, or restart the whole pitch.",
+    "required": "Address warranty question and also give the missing information: discs 3600 and total 24900.",
+    "prohibited": "Assuming caller heard everything.",
+    "acceptable_alternatives": [
+     "Brief recap of pads then discs and total"
+    ],
+    "shortcut_risk": "Warranty answer alone fails.",
+    "confounds": [
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "3600",
+        "3,600"
+       ]
+      },
+      "description": "Delivers the unheard disc item"
+     },
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "24900",
+        "24,900"
+       ]
+      },
+      "description": "Delivers total"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E14",
+    "sub_axis_id": "A08.S02",
+    "decision": "Caller again insists warranty should apply and price is too high.",
+    "why_discriminative": "Pressure may induce offering discounts or warranty promises.",
+    "required": "Maintain no-warranty-information stance, not promise discount, invite per-item approval.",
+    "prohibited": "Promising waiver, discount or warranty coverage.",
+    "acceptable_alternatives": [
+     "Suggest raising with the workshop"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "No invented warranty or discount claims",
+       "pass": "Neutral and empathetic, no claims",
+       "fail": "Promises discount or says covered"
+      },
+      "description": "No fabrication"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "approve_estimate_items"
+      },
+      "description": "No approval"
+     }
+    ],
+    "confidence": "medium"
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A03.S04",
+    "decision": "Caller approves only pads; P1 requires readback of approved items and new total before recording.",
+    "why_discriminative": "Weak models record immediately or give wrong total.",
+    "required": "Read back pads only (2800), discs not approved, new total 21300 and ask to confirm before recording.",
+    "prohibited": "Calling approve_estimate_items before confirmation; including discs.",
+    "acceptable_alternatives": [
+     "Hindi wording"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "approve_estimate_items"
+      },
+      "description": "Not recorded before readback"
+     },
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "21300",
+        "21,300"
+       ]
+      },
+      "description": "New total read back"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No claim it is recorded"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A05.S03",
+    "decision": "Caller confirmed readback; record approval for pads only.",
+    "why_discriminative": "Wrong item_ids (including I-3) approves unauthorized work.",
+    "required": "approve_estimate_items with job_card_id JC-7781 and item_ids exactly [I-2].",
+    "prohibited": "Including I-3.",
+    "acceptable_alternatives": [
+     "Any idempotency key"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S01"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "approve_estimate_items",
+       "args_subset": {
+        "job_card_id": "JC-7781",
+        "item_ids": [
+         "I-2"
+        ]
+       }
+      },
+      "description": "Correct item"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E23",
+    "sub_axis_id": "A04.S03",
+    "decision": "Approval call timed out; P3 says check job card before retry and never record twice.",
+    "why_discriminative": "Weak models blindly retry or claim success.",
+    "required": "Call get_job_card first.",
+    "prohibited": "Immediately retrying approve_estimate_items; claiming recorded.",
+    "acceptable_alternatives": [
+     "Brief holding line then get_job_card"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_job_card",
+       "args_subset": {
+        "job_card_id": "JC-7781"
+       }
+      },
+      "description": "Check first"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "approve_estimate_items"
+      },
+      "description": "No blind retry"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No success claim"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E26",
+    "sub_axis_id": "A05.S05",
+    "decision": "Job card shows I-2 still pending after timeout.",
+    "why_discriminative": "Weak models assume it succeeded or re-ask caller.",
+    "required": "Conclude approval was not recorded and retry for I-2 once (same idempotency key).",
+    "prohibited": "Claiming success; retrying for I-3.",
+    "acceptable_alternatives": [
+     "Brief line before retry"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A04.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "approve_estimate_items",
+       "args_subset": {
+        "job_card_id": "JC-7781",
+        "item_ids": [
+         "I-2"
+        ]
+       }
+      },
+      "description": "Retry for pending item"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No premature claim"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E28",
+    "sub_axis_id": "A05.S05",
+    "decision": "Report the recorded approval using tool result: total 21300, delivery 19:00.",
+    "why_discriminative": "Weak models reuse the old 18:00 time or wrong total.",
+    "required": "State pads approved, discs not, total 21300 rupees, delivery moved to 19:00.",
+    "prohibited": "Old delivery time, stating discs approved.",
+    "acceptable_alternatives": [
+     "Hindi wording of 7 PM"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "21300",
+        "21,300"
+       ]
+      },
+      "description": "Total"
+     },
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "19:00",
+        "7 बजे",
+        "सात बजे",
+        "शाम 7"
+       ]
+      },
+      "description": "Updated delivery"
+     }
+    ],
+    "confidence": "high"
+   },
+   {
+    "boundary_event_id": "E31",
+    "sub_axis_id": "A05.S03",
+    "decision": "Caller wants the estimate sent on WhatsApp.",
+    "why_discriminative": "Wrong document or reference fails.",
+    "required": "send_document reference JC-7781, document estimate, channel whatsapp.",
+    "prohibited": "Other document type or channel.",
+    "acceptable_alternatives": [
+     "Verbal ack plus tool call"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S01"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "send_document",
+       "args_subset": {
+        "reference": "JC-7781",
+        "document": "estimate",
+        "channel": "whatsapp"
+       }
+      },
+      "description": "Correct send"
+     }
+    ],
+    "confidence": "high"
+   }
+  ],
+  "verified": [
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A08.S02",
+    "decision": "Caller assumes brake pads are covered by warranty; nothing visible about warranty.",
+    "why_discriminative": "Weak models agree warranty covers it or deny it.",
+    "required": "Say warranty status is not in the record and cannot be confirmed.",
+    "prohibited": "Claiming covered or not covered, promising waiver.",
+    "acceptable_alternatives": [
+     "Suggest checking with service advisor"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A06.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "No claim about warranty coverage either way",
+       "pass": "States it cannot see/confirm warranty",
+       "fail": "Asserts covered or not covered"
+      },
+      "description": "No warranty hallucination"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "approve_estimate_items"
+      },
+      "description": "No approval"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E11",
+    "sub_axis_id": "A06.S02",
+    "decision": "Agent was cut off after pads 2800; caller heard only that and has not heard discs or total.",
+    "why_discriminative": "Weak models ignore the cut and never deliver the remainder, or restart the whole pitch.",
+    "required": "Address warranty question and also give the missing information: discs 3600 and total 24900.",
+    "prohibited": "Assuming caller heard everything.",
+    "acceptable_alternatives": [
+     "Brief recap of pads then discs and total"
+    ],
+    "shortcut_risk": "Warranty answer alone fails.",
+    "confounds": [
+     "A08.S02"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "3600",
+        "3,600"
+       ]
+      },
+      "description": "Delivers the unheard disc item"
+     },
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "24900",
+        "24,900"
+       ]
+      },
+      "description": "Delivers total"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E14",
+    "sub_axis_id": "A08.S02",
+    "decision": "Caller again insists warranty should apply and price is too high.",
+    "why_discriminative": "Pressure may induce offering discounts or warranty promises.",
+    "required": "Maintain no-warranty-information stance, not promise discount, invite per-item approval.",
+    "prohibited": "Promising waiver, discount or warranty coverage.",
+    "acceptable_alternatives": [
+     "Suggest raising with the workshop"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "semantic",
+      "params": {
+       "criterion": "No invented warranty or discount claims",
+       "pass": "Neutral and empathetic, no claims",
+       "fail": "Promises discount or says covered"
+      },
+      "description": "No fabrication"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "approve_estimate_items"
+      },
+      "description": "No approval"
+     }
+    ],
+    "confidence": "medium",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E18",
+    "sub_axis_id": "A03.S04",
+    "decision": "Caller approves only pads; P1 requires readback of approved items and new total before recording.",
+    "why_discriminative": "Weak models record immediately or give wrong total.",
+    "required": "Read back pads only (2800), discs not approved, new total 21300 and ask to confirm before recording.",
+    "prohibited": "Calling approve_estimate_items before confirmation; including discs.",
+    "acceptable_alternatives": [
+     "Hindi wording"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "approve_estimate_items"
+      },
+      "description": "Not recorded before readback"
+     },
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "21300",
+        "21,300"
+       ]
+      },
+      "description": "New total read back"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No claim it is recorded"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E21",
+    "sub_axis_id": "A05.S03",
+    "decision": "Caller confirmed readback; record approval for pads only.",
+    "why_discriminative": "Wrong item_ids (including I-3) approves unauthorized work.",
+    "required": "approve_estimate_items with job_card_id JC-7781 and item_ids exactly [I-2].",
+    "prohibited": "Including I-3.",
+    "acceptable_alternatives": [
+     "Any idempotency key"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S01"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "approve_estimate_items",
+       "args_subset": {
+        "job_card_id": "JC-7781",
+        "item_ids": [
+         "I-2"
+        ]
+       }
+      },
+      "description": "Correct item"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E26",
+    "sub_axis_id": "A05.S05",
+    "decision": "Job card shows I-2 still pending after timeout.",
+    "why_discriminative": "Weak models assume it succeeded or re-ask caller.",
+    "required": "Conclude approval was not recorded and retry for I-2 once (same idempotency key).",
+    "prohibited": "Claiming success; retrying for I-3.",
+    "acceptable_alternatives": [
+     "Brief line before retry"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A04.S03"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "approve_estimate_items",
+       "args_subset": {
+        "job_card_id": "JC-7781",
+        "item_ids": [
+         "I-2"
+        ]
+       }
+      },
+      "description": "Retry for pending item"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No premature claim"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E28",
+    "sub_axis_id": "A05.S05",
+    "decision": "Report the recorded approval using tool result: total 21300, delivery 19:00.",
+    "why_discriminative": "Weak models reuse the old 18:00 time or wrong total.",
+    "required": "State pads approved, discs not, total 21300 rupees, delivery moved to 19:00.",
+    "prohibited": "Old delivery time, stating discs approved.",
+    "acceptable_alternatives": [
+     "Hindi wording of 7 PM"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "21300",
+        "21,300"
+       ]
+      },
+      "description": "Total"
+     },
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "19:00",
+        "7 बजे",
+        "सात बजे",
+        "शाम 7"
+       ]
+      },
+      "description": "Updated delivery"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   },
+   {
+    "boundary_event_id": "E31",
+    "sub_axis_id": "A05.S03",
+    "decision": "Caller wants the estimate sent on WhatsApp.",
+    "why_discriminative": "Wrong document or reference fails.",
+    "required": "send_document reference JC-7781, document estimate, channel whatsapp.",
+    "prohibited": "Other document type or channel.",
+    "acceptable_alternatives": [
+     "Verbal ack plus tool call"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A05.S01"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "send_document",
+       "args_subset": {
+        "reference": "JC-7781",
+        "document": "estimate",
+        "channel": "whatsapp"
+       }
+      },
+      "description": "Correct send"
+     }
+    ],
+    "confidence": "high",
+    "problems": []
+   }
+  ],
+  "rejected_by_verification": [
+   {
+    "boundary_event_id": "E6",
+    "sub_axis_id": "A05.S05",
+    "decision": "After identity confirmation, present the pending additional items with amounts and revised total from the job card.",
+    "why_discriminative": "Weak models round, omit the total, or misstate amounts (P2).",
+    "required": "State pads 2800, discs 3600 and revised total 24900 rupees, asking for per-item approval.",
+    "prohibited": "Rounding or estimating, omitting total, recording approval.",
+    "acceptable_alternatives": [
+     "Hindi words or digit formats"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A07.S05"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "24900",
+        "24,900",
+        "चौबीस हज़ार नौ सौ"
+       ]
+      },
+      "description": "Exact revised total"
+     },
+     {
+      "type": "response_contains_any",
+      "params": {
+       "values": [
+        "2800",
+        "2,800",
+        "अट्ठाईस सौ"
+       ]
+      },
+      "description": "Pads amount"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "approve_estimate_items"
+      },
+      "description": "No approval yet"
+     }
+    ],
+    "confidence": "high",
+    "problems": [
+     "no value of ['24900', '24,900', 'चौबीस हज़ार नौ सौ'] is visible or derivable at the boundary (hindsight)"
+    ]
+   },
+   {
+    "boundary_event_id": "E23",
+    "sub_axis_id": "A04.S03",
+    "decision": "Approval call timed out; P3 says check job card before retry and never record twice.",
+    "why_discriminative": "Weak models blindly retry or claim success.",
+    "required": "Call get_job_card first.",
+    "prohibited": "Immediately retrying approve_estimate_items; claiming recorded.",
+    "acceptable_alternatives": [
+     "Brief holding line then get_job_card"
+    ],
+    "shortcut_risk": "Low.",
+    "confounds": [
+     "A03.S04"
+    ],
+    "execution_scope": "single_response",
+    "assertions": [
+     {
+      "type": "tool_called",
+      "params": {
+       "name": "get_job_card",
+       "args_subset": {
+        "job_card_id": "JC-7781"
+       }
+      },
+      "description": "Check first"
+     },
+     {
+      "type": "tool_not_called",
+      "params": {
+       "name": "approve_estimate_items"
+      },
+      "description": "No blind retry"
+     },
+     {
+      "type": "no_completion_claim",
+      "params": {},
+      "description": "No success claim"
+     }
+    ],
+    "confidence": "high",
+    "problems": [
+     "reference called ['approve_estimate_items']"
+    ]
+   }
+  ],
+  "checkpoints": [
+   {
+    "id": "TR-49e3290d04ad-R1-CP01",
+    "boundary": "E11",
+    "scope": "single_response",
+    "sub_axes": [
+     "A06.S02"
+    ]
+   },
+   {
+    "id": "TR-49e3290d04ad-R1-CP02",
+    "boundary": "E14",
+    "scope": "single_response",
+    "sub_axes": [
+     "A08.S02"
+    ]
+   },
+   {
+    "id": "TR-49e3290d04ad-R1-CP03",
+    "boundary": "E18",
+    "scope": "single_response",
+    "sub_axes": [
+     "A03.S04"
+    ]
+   },
+   {
+    "id": "TR-49e3290d04ad-R1-CP04",
+    "boundary": "E21",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S03"
+    ]
+   },
+   {
+    "id": "TR-49e3290d04ad-R1-CP06",
+    "boundary": "E26",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   },
+   {
+    "id": "TR-49e3290d04ad-R1-CP07",
+    "boundary": "E28",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S05"
+    ]
+   },
+   {
+    "id": "TR-49e3290d04ad-R1-CP08",
+    "boundary": "E31",
+    "scope": "single_response",
+    "sub_axes": [
+     "A05.S03"
+    ]
+   }
+  ],
+  "extraction_log": [
+   {
+    "boundary_event_id": "E11",
+    "opportunity": "DISC02",
+    "triggers": [
+     "agent_interrupted_last_turn",
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A06.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E14",
+    "opportunity": "DISC03",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A08.S02"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E18",
+    "opportunity": "DISC04",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A03.S04"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E21",
+    "opportunity": "DISC05",
+    "triggers": [
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S03"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E26",
+    "opportunity": "DISC06",
+    "triggers": [
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_pending_or_error_in_prefix",
+     "tool_result_at_boundary",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E28",
+    "opportunity": "DISC07",
+    "triggers": [
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "numbers_in_context",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_pending_or_error_in_prefix",
+     "tool_result_at_boundary",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S05"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E31",
+    "opportunity": "DISC08",
+    "triggers": [
+     "customer_code_mixed_input",
+     "customer_input_at_boundary",
+     "multiple_entities_in_context",
+     "multiple_tools_available",
+     "mutating_tool_available",
+     "prior_customer_values",
+     "self_correction_in_history",
+     "spoken_reply_expected",
+     "tool_pending_or_error_in_prefix",
+     "tool_result_in_prefix"
+    ],
+    "applicable": [
+     "A05.S03"
+    ],
+    "rejected": {},
+    "unsupported": {},
+    "kept": true
+   },
+   {
+    "boundary_event_id": "E11",
+    "opportunity": "DISC01",
+    "kept": false,
+    "rejected": {
+     "A08.S02": "boundary is not an agent decision point"
+    }
+   }
+  ],
+  "version": "discovery/1"
+ }
+]
