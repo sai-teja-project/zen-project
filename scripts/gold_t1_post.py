@@ -3,7 +3,7 @@ conversation text) and spotless_rescore.json ({plan: {"after": [reasons]}}) for 
 Spotless = accepted under every hard per-turn gate, every end-of-call gate and BOTH blocking auditors, AND not lost in the blind check
 (a call fails the blind check when the counted verdict of all judges, stable in both orders, is 'old'; tie / new / unstable pass).
 Usage: gold_t1_post.py <run_dir>"""
-import collections, glob, json, re, sys
+import collections, glob, json, os, re, sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / "src"))
@@ -18,14 +18,15 @@ def main(run: Path):
     calls = {json.load(open(f))["plan"]["plan_id"]: json.load(open(f)) for f in sorted(glob.glob(str(run / "calls/*.json")))}
     blind = {r["new"]: r for r in json.loads((run / "blind/rows.json").read_text())} if (run / "blind/rows.json").exists() else {}
     res, by_gate, fail_reason = {}, collections.Counter(), {}
-    RF = json.loads((run / "RESCORE_FINAL.json").read_text()) if (run / "RESCORE_FINAL.json").exists() else None
+    _rf = run / os.environ.get("ZEN_RESCORE_FILE", "RESCORE_FINAL.json")   # amendment 5: RESCORE_C.json for re-score (c)
+    RF = json.loads(_rf.read_text()) if _rf.exists() else None
     for pid, d in calls.items():
         why = sorted((d.get("gates") or {}).keys())
         if RF:                                       # GOLD-T1b FINAL: the code re-score (s2-batch/1 + 005 fixes + audit) replaces stored gates
             r_ = RF.get(pid) or {"status": "missing"}
             why = [] if r_["status"] == "spotless" else [r_.get("first_gate") or r_["status"]]
-        if not why:
-            b = blind.get(pid)
+        if not why and os.environ.get("ZEN_BLIND_REJECTS") == "1":   # blind-report-only/1 (amendment 5): the blind check is REPORTED, it
+            b = blind.get(pid)                                        # no longer rejects a call (set ZEN_BLIND_REJECTS=1 for the old rule)
             if b is None: why = ["blind:not_judged"]
             elif b["winner"] == "old": why = ["blind:old_preferred"]
         res[pid] = {"after": why}

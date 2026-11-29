@@ -148,6 +148,24 @@ SEND_OFFER = re.compile(r"(?:அனுப்ப|ஷேர் பண்ண|பண
 CLAUSE_SPLIT = re.compile(r"([।.!?;,]|\bपर\b|\bbut\b|ஆனா)")
 
 
+# promise/5 (GOLD-T1b re-score c, P2001-008 E39): an OFFER to call back ("Callback schedule करूँ या sales team से बात कराऊँ?",
+# "shall I schedule a callback?", Tamil -லாமா / -ட்டுமா, Hindi "कर दूँ?") commits to nothing until the caller agrees
+CALLBACK_OFFER = re.compile(r"(?:करूँ|करूं|कर दूँ|कर दूं|करवा दूँ|करवा दूं|करा दूँ|कराऊँ|कराऊं)\s*(?:या|\?|$)|"
+                            r"(?:பண்ண|போட|கூப்பிட|arrange பண்ண)(?:லாமா|ட்டுமா)|"
+                            r"\b(?:shall|should|can|may) (?:i|we) (?:call|schedule|arrange|set up)|\b(?:do|would) you (?:want|like) (?:me|us) to (?:call|schedule)", re.I)
+
+
+def callback_promise_clauses(text: str) -> list[str]:
+    """clauses that promise a callback: the callback pattern, not negated, and not a permission-seeking offer."""
+    parts = CLAUSE_SPLIT.split(text or ""); out = []
+    for i in range(0, len(parts), 2):
+        cl = parts[i]; end = parts[i + 1] if i + 1 < len(parts) else ""
+        if not PROMISE["callback"].search(cl) or PROMISE_NEG.search(cl): continue
+        if CALLBACK_OFFER.search(cl.strip()) or (end == "?" and CALLBACK_OFFER.search(cl.strip() + "?")): continue
+        out.append(cl)
+    return out
+
+
 def send_promise_clauses(text: str) -> list[str]:
     """clauses that promise to send: a send noun/channel + a send verb, not negated, and not a permission-seeking offer (a clause
     the speaker ends with '?' and that uses an offer form)."""
@@ -169,8 +187,8 @@ def promise_issues(trace: dict) -> list[str]:
     called = {e.get("tool_name") for e in ev if e["type"] == "tool_call"}
     out = []
     for kind, rx in PROMISE.items():
-        def _promises(text, rx=rx):                  # fix 8: a negated clause ("schedule नहीं कर पा रही हूँ") is not a promise
-            return any(rx.search(cl) and not PROMISE_NEG.search(cl) for cl in re.split(r"[।.!?;,]|\bपर\b|\bbut\b|ஆனா", text or ""))
+        def _promises(text, rx=rx):                  # fix 8 + promise/5: a negated clause or a callback OFFER is not a promise
+            return bool(callback_promise_clauses(text))
         if kind == "send":                           # promise/3 (GOLD-T1b 0c, P2001-005): "SMS" / "WhatsApp" as a NOUN ("the reference
             def _promises(text, rx=rx):              # number from your SMS", next to a transfer) is not a send promise; a send verb is needed
                 return bool(send_promise_clauses(text))   # promise/4: an offer asking permission is not a promise

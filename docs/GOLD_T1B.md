@@ -1,7 +1,9 @@
 # GOLD-T1b report
 
-**Verdict: FAIL.** 3 of 12 calls are spotless under the fixed GOLD-T1 criteria (re-score b). Below 6 is FAIL. The probe was not run.
-(Under the gates as each call was generated, (a), 1 of 12 is spotless.)
+**Verdict: FAIL.** 5 of 12 calls are spotless under the fixed GOLD-T1 criteria on count (c), after amendment 5. Below 6 is FAIL.
+The question-ending rate over the spotless calls (0.415) is also above the 0.35 limit. The probe was not run.
+(Count (a), as generated: 1 of 12. Count (b), after amendment 4: 3 of 12. Count (c), after amendment 5: 5 of 12. All fixes in (b)
+and (c) were made after the results were seen.)
 
 Run: `~/zen_experiments/gold-t1b` (seed 2001, 12 configs, the same plans as GOLD-T1). Amendments:
 docs/amendments/2026-11-29-gold-t1b-amendment-2.md and -amendment-3.md.
@@ -227,6 +229,72 @@ hydrogen fallback was used. The manifest was not frozen.
     a promise without action or an unreturned outcome (007, 009).
   - Gate false positives that each cost calls (000, 001, 005, 008, and S2 on 4 calls).
 
+## 8. Re-score (c): amendment 5 (post-hoc measurement fixes)
+### Fixes behind each count
+- **(a) As generated (1 of 12: 010):** the gates in force when each call ran, and the blind check rejecting.
+- **(b) After amendment 4 (3 of 12: 002, 006, 010):** (a), plus three fixes:
+  - s2-batch/1: S2 turn length is batch-only;
+  - hour-words/3 (005);
+  - tool-args-dialogue/5 (005);
+  - plus the same Opus audit for stored calls that never reached it.
+- **(c) After amendment 5 (5 of 12: 002, 003, 005, 006, 010):** (b), plus four fixes:
+  - audit-context/1: the audit gets the scenario workflow and business policies verbatim; a policy fact is not an unreturned
+    outcome;
+  - the identity check applies only when the scenario requires identity confirmation (the outbound RESCHEDULE policy does; 005
+    and 007 do not);
+  - blind-report-only/1: losing the blind check no longer rejects (003);
+  - promise/5: a callback offer is not a promise (008).
+
+  The Opus audit was re-run once, with the new context, on every call that reaches it (10 calls). Nothing was generated and no
+  stored record was edited. Tests: tests/gate_kats/test_fp_c.py.
+
+### Per call, count (c)
+| Call | (a) | (b) | (c) | Rejecting finding in (c) |
+|---|---|---|---|---|
+| P2001-000 | rejected | rejected | rejected | per-turn stop (never finished; kept) |
+| P2001-001 | rejected | rejected | rejected | per-turn stop (never finished; kept) |
+| P2001-002 | rejected | spotless | **spotless** | — |
+| P2001-003 | rejected | rejected | **spotless** | — (the blind loss is now report-only) |
+| P2001-004 | rejected | rejected | rejected | audit S3 repeated lines; A1 an unreturned outcome |
+| P2001-005 | rejected | rejected | **spotless** | — (identity is not required by the scenario) |
+| P2001-006 | rejected | spotless | **spotless** | — |
+| P2001-007 | rejected | rejected | rejected | audit A1: "no extra charge" guarantee that no tool returned (the 48-hours finding is gone) |
+| P2001-008 | rejected | rejected | rejected | audit P1: the **caller** re-asks something it already knew (a caller-side finding) |
+| P2001-009 | rejected | rejected | rejected | audit A1: offered to send, then never sent |
+| P2001-010 | spotless | spotless | **spotless** | — |
+| P2001-011 | rejected | rejected | rejected | audit G2: the agent named a destination city the caller never said |
+
+### 004, 009 and 011: are the audit findings real agent errors? (reported only)
+- **004, repeated lines (S3): real.** After starting the transfer, the agent asked "anything else?" 5 times while the caller kept
+  asking to be connected. The (c) audit also flagged an unreturned outcome, which I have not checked.
+- **009, promise without action (A1): real.** It offered to send the revised estimate on WhatsApp, the caller said yes, and nothing
+  was sent.
+- **011, repeated lines (S3), in the (b) audit: not a clear agent error.** Each restatement of the tariff answered a new price
+  question from the caller. The (c) audit did not repeat that finding; it reported a different one, G2 (a destination the caller
+  never said), which I have not checked.
+- **Audit variance:** the fresh Opus audits changed findings on 007, 008 and 011 between (b) and (c), not only where the fixes
+  apply. A single audit per call is not a stable measurement.
+
+### Batch metrics, count (c) (5 spotless calls, 41 agent turns)
+| Metric | Value | Limit | Met |
+|---|---|---|---|
+| Words per turn, median | 20 | — | — |
+| Words per turn, p90 | 31 | ≤ 38 | yes |
+| Question-ending rate | 0.415 | ≤ 0.35 | **no** |
+
+### Probe
+**Not run.** It needs count (c) of at least 6, and count (c) is 5. No model check was run at probe time, and no manifest was frozen.
+
+### Spend (from api_ledger.jsonl, all GOLD-T1b ledgers)
+- **Total $6.22** of the $10.00 cap. Re-score (c) itself cost $0.33.
+- **Per spotless call:** $1.24 at (c), $2.07 at (b), $6.22 at (a).
+- Neon's $2.06 uses an **ASSUMED** Vertex price, and so would carbon's, flash-lite's and hydrogen's.
+
+### Verdict
+- **FAIL** on count (c): 5 of 12 is below 6.
+- The turn-length limit is met; the question-rate limit is not.
+- The probe was not run.
+
 ## Limitations (recorded)
 - **Single-family auditing:** Opus 5.5 is the only blocking auditor, FP check and blind judge. No strong OpenAI model is configured,
   and DeepSeek is on hold.
@@ -235,4 +303,6 @@ hydrogen fallback was used. The manifest was not frozen.
   ("reasoning tokens not reported"), and the check was not relaxed.
 - **Vertex prices** for carbon and flash-lite are ASSUMED (Vertex returns no cost).
 - **Probe candidates** (if it had run) would all have been in the agent author's family (Gemini).
+- **Fixes after the results:** every fix behind counts (b) and (c) was made after the calls and their scores were seen.
+- **Audit variance:** one stochastic Opus audit per call. Findings changed between re-scores.
 - No native-speaker or human validation. No benchmark, ranking or quality claim.

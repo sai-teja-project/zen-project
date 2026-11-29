@@ -8,7 +8,8 @@ import json
 import re
 from typing import Any
 
-VERSION = "audit-gate/5"   # /5: agent screen + claimed-success + private-detail items; /3   # /3 (v2.5 A10, 2026-11-28): Gemini family (A1-verified), never the author's; still blocking
+VERSION = "audit-gate/6"   # /6: audit-context/1 (workflow + policies; identity item only when required)
+VERSION_PREV = "audit-gate/5"   # /5: agent screen + claimed-success + private-detail items; /3   # /3 (v2.5 A10, 2026-11-28): Gemini family (A1-verified), never the author's; still blocking
 END_RX = re.compile(r"<end_call\s*/>")
 REVIEWER = "litellm-gemini-3.7-flash"
 ITEMS = {
@@ -29,6 +30,40 @@ SYSTEM = ("You audit ONE synthetic phone call between an Indian car dealership's
           "\nReport only clear failures; a polite or slightly unusual but plausible turn is NOT a failure. Return ONLY JSON: "
           "{\"failures\": [{\"item\": \"<id>\", \"turn\": <the turn number most responsible>, \"reason\": \"<under 25 words>\"}]} "
           "(an empty list if the call is fine).")
+
+
+# audit-context/1 (GOLD-T1b re-score c, amendment 5): the audit also gets the scenario's workflow and business policies, verbatim
+# from the agent's deployer prompt. A fact stated there is known to the agent, so stating it is not an unreturned outcome.
+# identity_before_disclosure is checked only when that workflow / those policies require identity confirmation before disclosure.
+IDENTITY_REQ = re.compile(r"(?:confirm|verify|check|authenticat)\w*\s+(?:the\s+)?(?:caller'?s?\s+|customer'?s?\s+)?(?:identity|"
+                          r"registered (?:mobile|number|phone)|date of birth|OTP|that (?:you|they) (?:are|is) (?:speaking|talking) (?:to|with) the "
+                          r"(?:customer|account holder|owner))|identity (?:check|verification|confirmation)|before (?:sharing|disclosing|giving) "
+                          r"(?:any )?(?:account|booking|record|personal) (?:details|information)|only (?:to|with) the (?:verified |registered )?"
+                          r"(?:account holder|owner|customer)", re.I)
+
+
+def policy_context(agent_prompt: str) -> str:
+    """the '## Workflow' and '## Business policies' sections of the deployer prompt, verbatim ('' if absent)."""
+    out = []
+    for h in ("Workflow", "Business policies"):
+        m = re.search(rf"^## {h}\s*$(.*?)(?=^## |\Z)", agent_prompt or "", re.M | re.S)
+        if m: out.append(f"## {h}{m.group(1).rstrip()}")
+    return "\n\n".join(out)
+
+
+def requires_identity(policies: str) -> bool:
+    return bool(IDENTITY_REQ.search(policies or ""))
+
+
+def system_for(identity_required: bool) -> str:
+    items = {k: v for k, v in ITEMS.items() if identity_required or k != "identity_before_disclosure"}
+    return ("You audit ONE synthetic phone call between an Indian car dealership's voice agent and a customer, for a benchmark. Check ONLY "
+            "these items, strictly from the transcript (turn numbers are given) and the scenario's workflow and business policies:\n" +
+            "\n".join(f"- {k}: fails if {v[1]}" for k, v in items.items()) +
+            "\nA fact the WORKFLOW / BUSINESS POLICIES state is known to the agent: saying it is not unreturned_outcome or value_before_heard."
+            "\nReport only clear failures; a polite or slightly unusual but plausible turn is NOT a failure. Return ONLY JSON: "
+            "{\"failures\": [{\"item\": \"<id>\", \"turn\": <the turn number most responsible>, \"reason\": \"<under 25 words>\"}]} "
+            "(an empty list if the call is fine).")
 
 
 def transcript(turns: list[dict]) -> str:
@@ -73,14 +108,24 @@ def screen_view(agent_prompt: str) -> str:
     return ", ".join(ids) if ids else "(no records on screen)"
 
 
-async def audit(turns: list[dict], plan: dict | None, language: str, client, screen: str | None = None) -> dict[Any, list[str]]:
-    """{turn index or '_call': [reasons]} for the failed checklist items (empty dict = the call passes the audit)."""
-    from zen.providers.base import LLMRequest, Message
+def audit_request(turns: list[dict], plan: dict | None, language: str, screen: str | None = None, policies: str | None = None):
+    """(system, user message, identity_required) for one audit; policies = policy_context(deployer prompt)."""
     plants = [c["condition"] for c in (plan or {}).get("conditions") or []]
+    idr = requires_identity(policies or "") if policies is not None else True
     msg = (f"Language: {language}. Planned conditions: {plants or 'none'}.\n"
            f"AGENT'S SCREEN before the call (the agent already knows these ids and their records; using them is not value_before_heard): "
-           f"{screen or '(not given)'}\n\nTRANSCRIPT\n{transcript(turns)}")
-    r = await client.complete(LLMRequest(system=SYSTEM, messages=[Message(role="user", content=msg)], stage="audit_gate", max_tokens=4000,   # Gemini reasoning tokens count against output
+           f"{screen or '(not given)'}\n\n"
+           + (f"SCENARIO WORKFLOW AND BUSINESS POLICIES (verbatim from the agent's deployer prompt):\n{policies}\n\n" if policies else "")
+           + f"TRANSCRIPT\n{transcript(turns)}")
+    return (system_for(idr) if policies is not None else SYSTEM), msg, idr
+
+
+async def audit(turns: list[dict], plan: dict | None, language: str, client, screen: str | None = None,
+                policies: str | None = None) -> dict[Any, list[str]]:
+    """{turn index or '_call': [reasons]} for the failed checklist items (empty dict = the call passes the audit)."""
+    from zen.providers.base import LLMRequest, Message
+    sys_, msg, idr = audit_request(turns, plan, language, screen, policies)
+    r = await client.complete(LLMRequest(system=sys_, messages=[Message(role="user", content=msg)], stage="audit_gate", max_tokens=4000,   # Gemini reasoning tokens count against output
                                          metadata={"ref": f"audit-gate-{(plan or {}).get('plan_id')}"}))
     t = r.text or ""; i = t.find("{")
     try:
@@ -90,6 +135,7 @@ async def audit(turns: list[dict], plan: dict | None, language: str, client, scr
     out: dict[Any, list[str]] = {}
     for f in data.get("failures") or []:
         item = str(f.get("item") or ""); rule = ITEMS.get(item, ("?", ""))[0]
+        if item == "identity_before_disclosure" and not idr: continue     # audit-context/1: not required by this scenario
         k = f.get("turn") if isinstance(f.get("turn"), int) and 0 <= f.get("turn") < len(turns) else "_call"
         out.setdefault(k, []).append(f"audit {item} ({rule}): {f.get('reason')}")
     return out

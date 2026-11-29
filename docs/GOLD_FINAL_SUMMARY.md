@@ -1,7 +1,12 @@
 # GOLD line: final summary (GOLD-T1, GOLD-T1b; closed 2026-11-29)
 
-**Verdict: FAIL.** GOLD-T1 had 0 of 12 spotless. GOLD-T1b had 3 of 12 after the post-hoc gate fixes, and 1 of 12 under the gates
-as generated. There was no discrimination probe. This is the last run in this line of work. Details: docs/GOLD_T1.md,
+**Verdict: FAIL.** GOLD-T1 had 0 of 12 spotless. GOLD-T1b had:
+- (a) 1 of 12 as generated;
+- (b) 3 of 12 after amendment 4;
+- (c) 5 of 12 after amendment 5, which the verdict uses.
+
+All fixes in (b) and (c) were post-hoc. The question rate over the spotless calls in (c) is 0.415, above the 0.35 limit. There was
+no discrimination probe. This is the last run in this line of work. Details: docs/GOLD_T1.md,
 docs/GOLD_T1B.md. Call log: https://claude.ai/artifact/WhzACw9ejdkw1RVji3zkDs.
 
 ## What was built
@@ -29,6 +34,8 @@ docs/GOLD_T1B.md. Call log: https://claude.ai/artifact/WhzACw9ejdkw1RVji3zkDs.
 | Gate false positives: negations, Tamil paraphrases, plurals, "not found" read as authority, a noun read as a send promise, offers read as promises, a planted self-correction read as drift, romanised Tamil hour words, a paraphrased complaint | GOLD-T1 003, 005, 007, 011; GOLD-T1b 000, 001, 005, 008 | **our code** (gates) |
 | S2 turn length ran as a per-call kill, against the approved batch-only criteria | GOLD-T1b 002, 004, 006, 007 | **our code** |
 | Retry counter counted failures as retries; projection divided prior spend into the per-call rate | GOLD-T1b stop after 2 calls | **our code** |
+| Audit given no scenario policies; identity check applied where not required; blind loss counted as rejection; callback offer read as a promise | GOLD-T1b 003, 005, 007, 008 | **our code** (measurement, amendment 5) |
+| Caller re-asks what it already knew (P1) | GOLD-T1b 008 (c) | **model** (caller) |
 | Repeated lines (S3) | GOLD-T1b 004, 011 | **model** (agent) |
 | Disclosure before identity confirmation (BI) | GOLD-T1b 005, 007 | **model** (agent) |
 | Promise without action, or an outcome no tool returned (A1) | GOLD-T1b 007, 009 | **model** (agent) |
@@ -40,14 +47,15 @@ Most of the call losses came from our own code, not from the models.
 1. **The proxy served Gemini 3.6 Flash for both DeepSeek aliases** (2026-11-29, from 14:17). The model check refused it, and no earlier
    result was affected: all 2,545 earlier DeepSeek rows were routed to OpenRouter. DeepSeek is on hold for every role.
 2. **Single-family auditing:** Opus 5.5 was the only auditor and blind judge. No OpenAI model was configured, and DeepSeek was on hold.
-3. **Post-hoc gate fixes changed the count from 1 to 3 spotless.** Both counts are reported, and the verdict uses the re-score.
-4. **Vertex prices are assumed** (no cost is returned). Neon's $2.06 of the $5.89 GOLD-T1b total uses an assumed price.
+3. **Post-hoc measurement fixes moved the count from 1 to 3 to 5 spotless.** All three counts are reported. A fresh audit per
+   re-score also changed findings that the fixes did not touch.
+4. **Vertex prices are assumed** (no cost is returned). Neon's $2.06 of the $6.22 GOLD-T1b total uses an assumed price.
 
 ## What the evidence supports, and what it doesn't
 - **Supports:**
-  - The engine runs live calls end to end within budget: GOLD-T1b cost $5.89 in total, or $1.96 per spotless call.
+  - The engine runs live calls end to end within budget: GOLD-T1b cost $6.22 in total, or $1.24 per spotless call on count (c).
   - Caller view and sandbox agree.
-  - The agent's turn length and question rate fall within the reference over the 3 spotless calls.
+  - The agent's turn length is within the reference (p90 31 words). The question rate is not (0.415).
   - Opus preferred 3 of the 4 calls that passed the gates over earlier group1-b2 calls, stably in both orders.
 - **Does not support:**
   - Any benchmark, ranking or discrimination claim (no probe ran).

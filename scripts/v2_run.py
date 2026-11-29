@@ -442,14 +442,15 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
     if side.get("per_turn_failed"):                               # V3-T2: a call stopped by the per-turn gates is failed (clean prefix), never salvaged
         pf = side["per_turn_failed"]; g = {"per_turn": [f"{pf['role']} turn {pf['turn']}: {k}: {v[0][:140]}" for k, v in pf["gates"].items()], **g}
     if not g:                                                     # blocking audit (Hydrogen LOW), never the author's family
-        from zen.engine.audit_gate import audit as _audit, mark_tool_outcomes as _mto, screen_view as _sv
+        from zen.engine.audit_gate import audit as _audit, mark_tool_outcomes as _mto, screen_view as _sv, policy_context as _pc
         profs = [x for x in os.environ.get("ZEN_AUDIT_PROFILES", AUDIT_PROFILE).split(",") if x]   # GOLD-T1: Opus + DeepSeek, BOTH must pass
         post = {}; side["audit_runs"] = []
         for ap_ in (profs if not mock else ["mock"]):
             acl = clients["caller"] if mock else make_client(ap_, ledger_path=out / "api_ledger.jsonl", cache=False)
             try:
                 one_ = {} if mock else await _audit(_mto(side["final_turns"], rec.trace.get("events") or []), plan, sit.language, acl,
-                                                    screen=_sv(rec.trace.get("agent_system_prompt") or ""))
+                                                    screen=_sv(rec.trace.get("agent_system_prompt") or ""),
+                                                    policies=_pc(rec.trace.get("agent_system_prompt") or ""))   # audit-context/1
             except Exception as e:  # noqa: BLE001
                 one_ = {"_call": [f"audit error: {str(e)[:120]}"]}
             side["audit_runs"].append({"after_repairs": 0, "auditor": ap_, "failures": {str(k): v for k, v in one_.items()}})

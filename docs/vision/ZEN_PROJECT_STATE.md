@@ -295,3 +295,14 @@ Owner authorisation of the Method C register verification (about $8; plan in
 - **Limitations:** single-family auditing (Opus only). DeepSeek is on integrity hold. No validation claims.
 - **Docs:** docs/GOLD_T1B.md and docs/GOLD_FINAL_SUMMARY.md. Page: https://claude.ai/artifact/WhzACw9ejdkw1RVji3zkDs.
 - **Status:** this is the last run in the GOLD line; no further cycles. The push still waits for the owner's recreated repo.
+
+### 2026-11-29 — GOLD-T1b re-score (c), amendment 5: FAIL (final)
+- **Counts:** 5 of 12 spotless on count (c) (002, 003, 005, 006, 010). Count (a) as generated: 1. Count (b) after amendment 4: 3.
+  All fixes are post-hoc measurement fixes.
+- **Amendment 5 fixes:** audit-context/1 (scenario workflow and policies in the audit; identity check only when required),
+  blind-report-only/1, promise/5 (callback offers). Each has a KAT.
+- **Batch metrics, count (c):** p90 31 words (met); question-ending rate 0.415 (above the 0.35 limit).
+- **Probe:** not run, because count (c) is below 6.
+- **Audit variance:** fresh Opus audits changed findings on 007, 008 and 011.
+- **Spend:** $6.22 in total ($10.00 cap), $1.24 per spotless call on count (c). Neon's price is ASSUMED.
+- **Status:** the GOLD line is closed; no new generation.
