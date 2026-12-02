@@ -1,0 +1,160 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/experiment_report.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/experiment_report.py</h1><div class=mut>146 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Experiment report for an engine run (analysis only; no model calls, no engine changes).
+</span><span id="L2"><a class=ln href="#L2">2</a>Writes &lt;run&gt;/export/EXPERIMENT_REPORT.json and .md with:
+</span><span id="L3"><a class=ln href="#L3">3</a> 1 opportunity attrition by axis/sub-axis: potential (structural triggers at a boundary, discovery.candidates) -&gt;
+</span><span id="L4"><a class=ln href="#L4">4</a>   proposed -&gt; initially verified (deterministic) -&gt; mutation-qualified / rejected_by_mutation / reference_disputed /
+</span><span id="L5"><a class=ln href="#L5">5</a>   mutation_error; unsupported/no-rubric sub-axes from the opportunity contracts
+</span><span id="L6"><a class=ln href="#L6">6</a> 2 rejection evidence per failed checkpoint as stored by the gate (original rubric + assertions, repaired assertions,
+</span><span id="L7"><a class=ln href="#L7">7</a>   per-attempt summaries). Per-candidate rows are NOT stored by harden/2: see evidence_replay.py (post-hoc, labelled)
+</span><span id="L8"><a class=ln href="#L8">8</a> 3 heuristic stage diagnosis per failure (automatic, from stored evidence; needs human confirmation)
+</span><span id="L9"><a class=ln href="#L9">9</a> 5 intended vs realised vs qualified per diagnostic target and per sampled circumstance
+</span><span id="L10"><a class=ln href="#L10">10</a> 6 event occurrence vs author-declared cause (caused_by on runtime events) -- declared cause is a CLAIM, not verified
+</span><span id="L11"><a class=ln href="#L11">11</a> 7 exact delivered / undelivered agent speech at every interruption boundary
+</span><span id="L12"><a class=ln href="#L12">12</a> 8 model provenance, provider-default reasoning, inference counts, tokens, reasoning tokens, latency, cost per stage
+</span><span id="L13"><a class=ln href="#L13">13</a>Usage: python scripts/experiment_report.py &lt;run&gt;&quot;&quot;&quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>import collections, json, sys
+</span><span id="L15"><a class=ln href="#L15">15</a>from pathlib import Path
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>import yaml
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.evaluation.discovery import candidates
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.registries.taxonomy import load_taxonomy
+</span><span id="L21"><a class=ln href="#L21">21</a>from zen.schemas.config import ScenarioConfig
+</span><span id="L22"><a class=ln href="#L22">22</a>from zen.schemas.trace import Trace
+</span><span id="L23"><a class=ln href="#L23">23</a>from zen.storage.store import Dataset, read_jsonl
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>name = sys.argv[1]; R = Path(&quot;data/runs&quot;) / name; ds = Dataset(name)
+</span><span id="L26"><a class=ln href="#L26">26</a>led = json.load(open(R / &quot;ledger.json&quot;)); acc = {a[&quot;trace_id&quot;]: a for a in led[&quot;accepted&quot;]}
+</span><span id="L27"><a class=ln href="#L27">27</a>tax = load_taxonomy(); sname = {s.id: s.name.strip() for a in tax.axes for s in a.sub_axes}
+</span><span id="L28"><a class=ln href="#L28">28</a>axis_of = {s.id: f&quot;{a.id} {a.name.strip()}&quot; for a in tax.axes for s in a.sub_axes}
+</span><span id="L29"><a class=ln href="#L29">29</a>contracts = yaml.safe_load(open(&quot;registries/evaluation/opportunity_contracts.yaml&quot;))[&quot;contracts&quot;]
+</span><span id="L30"><a class=ln href="#L30">30</a>disc = {x[&quot;trace_id&quot;]: x for f in sorted(R.glob(&quot;discovery_r*.json&quot;)) if not f.name.endswith(&quot;.pre_mutation.json&quot;) for x in json.load(open(f))}
+</span><span id="L31"><a class=ln href="#L31">31</a>traces = {t.trace_id: t for t in read_jsonl(ds.raw, Trace)}
+</span><span id="L32"><a class=ln href="#L32">32</a>cfgs = {c.config_id: c for c in read_jsonl(ds.configs, ScenarioConfig)}
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a># ---------- 1 attrition
+</span><span id="L35"><a class=ln href="#L35">35</a>STAGES = [&quot;potential&quot;, &quot;proposed&quot;, &quot;initially_verified&quot;, &quot;mutation_qualified&quot;, &quot;rejected_by_verification&quot;, &quot;rejected_by_mutation&quot;,
+</span><span id="L36"><a class=ln href="#L36">36</a>          &quot;reference_disputed&quot;, &quot;mutation_error&quot;]
+</span><span id="L37"><a class=ln href="#L37">37</a>att = collections.defaultdict(lambda: collections.Counter())
+</span><span id="L38"><a class=ln href="#L38">38</a>potential_rows = []
+</span><span id="L39"><a class=ln href="#L39">39</a>for tid, t in traces.items():
+</span><span id="L40"><a class=ln href="#L40">40</a>    if tid not in acc:
+</span><span id="L41"><a class=ln href="#L41">41</a>        continue
+</span><span id="L42"><a class=ln href="#L42">42</a>    for c in candidates(t):
+</span><span id="L43"><a class=ln href="#L43">43</a>        for s in set(c[&quot;candidates&quot;]) | set(c[&quot;rollout_only&quot;]):
+</span><span id="L44"><a class=ln href="#L44">44</a>            att[s][&quot;potential&quot;] += 1
+</span><span id="L45"><a class=ln href="#L45">45</a>            potential_rows.append({&quot;trace&quot;: tid, &quot;boundary&quot;: c[&quot;boundary_event_id&quot;], &quot;sub_axis&quot;: s, &quot;triggers&quot;: c[&quot;triggers&quot;],
+</span><span id="L46"><a class=ln href="#L46">46</a>                                   &quot;rollout_only&quot;: s in c[&quot;rollout_only&quot;]})
+</span><span id="L47"><a class=ln href="#L47">47</a>    d = disc.get(tid, {})
+</span><span id="L48"><a class=ln href="#L48">48</a>    for p in d.get(&quot;proposed&quot;, []): att[p[&quot;sub_axis_id&quot;]][&quot;proposed&quot;] += 1
+</span><span id="L49"><a class=ln href="#L49">49</a>    for p in d.get(&quot;verified_before_mutation&quot;, []): att[p[&quot;sub_axis_id&quot;]][&quot;initially_verified&quot;] += 1
+</span><span id="L50"><a class=ln href="#L50">50</a>    for p in d.get(&quot;verified&quot;, []): att[p[&quot;sub_axis_id&quot;]][&quot;mutation_qualified&quot;] += 1
+</span><span id="L51"><a class=ln href="#L51">51</a>    for r in d.get(&quot;rejected_by_verification&quot;, []):
+</span><span id="L52"><a class=ln href="#L52">52</a>        att[(r.get(&quot;opportunity&quot;) or r).get(&quot;sub_axis_id&quot;, &quot;?&quot;)][&quot;rejected_by_verification&quot;] += 1
+</span><span id="L53"><a class=ln href="#L53">53</a>    for r in d.get(&quot;rejected_by_mutation&quot;, []):
+</span><span id="L54"><a class=ln href="#L54">54</a>        att[r[&quot;opportunity&quot;][&quot;sub_axis_id&quot;]][r[&quot;status&quot;] if r[&quot;status&quot;] in STAGES else &quot;rejected_by_mutation&quot;] += 1
+</span><span id="L55"><a class=ln href="#L55">55</a>by_sub = {s: {&quot;axis&quot;: axis_of.get(s, &quot;?&quot;), &quot;name&quot;: sname.get(s, &quot;?&quot;), &quot;contract_status&quot;: (contracts.get(s) or {}).get(&quot;status&quot;, &quot;no_contract&quot;),
+</span><span id="L56"><a class=ln href="#L56">56</a>              **{k: att[s][k] for k in STAGES}} for s in sorted(set(att) | set(contracts))}
+</span><span id="L57"><a class=ln href="#L57">57</a>by_axis = collections.defaultdict(collections.Counter)
+</span><span id="L58"><a class=ln href="#L58">58</a>for s, v in by_sub.items():
+</span><span id="L59"><a class=ln href="#L59">59</a>    for k in STAGES: by_axis[v[&quot;axis&quot;]][k] += v[k]
+</span><span id="L60"><a class=ln href="#L60">60</a>unsupported = {s: c for s, c in contracts.items() if c.get(&quot;status&quot;) != &quot;supported&quot;}
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a># ---------- 2+3 rejection evidence + heuristic diagnosis
+</span><span id="L63"><a class=ln href="#L63">63</a>def diagnose(r, contract):
+</span><span id="L64"><a class=ln href="#L64">64</a>    hist = r.get(&quot;mutation&quot;) or []
+</span><span id="L65"><a class=ln href="#L65">65</a>    kinds = [set(h.get(&quot;failing_kinds&quot;, [])) for h in hist]
+</span><span id="L66"><a class=ln href="#L66">66</a>    out = []
+</span><span id="L67"><a class=ln href="#L67">67</a>    if r.get(&quot;repair_error&quot;): out.append(&quot;repair_call_failed&quot;)
+</span><span id="L68"><a class=ln href="#L68">68</a>    if r.get(&quot;repair_problems&quot;): out.append(&quot;repaired_assertions_failed_deterministic_verification&quot;)
+</span><span id="L69"><a class=ln href="#L69">69</a>    if any(&quot;reference&quot; in k for k in kinds) or any(h.get(&quot;reference_passes&quot;) is False for h in hist): out.append(&quot;ambiguous_reference_behaviour (reference fails the scorer)&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>    if any(any(x.startswith(&quot;valid_alternative&quot;) for x in k) for k in kinds): out.append(&quot;over-constrained rubric/assertions OR mislabelled alternative (valid alternative rejected)&quot;)
+</span><span id="L71"><a class=ln href="#L71">71</a>    if any(h.get(&quot;false_accepts&quot;, 0) &gt; 0 for h in hist): out.append(&quot;insufficient assertions OR semantic-judge leniency OR mislabelled counterexample (invalid reply accepted)&quot;)
+</span><span id="L72"><a class=ln href="#L72">72</a>    if any(h.get(&quot;do_nothing_fails&quot;) is False for h in hist): out.append(&quot;silence not rejected (response_optional or weak assertions)&quot;)
+</span><span id="L73"><a class=ln href="#L73">73</a>    scope = r[&quot;opportunity&quot;].get(&quot;execution_scope&quot;)
+</span><span id="L74"><a class=ln href="#L74">74</a>    if contract and scope and contract.get(&quot;scopes&quot;) and not any(scope.startswith(x.split(&quot;_&quot;)[0]) or x.startswith(scope.split(&quot;_&quot;)[0]) for x in contract[&quot;scopes&quot;]):
+</span><span id="L75"><a class=ln href="#L75">75</a>        out.append(f&quot;execution scope {scope} not among contract scopes {contract[&#x27;scopes&#x27;]}&quot;)
+</span><span id="L76"><a class=ln href="#L76">76</a>    if len(kinds) == 2 and kinds[0] and kinds[1] and not (kinds[0] &amp; kinds[1]): out.append(&quot;repair moved the failure (different failing kinds on held-out retest)&quot;)
+</span><span id="L77"><a class=ln href="#L77">77</a>    return out or [&quot;undetermined from stored summaries (needs per-candidate replay)&quot;]
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a>rejections = []
+</span><span id="L80"><a class=ln href="#L80">80</a>for tid, d in disc.items():
+</span><span id="L81"><a class=ln href="#L81">81</a>    for r in d.get(&quot;rejected_by_mutation&quot;, []):
+</span><span id="L82"><a class=ln href="#L82">82</a>        p = r[&quot;opportunity&quot;]; sid = p[&quot;sub_axis_id&quot;]
+</span><span id="L83"><a class=ln href="#L83">83</a>        rejections.append({&quot;trace&quot;: tid, &quot;language&quot;: d.get(&quot;language&quot;), &quot;scenario&quot;: d.get(&quot;scenario&quot;), &quot;boundary&quot;: p.get(&quot;boundary_event_id&quot;),
+</span><span id="L84"><a class=ln href="#L84">84</a>                           &quot;sub_axis&quot;: f&quot;{sid} {sname.get(sid, &#x27;&#x27;)}&quot;, &quot;status&quot;: r[&quot;status&quot;],
+</span><span id="L85"><a class=ln href="#L85">85</a>                           &quot;original&quot;: {k: p.get(k) for k in (&quot;decision&quot;, &quot;required&quot;, &quot;prohibited&quot;, &quot;acceptable_alternatives&quot;, &quot;execution_scope&quot;, &quot;assertions&quot;, &quot;why_discriminative&quot;)},
+</span><span id="L86"><a class=ln href="#L86">86</a>                           &quot;repaired_assertions&quot;: (r.get(&quot;repaired&quot;) or {}).get(&quot;assertions&quot;),
+</span><span id="L87"><a class=ln href="#L87">87</a>                           &quot;repaired_required&quot;: (r.get(&quot;repaired&quot;) or {}).get(&quot;required&quot;),
+</span><span id="L88"><a class=ln href="#L88">88</a>                           &quot;attempts&quot;: r.get(&quot;mutation&quot;), &quot;repair_problems&quot;: r.get(&quot;repair_problems&quot;), &quot;error&quot;: r.get(&quot;error&quot;) or r.get(&quot;repair_error&quot;),
+</span><span id="L89"><a class=ln href="#L89">89</a>                           &quot;heuristic_diagnosis&quot;: diagnose(r, contracts.get(sid)),
+</span><span id="L90"><a class=ln href="#L90">90</a>                           &quot;per_candidate_rows&quot;: &quot;not stored by harden/2 (see EVIDENCE_REPLAY.json: post-hoc, fresh mutants)&quot;})
+</span><span id="L91"><a class=ln href="#L91">91</a>
+</span><span id="L92"><a class=ln href="#L92">92</a># ---------- 5 intended vs realised vs qualified ; 6 occurrence vs declared cause ; 7 interruption boundaries
+</span><span id="L93"><a class=ln href="#L93">93</a>from zen.evaluation.realization import measure_datasets
+</span><span id="L94"><a class=ln href="#L94">94</a>real = measure_datasets([name])
+</span><span id="L95"><a class=ln href="#L95">95</a>targets, causes, interruptions = [], [], []
+</span><span id="L96"><a class=ln href="#L96">96</a>for tid, a in acc.items():
+</span><span id="L97"><a class=ln href="#L97">97</a>    t = traces[tid]; q = set(a.get(&quot;verified_sub_axes&quot;, []))
+</span><span id="L98"><a class=ln href="#L98">98</a>    for x in a.get(&quot;targets&quot;, []):
+</span><span id="L99"><a class=ln href="#L99">99</a>        sid = &quot;.&quot;.join(x[&quot;target&quot;].split(&quot;.&quot;)[:2])
+</span><span id="L100"><a class=ln href="#L100">100</a>        targets.append({&quot;trace&quot;: tid, &quot;target&quot;: x[&quot;target&quot;], &quot;intended&quot;: True, &quot;realised&quot;: x[&quot;status&quot;], &quot;qualified_checkpoint&quot;: sid in q,
+</span><span id="L101"><a class=ln href="#L101">101</a>                        &quot;evaluation_deficit_outstanding&quot;: sid not in q})
+</span><span id="L102"><a class=ln href="#L102">102</a>    for e in t.events:
+</span><span id="L103"><a class=ln href="#L103">103</a>        if getattr(e, &quot;caused_by&quot;, None):
+</span><span id="L104"><a class=ln href="#L104">104</a>            causes.append({&quot;trace&quot;: tid, &quot;event&quot;: e.id, &quot;type&quot;: e.type, &quot;declared_cause&quot;: e.caused_by})
+</span><span id="L105"><a class=ln href="#L105">105</a>        if e.type == &quot;tts_interrupted&quot;:
+</span><span id="L106"><a class=ln href="#L106">106</a>            nxt = next((f for f in t.events[t.events.index(e) + 1:] if f.type == &quot;agent_generated&quot;), None)
+</span><span id="L107"><a class=ln href="#L107">107</a>            interruptions.append({&quot;trace&quot;: tid, &quot;language&quot;: t.language, &quot;event&quot;: e.id, &quot;interrupted_agent_event&quot;: e.source_event_id,
+</span><span id="L108"><a class=ln href="#L108">108</a>                                  &quot;delivered_text&quot;: e.delivered_text, &quot;undelivered_text&quot;: e.undelivered_text,
+</span><span id="L109"><a class=ln href="#L109">109</a>                                  &quot;next_agent_turn&quot;: {&quot;id&quot;: nxt.id, &quot;text&quot;: nxt.raw_text} if nxt else None,
+</span><span id="L110"><a class=ln href="#L110">110</a>                                  &quot;qualified_A06.S02_here&quot;: any(p[&quot;sub_axis_id&quot;] == &quot;A06.S02&quot; for p in disc.get(tid, {}).get(&quot;verified&quot;, []))})
+</span><span id="L111"><a class=ln href="#L111">111</a>circ = []
+</span><span id="L112"><a class=ln href="#L112">112</a>for tid, a in acc.items():
+</span><span id="L113"><a class=ln href="#L113">113</a>    c = cfgs[traces[tid].provenance.config_id]
+</span><span id="L114"><a class=ln href="#L114">114</a>    from zen.generation.generator import active_circumstances
+</span><span id="L115"><a class=ln href="#L115">115</a>    from zen.generation.world import build_world
+</span><span id="L116"><a class=ln href="#L116">116</a>    w = build_world(c)
+</span><span id="L117"><a class=ln href="#L117">117</a>    for k in active_circumstances(c, w.fault_plan):
+</span><span id="L118"><a class=ln href="#L118">118</a>        circ.append({&quot;trace&quot;: tid, &quot;circumstance&quot;: k, &quot;selection&quot;: a.get(&quot;selection&quot;), &quot;phenomena_occurred&quot;: a.get(&quot;phenomena&quot;)})
+</span><span id="L119"><a class=ln href="#L119">119</a>
+</span><span id="L120"><a class=ln href="#L120">120</a># ---------- 8 provenance + usage
+</span><span id="L121"><a class=ln href="#L121">121</a>use = collections.defaultdict(lambda: collections.Counter()); ident = {}
+</span><span id="L122"><a class=ln href="#L122">122</a>for l in open(ds.ledger):
+</span><span id="L123"><a class=ln href="#L123">123</a>    r = json.loads(l); k = (r.get(&quot;stage&quot;), r.get(&quot;profile&quot;))
+</span><span id="L124"><a class=ln href="#L124">124</a>    u = use[k]; u[&quot;requests&quot;] += 1; u[&quot;errors&quot;] += r.get(&quot;finish&quot;) == &quot;error&quot;
+</span><span id="L125"><a class=ln href="#L125">125</a>    for f in (&quot;input_tokens&quot;, &quot;output_tokens&quot;, &quot;cached_tokens&quot;, &quot;reasoning_tokens&quot;, &quot;latency_ms&quot;): u[f] += r.get(f) or 0
+</span><span id="L126"><a class=ln href="#L126">126</a>    u[&quot;cost_usd_x1e6&quot;] += int((r.get(&quot;cost_usd&quot;) or 0) * 1e6)
+</span><span id="L127"><a class=ln href="#L127">127</a>    ident.setdefault(r.get(&quot;profile&quot;), r.get(&quot;identity&quot;))
+</span><span id="L128"><a class=ln href="#L128">128</a>profiles = yaml.safe_load(open(&quot;configs/providers/profiles.yaml&quot;))[&quot;profiles&quot;] if Path(&quot;configs/providers/profiles.yaml&quot;).exists() else {}
+</span><span id="L129"><a class=ln href="#L129">129</a>usage = [{&quot;stage&quot;: s, &quot;profile&quot;: p, **{k: v for k, v in u.items() if k != &quot;cost_usd_x1e6&quot;}, &quot;cost_usd&quot;: round(u[&quot;cost_usd_x1e6&quot;] / 1e6, 4)} for (s, p), u in sorted(use.items(), key=lambda x: str(x[0]))]
+</span><span id="L130"><a class=ln href="#L130">130</a>log = [json.loads(l) for l in open(R / &quot;run.log&quot;) if l.strip()]
+</span><span id="L131"><a class=ln href="#L131">131</a>provenance = {&quot;profiles&quot;: {p: {&quot;model_alias&quot;: (profiles.get(p) or {}).get(&quot;model&quot;), &quot;params_sent&quot;: (profiles.get(p) or {}).get(&quot;params&quot;),
+</span><span id="L132"><a class=ln href="#L132">132</a>                               &quot;reasoning&quot;: (profiles.get(p) or {}).get(&quot;identity&quot;, {}).get(&quot;reasoning&quot;, &quot;provider default; no thinking/effort parameter sent (not explicitly configured)&quot;),
+</span><span id="L133"><a class=ln href="#L133">133</a>                               &quot;verified_identity_sample&quot;: ident.get(p)} for p in ident},
+</span><span id="L134"><a class=ln href="#L134">134</a>              &quot;wall_clock&quot;: {&quot;start&quot;: log[0][&quot;ts&quot;] if log else None, &quot;end&quot;: log[-1][&quot;ts&quot;] if log else None},
+</span><span id="L135"><a class=ln href="#L135">135</a>              &quot;note&quot;: &quot;Reasoning was NOT explicitly configured for either model; provider defaults applied. Reasoning tokens are reported per stage.&quot;}
+</span><span id="L136"><a class=ln href="#L136">136</a>
+</span><span id="L137"><a class=ln href="#L137">137</a>rep = {&quot;run&quot;: name, &quot;status&quot;: led[&quot;status&quot;], &quot;accepted&quot;: len(acc),
+</span><span id="L138"><a class=ln href="#L138">138</a>       &quot;attrition_by_sub_axis&quot;: by_sub, &quot;attrition_by_axis&quot;: {a: dict(c) for a, c in sorted(by_axis.items())},
+</span><span id="L139"><a class=ln href="#L139">139</a>       &quot;unsupported_or_unscored_sub_axes&quot;: unsupported, &quot;potential_opportunities&quot;: potential_rows,
+</span><span id="L140"><a class=ln href="#L140">140</a>       &quot;rejections&quot;: rejections, &quot;intended_realised_qualified&quot;: targets, &quot;realisation_measurement&quot;: real,
+</span><span id="L141"><a class=ln href="#L141">141</a>       &quot;circumstances_sampled&quot;: circ, &quot;event_declared_causes&quot;: causes, &quot;interruption_boundaries&quot;: interruptions,
+</span><span id="L142"><a class=ln href="#L142">142</a>       &quot;allocation_history&quot;: led.get(&quot;plans&quot;), &quot;remaining_deficits&quot;: led.get(&quot;remaining_deficits&quot;),
+</span><span id="L143"><a class=ln href="#L143">143</a>       &quot;provenance&quot;: provenance, &quot;usage_by_stage&quot;: usage}
+</span><span id="L144"><a class=ln href="#L144">144</a>(R / &quot;export&quot;).mkdir(exist_ok=True)
+</span><span id="L145"><a class=ln href="#L145">145</a>(R / &quot;export&quot; / &quot;EXPERIMENT_REPORT.json&quot;).write_text(json.dumps(rep, indent=1, ensure_ascii=False, default=str))
+</span><span id="L146"><a class=ln href="#L146">146</a>print(R / &quot;export&quot; / &quot;EXPERIMENT_REPORT.json&quot;, len(rejections), &quot;rejections&quot;, len(interruptions), &quot;interruptions&quot;)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

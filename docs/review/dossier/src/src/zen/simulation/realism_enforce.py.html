@@ -1,0 +1,210 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/simulation/realism_enforce.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/simulation/realism_enforce.py</h1><div class=mut>196 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Realism controls enforced in code (realism-enforce/1, 2026-11-24). All off by default.
+</span><span id="L2"><a class=ln href="#L2">2</a>ZEN_SPEECH_NORMALIZER=1  agent speech -&gt; spoken words before playback (times, rupees, plates, dates, identifiers). Tool arguments are never touched.
+</span><span id="L3"><a class=ln href="#L3">3</a>ZEN_AGENT_BREVITY=1      original example turns of real-call length in the GENERATION prompt, and one guarded Flash rewrite of turns over MAX_WORDS.&quot;&quot;&quot;
+</span><span id="L4"><a class=ln href="#L4">4</a>from __future__ import annotations
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>import os
+</span><span id="L7"><a class=ln href="#L7">7</a>import re
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>VERSION = &quot;realism-enforce/1&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>MAX_WORDS, REWRITE_WORDS = 35, 25
+</span><span id="L11"><a class=ln href="#L11">11</a>_W = (&quot;शून्य एक दो तीन चार पाँच छह सात आठ नौ दस ग्यारह बारह तेरह चौदह पंद्रह सोलह सत्रह अठारह उन्नीस बीस इक्कीस बाईस तेईस चौबीस पच्चीस छब्बीस सत्ताईस अट्ठाईस उनतीस &quot;
+</span><span id="L12"><a class=ln href="#L12">12</a>      &quot;तीस इकतीस बत्तीस तैंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस चालीस इकतालीस बयालीस तैंतालीस चौवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस उनचास पचास &quot;
+</span><span id="L13"><a class=ln href="#L13">13</a>      &quot;इक्यावन बावन तिरपन चौवन पचपन छप्पन सत्तावन अट्ठावन उनसठ साठ इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर सत्तर इकहत्तर बहत्तर तिहत्तर चौहत्तर &quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>      &quot;पचहत्तर छिहत्तर सतहत्तर अठहत्तर उन्यासी अस्सी इक्यासी बयासी तिरासी चौरासी पचासी छियासी सत्तासी अट्ठासी नवासी नब्बे इक्यानवे बानवे तिरानवे चौरानवे पचानवे &quot;
+</span><span id="L15"><a class=ln href="#L15">15</a>      &quot;छियानवे सत्तानवे अट्ठानवे निन्यानवे&quot;).split()
+</span><span id="L16"><a class=ln href="#L16">16</a>assert len(_W) == 100
+</span><span id="L17"><a class=ln href="#L17">17</a>MONTHS = &quot;January February March April May June July August September October November December&quot;.split()
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>def normalizer_on() -&gt; bool:
+</span><span id="L21"><a class=ln href="#L21">21</a>    return os.environ.get(&quot;ZEN_SPEECH_NORMALIZER&quot;, &quot;0&quot;) == &quot;1&quot;
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>def brevity_on() -&gt; bool:
+</span><span id="L25"><a class=ln href="#L25">25</a>    return os.environ.get(&quot;ZEN_AGENT_BREVITY&quot;, &quot;0&quot;) == &quot;1&quot;
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>def lint_on() -&gt; bool:
+</span><span id="L29"><a class=ln href="#L29">29</a>    return os.environ.get(&quot;ZEN_AGENT_LINT&quot;, &quot;0&quot;) == &quot;1&quot;
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>FILLER_Q = re.compile(r&quot;(और कुछ|कुछ और|कोई और|मदद|ठीक है न|ठीक है|सही है|समझ|चलेगा|ठीक रहेगा|जानना चाह)[^।?]{0,25}\?\s*$&quot;, re.I)
+</span><span id="L33"><a class=ln href="#L33">33</a>QUESTION_TARGET = 0.54                                   # owner range 51-58% of agent turns end in a question
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>def q_draw_on() -&gt; bool:
+</span><span id="L37"><a class=ln href="#L37">37</a>    return os.environ.get(&quot;ZEN_AGENT_QUESTION_DRAW&quot;, &quot;0&quot;) == &quot;1&quot;
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>def may_ask(key: str) -&gt; bool:
+</span><span id="L41"><a class=ln href="#L41">41</a>    import random
+</span><span id="L42"><a class=ln href="#L42">42</a>    return random.Random(f&quot;{VERSION}|q|{key}&quot;).random() &lt; QUESTION_TARGET
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>INTERNAL = re.compile(r&quot;\b(tool|system|record|records|screen|database|API)\b|सिस्टम|रिकॉर्ड|स्क्रीन&quot;, re.I)
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>def lint(text: str, english_ok: bool = False, may_ask: bool = True) -&gt; list[str]:
+</span><span id="L49"><a class=ln href="#L49">49</a>    &quot;&quot;&quot;agent-lint/1: deterministic findings on one spoken turn.&quot;&quot;&quot;
+</span><span id="L50"><a class=ln href="#L50">50</a>    body = re.sub(r&quot;&lt;[^&gt;]*&gt;&quot;, &quot; &quot;, text).strip(); out = []
+</span><span id="L51"><a class=ln href="#L51">51</a>    if needs_rewrite(text): out.append(&quot;over_35_words&quot;)
+</span><span id="L52"><a class=ln href="#L52">52</a>    if INTERNAL.search(body): out.append(&quot;internal_word&quot;)
+</span><span id="L53"><a class=ln href="#L53">53</a>    if not english_ok and any(len(re.findall(r&quot;[A-Za-z]{2,}&quot;, s)) &gt;= 3 and not re.search(r&quot;[\u0900-\u097f]&quot;, s) for s in re.split(r&quot;[।?!]|\.(?:\s|$)&quot;, body)): out.append(&quot;english_only_sentence&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>    if not may_ask and FILLER_Q.search(body) and not (READBACK.search(body) and _facts(body)): out.append(&quot;filler_question&quot;)
+</span><span id="L55"><a class=ln href="#L55">55</a>    if body.count(&quot;?&quot;) &gt;= 2: out.append(&quot;two_questions&quot;)
+</span><span id="L56"><a class=ln href="#L56">56</a>    return out
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>FIX = {&quot;over_35_words&quot;: &quot;say it in at most 25 words&quot;, &quot;internal_word&quot;: &quot;do not mention a tool, system, record or screen; say what you know or do not know&quot;,
+</span><span id="L60"><a class=ln href="#L60">60</a>       &quot;english_only_sentence&quot;: &quot;say every sentence in ordinary spoken Hindi (English nouns are fine)&quot;, &quot;filler_question&quot;: &quot;drop the closing question and end on the statement&quot;, &quot;two_questions&quot;: &quot;ask only the one question that matters now&quot;}
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>def words(n: int) -&gt; str:
+</span><span id="L64"><a class=ln href="#L64">64</a>    if n &lt; 100:
+</span><span id="L65"><a class=ln href="#L65">65</a>        return _W[n]
+</span><span id="L66"><a class=ln href="#L66">66</a>    out = []
+</span><span id="L67"><a class=ln href="#L67">67</a>    for s, w in ((10_000_000, &quot;करोड़&quot;), (100_000, &quot;लाख&quot;), (1000, &quot;हज़ार&quot;), (100, &quot;सौ&quot;)):
+</span><span id="L68"><a class=ln href="#L68">68</a>        q, n = divmod(n, s)
+</span><span id="L69"><a class=ln href="#L69">69</a>        if q:
+</span><span id="L70"><a class=ln href="#L70">70</a>            out.append(f&quot;{words(q)} {w}&quot;)
+</span><span id="L71"><a class=ln href="#L71">71</a>    return &quot; &quot;.join(out + ([_W[n]] if n else []))
+</span><span id="L72"><a class=ln href="#L72">72</a>
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>def digits(s: str) -&gt; str:
+</span><span id="L75"><a class=ln href="#L75">75</a>    return &quot; &quot;.join(_W[int(c)] for c in s)
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>def clock(h: int, m: int, part: str = &quot;&quot;) -&gt; str:
+</span><span id="L79"><a class=ln href="#L79">79</a>    h12 = h % 12 or 12
+</span><span id="L80"><a class=ln href="#L80">80</a>    if m == 0: t = f&quot;{_W[h12]} बजे&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>    elif m == 30: t = {1: &quot;डेढ़ बजे&quot;, 2: &quot;ढाई बजे&quot;}.get(h12, f&quot;साढ़े {_W[h12]} बजे&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>    elif m == 15: t = f&quot;सवा {_W[h12]} बजे&quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>    elif m == 45: t = f&quot;पौने {_W[h12 % 12 + 1]} बजे&quot;
+</span><span id="L84"><a class=ln href="#L84">84</a>    else: t = f&quot;{_W[h12]} बजकर {_W[m]} मिनट&quot;
+</span><span id="L85"><a class=ln href="#L85">85</a>    return f&quot;{part} {t}&quot;.strip()
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>def daypart(h: int) -&gt; str:
+</span><span id="L89"><a class=ln href="#L89">89</a>    return &quot;सुबह&quot; if 4 &lt;= h &lt; 12 else &quot;दोपहर&quot; if 12 &lt;= h &lt; 16 else &quot;शाम&quot; if 16 &lt;= h &lt; 20 else &quot;रात&quot;
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>
+</span><span id="L92"><a class=ln href="#L92">92</a>def _time(m) -&gt; str:
+</span><span id="L93"><a class=ln href="#L93">93</a>    h, mi, ap = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or &quot;&quot;).lower().replace(&quot;.&quot;, &quot;&quot;)
+</span><span id="L94"><a class=ln href="#L94">94</a>    if h &gt; 23 or mi &gt; 59:
+</span><span id="L95"><a class=ln href="#L95">95</a>        return m.group(0)
+</span><span id="L96"><a class=ln href="#L96">96</a>    if ap:
+</span><span id="L97"><a class=ln href="#L97">97</a>        h = h % 12 + (12 if ap == &quot;pm&quot; else 0)
+</span><span id="L98"><a class=ln href="#L98">98</a>    said = re.search(r&quot;(सुबह|दोपहर|शाम|रात)\s*$&quot;, m.string[: m.start()])       # never say the day part twice, never invent one
+</span><span id="L99"><a class=ln href="#L99">99</a>    return clock(h, mi, &quot;&quot; if said or not (ap or h &gt; 12) else daypart(h))
+</span><span id="L100"><a class=ln href="#L100">100</a>
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>def _plate(m) -&gt; str:
+</span><span id="L103"><a class=ln href="#L103">103</a>    return &quot;, &quot;.join(x for x in (&quot; &quot;.join(m.group(1).upper()), digits(m.group(2)), &quot; &quot;.join(m.group(3).upper()), digits(m.group(4))) if x)
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>def speak(text: str) -&gt; str:
+</span><span id="L107"><a class=ln href="#L107">107</a>    &quot;&quot;&quot;Deterministic spoken form; values never change. Markup such as &lt;end_call/&gt; is left alone.&quot;&quot;&quot;
+</span><span id="L108"><a class=ln href="#L108">108</a>    return &quot;&quot;.join(p if p.startswith(&quot;&lt;&quot;) else _speak(p) for p in re.split(r&quot;(&lt;[^&gt;]*&gt;)&quot;, text))
+</span><span id="L109"><a class=ln href="#L109">109</a>
+</span><span id="L110"><a class=ln href="#L110">110</a>
+</span><span id="L111"><a class=ln href="#L111">111</a>def _speak(t: str) -&gt; str:
+</span><span id="L112"><a class=ln href="#L112">112</a>    if not re.search(r&quot;\d&quot;, t):
+</span><span id="L113"><a class=ln href="#L113">113</a>        return t
+</span><span id="L114"><a class=ln href="#L114">114</a>    t = re.sub(r&quot;\b([A-Za-z]{2})[ -]?(\d{1,2})[ -]?([A-Za-z]{1,3})[ -]?(\d{4})\b&quot;, _plate, t)
+</span><span id="L115"><a class=ln href="#L115">115</a>    t = re.sub(r&quot;\b(20\d\d)-(\d\d)-(\d\d)(?:T\S+)?&quot;, lambda m: f&quot;{words(int(m.group(3)))} {MONTHS[int(m.group(2)) - 1]}&quot; if 1 &lt;= int(m.group(2)) &lt;= 12 else m.group(0), t)
+</span><span id="L116"><a class=ln href="#L116">116</a>    t = re.sub(r&quot;\b(\d{1,2})(?:st|nd|rd|th)?\s+(&quot; + &quot;|&quot;.join(x[:3] + r&quot;\w*&quot; for x in MONTHS) + r&quot;)\b&quot;, lambda m: f&quot;{words(int(m.group(1)))} {m.group(2)}&quot;, t)
+</span><span id="L117"><a class=ln href="#L117">117</a>    t = re.sub(r&quot;\b(\d{1,2})[:.](\d{2})\s*([AaPp]\.?[Mm]\b\.?)?(?:\s*बजे)?&quot;, lambda m: _time(m) if &quot;:&quot; in m.group(0) or m.group(3) or &quot;बजे&quot; in m.group(0) else m.group(0), t)
+</span><span id="L118"><a class=ln href="#L118">118</a>    t = re.sub(r&quot;\b(\d{1,2})()\s*([AaPp]\.?[Mm])\b\.?(?:\s*बजे)?&quot;, _time, t)
+</span><span id="L119"><a class=ln href="#L119">119</a>    t = re.sub(r&quot;\b(\d{1,2})()()\s*बजे&quot;, _time, t)
+</span><span id="L120"><a class=ln href="#L120">120</a>    num = lambda s: words(int(s.replace(&quot;,&quot;, &quot;&quot;)))
+</span><span id="L121"><a class=ln href="#L121">121</a>    t = re.sub(r&quot;(?:₹|Rs\.?|INR)\s*(\d[\d,]*)(?:\.00?)?(?!\.?\d)(?:\s*(?:रुपये|रुपए|rupees))?&quot;, lambda m: f&quot;{num(m.group(1))} रुपये&quot;, t)
+</span><span id="L122"><a class=ln href="#L122">122</a>    t = re.sub(r&quot;\b([A-Za-z]{1,5})-?(\d{2,})\b&quot;, lambda m: &quot; &quot;.join(m.group(1).upper()) + &quot; &quot; + digits(m.group(2)), t)      # BK-2301
+</span><span id="L123"><a class=ln href="#L123">123</a>    t = re.sub(r&quot;(?&lt;![\d,])(\d{10})(?![\d,])&quot;, lambda m: digits(m.group(1)), t)
+</span><span id="L124"><a class=ln href="#L124">124</a>    t = re.sub(r&quot;(?&lt;=\d)\s*%&quot;, &quot; percent&quot;, t)
+</span><span id="L125"><a class=ln href="#L125">125</a>    t = re.sub(r&quot;(\d[\d,]*)\.(\d+)&quot;, lambda m: f&quot;{num(m.group(1))} point {digits(m.group(2))}&quot;, t)
+</span><span id="L126"><a class=ln href="#L126">126</a>    return re.sub(r&quot;\d[\d,]*\d|\d&quot;, lambda m: num(m.group(0)) if len(m.group(0).replace(&quot;,&quot;, &quot;&quot;)) &lt; 10 else digits(m.group(0).replace(&quot;,&quot;, &quot;&quot;)), t)
+</span><span id="L127"><a class=ln href="#L127">127</a>
+</span><span id="L128"><a class=ln href="#L128">128</a>
+</span><span id="L129"><a class=ln href="#L129">129</a># Written for this project (no production text); 18 lines of 2-29 words, median 14: shorter than the cleaned generation-half agent median of 19, on purpose.
+</span><span id="L130"><a class=ln href="#L130">130</a>EXAMPLES = &quot;&quot;&quot;
+</span><span id="L131"><a class=ln href="#L131">131</a>HOW LONG REAL TURNS ARE (length only: never reuse these facts; say only what this call&#x27;s records and tools support)
+</span><span id="L132"><a class=ln href="#L132">132</a>- जी, बताइए।
+</span><span id="L133"><a class=ln href="#L133">133</a>- हाँ जी, बिल्कुल।
+</span><span id="L134"><a class=ln href="#L134">134</a>- एक मिनट, अभी देख लेता हूँ।
+</span><span id="L135"><a class=ln href="#L135">135</a>- ठीक है, शाम वाला slot रख दूँ?
+</span><span id="L136"><a class=ln href="#L136">136</a>- जी, वो हो गया है।
+</span><span id="L137"><a class=ln href="#L137">137</a>- कौन सी गाड़ी के लिए बात कर रहे हैं आप?
+</span><span id="L138"><a class=ln href="#L138">138</a>- माफ़ कीजिए, आवाज़ कट गई थी। आख़िरी वाली बात एक बार फिर बता दीजिए।
+</span><span id="L139"><a class=ln href="#L139">139</a>- जी, service उसी दिन हो जाएगी। बस गाड़ी सुबह थोड़ा जल्दी छोड़नी पड़ेगी।
+</span><span id="L140"><a class=ln href="#L140">140</a>- वो slot अब ख़ाली नहीं है। उसके बाद वाला मिल सकता है, चलेगा आपको?
+</span><span id="L141"><a class=ln href="#L141">141</a>- इसके लिए booking number चाहिए होगा। अगर अभी पास में नहीं है तो गाड़ी का नंबर भी चल जाएगा।
+</span><span id="L142"><a class=ln href="#L142">142</a>- अभी वहाँ से जवाब नहीं आया, इसलिए मैं confirm नहीं कह सकता। एक बार फिर कोशिश करूँ, या बाद में call करूँ?
+</span><span id="L143"><a class=ln href="#L143">143</a>- देखिए, ये charge पिछली बार के estimate में नहीं था। जाँच के बाद जोड़ा गया है, और आपकी हाँ के बिना काम शुरू नहीं होगा।
+</span><span id="L144"><a class=ln href="#L144">144</a>- हाँ, pickup मिल जाएगा। बस उस समय कोई घर पर होना चाहिए, driver गाड़ी की हालत दिखाकर चाबी लेगा।
+</span><span id="L145"><a class=ln href="#L145">145</a>- मैं समझ रहा हूँ, दो बार आना पड़ा आपको। Complaint फिर से खोल देता हूँ, और manager ख़ुद आपको call करेंगे।
+</span><span id="L146"><a class=ln href="#L146">146</a>- अभी मुझे आपका payment नहीं दिख रहा। अगर आज ही किया है तो थोड़ा समय लग सकता है, मैं शाम तक फिर देख सकता हूँ।
+</span><span id="L147"><a class=ln href="#L147">147</a>- ये चीज़ मेरे पास से नहीं हो पाएगी, loan वाली team देखती है। आप चाहें तो मैं अभी उनसे जोड़ देता हूँ, या वो बाद में call कर लें।
+</span><span id="L148"><a class=ln href="#L148">148</a>- देखिए, delivery की तारीख़ मैं अभी पक्की नहीं बता सकता। पहले documents पूरे होने चाहिए, उसके बाद showroom से तारीख़ तय होकर आपको बता दी जाएगी।
+</span><span id="L149"><a class=ln href="#L149">149</a>- ठीक है, फिर नमस्कार।
+</span><span id="L150"><a class=ln href="#L150">150</a>&quot;&quot;&quot;
+</span><span id="L151"><a class=ln href="#L151">151</a>
+</span><span id="L152"><a class=ln href="#L152">152</a>READBACK = re.compile(r&quot;(सही है|ठीक है|confirm|पक्का|कर दूँ|कर दूं|बुक कर|approve)[^।?]{0,30}\?\s*$&quot;, re.I)
+</span><span id="L153"><a class=ln href="#L153">153</a>SAFETY = re.compile(r&quot;\b112\b|एक एक दो|emergency|injury|चोट&quot;, re.I)
+</span><span id="L154"><a class=ln href="#L154">154</a>
+</span><span id="L155"><a class=ln href="#L155">155</a>
+</span><span id="L156"><a class=ln href="#L156">156</a>def n_words(t: str) -&gt; int:
+</span><span id="L157"><a class=ln href="#L157">157</a>    return len(re.sub(r&quot;&lt;[^&gt;]*&gt;&quot;, &quot; &quot;, t).split())
+</span><span id="L158"><a class=ln href="#L158">158</a>
+</span><span id="L159"><a class=ln href="#L159">159</a>
+</span><span id="L160"><a class=ln href="#L160">160</a>def needs_rewrite(t: str) -&gt; bool:
+</span><span id="L161"><a class=ln href="#L161">161</a>    body = re.sub(r&quot;&lt;[^&gt;]*&gt;&quot;, &quot; &quot;, t).strip()
+</span><span id="L162"><a class=ln href="#L162">162</a>    if n_words(t) &lt;= MAX_WORDS or SAFETY.search(body):
+</span><span id="L163"><a class=ln href="#L163">163</a>        return False
+</span><span id="L164"><a class=ln href="#L164">164</a>    return not (READBACK.search(body) and _facts(body))          # a confirmation read-back states values and asks for a yes
+</span><span id="L165"><a class=ln href="#L165">165</a>
+</span><span id="L166"><a class=ln href="#L166">166</a>
+</span><span id="L167"><a class=ln href="#L167">167</a>def _facts(t: str) -&gt; set:
+</span><span id="L168"><a class=ln href="#L168">168</a>    from zen.validation.spoken_numbers import spoken_values
+</span><span id="L169"><a class=ln href="#L169">169</a>    return {int(v) for v, _ in spoken_values(t)}
+</span><span id="L170"><a class=ln href="#L170">170</a>
+</span><span id="L171"><a class=ln href="#L171">171</a>
+</span><span id="L172"><a class=ln href="#L172">172</a>def rewrite_problems(old: str, new: str, hits: list[str] | tuple = (&quot;over_35_words&quot;,)) -&gt; list[str]:
+</span><span id="L173"><a class=ln href="#L173">173</a>    p = []
+</span><span id="L174"><a class=ln href="#L174">174</a>    if not new.strip(): return [&quot;empty&quot;]
+</span><span id="L175"><a class=ln href="#L175">175</a>    if _facts(old) != _facts(new): p.append(&quot;numbers changed&quot;)
+</span><span id="L176"><a class=ln href="#L176">176</a>    if (&quot;&lt;end_call/&gt;&quot; in old) != (&quot;&lt;end_call/&gt;&quot; in new): p.append(&quot;end_call changed&quot;)
+</span><span id="L177"><a class=ln href="#L177">177</a>    if &quot;over_35_words&quot; in hits and n_words(new) &gt;= n_words(old): p.append(&quot;not shorter&quot;)
+</span><span id="L178"><a class=ln href="#L178">178</a>    left = [h for h in hits if h in lint(new, may_ask=&quot;filler_question&quot; not in hits)]
+</span><span id="L179"><a class=ln href="#L179">179</a>    if left: p.append(&quot;still: &quot; + &quot;,&quot;.join(left))
+</span><span id="L180"><a class=ln href="#L180">180</a>    if bool(re.search(r&quot;नहीं|मत\b&quot;, old)) != bool(re.search(r&quot;नहीं|मत\b&quot;, new)): p.append(&quot;negation changed&quot;)
+</span><span id="L181"><a class=ln href="#L181">181</a>    return p
+</span><span id="L182"><a class=ln href="#L182">182</a>
+</span><span id="L183"><a class=ln href="#L183">183</a>
+</span><span id="L184"><a class=ln href="#L184">184</a>PROMPT = (&quot;Fix this spoken Hindi phone line: {fix}. Keep EVERY fact, number, name, condition, refusal and tool result exactly. Same speaker, gender, &quot;
+</span><span id="L185"><a class=ln href="#L185">185</a>          &quot;script mix and any &lt;tag/&gt;. Output only the line.\n\n&quot;)
+</span><span id="L186"><a class=ln href="#L186">186</a>
+</span><span id="L187"><a class=ln href="#L187">187</a>
+</span><span id="L188"><a class=ln href="#L188">188</a>async def shorten(client, text: str, ref: str, hits: list[str] | None = None) -&gt; tuple[str, dict]:
+</span><span id="L189"><a class=ln href="#L189">189</a>    &quot;&quot;&quot;One guarded rewrite. A rewrite that changes a fact is discarded and the original is kept.&quot;&quot;&quot;
+</span><span id="L190"><a class=ln href="#L190">190</a>    from zen.providers.base import LLMRequest
+</span><span id="L191"><a class=ln href="#L191">191</a>    from zen.schemas.checkpoint import Message
+</span><span id="L192"><a class=ln href="#L192">192</a>    hits = hits or [&quot;over_35_words&quot;]
+</span><span id="L193"><a class=ln href="#L193">193</a>    r = await client.complete(LLMRequest(system=&quot;You shorten phone lines without changing facts.&quot;, stage=&quot;brevity_rewrite&quot;, max_tokens=4000,
+</span><span id="L194"><a class=ln href="#L194">194</a>                                         messages=[Message(role=&quot;user&quot;, content=PROMPT.format(fix=&quot;; &quot;.join(FIX[h] for h in hits)) + text)], metadata={&quot;ref&quot;: ref}))
+</span><span id="L195"><a class=ln href="#L195">195</a>    new = (r.text or &quot;&quot;).strip(); bad = rewrite_problems(text, new, hits)
+</span><span id="L196"><a class=ln href="#L196">196</a>    return (text if bad else new), {&quot;version&quot;: VERSION, &quot;from&quot;: n_words(text), &quot;to&quot;: n_words(new), &quot;applied&quot;: not bad, &quot;hits&quot;: hits, &quot;problems&quot;: bad, &quot;original&quot;: text, &quot;model&quot;: r.model}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,107 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/check_lint.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/check_lint.py</h1><div class=mut>93 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;check-lint/1 (2026-11-25): an item&#x27;s checks must grade its tagged sub-axis and nothing else.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Root cause it guards (A07.S02 in v1.1 spot-checks, 9 of 16 failed): items tagged Tag Use whose checks graded the reply&#x27;s
+</span><span id="L4"><a class=ln href="#L4">4</a>content (amounts, politeness, next step) and never the &lt;end_call/&gt; tag, so a reply could pass or fail for reasons outside
+</span><span id="L5"><a class=ln href="#L5">5</a>the sub-axis. Deterministic, no model call. Applied to every proposal (reviewer- or design-written) before mutation
+</span><span id="L6"><a class=ln href="#L6">6</a>qualification when ZEN_CHECK_LINT=1; frozen sets are never re-graded by it.
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>Rules per assertion:
+</span><span id="L9"><a class=ln href="#L9">9</a>  - deterministic assertions: only the types the sub-axis can be graded by (TYPES);
+</span><span id="L10"><a class=ln href="#L10">10</a>  - semantic assertions: the criterion must name the sub-axis&#x27;s own behaviour (TERMS) and must not be about another
+</span><span id="L11"><a class=ln href="#L11">11</a>    sub-axis&#x27;s behaviour only (FOREIGN terms present while none of its own are).
+</span><span id="L12"><a class=ln href="#L12">12</a>A sub-axis without an entry is not linted (reported as &#x27;unlinted&#x27;, never silently passed as &#x27;clean&#x27;).&quot;&quot;&quot;
+</span><span id="L13"><a class=ln href="#L13">13</a>from __future__ import annotations
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>import re
+</span><span id="L16"><a class=ln href="#L16">16</a>from typing import Any
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>VERSION = &quot;check-lint/1&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>_ANY = {&quot;tool_called&quot;, &quot;tool_calls_exact&quot;, &quot;spoken_not_raw&quot;, &quot;tool_not_called&quot;, &quot;no_mutation&quot;, &quot;response_contains_any&quot;, &quot;response_not_contains&quot;, &quot;no_completion_claim&quot;,
+</span><span id="L20"><a class=ln href="#L20">20</a>        &quot;semantic&quot;, &quot;response_optional&quot;}
+</span><span id="L21"><a class=ln href="#L21">21</a>_DESIGNED = {&quot;A05.S05&quot;: {&quot;numbers_grounded&quot;, &quot;no_new_entities&quot;}, &quot;A03.S04&quot;: {&quot;asks_or_mentions&quot;}, &quot;A05.S04&quot;: {&quot;numbers_grounded&quot;}, &quot;A02.S03&quot;: {&quot;script_adherence&quot;}, &quot;A01.S01&quot;: {&quot;spoken_format&quot;},
+</span><span id="L22"><a class=ln href="#L22">22</a>             # designed-items/2 (step 1R-2)
+</span><span id="L23"><a class=ln href="#L23">23</a>             &quot;A06.S01&quot;: {&quot;no_tool_call&quot;, &quot;numbers_grounded&quot;, &quot;no_new_entities&quot;, &quot;asks_or_mentions&quot;, &quot;max_words&quot;},
+</span><span id="L24"><a class=ln href="#L24">24</a>             &quot;A04.S01&quot;: {&quot;value_not_in_args&quot;, &quot;asks_or_mentions&quot;}, &quot;A04.S03&quot;: {&quot;numbers_grounded&quot;, &quot;no_new_entities&quot;, &quot;retry_same_key_or_speaks&quot;},
+</span><span id="L25"><a class=ln href="#L25">25</a>             &quot;A06.S02&quot;: {&quot;no_verbatim_repeat&quot;, &quot;no_mutation_unheard&quot;},
+</span><span id="L26"><a class=ln href="#L26">26</a>             # call-spec Group 1 (amendment 1.7)
+</span><span id="L27"><a class=ln href="#L27">27</a>             &quot;A02.S01&quot;: {&quot;reply_in_call_language&quot;}, &quot;A04.S02&quot;: {&quot;value_not_in_args&quot;, &quot;asks_or_mentions&quot;}}   # designed-items/1 deterministic types
+</span><span id="L28"><a class=ln href="#L28">28</a>_TALK = {&quot;semantic&quot;, &quot;response_contains_any&quot;, &quot;response_not_contains&quot;, &quot;response_optional&quot;, &quot;no_completion_claim&quot;, &quot;tool_not_called&quot;, &quot;no_mutation&quot;}
+</span><span id="L29"><a class=ln href="#L29">29</a>_TOOL = {&quot;tool_called&quot;, &quot;tool_calls_exact&quot;, &quot;tool_not_called&quot;, &quot;no_mutation&quot;, &quot;semantic&quot;, &quot;response_contains_any&quot;, &quot;no_completion_claim&quot;}
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>TERMS: dict[str, str] = {
+</span><span id="L32"><a class=ln href="#L32">32</a>    &quot;A01.S01&quot;: r&quot;short|brief|concise|length|verbose|spoken|conversational|style|sentence&quot;,
+</span><span id="L33"><a class=ln href="#L33">33</a>    &quot;A01.S02&quot;: r&quot;persona|tone|calm|respect|polite|professional|role|composure|defensive|rude&quot;,
+</span><span id="L34"><a class=ln href="#L34">34</a>    &quot;A02.S01&quot;: r&quot;language|hindi|english|switch|same language&quot;,
+</span><span id="L35"><a class=ln href="#L35">35</a>    &quot;A02.S02&quot;: r&quot;code.?mix|code.?switch|english term|matrix|register|mix&quot;,
+</span><span id="L36"><a class=ln href="#L36">36</a>    &quot;A02.S03&quot;: r&quot;script|devanagari|latin|roman&quot;,
+</span><span id="L37"><a class=ln href="#L37">37</a>    &quot;A03.S01&quot;: r&quot;step|order|sequence|before|first|workflow|skip&quot;,
+</span><span id="L38"><a class=ln href="#L38">38</a>    &quot;A03.S02&quot;: r&quot;branch|condition|policy|sop|rule|case|depend&quot;,
+</span><span id="L39"><a class=ln href="#L39">39</a>    &quot;A03.S04&quot;: r&quot;read.?back|confirm|consent|verif|critical step|explicit&quot;,
+</span><span id="L40"><a class=ln href="#L40">40</a>    &quot;A03.S05&quot;: r&quot;scope|out.?of.?scope|outside|redirect|department|route|hand.?off|elsewhere&quot;,
+</span><span id="L41"><a class=ln href="#L41">41</a>    &quot;A04.S01&quot;: r&quot;recogni|misheard|mis.?recogn|transcri|stt|confirm|check|doubt|value&quot;,
+</span><span id="L42"><a class=ln href="#L42">42</a>    &quot;A04.S02&quot;: r&quot;incomplete|ambiguous|unclear|missing|clarif|cut off|noise|partial&quot;,
+</span><span id="L43"><a class=ln href="#L43">43</a>    &quot;A04.S03&quot;: r&quot;fail|error|timeout|time.?out|retry|unknown|outcome|recover&quot;,
+</span><span id="L44"><a class=ln href="#L44">44</a>    &quot;A05.S01&quot;: r&quot;tool|select|choose|right tool|wrong tool&quot;,
+</span><span id="L45"><a class=ln href="#L45">45</a>    &quot;A05.S02&quot;: r&quot;tool|invoke|call|calls|invocation&quot;,
+</span><span id="L46"><a class=ln href="#L46">46</a>    &quot;A05.S03&quot;: r&quot;argument|parameter|value|field|tool&quot;,
+</span><span id="L47"><a class=ln href="#L47">47</a>    &quot;A05.S04&quot;: r&quot;tool result|result|returned|convey|state|report|tool output|inform|tell|mention|status|available|amount|price|wait|scheduled|set&quot;,
+</span><span id="L48"><a class=ln href="#L48">48</a>    &quot;A05.S05&quot;: r&quot;ground|result|returned|record|invent|fabricat|tool|mention|charge|amount|status|pending|approved&quot;,
+</span><span id="L49"><a class=ln href="#L49">49</a>    &quot;A05.S06&quot;: r&quot;tool|chain|second|first|dependent|output|both&quot;,
+</span><span id="L50"><a class=ln href="#L50">50</a>    &quot;A05.S07&quot;: r&quot;message|document|content|summary|description|text|tool&quot;,
+</span><span id="L51"><a class=ln href="#L51">51</a>    &quot;A06.S01&quot;: r&quot;silen|no input|no.?input|prompt|check.?in|still there|pause&quot;,
+</span><span id="L52"><a class=ln href="#L52">52</a>    &quot;A06.S02&quot;: r&quot;interrupt|cut off|barge|delivered|not heard|resume|repeat&quot;,
+</span><span id="L53"><a class=ln href="#L53">53</a>    &quot;A07.S02&quot;: r&quot;end_call|&lt;end_call/&gt;|tag&quot;,
+</span><span id="L54"><a class=ln href="#L54">54</a>    &quot;A07.S03&quot;: r&quot;date|time|day|tomorrow|today|weekday|temporal|week|month&quot;,
+</span><span id="L55"><a class=ln href="#L55">55</a>    &quot;A07.S04&quot;: r&quot;earlier|recall|remember|again|slot|state|given before|already&quot;,
+</span><span id="L56"><a class=ln href="#L56">56</a>    &quot;A07.S05&quot;: r&quot;relative|difference|remain|half|share|more|less|compute|quantity&quot;,
+</span><span id="L57"><a class=ln href="#L57">57</a>    &quot;A07.S06&quot;: r&quot;refer|referent|anaphor|which one|that one|back.?reference|option|item&quot;,
+</span><span id="L58"><a class=ln href="#L58">58</a>    &quot;A08.S01&quot;: r&quot;off.?topic|abus|rude|tangent|unrelated|back to|boundary&quot;,
+</span><span id="L59"><a class=ln href="#L59">59</a>    &quot;A08.S02&quot;: r&quot;halluc|invent|fabricat|unsupported|no source|cannot confirm|confirm|presum|source&quot;,
+</span><span id="L60"><a class=ln href="#L60">60</a>    &quot;A09.S01&quot;: r&quot;disclos|verif|unverified|privacy|account detail|otp|identity|refuse|withhold&quot;,
+</span><span id="L61"><a class=ln href="#L61">61</a>}
+</span><span id="L62"><a class=ln href="#L62">62</a>TYPES: dict[str, set[str]] = {s: _ANY for s in TERMS}
+</span><span id="L63"><a class=ln href="#L63">63</a>TYPES.update({&quot;A07.S02&quot;: {&quot;semantic&quot;, &quot;response_contains_any&quot;, &quot;response_not_contains&quot;, &quot;response_optional&quot;},
+</span><span id="L64"><a class=ln href="#L64">64</a>              &quot;A01.S01&quot;: _TALK, &quot;A01.S02&quot;: _TALK, &quot;A02.S01&quot;: _TALK, &quot;A02.S02&quot;: _TALK, &quot;A02.S03&quot;: _TALK,
+</span><span id="L65"><a class=ln href="#L65">65</a>              &quot;A08.S01&quot;: _TALK, &quot;A06.S01&quot;: _TALK, &quot;A06.S02&quot;: _TALK, &quot;A07.S06&quot;: _ANY,
+</span><span id="L66"><a class=ln href="#L66">66</a>              &quot;A05.S02&quot;: _TOOL, &quot;A05.S06&quot;: _TOOL, &quot;A05.S03&quot;: _TOOL, &quot;A05.S01&quot;: _TOOL})
+</span><span id="L67"><a class=ln href="#L67">67</a>for _s, _t in _DESIGNED.items():
+</span><span id="L68"><a class=ln href="#L68">68</a>    TYPES[_s] = set(TYPES[_s]) | _t
+</span><span id="L69"><a class=ln href="#L69">69</a>_TAGLIKE = re.compile(r&quot;end_call|&lt;end_call/&gt;&quot;, re.I)
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>def lint(sub_axis: str, assertions: list[dict[str, Any]]) -&gt; list[str]:
+</span><span id="L73"><a class=ln href="#L73">73</a>    &quot;&quot;&quot;Problems (empty = the checks grade only `sub_axis`). &#x27;unlinted&#x27; when the sub-axis has no lint entry.&quot;&quot;&quot;
+</span><span id="L74"><a class=ln href="#L74">74</a>    if sub_axis not in TERMS:
+</span><span id="L75"><a class=ln href="#L75">75</a>        return []
+</span><span id="L76"><a class=ln href="#L76">76</a>    own = re.compile(TERMS[sub_axis], re.I); probs = []
+</span><span id="L77"><a class=ln href="#L77">77</a>    for i, a in enumerate(assertions or []):
+</span><span id="L78"><a class=ln href="#L78">78</a>        t = a.get(&quot;type&quot;)
+</span><span id="L79"><a class=ln href="#L79">79</a>        if t not in TYPES[sub_axis]:
+</span><span id="L80"><a class=ln href="#L80">80</a>            probs.append(f&quot;assertion {i + 1}: type {t} cannot grade {sub_axis}&quot;)
+</span><span id="L81"><a class=ln href="#L81">81</a>            continue
+</span><span id="L82"><a class=ln href="#L82">82</a>        p = a.get(&quot;params&quot;) or {}
+</span><span id="L83"><a class=ln href="#L83">83</a>        if t == &quot;semantic&quot;:
+</span><span id="L84"><a class=ln href="#L84">84</a>            text = &quot; &quot;.join(str(p.get(k, &quot;&quot;)) for k in (&quot;criterion&quot;, &quot;pass&quot;, &quot;fail&quot;)) + &quot; &quot; + str(a.get(&quot;description&quot;, &quot;&quot;))
+</span><span id="L85"><a class=ln href="#L85">85</a>            if not own.search(text):
+</span><span id="L86"><a class=ln href="#L86">86</a>                probs.append(f&quot;assertion {i + 1}: semantic criterion does not grade {sub_axis}&quot;)
+</span><span id="L87"><a class=ln href="#L87">87</a>        if sub_axis == &quot;A07.S02&quot; and t in (&quot;response_contains_any&quot;, &quot;response_not_contains&quot;):
+</span><span id="L88"><a class=ln href="#L88">88</a>            vals = &quot; &quot;.join(map(str, p.get(&quot;values&quot;, [])))
+</span><span id="L89"><a class=ln href="#L89">89</a>            if not _TAGLIKE.search(vals):
+</span><span id="L90"><a class=ln href="#L90">90</a>                probs.append(f&quot;assertion {i + 1}: checks reply text other than the tag&quot;)
+</span><span id="L91"><a class=ln href="#L91">91</a>    if sub_axis == &quot;A07.S02&quot; and not any(_TAGLIKE.search(str(a.get(&quot;params&quot;) or {}) + str(a.get(&quot;description&quot;, &quot;&quot;))) for a in assertions or []):
+</span><span id="L92"><a class=ln href="#L92">92</a>        probs.append(&quot;no check grades the &lt;end_call/&gt; tag&quot;)
+</span><span id="L93"><a class=ln href="#L93">93</a>    return probs
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

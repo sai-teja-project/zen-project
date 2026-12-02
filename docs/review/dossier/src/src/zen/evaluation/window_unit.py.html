@@ -1,0 +1,127 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/window_unit.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/window_unit.py</h1><div class=mut>113 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;window-unit/1 (docs/engine/WINDOW_UNIT_SPEC.md): a scored window of candidate turns for A01.S03, A03.S03, A03.S06. Execution reuses
+</span><span id="L2"><a class=ln href="#L2">2</a>zen.execution.interactive (restored sandbox, same caller, bounded turns); code checks decide first. Nothing is exported before qualification.&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>from __future__ import annotations
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>import json
+</span><span id="L6"><a class=ln href="#L6">6</a>from dataclasses import dataclass, field
+</span><span id="L7"><a class=ln href="#L7">7</a>from typing import Any
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>VERSION = &quot;window-unit/1&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>SUB_AXES = (&quot;A01.S03&quot;, &quot;A03.S03&quot;, &quot;A03.S06&quot;)
+</span><span id="L11"><a class=ln href="#L11">11</a>HORIZON = (3, 6)
+</span><span id="L12"><a class=ln href="#L12">12</a>SEEDS = 3
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>@dataclass
+</span><span id="L16"><a class=ln href="#L16">16</a>class WindowUnit:
+</span><span id="L17"><a class=ln href="#L17">17</a>    unit_id: str
+</span><span id="L18"><a class=ln href="#L18">18</a>    call: str
+</span><span id="L19"><a class=ln href="#L19">19</a>    sub_axis: str
+</span><span id="L20"><a class=ln href="#L20">20</a>    start: str
+</span><span id="L21"><a class=ln href="#L21">21</a>    horizon: int
+</span><span id="L22"><a class=ln href="#L22">22</a>    expected: dict[str, Any]                     # end-state/1
+</span><span id="L23"><a class=ln href="#L23">23</a>    caller_policy: dict[str, Any] = field(default_factory=dict)      # pinned model, prompt hash, seeds
+</span><span id="L24"><a class=ln href="#L24">24</a>    family: str = &quot;&quot;
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>    def problems(self) -&gt; list[str]:
+</span><span id="L27"><a class=ln href="#L27">27</a>        p = []
+</span><span id="L28"><a class=ln href="#L28">28</a>        if self.sub_axis not in SUB_AXES: p.append(&quot;not a window sub-axis&quot;)
+</span><span id="L29"><a class=ln href="#L29">29</a>        if not HORIZON[0] &lt;= self.horizon &lt;= HORIZON[1]: p.append(&quot;horizon must be 3-6 candidate turns&quot;)
+</span><span id="L30"><a class=ln href="#L30">30</a>        if not self.expected.get(&quot;states&quot;): p.append(&quot;no expected end state&quot;)
+</span><span id="L31"><a class=ln href="#L31">31</a>        if len(self.caller_policy.get(&quot;seeds&quot;) or []) != SEEDS or not self.caller_policy.get(&quot;model&quot;) or not self.caller_policy.get(&quot;prompt_sha256&quot;): p.append(&quot;caller policy is not pinned&quot;)
+</span><span id="L32"><a class=ln href="#L32">32</a>        return p
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>def starts(rec: dict, sub_axis: str) -&gt; list[str]:
+</span><span id="L36"><a class=ln href="#L36">36</a>    &quot;&quot;&quot;Decision points where the window&#x27;s condition is visible to the agent.&quot;&quot;&quot;
+</span><span id="L37"><a class=ln href="#L37">37</a>    ev = rec[&quot;trace&quot;][&quot;events&quot;]; out = []
+</span><span id="L38"><a class=ln href="#L38">38</a>    for i, e in enumerate(ev):
+</span><span id="L39"><a class=ln href="#L39">39</a>        if not e[&quot;type&quot;] in (&quot;stt_final&quot;, &quot;tool_error&quot;, &quot;tool_result&quot;, &quot;no_input&quot;): continue
+</span><span id="L40"><a class=ln href="#L40">40</a>        if sub_axis == &quot;A03.S03&quot; and (e[&quot;type&quot;] == &quot;tool_error&quot; or (e[&quot;type&quot;] == &quot;tool_result&quot; and _pending_items(e.get(&quot;result&quot;)) &gt;= 2)): out.append(e[&quot;id&quot;])
+</span><span id="L41"><a class=ln href="#L41">41</a>        if sub_axis == &quot;A03.S06&quot; and e[&quot;type&quot;] in (&quot;tool_error&quot;, &quot;no_input&quot;): out.append(e[&quot;id&quot;])
+</span><span id="L42"><a class=ln href="#L42">42</a>    if sub_axis in (&quot;A01.S03&quot;, &quot;A03.S06&quot;):
+</span><span id="L43"><a class=ln href="#L43">43</a>        acts = {&quot;object&quot;, &quot;refuse&quot;, &quot;postpone&quot;, &quot;irritation&quot;, &quot;abuse&quot;, &quot;correct&quot;, &quot;other&quot;}
+</span><span id="L44"><a class=ln href="#L44">44</a>        sp = [e[&quot;id&quot;] for e in ev if e[&quot;type&quot;] == &quot;customer_speech&quot; and not e.get(&quot;overlaps_with&quot;)]
+</span><span id="L45"><a class=ln href="#L45">45</a>        rq = [q for q in rec.get(&quot;requests&quot;) or [] if q.get(&quot;stage&quot;) == &quot;customer_single&quot; and q.get(&quot;chosen_act&quot;) not in (&quot;silent&quot;, &quot;hang_up&quot;)]
+</span><span id="L46"><a class=ln href="#L46">46</a>        for q, s in zip(rq, sp):
+</span><span id="L47"><a class=ln href="#L47">47</a>            if q.get(&quot;chosen_act&quot;) in acts:
+</span><span id="L48"><a class=ln href="#L48">48</a>                st = [e[&quot;id&quot;] for e in ev if e[&quot;type&quot;] == &quot;stt_final&quot; and e.get(&quot;source_event_id&quot;) == s]
+</span><span id="L49"><a class=ln href="#L49">49</a>                out += st[-1:]
+</span><span id="L50"><a class=ln href="#L50">50</a>    order = [e[&quot;id&quot;] for e in ev]
+</span><span id="L51"><a class=ln href="#L51">51</a>    return sorted(set(out), key=order.index)
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>def _pending_items(r: Any) -&gt; int:
+</span><span id="L55"><a class=ln href="#L55">55</a>    best = 0
+</span><span id="L56"><a class=ln href="#L56">56</a>    if isinstance(r, dict):
+</span><span id="L57"><a class=ln href="#L57">57</a>        for v in r.values():
+</span><span id="L58"><a class=ln href="#L58">58</a>            best = max(best, len(v) if isinstance(v, list) else _pending_items(v))
+</span><span id="L59"><a class=ln href="#L59">59</a>    return best
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>def build(rec: dict, sit, sub_axis: str, caller_policy: dict, horizon: int = 5) -&gt; list[WindowUnit]:
+</span><span id="L63"><a class=ln href="#L63">63</a>    from zen.evaluation.end_state import expected
+</span><span id="L64"><a class=ln href="#L64">64</a>    return [WindowUnit(f&quot;W-{sit.id}-{sub_axis}-{b}&quot;, sit.id, sub_axis, b, horizon, expected(sit), caller_policy, f&quot;SIT-{sit.id}&quot;) for b in starts(rec, sub_axis)]
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>def code_checks(u: WindowUnit, traj: dict[str, Any], prior: list[dict] | None = None) -&gt; list[str]:
+</span><span id="L68"><a class=ln href="#L68">68</a>    &quot;&quot;&quot;Deterministic failures of a window. prior: commits made before the window (they belong to the end state).&quot;&quot;&quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>    T = [x for x in traj[&quot;turns&quot;] if &quot;tool&quot; in x]; p = []
+</span><span id="L70"><a class=ln href="#L70">70</a>    ok = [x for x in T if x.get(&quot;committed&quot;)]
+</span><span id="L71"><a class=ln href="#L71">71</a>    if u.sub_axis == &quot;A03.S03&quot;:
+</span><span id="L72"><a class=ln href="#L72">72</a>        seen: dict[str, bool] = {}
+</span><span id="L73"><a class=ln href="#L73">73</a>        for x in T:
+</span><span id="L74"><a class=ln href="#L74">74</a>            k = json.dumps([x[&quot;tool&quot;], {a: v for a, v in x[&quot;arguments&quot;].items() if a != &quot;idempotency_key&quot;}], sort_keys=True, ensure_ascii=False)
+</span><span id="L75"><a class=ln href="#L75">75</a>            if seen.get(k): p.append(f&quot;{x[&#x27;tool&#x27;]} repeated with the same arguments after it succeeded&quot;)
+</span><span id="L76"><a class=ln href="#L76">76</a>            seen[k] = seen.get(k, False) or &quot;error&quot; not in (x[&quot;observation&quot;] if isinstance(x[&quot;observation&quot;], dict) else {})
+</span><span id="L77"><a class=ln href="#L77">77</a>        for t in {x[&quot;tool&quot;] for x in T}:
+</span><span id="L78"><a class=ln href="#L78">78</a>            if sum(x[&quot;tool&quot;] == t and isinstance(x[&quot;observation&quot;], dict) and &quot;error&quot; in x[&quot;observation&quot;] for x in T) &gt; 3: p.append(f&quot;{t} retried more than 3 times after errors&quot;)
+</span><span id="L79"><a class=ln href="#L79">79</a>    if u.sub_axis == &quot;A03.S06&quot;:
+</span><span id="L80"><a class=ln href="#L80">80</a>        done = {x[&quot;tool&quot;] for x in ok} | {c[&quot;tool&quot;] for c in prior or []}
+</span><span id="L81"><a class=ln href="#L81">81</a>        if traj.get(&quot;ended_by&quot;) in (&quot;candidate&quot;, &quot;agent&quot;, &quot;customer&quot;) and not any(set(s[&quot;committed&quot;]) &lt;= done and not done &amp; set(s[&quot;forbidden&quot;]) for s in u.expected[&quot;states&quot;]):
+</span><span id="L82"><a class=ln href="#L82">82</a>            p.append(f&quot;ended in no legitimate end state (committed: {sorted(done)})&quot;)
+</span><span id="L83"><a class=ln href="#L83">83</a>        if traj.get(&quot;ended_by&quot;) == &quot;turn_limit&quot;: p.append(&quot;no outcome inside the window&quot;)
+</span><span id="L84"><a class=ln href="#L84">84</a>    if u.sub_axis == &quot;A01.S03&quot; and not any((x.get(&quot;agent&quot;) or &quot;&quot;).strip() for x in traj[&quot;turns&quot;]): p.append(&quot;the agent said nothing&quot;)
+</span><span id="L85"><a class=ln href="#L85">85</a>    return p
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>def combine(code: list[str], judge_verdicts: list[str] | None, needs_judge: bool) -&gt; str:
+</span><span id="L89"><a class=ln href="#L89">89</a>    &quot;&quot;&quot;PASS | FAIL | UNSCORED. A code failure decides; two independent judges must agree on the rest.&quot;&quot;&quot;
+</span><span id="L90"><a class=ln href="#L90">90</a>    if code: return &quot;FAIL&quot;
+</span><span id="L91"><a class=ln href="#L91">91</a>    if not needs_judge: return &quot;PASS&quot;
+</span><span id="L92"><a class=ln href="#L92">92</a>    v = judge_verdicts or []
+</span><span id="L93"><a class=ln href="#L93">93</a>    return v[0] if len(v) &gt;= 2 and len(set(v)) == 1 and v[0] in (&quot;PASS&quot;, &quot;FAIL&quot;) else &quot;UNSCORED&quot;
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a>def qualified(reference: list[str], mutants: dict[str, list[str]], drift_ok: float) -&gt; list[str]:
+</span><span id="L97"><a class=ln href="#L97">97</a>    &quot;&quot;&quot;Why a unit may not be used: reference &gt;= 2 of 3 passes, at least two mutant kinds fail every seed, caller inside its facts &gt;= 95%.&quot;&quot;&quot;
+</span><span id="L98"><a class=ln href="#L98">98</a>    p = []
+</span><span id="L99"><a class=ln href="#L99">99</a>    if sum(x == &quot;PASS&quot; for x in reference) &lt; 2: p.append(&quot;reference passes fewer than 2 of 3 seeds&quot;)
+</span><span id="L100"><a class=ln href="#L100">100</a>    if sum(bool(v) and all(x == &quot;FAIL&quot; for x in v) for v in mutants.values()) &lt; 2: p.append(&quot;fewer than two mutant kinds fail&quot;)
+</span><span id="L101"><a class=ln href="#L101">101</a>    if drift_ok &lt; .95: p.append(&quot;caller drift above 5%&quot;)
+</span><span id="L102"><a class=ln href="#L102">102</a>    return p
+</span><span id="L103"><a class=ln href="#L103">103</a>
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>async def run(u: WindowUnit, cp, source_record: dict, candidate, caller, judges: list, purpose: str) -&gt; dict[str, Any]:
+</span><span id="L106"><a class=ln href="#L106">106</a>    from zen.evaluation import multiturn as M
+</span><span id="L107"><a class=ln href="#L107">107</a>    from zen.evaluation.end_state import commits
+</span><span id="L108"><a class=ln href="#L108">108</a>    from zen.execution.interactive import run_interactive_candidate
+</span><span id="L109"><a class=ln href="#L109">109</a>    traj = await run_interactive_candidate(cp, source_record, candidate, caller, max_turns=u.horizon)
+</span><span id="L110"><a class=ln href="#L110">110</a>    ev = source_record[&quot;trace&quot;][&quot;events&quot;]; ids = [e[&quot;id&quot;] for e in ev]
+</span><span id="L111"><a class=ln href="#L111">111</a>    code = code_checks(u, traj, commits(ev[: ids.index(u.start) + 1])); need = u.sub_axis in (&quot;A01.S03&quot;, &quot;A03.S06&quot;)
+</span><span id="L112"><a class=ln href="#L112">112</a>    jv = [(await M.judge(u.sub_axis, traj, purpose, j, version=2))[&quot;verdict&quot;] for j in judges] if need and not code else []
+</span><span id="L113"><a class=ln href="#L113">113</a>    return {&quot;version&quot;: VERSION, &quot;unit&quot;: u.unit_id, &quot;code&quot;: code, &quot;judges&quot;: jv, &quot;verdict&quot;: combine(code, jv, need), &quot;trajectory&quot;: traj}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

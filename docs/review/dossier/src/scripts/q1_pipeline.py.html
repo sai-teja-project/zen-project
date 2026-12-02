@@ -1,0 +1,219 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/q1_pipeline.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/q1_pipeline.py</h1><div class=mut>205 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Q1 controlled mechanism qualification: ONE resumable, stage-checkpointed pipeline (2026-11-20).
+</span><span id="L2"><a class=ln href="#L2">2</a>  plan      qualified coverage (independent families) -&gt; adaptive deficits -&gt; evaluation-aware synthesis plan (no calls)
+</span><span id="L3"><a class=ln href="#L3">3</a>  synth     autonomous situation synthesis for the planned archetypes (validator-checked; all proposals kept)
+</span><span id="L4"><a class=ln href="#L4">4</a>  screen    run_screening.py on the predeclared (situation, method) cells, &lt;= 9 attempts, every attempt persisted
+</span><span id="L5"><a class=ln href="#L5">5</a>  downstream measure_downstream.py: validation -&gt; discovery -&gt; verification -&gt; mutation qualification -&gt; checkpoints
+</span><span id="L6"><a class=ln href="#L6">6</a>  dual      Deployer and Zen candidate execution on items qualified in both modes, ONE common scoring contract
+</span><span id="L7"><a class=ln href="#L7">7</a>  coverage  coverage_matrix.py update from qualified evidence
+</span><span id="L8"><a class=ln href="#L8">8</a>  cost      ledger aggregation per stage / method
+</span><span id="L9"><a class=ln href="#L9">9</a>Each stage writes STAGE_&lt;name&gt;.json when done and is skipped on resume. Usage:
+</span><span id="L10"><a class=ln href="#L10">10</a>  python scripts/q1_pipeline.py &lt;out_dir&gt; &lt;stage|all&gt; [--mock]&quot;&quot;&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>import asyncio, collections, glob, hashlib, json, os, subprocess, sys
+</span><span id="L12"><a class=ln href="#L12">12</a>from pathlib import Path
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>import yaml
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
+</span><span id="L17"><a class=ln href="#L17">17</a>STAGE, MOCK = sys.argv[2], &quot;--mock&quot; in sys.argv
+</span><span id="L18"><a class=ln href="#L18">18</a>EXP = Path.home() / &quot;zen_experiments&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>REPO = Path(__file__).resolve().parents[1]
+</span><span id="L20"><a class=ln href="#L20">20</a>PY = str(REPO / &quot;.venv/bin/python&quot;)
+</span><span id="L21"><a class=ln href="#L21">21</a>LED = OUT / &quot;api_ledger.jsonl&quot;
+</span><span id="L22"><a class=ln href="#L22">22</a>CONTROLLED = [&quot;SIT-SALES-01&quot;, &quot;SIT-ESTIMATE-01&quot;, &quot;SIT-COMPLAINT-01&quot;]
+</span><span id="L23"><a class=ln href="#L23">23</a>CANDS = [&quot;litellm-deepseek-v4.1-flash&quot;, &quot;litellm-gemini-3.7-flash&quot;]
+</span><span id="L24"><a class=ln href="#L24">24</a>ENV = {&quot;ZEN_CUSTOMER_FRAMING&quot;: &quot;conversational&quot;, &quot;ZEN_CUSTOMER_EXEMPLARS&quot;: str(EXP / &quot;resources/interaction_exemplars_v1.json&quot;),
+</span><span id="L25"><a class=ln href="#L25">25</a>       &quot;ZEN_DEPLOYER_PROMPT&quot;: &quot;2&quot;}
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>def done(name):
+</span><span id="L29"><a class=ln href="#L29">29</a>    return (OUT / f&quot;STAGE_{name}.json&quot;).exists()
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>def mark(name, obj):
+</span><span id="L33"><a class=ln href="#L33">33</a>    (OUT / f&quot;STAGE_{name}.json&quot;).write_text(json.dumps(obj, indent=1, ensure_ascii=False, default=str))
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>def stage_plan():
+</span><span id="L37"><a class=ln href="#L37">37</a>    from zen.evaluation.contracts import contracts
+</span><span id="L38"><a class=ln href="#L38">38</a>    from zen.simulation.synthesis import plan_synthesis
+</span><span id="L39"><a class=ln href="#L39">39</a>    rows = [json.loads(l) for l in (EXP / &quot;dual-prompt-v1/dual_results.jsonl&quot;).read_text().splitlines() if l.strip()]
+</span><span id="L40"><a class=ln href="#L40">40</a>    fam = collections.defaultdict(set)
+</span><span id="L41"><a class=ln href="#L41">41</a>    for r in rows:
+</span><span id="L42"><a class=ln href="#L42">42</a>        for s in r[&quot;sub_axes&quot;]:
+</span><span id="L43"><a class=ln href="#L43">43</a>            fam[s].add(r[&quot;record&quot;].split(&quot;/&quot;)[1].split(&quot;__&quot;)[0])
+</span><span id="L44"><a class=ln href="#L44">44</a>    q = {(s, &quot;hi-IN&quot;): len(f) for s, f in fam.items()}                 # independent situation families, not checkpoints
+</span><span id="L45"><a class=ln href="#L45">45</a>    targets = {sa: 2 for sa, v in contracts().items() if str(v.get(&quot;status&quot;, &quot;&quot;)).startswith(&quot;supported&quot;)}
+</span><span id="L46"><a class=ln href="#L46">46</a>    plan, seen = [], set()
+</span><span id="L47"><a class=ln href="#L47">47</a>    for p in plan_synthesis(q, targets, &quot;hi-IN&quot;, max_situations=8, seed=1):
+</span><span id="L48"><a class=ln href="#L48">48</a>        if p[&quot;archetype&quot;] not in seen and len(plan) &lt; 3:
+</span><span id="L49"><a class=ln href="#L49">49</a>            seen.add(p[&quot;archetype&quot;]); plan.append(p)
+</span><span id="L50"><a class=ln href="#L50">50</a>    mark(&quot;plan&quot;, {&quot;qualified_families&quot;: {f&quot;{k[0]}&quot;: v for k, v in q.items()}, &quot;targets&quot;: targets, &quot;plan&quot;: plan})
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>async def stage_synth():
+</span><span id="L54"><a class=ln href="#L54">54</a>    from zen.providers.base import make_client
+</span><span id="L55"><a class=ln href="#L55">55</a>    from zen.simulation.privacy import PrivacyGuardClient
+</span><span id="L56"><a class=ln href="#L56">56</a>    from zen.simulation.situation import situations_dir
+</span><span id="L57"><a class=ln href="#L57">57</a>    from zen.simulation.synthesis import synthesize
+</span><span id="L58"><a class=ln href="#L58">58</a>    plan = json.loads((OUT / &quot;STAGE_plan.json&quot;).read_text())[&quot;plan&quot;]
+</span><span id="L59"><a class=ln href="#L59">59</a>    log = []
+</span><span id="L60"><a class=ln href="#L60">60</a>    cl = PrivacyGuardClient(make_client(&quot;mock-author&quot; if MOCK else &quot;litellm-sonnet&quot;, ledger_path=LED, cache=False), set(), log)
+</span><span id="L61"><a class=ln href="#L61">61</a>    chosen, allp = [], []
+</span><span id="L62"><a class=ln href="#L62">62</a>    for p in plan:
+</span><span id="L63"><a class=ln href="#L63">63</a>        res = await synthesize(p[&quot;archetype&quot;], &quot;hi-IN&quot;, 2, cl, seed=11, target_sub_axes=p[&quot;target_sub_axes&quot;])
+</span><span id="L64"><a class=ln href="#L64">64</a>        allp += res
+</span><span id="L65"><a class=ln href="#L65">65</a>        ok = [r for r in res if r.get(&quot;situation&quot;) and not r[&quot;problems&quot;]]
+</span><span id="L66"><a class=ln href="#L66">66</a>        if ok:
+</span><span id="L67"><a class=ln href="#L67">67</a>            s = dict(ok[0][&quot;situation&quot;]); s[&quot;status&quot;] = &quot;approved&quot;
+</span><span id="L68"><a class=ln href="#L68">68</a>            s[&quot;assumptions&quot;] = list(s.get(&quot;assumptions&quot;) or []) + [&quot;Q1: auto-approved after validator checks under the Q1 authorisation (2026-11-20); NOT domain-team reviewed&quot;]
+</span><span id="L69"><a class=ln href="#L69">69</a>            if not MOCK:
+</span><span id="L70"><a class=ln href="#L70">70</a>                (situations_dir() / f&quot;{s[&#x27;id&#x27;]}.yaml&quot;).write_text(yaml.safe_dump(s, allow_unicode=True, sort_keys=False))
+</span><span id="L71"><a class=ln href="#L71">71</a>            chosen.append({&quot;id&quot;: s[&quot;id&quot;], &quot;archetype&quot;: p[&quot;archetype&quot;], &quot;target_sub_axes&quot;: p[&quot;target_sub_axes&quot;]})
+</span><span id="L72"><a class=ln href="#L72">72</a>    (OUT / &quot;synthesized_all.json&quot;).write_text(json.dumps({&quot;privacy_log&quot;: log, &quot;proposals&quot;: allp}, ensure_ascii=False, indent=1))
+</span><span id="L73"><a class=ln href="#L73">73</a>    mark(&quot;synth&quot;, {&quot;proposed&quot;: len(allp), &quot;valid&quot;: sum(1 for r in allp if not r[&quot;problems&quot;]), &quot;chosen&quot;: chosen})
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>def stage_screen():
+</span><span id="L77"><a class=ln href="#L77">77</a>    syn = [c[&quot;id&quot;] for c in json.loads((OUT / &quot;STAGE_synth.json&quot;).read_text())[&quot;chosen&quot;]]
+</span><span id="L78"><a class=ln href="#L78">78</a>    sits = CONTROLLED + syn
+</span><span id="L79"><a class=ln href="#L79">79</a>    # predeclared cells (9): optimised C on all controlled + fresh; A baseline on 2 controlled + 1 fresh
+</span><span id="L80"><a class=ln href="#L80">80</a>    cells = [(s, &quot;C&quot;) for s in sits] + [(&quot;SIT-SALES-01&quot;, &quot;A&quot;), (&quot;SIT-COMPLAINT-01&quot;, &quot;A&quot;)] + ([(syn[0], &quot;A&quot;)] if syn else [])
+</span><span id="L81"><a class=ln href="#L81">81</a>    cells = cells[:9]
+</span><span id="L82"><a class=ln href="#L82">82</a>    base = yaml.safe_load((REPO / &quot;experiments/screening_v3.yaml&quot;).read_text())
+</span><span id="L83"><a class=ln href="#L83">83</a>    cfg = {**base, &quot;name&quot;: &quot;screening-q1&quot;, &quot;situations&quot;: sits, &quot;methods&quot;: [&quot;A&quot;, &quot;C&quot;],
+</span><span id="L84"><a class=ln href="#L84">84</a>           &quot;realisation&quot;: {&quot;customer&quot;: &quot;sonnet, conversational framing, interaction exemplars (model-generated, other families), compact context&quot;,
+</span><span id="L85"><a class=ln href="#L85">85</a>                           &quot;agent&quot;: &quot;sonnet, existing framing, Deployer prompt components/2, no exemplars&quot;, &quot;director&quot;: &quot;conditional&quot;},
+</span><span id="L86"><a class=ln href="#L86">86</a>           &quot;predeclared_cells&quot;: [list(c) for c in cells],
+</span><span id="L87"><a class=ln href="#L87">87</a>           &quot;comparison_criteria&quot;: [&quot;acceptance (validator-clean, non-quarantined)&quot;, &quot;information integrity&quot;, &quot;turn shape vs V3 (median, p90, share&lt;=3 words)&quot;,
+</span><span id="L88"><a class=ln href="#L88">88</a>                                   &quot;qualified items per attempt&quot;, &quot;cost per attempt / accepted / qualified item&quot;],
+</span><span id="L89"><a class=ln href="#L89">89</a>           &quot;persistence&quot;: {&quot;local_dir&quot;: str(EXP / &quot;screening-q1&quot;),
+</span><span id="L90"><a class=ln href="#L90">90</a>                           &quot;sync_command&quot;: f&quot;mkdir -p {EXP}_backup/screening-q1 &amp;&amp; cp -p {{path}} {EXP}_backup/screening-q1/&quot;,
+</span><span id="L91"><a class=ln href="#L91">91</a>                           &quot;verify_command&quot;: f&quot;cmp {{path}} {EXP}_backup/screening-q1/$(basename {{path}})&quot;}}
+</span><span id="L92"><a class=ln href="#L92">92</a>    p = REPO / &quot;experiments/screening_q1.yaml&quot;; p.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+</span><span id="L93"><a class=ln href="#L93">93</a>    env = {**os.environ, **ENV}
+</span><span id="L94"><a class=ln href="#L94">94</a>    rcs = []
+</span><span id="L95"><a class=ln href="#L95">95</a>    for i, (sid, m) in enumerate(cells):          # run_screening --only takes one cell; the manifest is appended per cell
+</span><span id="L96"><a class=ln href="#L96">96</a>        args = [PY, str(REPO / &quot;scripts/run_screening.py&quot;), str(p), &quot;--only&quot;, f&quot;{sid},{m}&quot;] + ([&quot;--mock&quot;] if MOCK else [])
+</span><span id="L97"><a class=ln href="#L97">97</a>        rcs.append(subprocess.run(args, env=env, cwd=REPO).returncode)
+</span><span id="L98"><a class=ln href="#L98">98</a>    r = type(&quot;R&quot;, (), {&quot;returncode&quot;: max(rcs) if rcs else 0})
+</span><span id="L99"><a class=ln href="#L99">99</a>    mark(&quot;screen&quot;, {&quot;cells&quot;: cells, &quot;returncode&quot;: r.returncode, &quot;config_sha256&quot;: hashlib.sha256(p.read_bytes()).hexdigest()})
+</span><span id="L100"><a class=ln href="#L100">100</a>
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>def stage_downstream():
+</span><span id="L103"><a class=ln href="#L103">103</a>    d = EXP / (&quot;screening-q1&quot; + (&quot;-mock&quot; if MOCK else &quot;&quot;))
+</span><span id="L104"><a class=ln href="#L104">104</a>    recs = [f for f in sorted(glob.glob(str(d / &quot;SIT-*__*__a*.json&quot;)) + glob.glob(str(d / &quot;SYN-*__*__a*.json&quot;)))
+</span><span id="L105"><a class=ln href="#L105">105</a>            if (json.loads(Path(f).read_text()).get(&quot;trace&quot;) or {}).get(&quot;events&quot;)]
+</span><span id="L106"><a class=ln href="#L106">106</a>    r = subprocess.run([PY, str(REPO / &quot;scripts/measure_downstream.py&quot;), str(OUT / &quot;downstream&quot;)] + recs, env={**os.environ, **ENV}, cwd=REPO)
+</span><span id="L107"><a class=ln href="#L107">107</a>    mark(&quot;downstream&quot;, {&quot;records&quot;: recs, &quot;returncode&quot;: r.returncode})
+</span><span id="L108"><a class=ln href="#L108">108</a>
+</span><span id="L109"><a class=ln href="#L109">109</a>
+</span><span id="L110"><a class=ln href="#L110">110</a>async def stage_dual():
+</span><span id="L111"><a class=ln href="#L111">111</a>    from zen.evaluation.evaluator import evaluate
+</span><span id="L112"><a class=ln href="#L112">112</a>    from zen.evaluation.harden import harden_entry
+</span><span id="L113"><a class=ln href="#L113">113</a>    from zen.evaluation.prompt_modes import annotate, in_mode, prompts_for
+</span><span id="L114"><a class=ln href="#L114">114</a>    from zen.execution.runner import run_checkpoint
+</span><span id="L115"><a class=ln href="#L115">115</a>    from zen.providers.base import make_client
+</span><span id="L116"><a class=ln href="#L116">116</a>    from zen.schemas.checkpoint import Checkpoint
+</span><span id="L117"><a class=ln href="#L117">117</a>    from zen.schemas.trace import Trace
+</span><span id="L118"><a class=ln href="#L118">118</a>    from zen.simulation.situation import build, load, situations_dir
+</span><span id="L119"><a class=ln href="#L119">119</a>    ds = OUT / &quot;downstream&quot;
+</span><span id="L120"><a class=ln href="#L120">120</a>    cps = [Checkpoint.model_validate_json(l) for l in (ds / &quot;qualified_checkpoints.jsonl&quot;).read_text().splitlines() if l.strip()] \
+</span><span id="L121"><a class=ln href="#L121">121</a>        if (ds / &quot;qualified_checkpoints.jsonl&quot;).exists() else []
+</span><span id="L122"><a class=ln href="#L122">122</a>    gen = make_client(&quot;litellm-sonnet&quot;, ledger_path=LED, cache=False); gem = make_client(&quot;litellm-gemini-3.7-flash&quot;, ledger_path=LED, cache=False)
+</span><span id="L123"><a class=ln href="#L123">123</a>    judge = make_client(&quot;litellm-sonnet&quot;, ledger_path=LED, cache=False)
+</span><span id="L124"><a class=ln href="#L124">124</a>    cands = {c: make_client(c, ledger_path=LED, cache=False) for c in CANDS}
+</span><span id="L125"><a class=ln href="#L125">125</a>    have = {json.loads(l)[&quot;checkpoint_id&quot;] for l in (OUT / &quot;dual_results.jsonl&quot;).read_text().splitlines()} if (OUT / &quot;dual_results.jsonl&quot;).exists() else set()
+</span><span id="L126"><a class=ln href="#L126">126</a>    sem = asyncio.Semaphore(4)
+</span><span id="L127"><a class=ln href="#L127">127</a>    SRC = {}
+</span><span id="L128"><a class=ln href="#L128">128</a>    for f in glob.glob(str(ds / &quot;*__downstream.json&quot;)):
+</span><span id="L129"><a class=ln href="#L129">129</a>        d = json.loads(Path(f).read_text())
+</span><span id="L130"><a class=ln href="#L130">130</a>        for o in d[&quot;hardened&quot;].get(&quot;verified&quot;, []):
+</span><span id="L131"><a class=ln href="#L131">131</a>            k = (o.get(&quot;qualification&quot;) or {}).get(&quot;item_key&quot;)
+</span><span id="L132"><a class=ln href="#L132">132</a>            if k:
+</span><span id="L133"><a class=ln href="#L133">133</a>                from zen.simulation.audit import trace_gate
+</span><span id="L134"><a class=ln href="#L134">134</a>                g = trace_gate(json.loads(Path(d[&quot;record&quot;]).read_text()))
+</span><span id="L135"><a class=ln href="#L135">135</a>                SRC[k] = {&quot;record&quot;: d[&quot;record&quot;], &quot;validation_errors&quot;: d[&quot;validation_errors&quot;] + g[&quot;reasons&quot;],
+</span><span id="L136"><a class=ln href="#L136">136</a>                          &quot;opp&quot;: {x: y for x, y in o.items() if x not in (&quot;qualification&quot;, &quot;problems&quot;)}}
+</span><span id="L137"><a class=ln href="#L137">137</a>
+</span><span id="L138"><a class=ln href="#L138">138</a>    async def one(cp):
+</span><span id="L139"><a class=ln href="#L139">139</a>        if cp.checkpoint_id in have:
+</span><span id="L140"><a class=ln href="#L140">140</a>            return
+</span><span id="L141"><a class=ln href="#L141">141</a>        async with sem:
+</span><span id="L142"><a class=ln href="#L142">142</a>            q = cp.hidden.qualification or {}
+</span><span id="L143"><a class=ln href="#L143">143</a>            src = SRC.get(q.get(&quot;item_key&quot;))
+</span><span id="L144"><a class=ln href="#L144">144</a>            t = opp = None
+</span><span id="L145"><a class=ln href="#L145">145</a>            if src:
+</span><span id="L146"><a class=ln href="#L146">146</a>                t = Trace.model_validate(json.loads(Path(src[&quot;record&quot;]).read_text())[&quot;trace&quot;]); opp = src[&quot;opp&quot;]
+</span><span id="L147"><a class=ln href="#L147">147</a>            row = {&quot;checkpoint_id&quot;: cp.checkpoint_id, &quot;item_key&quot;: q.get(&quot;item_key&quot;), &quot;sub_axes&quot;: cp.hidden.applicable_sub_axis_ids,
+</span><span id="L148"><a class=ln href="#L148">148</a>                   &quot;contract_sha256&quot;: hashlib.sha256(json.dumps([a.model_dump() for a in cp.hidden.assertions], sort_keys=True, ensure_ascii=False).encode()).hexdigest(),
+</span><span id="L149"><a class=ln href="#L149">149</a>                   &quot;runs&quot;: []}
+</span><span id="L150"><a class=ln href="#L150">150</a>            if t is None:
+</span><span id="L151"><a class=ln href="#L151">151</a>                row[&quot;zen_qualified&quot;] = None; row[&quot;note&quot;] = &quot;source trace not resolvable from qualification record&quot;
+</span><span id="L152"><a class=ln href="#L152">152</a>            else:
+</span><span id="L153"><a class=ln href="#L153">153</a>                sit = load(situations_dir() / f&quot;{t.provenance.config_id.removeprefix(&#x27;SIT-&#x27;)}.yaml&quot;); w = build(sit)
+</span><span id="L154"><a class=ln href="#L154">154</a>                pm = prompts_for(t); cpa = annotate(cp, t); row[&quot;applicability&quot;] = cpa.mode_applicability
+</span><span id="L155"><a class=ln href="#L155">155</a>                row[&quot;prompt_identity&quot;] = {m: {k: v for k, v in pm[m].items() if k != &quot;text&quot;} for m in (&quot;deployer&quot;, &quot;zen&quot;)}
+</span><span id="L156"><a class=ln href="#L156">156</a>                if src and src[&quot;validation_errors&quot;]:
+</span><span id="L157"><a class=ln href="#L157">157</a>                    row[&quot;zen_qualified&quot;] = None; row[&quot;excluded&quot;] = f&quot;source trace not validator-clean: {src[&#x27;validation_errors&#x27;]}&quot;
+</span><span id="L158"><a class=ln href="#L158">158</a>                    opp = None
+</span><span id="L159"><a class=ln href="#L159">159</a>                if opp:
+</span><span id="L160"><a class=ln href="#L160">160</a>                    hz = await harden_entry(t.model_copy(update={&quot;agent_system_prompt&quot;: pm[&quot;zen&quot;][&quot;text&quot;]}), w, {&quot;verified&quot;: [opp]}, gen, gem, gem)
+</span><span id="L161"><a class=ln href="#L161">161</a>                    row[&quot;zen_qualified&quot;] = bool(hz[&quot;verified&quot;]); row[&quot;zen_qualification_log&quot;] = hz.get(&quot;mutation_log&quot;)
+</span><span id="L162"><a class=ln href="#L162">162</a>                else:
+</span><span id="L163"><a class=ln href="#L163">163</a>                    row[&quot;zen_qualified&quot;] = None
+</span><span id="L164"><a class=ln href="#L164">164</a>                for cname, cl in (cands.items() if opp else []):
+</span><span id="L165"><a class=ln href="#L165">165</a>                    for mode in (&quot;deployer&quot;, &quot;zen&quot;):
+</span><span id="L166"><a class=ln href="#L166">166</a>                        if mode == &quot;zen&quot; and not row[&quot;zen_qualified&quot;]:
+</span><span id="L167"><a class=ln href="#L167">167</a>                            row[&quot;runs&quot;].append({&quot;candidate&quot;: cname, &quot;mode&quot;: mode, &quot;skipped&quot;: &quot;not qualified in zen&quot;}); continue
+</span><span id="L168"><a class=ln href="#L168">168</a>                        ck = cpa if mode == &quot;deployer&quot; else in_mode(cpa, &quot;zen&quot;)      # SAME contract, prompt swapped
+</span><span id="L169"><a class=ln href="#L169">169</a>                        er = await run_checkpoint(ck, cl, benchmark_version=&quot;q1&quot;, candidate_label=cname)
+</span><span id="L170"><a class=ln href="#L170">170</a>                        ev = await evaluate(ck, er, judge)
+</span><span id="L171"><a class=ln href="#L171">171</a>                        row[&quot;runs&quot;].append({&quot;candidate&quot;: cname, &quot;mode&quot;: mode, &quot;system_prompt_sha256&quot;: er.system_prompt_sha256, &quot;error&quot;: er.error,
+</span><span id="L172"><a class=ln href="#L172">172</a>                                            &quot;served&quot;: (er.steps[-1].get(&quot;model&quot;) if er.steps else None), &quot;cost_usd&quot;: er.usage.cost_usd,
+</span><span id="L173"><a class=ln href="#L173">173</a>                                            &quot;verdicts&quot;: [{&quot;sub_axis&quot;: r.sub_axis_id, &quot;verdict&quot;: r.verdict} for r in ev.results]})
+</span><span id="L174"><a class=ln href="#L174">174</a>            with open(OUT / &quot;dual_results.jsonl&quot;, &quot;a&quot;, encoding=&quot;utf-8&quot;) as fh:
+</span><span id="L175"><a class=ln href="#L175">175</a>                fh.write(json.dumps(row, ensure_ascii=False, default=str) + &quot;\n&quot;)
+</span><span id="L176"><a class=ln href="#L176">176</a>
+</span><span id="L177"><a class=ln href="#L177">177</a>    await asyncio.gather(*(one(c) for c in cps))
+</span><span id="L178"><a class=ln href="#L178">178</a>    mark(&quot;dual&quot;, {&quot;checkpoints&quot;: len(cps)})
+</span><span id="L179"><a class=ln href="#L179">179</a>
+</span><span id="L180"><a class=ln href="#L180">180</a>
+</span><span id="L181"><a class=ln href="#L181">181</a>def stage_coverage():
+</span><span id="L182"><a class=ln href="#L182">182</a>    r = subprocess.run([PY, str(REPO / &quot;scripts/coverage_matrix.py&quot;), str(OUT / &quot;downstream&quot;), str(OUT / &quot;coverage&quot;), &quot;2&quot;], cwd=REPO)
+</span><span id="L183"><a class=ln href="#L183">183</a>    mark(&quot;coverage&quot;, {&quot;returncode&quot;: r.returncode})
+</span><span id="L184"><a class=ln href="#L184">184</a>
+</span><span id="L185"><a class=ln href="#L185">185</a>
+</span><span id="L186"><a class=ln href="#L186">186</a>def stage_cost():
+</span><span id="L187"><a class=ln href="#L187">187</a>    rows = []
+</span><span id="L188"><a class=ln href="#L188">188</a>    for f in [LED, *glob.glob(str(EXP / &quot;screening-q1/**/api_ledger*.jsonl&quot;), recursive=True), *glob.glob(str(OUT / &quot;downstream/api_ledger.jsonl&quot;))]:
+</span><span id="L189"><a class=ln href="#L189">189</a>        if Path(f).exists():
+</span><span id="L190"><a class=ln href="#L190">190</a>            rows += [json.loads(l) for l in Path(f).read_text().splitlines() if l.strip()]
+</span><span id="L191"><a class=ln href="#L191">191</a>    by = collections.defaultdict(lambda: [0, 0.0])
+</span><span id="L192"><a class=ln href="#L192">192</a>    for r in rows:
+</span><span id="L193"><a class=ln href="#L193">193</a>        k = r.get(&quot;stage&quot;) or &quot;?&quot;; by[k][0] += 1; by[k][1] += r.get(&quot;cost_usd&quot;) or 0
+</span><span id="L194"><a class=ln href="#L194">194</a>    mark(&quot;cost&quot;, {&quot;total_usd&quot;: round(sum(v[1] for v in by.values()), 4), &quot;by_stage&quot;: {k: {&quot;requests&quot;: v[0], &quot;usd&quot;: round(v[1], 4)} for k, v in sorted(by.items())}})
+</span><span id="L195"><a class=ln href="#L195">195</a>
+</span><span id="L196"><a class=ln href="#L196">196</a>
+</span><span id="L197"><a class=ln href="#L197">197</a>ORDER = [(&quot;plan&quot;, stage_plan), (&quot;synth&quot;, stage_synth), (&quot;screen&quot;, stage_screen), (&quot;downstream&quot;, stage_downstream),
+</span><span id="L198"><a class=ln href="#L198">198</a>         (&quot;dual&quot;, stage_dual), (&quot;coverage&quot;, stage_coverage), (&quot;cost&quot;, stage_cost)]
+</span><span id="L199"><a class=ln href="#L199">199</a>for name, fn in ORDER:
+</span><span id="L200"><a class=ln href="#L200">200</a>    if STAGE not in (&quot;all&quot;, name) or (done(name) and name != &quot;cost&quot;):
+</span><span id="L201"><a class=ln href="#L201">201</a>        continue
+</span><span id="L202"><a class=ln href="#L202">202</a>    print(&quot;== stage&quot;, name, flush=True)
+</span><span id="L203"><a class=ln href="#L203">203</a>    res = fn()
+</span><span id="L204"><a class=ln href="#L204">204</a>    if asyncio.iscoroutine(res):
+</span><span id="L205"><a class=ln href="#L205">205</a>        asyncio.run(res)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

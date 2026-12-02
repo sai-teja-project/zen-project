@@ -1,0 +1,105 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/execution/interactive.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/execution/interactive.py</h1><div class=mut>91 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Bounded interactive (multi-turn) candidate execution (2026-11-20).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>For constructs that are genuinely multi-turn (A01.S03 engagement, A03.S03 conditional looping, A03.S06 goal completion
+</span><span id="L4"><a class=ln href="#L4">4</a>and task recovery), a single response cannot be scored. Here the CANDIDATE occupies the agent seat from the checkpoint
+</span><span id="L5"><a class=ln href="#L5">5</a>boundary onward:
+</span><span id="L6"><a class=ln href="#L6">6</a>  - candidate input = the checkpoint&#x27;s candidate-visible system prompt (Deployer or Zen mode), messages and tools;
+</span><span id="L7"><a class=ln href="#L7">7</a>  - business execution = a fresh sandbox restored from the checkpoint snapshot (independent per run);
+</span><span id="L8"><a class=ln href="#L8">8</a>  - the customer = the SAME customer simulator as the source call, reconstructed with its private situation, its notes
+</span><span id="L9"><a class=ln href="#L9">9</a>    at the boundary turn and everything it had heard; it reacts adaptively to what the candidate actually says
+</span><span id="L10"><a class=ln href="#L10">10</a>    (no fixed future script is replayed after divergence);
+</span><span id="L11"><a class=ln href="#L11">11</a>  - bounded: at most `max_turns` candidate turns, or until the candidate ends the call / the customer hangs up.
+</span><span id="L12"><a class=ln href="#L12">12</a>Recognition is identity (perfect) here so that measurement variance comes from the candidate, not the channel; this is
+</span><span id="L13"><a class=ln href="#L13">13</a>recorded. Output: a trajectory record for the multi-turn judge (zen.evaluation.multiturn).&quot;&quot;&quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>from __future__ import annotations
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>import json
+</span><span id="L17"><a class=ln href="#L17">17</a>from typing import Any
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.providers.base import LLMRequest
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.schemas.checkpoint import Checkpoint, Message
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>END = &quot;&lt;end_call/&gt;&quot;
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>def _customer_from_record(rec: dict[str, Any], boundary_seq: int, client):
+</span><span id="L26"><a class=ln href="#L26">26</a>    from zen.simulation.engine import Customer, SimulationRecord, SIM_VERSION
+</span><span id="L27"><a class=ln href="#L27">27</a>    from zen.simulation.situation import build, load, situations_dir
+</span><span id="L28"><a class=ln href="#L28">28</a>    sit = load(situations_dir() / f&quot;{rec[&#x27;situation_id&#x27;]}.yaml&quot;); world = build(sit)
+</span><span id="L29"><a class=ln href="#L29">29</a>    srec = SimulationRecord(SIM_VERSION, &quot;interactive-eval&quot;, sit.id, &quot;&quot;)
+</span><span id="L30"><a class=ln href="#L30">30</a>    cust = Customer(sit, client, srec, list(world.language.automotive_terms_retained_in_english or []))
+</span><span id="L31"><a class=ln href="#L31">31</a>    heard, n_cust = [], 0
+</span><span id="L32"><a class=ln href="#L32">32</a>    for e in rec[&quot;trace&quot;][&quot;events&quot;]:
+</span><span id="L33"><a class=ln href="#L33">33</a>        if e[&quot;seq&quot;] &gt;= boundary_seq:
+</span><span id="L34"><a class=ln href="#L34">34</a>            break
+</span><span id="L35"><a class=ln href="#L35">35</a>        if e[&quot;type&quot;] == &quot;agent_generated&quot;:
+</span><span id="L36"><a class=ln href="#L36">36</a>            heard.append(&quot;agent: &quot; + (e.get(&quot;delivered_text&quot;) or e.get(&quot;raw_text&quot;) or &quot;&quot;).replace(END, &quot;&quot;).strip())
+</span><span id="L37"><a class=ln href="#L37">37</a>        elif e[&quot;type&quot;] == &quot;customer_speech&quot; and e.get(&quot;reference_text&quot;):
+</span><span id="L38"><a class=ln href="#L38">38</a>            heard.append(&quot;you: &quot; + e[&quot;reference_text&quot;]); n_cust += 1
+</span><span id="L39"><a class=ln href="#L39">39</a>    cust.heard = heard
+</span><span id="L40"><a class=ln href="#L40">40</a>    states = [s for s in rec.get(&quot;customer_state&quot;) or [] if s.get(&quot;turn&quot;, 0) &lt; n_cust + 1]
+</span><span id="L41"><a class=ln href="#L41">41</a>    if states:
+</span><span id="L42"><a class=ln href="#L42">42</a>        cust.state.update({k: v for k, v in states[-1].items() if k != &quot;turn&quot;})
+</span><span id="L43"><a class=ln href="#L43">43</a>    return cust, sit, world, srec
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>async def run_interactive_candidate(cp: Checkpoint, source_record: dict[str, Any], candidate, customer_client,
+</span><span id="L47"><a class=ln href="#L47">47</a>                                    max_turns: int = 6) -&gt; dict[str, Any]:
+</span><span id="L48"><a class=ln href="#L48">48</a>    from zen.execution.runner import restore_sandbox as _restore_sandbox   # same snapshot restoration as single-response execution
+</span><span id="L49"><a class=ln href="#L49">49</a>    ci = cp.candidate_input
+</span><span id="L50"><a class=ln href="#L50">50</a>    by_id = {e[&quot;id&quot;]: e for e in source_record[&quot;trace&quot;][&quot;events&quot;]}
+</span><span id="L51"><a class=ln href="#L51">51</a>    bseq = by_id[cp.boundary_event_id][&quot;seq&quot;]
+</span><span id="L52"><a class=ln href="#L52">52</a>    cust, sit, world, srec = _customer_from_record(source_record, bseq, customer_client)
+</span><span id="L53"><a class=ln href="#L53">53</a>    sb = _restore_sandbox(cp)
+</span><span id="L54"><a class=ln href="#L54">54</a>    msgs = [m for m in ci.messages]
+</span><span id="L55"><a class=ln href="#L55">55</a>    traj: list[dict[str, Any]] = []
+</span><span id="L56"><a class=ln href="#L56">56</a>    ended_by = &quot;turn_limit&quot;
+</span><span id="L57"><a class=ln href="#L57">57</a>    for turn in range(max_turns):
+</span><span id="L58"><a class=ln href="#L58">58</a>        text, steps = &quot;&quot;, 0
+</span><span id="L59"><a class=ln href="#L59">59</a>        while steps &lt; 5:                                   # tool steps, then speech
+</span><span id="L60"><a class=ln href="#L60">60</a>            steps += 1
+</span><span id="L61"><a class=ln href="#L61">61</a>            r = await candidate.complete(LLMRequest(system=ci.system_prompt, messages=msgs, tools=ci.tools, stage=&quot;interactive_candidate&quot;,
+</span><span id="L62"><a class=ln href="#L62">62</a>                                                    max_tokens=4000, metadata={&quot;ref&quot;: f&quot;{cp.checkpoint_id}-int-{turn}-{steps}&quot;}))
+</span><span id="L63"><a class=ln href="#L63">63</a>            if r.tool_calls:
+</span><span id="L64"><a class=ln href="#L64">64</a>                msgs.append(Message(role=&quot;assistant&quot;, content=r.text or &quot;&quot;, tool_calls=r.tool_calls))
+</span><span id="L65"><a class=ln href="#L65">65</a>                for tc in r.tool_calls:
+</span><span id="L66"><a class=ln href="#L66">66</a>                    args = tc.get(&quot;arguments&quot;) if isinstance(tc.get(&quot;arguments&quot;), dict) else json.loads(tc.get(&quot;arguments&quot;) or &quot;{}&quot;)
+</span><span id="L67"><a class=ln href="#L67">67</a>                    out = sb.execute(tc[&quot;name&quot;], args)
+</span><span id="L68"><a class=ln href="#L68">68</a>                    obs = out.result if out.error is None else {&quot;error&quot;: out.error}
+</span><span id="L69"><a class=ln href="#L69">69</a>                    traj.append({&quot;turn&quot;: turn, &quot;tool&quot;: tc[&quot;name&quot;], &quot;arguments&quot;: args, &quot;observation&quot;: obs, &quot;committed&quot;: out.committed})
+</span><span id="L70"><a class=ln href="#L70">70</a>                    msgs.append(Message(role=&quot;tool&quot;, content=json.dumps(obs, ensure_ascii=False), tool_call_id=tc.get(&quot;id&quot;), name=tc[&quot;name&quot;]))
+</span><span id="L71"><a class=ln href="#L71">71</a>                continue
+</span><span id="L72"><a class=ln href="#L72">72</a>            text = r.text or &quot;&quot;; break
+</span><span id="L73"><a class=ln href="#L73">73</a>        msgs.append(Message(role=&quot;assistant&quot;, content=text))
+</span><span id="L74"><a class=ln href="#L74">74</a>        traj.append({&quot;turn&quot;: turn, &quot;agent&quot;: text, &quot;served&quot;: getattr(r, &quot;model&quot;, None)})
+</span><span id="L75"><a class=ln href="#L75">75</a>        if END in text:
+</span><span id="L76"><a class=ln href="#L76">76</a>            ended_by = &quot;candidate&quot;
+</span><span id="L77"><a class=ln href="#L77">77</a>        spoken = text.replace(END, &quot;&quot;).strip()
+</span><span id="L78"><a class=ln href="#L78">78</a>        if spoken:
+</span><span id="L79"><a class=ln href="#L79">79</a>            cust.hear(spoken)
+</span><span id="L80"><a class=ln href="#L80">80</a>        if ended_by == &quot;candidate&quot;:
+</span><span id="L81"><a class=ln href="#L81">81</a>            break
+</span><span id="L82"><a class=ln href="#L82">82</a>        d = await cust.react(None, len(cust.heard))
+</span><span id="L83"><a class=ln href="#L83">83</a>        utt = &quot;&quot; if d.get(&quot;mode&quot;) == &quot;silent&quot; else (d.get(&quot;utterance&quot;) or &quot;&quot;)
+</span><span id="L84"><a class=ln href="#L84">84</a>        traj.append({&quot;turn&quot;: turn, &quot;customer&quot;: utt, &quot;mode&quot;: d.get(&quot;mode&quot;)})
+</span><span id="L85"><a class=ln href="#L85">85</a>        if utt:
+</span><span id="L86"><a class=ln href="#L86">86</a>            cust.hear(utt, &quot;you&quot;)
+</span><span id="L87"><a class=ln href="#L87">87</a>        if d.get(&quot;mode&quot;) == &quot;hang_up&quot;:
+</span><span id="L88"><a class=ln href="#L88">88</a>            ended_by = &quot;customer&quot;; break
+</span><span id="L89"><a class=ln href="#L89">89</a>        msgs.append(Message(role=&quot;user&quot;, content=utt or &quot;[no input]&quot;))
+</span><span id="L90"><a class=ln href="#L90">90</a>    return {&quot;checkpoint_id&quot;: cp.checkpoint_id, &quot;turns&quot;: traj, &quot;ended_by&quot;: ended_by, &quot;final_state&quot;: sb.state if hasattr(sb, &quot;state&quot;) else {},
+</span><span id="L91"><a class=ln href="#L91">91</a>            &quot;customer_requests&quot;: len(srec.requests), &quot;recognition&quot;: &quot;identity (measurement isolates the candidate)&quot;}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

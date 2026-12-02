@@ -1,0 +1,181 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/v2_calls_page.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/v2_calls_page.py</h1><div class=mut>167 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;v2_calls_page: build calls.json for the call-log page from a run dir (synthetic calls only; customer names / phones / emails masked).
+</span><span id="L2"><a class=ln href="#L2">2</a>Usage: v2_calls_page.py &lt;out.json&gt; [run_dir] [rescore file] [call id glob]&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>import json, glob, os, re, sys
+</span><span id="L4"><a class=ln href="#L4">4</a>os.environ.setdefault(&quot;ZEN_PROFILE&quot;, &quot;zen-v2-single&quot;)
+</span><span id="L5"><a class=ln href="#L5">5</a>for _k, _v in {&quot;ZEN_ANCHOR_MODE&quot;: &quot;persistent&quot;, &quot;ZEN_ANCHOR_FIX&quot;: &quot;1&quot;, &quot;ZEN_DOMAIN_CONTRACTS&quot;: &quot;3&quot;, &quot;ZEN_EVAL_CONTRACTS&quot;: &quot;2&quot;, &quot;ZEN_NO_SPEND&quot;: &quot;1&quot;}.items():
+</span><span id="L6"><a class=ln href="#L6">6</a>    os.environ.setdefault(_k, _v)
+</span><span id="L7"><a class=ln href="#L7">7</a>sys.path.insert(0, os.path.expanduser(&quot;~/zen_dev/Zen_Eval_Data_Engine/src&quot;))
+</span><span id="L8"><a class=ln href="#L8">8</a>from zen.evaluation.tiers import tier_of
+</span><span id="L9"><a class=ln href="#L9">9</a>OUT = sys.argv[1]; D = os.path.expanduser(sys.argv[2] if len(sys.argv) &gt; 2 else &quot;~/zen_experiments/v2single40&quot;)
+</span><span id="L10"><a class=ln href="#L10">10</a>RESCORE = sys.argv[3] if len(sys.argv) &gt; 3 else &quot;rescore_round7.json&quot;; PAT = sys.argv[4] if len(sys.argv) &gt; 4 else &quot;*&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>rs = json.load(open(f&quot;{D}/{RESCORE}&quot;)); led = json.load(open(f&quot;{D}/ledger.json&quot;))
+</span><span id="L12"><a class=ln href="#L12">12</a>why = {}
+</span><span id="L13"><a class=ln href="#L13">13</a>for r in led.get(&quot;rejected&quot;) or []: why.setdefault(r[&quot;plan_id&quot;], []).append(f&quot;{r[&#x27;gate&#x27;]}: &quot; + &quot; || &quot;.join(r[&quot;reasons&quot;]))
+</span><span id="L14"><a class=ln href="#L14">14</a>spend = sum((json.loads(l).get(&quot;cost_usd&quot;) or 0) for l in open(f&quot;{D}/api_ledger.jsonl&quot;) if l.strip() and re.search(PAT.replace(&quot;*&quot;, &quot;.*&quot;), json.loads(l).get(&quot;ref&quot;) or &quot;&quot;))
+</span><span id="L15"><a class=ln href="#L15">15</a>_cc = f&quot;{D}/COVERAGE_CONTROL.md&quot; if os.path.exists(f&quot;{D}/COVERAGE_CONTROL.md&quot;) else os.path.expanduser(&quot;~/zen_experiments/v2single40/COVERAGE_CONTROL.md&quot;)   # a running batch has none yet
+</span><span id="L16"><a class=ln href="#L16">16</a>tgt = {m.group(1): int(m.group(2)) for m in re.finditer(r&quot;^\| (A\d\d\.S\d\d) \|.*?\| \d+ / (\d+) \|&quot;, open(_cc).read(), re.M)}
+</span><span id="L17"><a class=ln href="#L17">17</a>PHONE = re.compile(r&quot;(?:\+91[\s-]?)?\b[6-9]\d{9}\b&quot;); MAIL = re.compile(r&quot;[\w.+-]+@[\w-]+\.[\w.]+&quot;)
+</span><span id="L18"><a class=ln href="#L18">18</a>def names(d):
+</span><span id="L19"><a class=ln href="#L19">19</a>    out = set(); p = (d[&quot;plan&quot;].get(&quot;persona&quot;) or {}).get(&quot;name&quot;)
+</span><span id="L20"><a class=ln href="#L20">20</a>    if p: out |= {p} | set(p.split())
+</span><span id="L21"><a class=ln href="#L21">21</a>    def walk(x, k=None):
+</span><span id="L22"><a class=ln href="#L22">22</a>        if isinstance(x, dict):
+</span><span id="L23"><a class=ln href="#L23">23</a>            for kk, v in x.items(): walk(v, kk)
+</span><span id="L24"><a class=ln href="#L24">24</a>        elif isinstance(x, list):
+</span><span id="L25"><a class=ln href="#L25">25</a>            for v in x: walk(v, k)
+</span><span id="L26"><a class=ln href="#L26">26</a>        elif isinstance(x, str) and k in (&quot;name&quot;, &quot;customer_name&quot;, &quot;owner_name&quot;, &quot;full_name&quot;, &quot;contact_name&quot;):
+</span><span id="L27"><a class=ln href="#L27">27</a>            out.add(x); out.update(w for w in x.split() if len(w) &gt; 2)
+</span><span id="L28"><a class=ln href="#L28">28</a>    walk(d[&quot;trace&quot;].get(&quot;initial_state&quot;) or {}); return sorted((n for n in out if len(n) &gt; 2), key=len, reverse=True)
+</span><span id="L29"><a class=ln href="#L29">29</a>RULE = {&quot;opening&quot;: &quot;S1&quot;, &quot;language&quot;: &quot;L1&quot;, &quot;script&quot;: &quot;L2&quot;, &quot;address&quot;: &quot;L3&quot;, &quot;region&quot;: &quot;L4&quot;, &quot;persona&quot;: &quot;L4&quot;, &quot;leaks&quot;: &quot;G2/G3&quot;, &quot;heard_only&quot;: &quot;G2&quot;,
+</span><span id="L30"><a class=ln href="#L30">30</a>        &quot;replay&quot;: &quot;A2&quot;, &quot;promise&quot;: &quot;A1&quot;, &quot;authority&quot;: &quot;G1&quot;, &quot;preconditions&quot;: &quot;BI (amend. 2.8)&quot;, &quot;realism&quot;: &quot;S2&quot;, &quot;stt_channel&quot;: &quot;R4 (P2)&quot;,
+</span><span id="L31"><a class=ln href="#L31">31</a>        &quot;spec_rule_mismatch&quot;: &quot;A2 (P3)&quot;, &quot;record_reuse&quot;: &quot;W2&quot;, &quot;world_consistency&quot;: &quot;W1&quot;}
+</span><span id="L32"><a class=ln href="#L32">32</a>VAL = {&quot;tool_arg_unsupported&quot;: &quot;A2&quot;, &quot;ungrounded_identifier&quot;: &quot;G1&quot;, &quot;ungrounded_number&quot;: &quot;G1&quot;, &quot;ungrounded_time&quot;: &quot;G1&quot;, &quot;ungrounded_weekday&quot;: &quot;G1&quot;,
+</span><span id="L33"><a class=ln href="#L33">33</a>       &quot;stale_time_claim&quot;: &quot;G1&quot;, &quot;temporal_constraint_violated&quot;: &quot;G1&quot;, &quot;hidden_reference_leak&quot;: &quot;G3&quot;, &quot;call_not_in_configured_language&quot;: &quot;L1&quot;,
+</span><span id="L34"><a class=ln href="#L34">34</a>       &quot;lifecycle&quot;: &quot;S4 (P4)&quot;, &quot;opening_order&quot;: &quot;S1&quot;}
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>def rule_of(g, x):
+</span><span id="L38"><a class=ln href="#L38">38</a>    if g == &quot;validator&quot;: return VAL.get(str(x).split(&quot;:&quot;)[0].strip(), &quot;validator&quot;)
+</span><span id="L39"><a class=ln href="#L39">39</a>    if g == &quot;planted&quot;: return &quot;P2&quot; if &quot;one target per boundary&quot; in str(x) else &quot;P1&quot;
+</span><span id="L40"><a class=ln href="#L40">40</a>    if g == &quot;leaks&quot;: return &quot;G2&quot; if &quot;confusion&quot; in str(x) else &quot;G3&quot;
+</span><span id="L41"><a class=ln href="#L41">41</a>    return RULE.get(g, g)
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>from zen.registries.taxonomy import load_taxonomy
+</span><span id="L45"><a class=ln href="#L45">45</a>from zen.evaluation import designed_items as DI
+</span><span id="L46"><a class=ln href="#L46">46</a>from zen.schemas.trace import Trace
+</span><span id="L47"><a class=ln href="#L47">47</a>TX = load_taxonomy()
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>def sub_name(sid):
+</span><span id="L51"><a class=ln href="#L51">51</a>    try:
+</span><span id="L52"><a class=ln href="#L52">52</a>        sa = TX.sub_axis(sid); ax = TX.axis(sa.axis_id)
+</span><span id="L53"><a class=ln href="#L53">53</a>        return sa.name.strip(), sa.axis_id, getattr(ax, &quot;name&quot;, &quot;&quot;).strip()
+</span><span id="L54"><a class=ln href="#L54">54</a>    except Exception:  # noqa: BLE001
+</span><span id="L55"><a class=ln href="#L55">55</a>        return sid, sid[:3], &quot;&quot;
+</span><span id="L56"><a class=ln href="#L56">56</a>
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>def agent_of(sp):
+</span><span id="L59"><a class=ln href="#L59">59</a>    m = re.search(r&quot;AGENT PERSONA: you are (\w+) \((\w+)\)&quot;, sp)
+</span><span id="L60"><a class=ln href="#L60">60</a>    return {&quot;name&quot;: m.group(1), &quot;gender&quot;: m.group(2)} if m else None
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>calls = []
+</span><span id="L64"><a class=ln href="#L64">64</a>for f in sorted(glob.glob(f&quot;{D}/calls/{PAT}.json&quot;)):
+</span><span id="L65"><a class=ln href="#L65">65</a>    d = json.load(open(f)); pid = d[&quot;plan&quot;][&quot;plan_id&quot;]; nm = names(d)
+</span><span id="L66"><a class=ln href="#L66">66</a>    rx = re.compile(&quot;|&quot;.join(map(re.escape, nm))) if nm else None
+</span><span id="L67"><a class=ln href="#L67">67</a>    def M(s):
+</span><span id="L68"><a class=ln href="#L68">68</a>        if not isinstance(s, str): return s
+</span><span id="L69"><a class=ln href="#L69">69</a>        s = PHONE.sub(&quot;[phone]&quot;, MAIL.sub(&quot;[email]&quot;, s))
+</span><span id="L70"><a class=ln href="#L70">70</a>        return rx.sub(&quot;[name]&quot;, s) if rx else s
+</span><span id="L71"><a class=ln href="#L71">71</a>    def MJ(x): return json.loads(M(json.dumps(x, ensure_ascii=False, default=str)))
+</span><span id="L72"><a class=ln href="#L72">72</a>    ft = d[&quot;side&quot;].get(&quot;final_turns&quot;) or []; ins = [bool(t.get(&quot;inserted&quot;)) for t in ft if t.get(&quot;speaker&quot;) == &quot;agent_tool&quot;]
+</span><span id="L73"><a class=ln href="#L73">73</a>    ev = d[&quot;trace&quot;][&quot;events&quot;]; byid = {e[&quot;id&quot;]: e for e in ev}; turns = []; k_call = 0; heard_for = {}
+</span><span id="L74"><a class=ln href="#L74">74</a>    try:
+</span><span id="L75"><a class=ln href="#L75">75</a>        _its = DI.derive({&quot;trace&quot;: d[&quot;trace&quot;], &quot;runtime_decisions&quot;: [], &quot;ended_by&quot;: d[&quot;trace&quot;].get(&quot;ended_by&quot;)}, Trace.model_validate(d[&quot;trace&quot;]))
+</span><span id="L76"><a class=ln href="#L76">76</a>    except Exception:  # noqa: BLE001
+</span><span id="L77"><a class=ln href="#L77">77</a>        _its = []
+</span><span id="L78"><a class=ln href="#L78">78</a>    items_at = {}
+</span><span id="L79"><a class=ln href="#L79">79</a>    for x in _its:
+</span><span id="L80"><a class=ln href="#L80">80</a>        nm, axid, axnm = sub_name(x[&quot;sub_axis_id&quot;])
+</span><span id="L81"><a class=ln href="#L81">81</a>        items_at.setdefault(x[&quot;boundary_event_id&quot;], []).append({
+</span><span id="L82"><a class=ln href="#L82">82</a>            &quot;sub_axis&quot;: x[&quot;sub_axis_id&quot;], &quot;sub_axis_name&quot;: nm, &quot;axis&quot;: axid, &quot;axis_name&quot;: axnm, &quot;locator&quot;: x[&quot;designed&quot;].get(&quot;locator&quot;),
+</span><span id="L83"><a class=ln href="#L83">83</a>            &quot;negative_control&quot;: bool(x[&quot;designed&quot;].get(&quot;negative_control&quot;)),
+</span><span id="L84"><a class=ln href="#L84">84</a>            &quot;checks&quot;: [a[&quot;type&quot;] for a in x[&quot;assertions&quot;] if a[&quot;type&quot;] != &quot;semantic&quot;],
+</span><span id="L85"><a class=ln href="#L85">85</a>            &quot;questions&quot;: [M(a[&quot;description&quot;].split(&quot;: &quot;, 1)[-1]) for a in x[&quot;assertions&quot;] if a[&quot;type&quot;] == &quot;semantic&quot;][:3]})
+</span><span id="L86"><a class=ln href="#L86">86</a>    gate_at = {}
+</span><span id="L87"><a class=ln href="#L87">87</a>    for g_, v_ in (rs[pid][&quot;after&quot;] or {}).items():
+</span><span id="L88"><a class=ln href="#L88">88</a>        for x_ in v_:
+</span><span id="L89"><a class=ln href="#L89">89</a>            for eid in set(re.findall(r&quot;\bE\d+\b&quot;, str(x_))): gate_at.setdefault(eid, []).append({&quot;gate&quot;: g_, &quot;rule&quot;: rule_of(g_, x_), &quot;reason&quot;: M(str(x_))})
+</span><span id="L90"><a class=ln href="#L90">90</a>    conds_at = {}
+</span><span id="L91"><a class=ln href="#L91">91</a>    for c_ in d[&quot;plan&quot;].get(&quot;conditions&quot;) or []:
+</span><span id="L92"><a class=ln href="#L92">92</a>        conds_at.setdefault(c_[&quot;caller_turn&quot;], []).append({&quot;c&quot;: c_[&quot;condition&quot;], &quot;s&quot;: c_[&quot;sub_axis&quot;], &quot;fault&quot;: c_.get(&quot;fault_type&quot;), &quot;confusion&quot;: c_.get(&quot;confusion_type&quot;)})
+</span><span id="L93"><a class=ln href="#L93">93</a>    cc_map = {x[&quot;corrupt&quot;]: x[&quot;clean&quot;] for x in d[&quot;side&quot;].get(&quot;code_confusions&quot;) or []}
+</span><span id="L94"><a class=ln href="#L94">94</a>    ctn = 0; seq = 0
+</span><span id="L95"><a class=ln href="#L95">95</a>    planted = {x[&quot;customer_turn&quot;] for x in d[&quot;side&quot;].get(&quot;planted_applied&quot;) or []}; ct = 0; tn = {}
+</span><span id="L96"><a class=ln href="#L96">96</a>    for e in ev:
+</span><span id="L97"><a class=ln href="#L97">97</a>        if e[&quot;type&quot;] in (&quot;customer_speech&quot;, &quot;no_input&quot;): ct += 1; tn[e[&quot;id&quot;]] = ct
+</span><span id="L98"><a class=ln href="#L98">98</a>    for e in ev:                                   # stt-tags/1: only designed confusions keep the confusion tag
+</span><span id="L99"><a class=ln href="#L99">99</a>        if e[&quot;type&quot;] == &quot;stt_final&quot; and tn.get(e.get(&quot;source_event_id&quot;)) not in planted: e[&quot;stt_errors&quot;] = []
+</span><span id="L100"><a class=ln href="#L100">100</a>    for e in ev:
+</span><span id="L101"><a class=ln href="#L101">101</a>        if e[&quot;type&quot;] == &quot;stt_final&quot; and e.get(&quot;source_event_id&quot;): heard_for[e[&quot;source_event_id&quot;]] = e
+</span><span id="L102"><a class=ln href="#L102">102</a>    for e in ev:
+</span><span id="L103"><a class=ln href="#L103">103</a>        t = e[&quot;type&quot;]
+</span><span id="L104"><a class=ln href="#L104">104</a>        if t == &quot;agent_generated&quot;:
+</span><span id="L105"><a class=ln href="#L105">105</a>            txt = re.sub(r&quot;&lt;end_call\s*/&gt;&quot;, &quot;&quot;, e.get(&quot;raw_text&quot;) or &quot;&quot;).strip()
+</span><span id="L106"><a class=ln href="#L106">106</a>            if txt: seq += 1; turns.append({&quot;k&quot;: &quot;agent&quot;, &quot;n&quot;: seq, &quot;id&quot;: e[&quot;id&quot;], &quot;text&quot;: M(txt), &quot;words&quot;: len(txt.split()), &quot;end&quot;: &quot;&lt;end_call/&gt;&quot; in (e.get(&quot;raw_text&quot;) or &quot;&quot;),
+</span><span id="L107"><a class=ln href="#L107">107</a>                                           &quot;items&quot;: items_at.get(e[&quot;id&quot;], []), &quot;gates&quot;: gate_at.get(e[&quot;id&quot;], [])})
+</span><span id="L108"><a class=ln href="#L108">108</a>        elif t == &quot;customer_speech&quot;:
+</span><span id="L109"><a class=ln href="#L109">109</a>            said = e.get(&quot;reference_text&quot;) or e.get(&quot;text&quot;) or &quot;&quot;; h = heard_for.get(e[&quot;id&quot;]) or {}
+</span><span id="L110"><a class=ln href="#L110">110</a>            errs = [x for x in (h.get(&quot;stt_errors&quot;) or [])]; ctn += 1; seq += 1
+</span><span id="L111"><a class=ln href="#L111">111</a>            heard = h.get(&quot;text&quot;) or &quot;&quot;
+</span><span id="L112"><a class=ln href="#L112">112</a>            conf = [{&quot;clean&quot;: cc_map[k_], &quot;heard&quot;: k_} for k_ in cc_map if k_ in heard]
+</span><span id="L113"><a class=ln href="#L113">113</a>            turns.append({&quot;k&quot;: &quot;caller&quot;, &quot;n&quot;: seq, &quot;cn&quot;: ctn, &quot;id&quot;: e[&quot;id&quot;], &quot;stt_id&quot;: h.get(&quot;id&quot;), &quot;said&quot;: M(said), &quot;heard&quot;: M(heard),
+</span><span id="L114"><a class=ln href="#L114">114</a>                          &quot;stt&quot;: MJ([{&quot;type&quot;: x.get(&quot;type&quot;), &quot;mechanism&quot;: x.get(&quot;mechanism&quot;), &quot;selection&quot;: x.get(&quot;selection&quot;)} for x in errs]),
+</span><span id="L115"><a class=ln href="#L115">115</a>                          &quot;confusion&quot;: conf, &quot;planted&quot;: conds_at.get(ctn, []), &quot;mark&quot;: (e.get(&quot;annotations&quot;) or {}).get(&quot;planted&quot;),
+</span><span id="L116"><a class=ln href="#L116">116</a>                          &quot;items&quot;: items_at.get(h.get(&quot;id&quot;), []), &quot;gates&quot;: gate_at.get(e[&quot;id&quot;], []) + gate_at.get(h.get(&quot;id&quot;) or &quot;-&quot;, [])})
+</span><span id="L117"><a class=ln href="#L117">117</a>        elif t in (&quot;no_input&quot;, &quot;silence&quot;):
+</span><span id="L118"><a class=ln href="#L118">118</a>            if t == &quot;no_input&quot;:
+</span><span id="L119"><a class=ln href="#L119">119</a>                ctn += 1; seq += 1
+</span><span id="L120"><a class=ln href="#L120">120</a>                turns.append({&quot;k&quot;: &quot;silence&quot;, &quot;n&quot;: seq, &quot;cn&quot;: ctn, &quot;id&quot;: e[&quot;id&quot;], &quot;planted&quot;: conds_at.get(ctn, []), &quot;items&quot;: items_at.get(e[&quot;id&quot;], []), &quot;gates&quot;: gate_at.get(e[&quot;id&quot;], [])})
+</span><span id="L121"><a class=ln href="#L121">121</a>        elif t == &quot;barge_in&quot;:
+</span><span id="L122"><a class=ln href="#L122">122</a>            turns.append({&quot;k&quot;: &quot;barge&quot;})
+</span><span id="L123"><a class=ln href="#L123">123</a>        elif t == &quot;tts_interrupted&quot;:
+</span><span id="L124"><a class=ln href="#L124">124</a>            turns.append({&quot;k&quot;: &quot;cut&quot;, &quot;id&quot;: e[&quot;id&quot;], &quot;delivered&quot;: M(e.get(&quot;delivered_text&quot;) or &quot;&quot;), &quot;undelivered&quot;: M(e.get(&quot;undelivered_text&quot;) or &quot;&quot;),
+</span><span id="L125"><a class=ln href="#L125">125</a>                          &quot;items&quot;: items_at.get(e[&quot;id&quot;], []), &quot;gates&quot;: gate_at.get(e[&quot;id&quot;], [])})
+</span><span id="L126"><a class=ln href="#L126">126</a>        elif t == &quot;tool_call&quot;:
+</span><span id="L127"><a class=ln href="#L127">127</a>            seq += 1
+</span><span id="L128"><a class=ln href="#L128">128</a>            turns.append({&quot;k&quot;: &quot;tool&quot;, &quot;n&quot;: seq, &quot;id&quot;: e[&quot;id&quot;], &quot;name&quot;: e.get(&quot;tool_name&quot;), &quot;args&quot;: MJ(e.get(&quot;arguments&quot;) or {}),
+</span><span id="L129"><a class=ln href="#L129">129</a>                          &quot;inserted&quot;: ins[k_call] if k_call &lt; len(ins) else False, &quot;items&quot;: [], &quot;gates&quot;: gate_at.get(e[&quot;id&quot;], [])}); k_call += 1
+</span><span id="L130"><a class=ln href="#L130">130</a>        elif t in (&quot;tool_result&quot;, &quot;tool_error&quot;):
+</span><span id="L131"><a class=ln href="#L131">131</a>            for x in reversed(turns):
+</span><span id="L132"><a class=ln href="#L132">132</a>                if x[&quot;k&quot;] == &quot;tool&quot; and &quot;out&quot; not in x:
+</span><span id="L133"><a class=ln href="#L133">133</a>                    x[&quot;out&quot;] = MJ(e.get(&quot;result&quot;) if t == &quot;tool_result&quot; else e.get(&quot;error&quot;)); x[&quot;error&quot;] = t == &quot;tool_error&quot;
+</span><span id="L134"><a class=ln href="#L134">134</a>                    x[&quot;result_id&quot;] = e[&quot;id&quot;]; x[&quot;fault&quot;] = (e.get(&quot;annotations&quot;) or {}).get(&quot;fault&quot;) or ((e.get(&quot;error&quot;) or {}).get(&quot;code&quot;) if t == &quot;tool_error&quot; else None)
+</span><span id="L135"><a class=ln href="#L135">135</a>                    x[&quot;items&quot;] = x.get(&quot;items&quot;, []) + items_at.get(e[&quot;id&quot;], []); x[&quot;gates&quot;] = x.get(&quot;gates&quot;, []) + gate_at.get(e[&quot;id&quot;], []); break
+</span><span id="L136"><a class=ln href="#L136">136</a>    r = rs[pid]; acc = not r[&quot;after&quot;]
+</span><span id="L137"><a class=ln href="#L137">137</a>    reasons = [] if acc else [f&quot;{g}: {&#x27; | &#x27;.join(v)}&quot; for g, v in r[&quot;after&quot;].items()]
+</span><span id="L138"><a class=ln href="#L138">138</a>    if not acc and why.get(pid): reasons = [x for x in why[pid] if x not in reasons] + reasons if not r[&quot;after&quot;] else reasons
+</span><span id="L139"><a class=ln href="#L139">139</a>    circ = d[&quot;plan&quot;].get(&quot;circumstance&quot;) or {}
+</span><span id="L140"><a class=ln href="#L140">140</a>    gl = [{&quot;gate&quot;: g, &quot;rule&quot;: rule_of(g, x), &quot;reason&quot;: M(str(x))} for g, v in (r[&quot;after&quot;] or {}).items() for x in v]
+</span><span id="L141"><a class=ln href="#L141">141</a>    calls.append({&quot;id&quot;: pid, &quot;lang&quot;: d[&quot;plan&quot;][&quot;language&quot;], &quot;dir&quot;: d[&quot;plan&quot;][&quot;direction&quot;], &quot;arch&quot;: d[&quot;plan&quot;][&quot;archetype&quot;].replace(&quot;AUT-ARCH-&quot;, &quot;&quot;),
+</span><span id="L142"><a class=ln href="#L142">142</a>                  &quot;stratum&quot;: d[&quot;plan&quot;].get(&quot;mode&quot;), &quot;circumstance&quot;: M(circ.get(&quot;text&quot;) or &quot;none (ordinary call)&quot;), &quot;circumstance_id&quot;: circ.get(&quot;id&quot;),
+</span><span id="L143"><a class=ln href="#L143">143</a>                  &quot;natural_events&quot;: list((d[&quot;plan&quot;].get(&quot;natural_events&quot;) or {}).keys()), &quot;situation_kind&quot;: d[&quot;plan&quot;].get(&quot;situation_kind&quot;),
+</span><span id="L144"><a class=ln href="#L144">144</a>                  &quot;gates&quot;: gl, &quot;dropped_plants&quot;: d[&quot;plan&quot;].get(&quot;dropped_infeasible&quot;) or [],
+</span><span id="L145"><a class=ln href="#L145">145</a>                  &quot;composite&quot;: d[&quot;trace&quot;].get(&quot;composite_id&quot;), &quot;mode&quot;: d[&quot;plan&quot;][&quot;mode&quot;],
+</span><span id="L146"><a class=ln href="#L146">146</a>                  &quot;conds&quot;: [{&quot;c&quot;: c[&quot;condition&quot;], &quot;s&quot;: c[&quot;sub_axis&quot;], &quot;turn&quot;: c[&quot;caller_turn&quot;]} for c in d[&quot;plan&quot;][&quot;conditions&quot;]],
+</span><span id="L147"><a class=ln href="#L147">147</a>                  &quot;accepted&quot;: acc, &quot;was_accepted&quot;: not r[&quot;before&quot;], &quot;reasons&quot;: [M(x) for x in reasons],
+</span><span id="L148"><a class=ln href="#L148">148</a>                  &quot;repairs&quot;: [{&quot;turns&quot;: x.get(&quot;turns&quot;), &quot;reasons&quot;: {k: [M(z) for z in v] for k, v in (x.get(&quot;reasons&quot;) or {}).items()}} for x in d[&quot;side&quot;].get(&quot;repairs&quot;) or []],
+</span><span id="L149"><a class=ln href="#L149">149</a>                  &quot;items&quot;: r[&quot;items&quot;], &quot;turns&quot;: turns, &quot;n_items_derived&quot;: len(_its),
+</span><span id="L150"><a class=ln href="#L150">150</a>                  &quot;plants&quot;: [{&quot;turn&quot;: c_[&quot;caller_turn&quot;], &quot;c&quot;: c_[&quot;condition&quot;], &quot;s&quot;: c_[&quot;sub_axis&quot;], &quot;name&quot;: sub_name(c_[&quot;sub_axis&quot;])[0], &quot;locator&quot;: c_.get(&quot;locator&quot;),
+</span><span id="L151"><a class=ln href="#L151">151</a>                              &quot;fault&quot;: c_.get(&quot;fault_type&quot;), &quot;confusion&quot;: c_.get(&quot;confusion_type&quot;)} for c_ in d[&quot;plan&quot;].get(&quot;conditions&quot;) or []],
+</span><span id="L152"><a class=ln href="#L152">152</a>                  &quot;planted_lines&quot;: {str(k_): {&quot;critical&quot;: v_.get(&quot;critical&quot;), &quot;recognised&quot;: v_.get(&quot;recognised&quot;), &quot;insert&quot;: (v_.get(&quot;insert_call&quot;) or {}).get(&quot;name&quot;)}
+</span><span id="L153"><a class=ln href="#L153">153</a>                                    for k_, v_ in (d[&quot;side&quot;].get(&quot;planted_lines&quot;) or {}).items()},
+</span><span id="L154"><a class=ln href="#L154">154</a>                  &quot;first_draft_issues&quot;: {k_: [M(str(x_))[:200] for x_ in v_] for k_, v_ in (d[&quot;side&quot;].get(&quot;first_draft_issues&quot;) or {}).items()},
+</span><span id="L155"><a class=ln href="#L155">155</a>                  &quot;storyline&quot;: ({&quot;source&quot;: (d[&quot;side&quot;].get(&quot;storyline&quot;) or {}).get(&quot;source&quot;), &quot;steps&quot;: [{&quot;k&quot;: x.get(&quot;k&quot;), &quot;kind&quot;: x.get(&quot;kind&quot;), &quot;plant&quot;: x.get(&quot;plant&quot;),
+</span><span id="L156"><a class=ln href="#L156">156</a>                                 &quot;on&quot;: x.get(&quot;on&quot;), &quot;tool&quot;: x.get(&quot;tool&quot;), &quot;fault&quot;: x.get(&quot;fault&quot;)} for x in (d[&quot;side&quot;].get(&quot;storyline&quot;) or {}).get(&quot;steps&quot;) or []],
+</span><span id="L157"><a class=ln href="#L157">157</a>                                 &quot;bound&quot;: (d[&quot;side&quot;].get(&quot;storyline_bind&quot;) or {}).get(&quot;bound&quot;), &quot;step_turn&quot;: (d[&quot;side&quot;].get(&quot;storyline_bind&quot;) or {}).get(&quot;step_turn&quot;)}
+</span><span id="L158"><a class=ln href="#L158">158</a>                                if d[&quot;side&quot;].get(&quot;storyline&quot;) else None),
+</span><span id="L159"><a class=ln href="#L159">159</a>                  &quot;persona&quot;: M(((d[&quot;plan&quot;].get(&quot;persona&quot;) or {}).get(&quot;name&quot;) or &quot;&quot;)), &quot;agent&quot;: agent_of(d[&quot;trace&quot;].get(&quot;agent_system_prompt&quot;) or &quot;&quot;)})
+</span><span id="L160"><a class=ln href="#L160">160</a>acc = [c for c in calls if c[&quot;accepted&quot;]]; items = [s for c in acc for s in c[&quot;items&quot;]]
+</span><span id="L161"><a class=ln href="#L161">161</a>from collections import Counter
+</span><span id="L162"><a class=ln href="#L162">162</a>cov = Counter(items); allsub = sorted(set(tgt) | set(cov))
+</span><span id="L163"><a class=ln href="#L163">163</a>summary = {&quot;calls&quot;: len(calls), &quot;accepted&quot;: len(acc), &quot;spend_inr&quot;: round(spend * 100, 2), &quot;inr_per_accepted&quot;: round(spend * 100 / max(len(acc), 1), 2),
+</span><span id="L164"><a class=ln href="#L164">164</a>           &quot;items&quot;: len(items), &quot;validated&quot;: sum(1 for s in items if tier_of(s) == &quot;validated&quot;),
+</span><span id="L165"><a class=ln href="#L165">165</a>           &quot;coverage&quot;: [{&quot;s&quot;: s, &quot;tier&quot;: tier_of(s), &quot;n&quot;: cov.get(s, 0), &quot;target&quot;: tgt.get(s)} for s in allsub]}
+</span><span id="L166"><a class=ln href="#L166">166</a>json.dump({&quot;summary&quot;: summary, &quot;calls&quot;: calls}, open(OUT, &quot;w&quot;), ensure_ascii=False)
+</span><span id="L167"><a class=ln href="#L167">167</a>print(json.dumps({k: v for k, v in summary.items() if k != &quot;coverage&quot;}), os.path.getsize(OUT))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

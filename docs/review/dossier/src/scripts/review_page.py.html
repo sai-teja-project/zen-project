@@ -1,0 +1,77 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/review_page.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/review_page.py</h1><div class=mut>63 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;One self-contained HTML review page for an engine run: each accepted call with its transcript, the verified
+</span><span id="L2"><a class=ln href="#L2">2</a>evaluation opportunities shown at their decision points, logic-review findings and targets. Rejected attempts listed.
+</span><span id="L3"><a class=ln href="#L3">3</a>Usage: python scripts/review_page.py &lt;run_name&gt;&quot;&quot;&quot;
+</span><span id="L4"><a class=ln href="#L4">4</a>import html, json, sys
+</span><span id="L5"><a class=ln href="#L5">5</a>from pathlib import Path
+</span><span id="L6"><a class=ln href="#L6">6</a>from zen.registries.taxonomy import load_taxonomy
+</span><span id="L7"><a class=ln href="#L7">7</a>from zen.schemas.trace import Trace
+</span><span id="L8"><a class=ln href="#L8">8</a>from zen.storage.store import Dataset, read_jsonl
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>name = sys.argv[1]; R = Path(&quot;data/runs&quot;) / name
+</span><span id="L11"><a class=ln href="#L11">11</a>led = json.load(open(R / &quot;ledger.json&quot;)); acc = {a[&quot;trace_id&quot;]: a for a in led[&quot;accepted&quot;]}
+</span><span id="L12"><a class=ln href="#L12">12</a>disc = {x[&quot;trace_id&quot;]: x for f in sorted(x for x in R.glob(&quot;discovery_r*.json&quot;) if not x.name.endswith(&quot;.pre_mutation.json&quot;)) for x in json.load(open(f))}
+</span><span id="L13"><a class=ln href="#L13">13</a>logic = {x.get(&quot;trace_id&quot;): x for f in sorted(R.glob(&quot;logic_r*.json&quot;)) for x in json.load(open(f))}
+</span><span id="L14"><a class=ln href="#L14">14</a>tax = {s.id: (a.name, s.name) for a in load_taxonomy().axes for s in a.sub_axes}
+</span><span id="L15"><a class=ln href="#L15">15</a>E = html.escape
+</span><span id="L16"><a class=ln href="#L16">16</a>css = &quot;&quot;&quot;/* layout: one readable column of call cards; transcript rows tinted by speaker; opportunities as marked inserts */
+</span><span id="L17"><a class=ln href="#L17">17</a>:root{--bg:#f5f6f8;--card:#ffffff;--line:#dde1e8;--fg:#1d2330;--muted:#5a6475;--cust:#eaf1fd;--stt:#f1f2f4;--agent:#eaf7ee;--tool:#fdf3e1;--opp:#f3edfc;--oppbar:#6d43b8;--oppfg:#4e2a93;--lg:#fdf6dd;--tag:#e8ebf1;
+</span><span id="L18"><a class=ln href="#L18">18</a>--body:&#x27;Inter&#x27;,system-ui,sans-serif;--head:&#x27;Space Grotesk&#x27;,&#x27;Inter&#x27;,system-ui,sans-serif;--mono:ui-monospace,Menlo,monospace}
+</span><span id="L19"><a class=ln href="#L19">19</a>@media (prefers-color-scheme:dark){:root:not([data-theme=&quot;light&quot;]){--bg:#13161b;--card:#1b1f26;--line:#2c323c;--fg:#e4e7ec;--muted:#9aa4b5;--cust:#1c283c;--stt:#21252c;--agent:#1a2c21;--tool:#30281a;--opp:#272035;--oppbar:#a582e6;--oppfg:#cdb4ff;--lg:#2f2a17;--tag:#2a3039;color-scheme:dark}}
+</span><span id="L20"><a class=ln href="#L20">20</a>:root[data-theme=&quot;dark&quot;]{--bg:#13161b;--card:#1b1f26;--line:#2c323c;--fg:#e4e7ec;--muted:#9aa4b5;--cust:#1c283c;--stt:#21252c;--agent:#1a2c21;--tool:#30281a;--opp:#272035;--oppbar:#a582e6;--oppfg:#cdb4ff;--lg:#2f2a17;--tag:#2a3039;color-scheme:dark}
+</span><span id="L21"><a class=ln href="#L21">21</a>body{font:14px/1.55 var(--body);background:var(--bg);color:var(--fg)}
+</span><span id="L22"><a class=ln href="#L22">22</a>main{max-width:980px;margin:auto;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+</span><span id="L23"><a class=ln href="#L23">23</a>h1,h2{font-family:var(--head);text-wrap:balance}h1{font-size:22px}h2{margin:.2em 0;font-size:17px;overflow-wrap:anywhere}
+</span><span id="L24"><a class=ln href="#L24">24</a>.call{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:18px 0;padding:14px 16px;min-width:0}
+</span><span id="L25"><a class=ln href="#L25">25</a>.meta{color:var(--muted);font-size:13px;overflow-wrap:anywhere}.ev{padding:4px 8px;margin:3px 0;border-radius:6px;overflow-wrap:anywhere}
+</span><span id="L26"><a class=ln href="#L26">26</a>.cust{background:var(--cust)}.stt{background:var(--stt);color:var(--muted);font-size:12px}.agent{background:var(--agent)}
+</span><span id="L27"><a class=ln href="#L27">27</a>.tool{background:var(--tool);font-family:var(--mono);font-size:12px}.sys{color:var(--muted);font-size:12px}
+</span><span id="L28"><a class=ln href="#L28">28</a>.opp{border-left:4px solid var(--oppbar);background:var(--opp);margin:6px 0 10px 14px;padding:6px 10px;font-size:13px;overflow-wrap:anywhere}.opp b{color:var(--oppfg)}
+</span><span id="L29"><a class=ln href="#L29">29</a>.lg{background:var(--lg);padding:6px 10px;border-radius:6px;font-size:13px}.tag{display:inline-block;background:var(--tag);border-radius:4px;padding:0 6px;margin:1px;font-size:12px}&quot;&quot;&quot;
+</span><span id="L30"><a class=ln href="#L30">30</a>out = [f&quot;&lt;title&gt;Generated Calls Review&lt;/title&gt;&lt;meta name=\&quot;claude:viewport-fit-sides\&quot; content=\&quot;cover\&quot;&gt;&lt;link rel=\&quot;stylesheet\&quot; href=\&quot;https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=Space+Grotesk:wght@600&amp;display=swap\&quot;&gt;&lt;style&gt;{css}&lt;/style&gt;&lt;main&gt;&quot;,
+</span><span id="L31"><a class=ln href="#L31">31</a>       f&quot;&lt;h1&gt;{E(name)}: generated calls and their evaluation opportunities&lt;/h1&gt;&lt;p class=meta&gt;Status {E(str(led.get(&#x27;status&#x27;)))} · &quot;
+</span><span id="L32"><a class=ln href="#L32">32</a>       f&quot;{len(acc)} accepted of {led[&#x27;attempts&#x27;] if isinstance(led[&#x27;attempts&#x27;], int) else len(led[&#x27;attempts&#x27;])} attempts. Opportunities are shown after the event the agent saw last &quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>       &quot;before the decision (the checkpoint boundary). Synthetic data; not native-reviewed.&lt;/p&gt;&quot;]
+</span><span id="L34"><a class=ln href="#L34">34</a>ds = Dataset(name)
+</span><span id="L35"><a class=ln href="#L35">35</a>for t in read_jsonl(ds.raw, Trace):
+</span><span id="L36"><a class=ln href="#L36">36</a>    a = acc.get(t.trace_id)
+</span><span id="L37"><a class=ln href="#L37">37</a>    if not a:
+</span><span id="L38"><a class=ln href="#L38">38</a>        out.append(f&quot;&lt;div class=call&gt;&lt;h2&gt;{E(t.trace_id)} — rejected attempt&lt;/h2&gt;&lt;/div&gt;&quot;); continue
+</span><span id="L39"><a class=ln href="#L39">39</a>    ops = {}
+</span><span id="L40"><a class=ln href="#L40">40</a>    for v in disc.get(t.trace_id, {}).get(&quot;verified&quot;, []):
+</span><span id="L41"><a class=ln href="#L41">41</a>        ops.setdefault(v[&quot;boundary_event_id&quot;], []).append(v)
+</span><span id="L42"><a class=ln href="#L42">42</a>    lr = logic.get(t.trace_id, {})
+</span><span id="L43"><a class=ln href="#L43">43</a>    out.append(f&quot;&lt;div class=call&gt;&lt;h2&gt;{E(t.trace_id)} · {E(t.language)} · {E(t.scenario_id)} · {E(t.mode)}&lt;/h2&gt;&quot;
+</span><span id="L44"><a class=ln href="#L44">44</a>               f&quot;&lt;div class=meta&gt;outcome &lt;b&gt;{E(str(a[&#x27;outcome&#x27;]))}&lt;/b&gt; · tools {E(a[&#x27;tool_path&#x27;])} · phenomena {E(&#x27;, &#x27;.join(a[&#x27;phenomena&#x27;]) or &#x27;-&#x27;)} · &quot;
+</span><span id="L45"><a class=ln href="#L45">45</a>               f&quot;targets {E(&#x27;, &#x27;.join(x[&#x27;target&#x27;] + &#x27;=&#x27; + x[&#x27;status&#x27;] for x in a[&#x27;targets&#x27;]) or &#x27;-&#x27;)}&lt;/div&gt;&quot;
+</span><span id="L46"><a class=ln href="#L46">46</a>               f&quot;&lt;div class=meta&gt;verified sub-axes: &quot; + &quot;&quot;.join(f&quot;&lt;span class=tag&gt;{E(s)} {E(tax.get(s, (&#x27;&#x27;, &#x27;&#x27;))[1])}&lt;/span&gt;&quot; for s in a[&quot;verified_sub_axes&quot;]) + &quot;&lt;/div&gt;&quot;
+</span><span id="L47"><a class=ln href="#L47">47</a>               f&quot;&lt;p class=lg&gt;Logic review: &lt;b&gt;{E(str(lr.get(&#x27;overall&#x27;)))}&lt;/b&gt; — {E(str(lr.get(&#x27;summary&#x27;, &#x27;&#x27;)))}&quot;
+</span><span id="L48"><a class=ln href="#L48">48</a>               + &quot;&quot;.join(f&quot;&lt;br&gt;· {E(f.get(&#x27;event_id&#x27;, &#x27;&#x27;))} {E(f.get(&#x27;speaker&#x27;, &#x27;&#x27;))} {E(f.get(&#x27;kind&#x27;, &#x27;&#x27;))}/{E(f.get(&#x27;category&#x27;, &#x27;&#x27;))}: {E(str(f.get(&#x27;explanation&#x27;) or f.get(&#x27;note&#x27;) or &#x27;&#x27;))}&quot; for f in lr.get(&quot;findings&quot;, [])) + &quot;&lt;/p&gt;&quot;)
+</span><span id="L49"><a class=ln href="#L49">49</a>    for e in t.events:
+</span><span id="L50"><a class=ln href="#L50">50</a>        if e.type == &quot;customer_speech&quot;: out.append(f&quot;&lt;div class=&#x27;ev cust&#x27;&gt;&lt;b&gt;{E(e.id)} Customer:&lt;/b&gt; {E(e.reference_text or &#x27;&#x27;)}&lt;/div&gt;&quot;)
+</span><span id="L51"><a class=ln href="#L51">51</a>        elif e.type == &quot;stt_final&quot;: out.append(f&quot;&lt;div class=&#x27;ev stt&#x27;&gt;{E(e.id)} STT heard: {E(e.text or &#x27;&#x27;)}&quot; + (f&quot; &lt;b&gt;[recognition error]&lt;/b&gt;&quot; if e.stt_errors else &quot;&quot;) + &quot;&lt;/div&gt;&quot;)
+</span><span id="L52"><a class=ln href="#L52">52</a>        elif e.type == &quot;agent_generated&quot;: out.append(f&quot;&lt;div class=&#x27;ev agent&#x27;&gt;&lt;b&gt;{E(e.id)} Agent:&lt;/b&gt; {E(e.raw_text or &#x27;&#x27;)}&lt;/div&gt;&quot;)
+</span><span id="L53"><a class=ln href="#L53">53</a>        elif e.type == &quot;tool_call&quot;: out.append(f&quot;&lt;div class=&#x27;ev tool&#x27;&gt;{E(e.id)} → {E(e.tool_name or &#x27;&#x27;)}({E(json.dumps(e.arguments, ensure_ascii=False))})&lt;/div&gt;&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>        elif e.type in (&quot;tool_result&quot;, &quot;tool_error&quot;): out.append(f&quot;&lt;div class=&#x27;ev tool&#x27;&gt;{E(e.id)} ← {E(json.dumps(e.result if e.result is not None else e.error, ensure_ascii=False)[:400])}&lt;/div&gt;&quot;)
+</span><span id="L55"><a class=ln href="#L55">55</a>        else: out.append(f&quot;&lt;div class=&#x27;ev sys&#x27;&gt;{E(e.id)} [{E(e.type)}]&lt;/div&gt;&quot;)
+</span><span id="L56"><a class=ln href="#L56">56</a>        for v in ops.get(e.id, []):
+</span><span id="L57"><a class=ln href="#L57">57</a>            out.append(f&quot;&lt;div class=opp&gt;&lt;b&gt;Opportunity · {E(v[&#x27;sub_axis_id&#x27;])} {E(tax.get(v[&#x27;sub_axis_id&#x27;], (&#x27;&#x27;, &#x27;&#x27;))[1])}&lt;/b&gt; ({E(v.get(&#x27;confidence&#x27;, &#x27;&#x27;))}, {E(v.get(&#x27;execution_scope&#x27;, &#x27;&#x27;))})&quot;
+</span><span id="L58"><a class=ln href="#L58">58</a>                       f&quot;&lt;br&gt;Decision: {E(v.get(&#x27;decision&#x27;, &#x27;&#x27;))}&lt;br&gt;Required: {E(v.get(&#x27;required&#x27;, &#x27;&#x27;))}&lt;br&gt;Prohibited: {E(v.get(&#x27;prohibited&#x27;, &#x27;&#x27;))}&quot;
+</span><span id="L59"><a class=ln href="#L59">59</a>                       f&quot;&lt;br&gt;Why it discriminates: {E(v.get(&#x27;why_discriminative&#x27;, &#x27;&#x27;))}&lt;/div&gt;&quot;)
+</span><span id="L60"><a class=ln href="#L60">60</a>    out.append(&quot;&lt;/div&gt;&quot;)
+</span><span id="L61"><a class=ln href="#L61">61</a>dst = Path(sys.argv[2]) if len(sys.argv) &gt; 2 else R / &quot;export&quot; / &quot;review.html&quot;; dst.parent.mkdir(parents=True, exist_ok=True)
+</span><span id="L62"><a class=ln href="#L62">62</a>dst.write_text(&quot;&quot;.join(out) + &quot;&lt;/main&gt;&quot;, encoding=&quot;utf-8&quot;)
+</span><span id="L63"><a class=ln href="#L63">63</a>print(dst)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

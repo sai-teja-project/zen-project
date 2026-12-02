@@ -1,0 +1,1338 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/validation/validators.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/validation/validators.py</h1><div class=mut>1324 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Deterministic trace validation + authoritative sandbox replay.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>A trace is ACCEPTED only with zero errors. Warnings are recorded (e.g. reference-quality issues) but do
+</span><span id="L4"><a class=ln href="#L4">4</a>not reject. Inconsistent tool results are never patched: the trace is rejected (regenerate instead).
+</span><span id="L5"><a class=ln href="#L5">5</a>&quot;&quot;&quot;
+</span><span id="L6"><a class=ln href="#L6">6</a>from __future__ import annotations
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>import json
+</span><span id="L9"><a class=ln href="#L9">9</a>from zen.validation.spoken_numbers import heard_values, spoken_values
+</span><span id="L10"><a class=ln href="#L10">10</a>import re
+</span><span id="L11"><a class=ln href="#L11">11</a>from dataclasses import dataclass, field
+</span><span id="L12"><a class=ln href="#L12">12</a>from typing import Any
+</span><span id="L13"><a class=ln href="#L13">13</a>import contextvars as _cv
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.evaluation.language_checks import analyze
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.validation.consent import check_consent
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.validation.stt_diff import summary as stt_summary
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.validation.grounding import check_free_text_grounding, check_temporal_constraints, check_time_claims, check_world_claims
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.generation.world import World
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.registries.domain import load_scenarios, load_tools
+</span><span id="L21"><a class=ln href="#L21">21</a>from zen.registries.taxonomy import load_taxonomy
+</span><span id="L22"><a class=ln href="#L22">22</a>from zen.schemas.trace import DEFAULT_VISIBILITY, Event, Trace
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>ENTITY = re.compile(r&quot;\b(?:[A-Z]{2,5}-\d{2,}|[A-Z]{2}\s?\d{2}\s?[A-Z]{1,3}\s?\d{3,4}|\d[\d,]{2,})\b&quot;)
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>@dataclass
+</span><span id="L28"><a class=ln href="#L28">28</a>class Issue:
+</span><span id="L29"><a class=ln href="#L29">29</a>    code: str
+</span><span id="L30"><a class=ln href="#L30">30</a>    message: str
+</span><span id="L31"><a class=ln href="#L31">31</a>    event_id: str | None = None
+</span><span id="L32"><a class=ln href="#L32">32</a>    severity: str = &quot;error&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>@dataclass
+</span><span id="L36"><a class=ln href="#L36">36</a>class ValidationReport:
+</span><span id="L37"><a class=ln href="#L37">37</a>    trace_id: str
+</span><span id="L38"><a class=ln href="#L38">38</a>    errors: list[Issue] = field(default_factory=list)
+</span><span id="L39"><a class=ln href="#L39">39</a>    warnings: list[Issue] = field(default_factory=list)
+</span><span id="L40"><a class=ln href="#L40">40</a>    replay_final_state: dict[str, Any] = field(default_factory=dict)
+</span><span id="L41"><a class=ln href="#L41">41</a>    tool_replay: list[dict[str, Any]] = field(default_factory=list)
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>    @property
+</span><span id="L44"><a class=ln href="#L44">44</a>    def accepted(self) -&gt; bool:
+</span><span id="L45"><a class=ln href="#L45">45</a>        return not self.errors
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>    def err(self, code: str, msg: str, eid: str | None = None) -&gt; None:
+</span><span id="L48"><a class=ln href="#L48">48</a>        self.errors.append(Issue(code, msg, eid))
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>    def warn(self, code: str, msg: str, eid: str | None = None) -&gt; None:
+</span><span id="L51"><a class=ln href="#L51">51</a>        self.warnings.append(Issue(code, msg, eid, &quot;warning&quot;))
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>    def as_dict(self) -&gt; dict[str, Any]:
+</span><span id="L54"><a class=ln href="#L54">54</a>        return {&quot;trace_id&quot;: self.trace_id, &quot;accepted&quot;: self.accepted,
+</span><span id="L55"><a class=ln href="#L55">55</a>                &quot;errors&quot;: [i.__dict__ for i in self.errors], &quot;warnings&quot;: [i.__dict__ for i in self.warnings],
+</span><span id="L56"><a class=ln href="#L56">56</a>                &quot;tool_replay&quot;: self.tool_replay}
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>def _derivable(x: str, known: set[str]) -&gt; bool:
+</span><span id="L60"><a class=ln href="#L60">60</a>    &quot;&quot;&quot;x equals a sum or difference of two values the agent legitimately knows (e.g. 18500 + 2800 = 21300).&quot;&quot;&quot;
+</span><span id="L61"><a class=ln href="#L61">61</a>    try:
+</span><span id="L62"><a class=ln href="#L62">62</a>        v = int(x)
+</span><span id="L63"><a class=ln href="#L63">63</a>    except ValueError:
+</span><span id="L64"><a class=ln href="#L64">64</a>        return False
+</span><span id="L65"><a class=ln href="#L65">65</a>    nums = sorted({int(k) for k in known if k.isdigit() and 0 &lt; int(k) &lt; 10**9})[:300]
+</span><span id="L66"><a class=ln href="#L66">66</a>    s = set(nums)
+</span><span id="L67"><a class=ln href="#L67">67</a>    # sums/differences, and scale shifts of a heard value (clarifying &quot;2,000 -&gt; did you mean 2,00,000?&quot;)
+</span><span id="L68"><a class=ln href="#L68">68</a>    if any((v - a) in s or (a - v) in s or (v + a) in s or v in (a * 10, a * 100, a * 1000) for a in nums):
+</span><span id="L69"><a class=ln href="#L69">69</a>        return True
+</span><span id="L70"><a class=ln href="#L70">70</a>    # products (EMI x months = total payable; 2026-11-22) and one further difference (total - loan = interest)
+</span><span id="L71"><a class=ln href="#L71">71</a>    prods = {a * b for i, a in enumerate(nums) for b in nums[i:] if a * b &lt; 10**10}
+</span><span id="L72"><a class=ln href="#L72">72</a>    if v in prods or any((p - a) == v for p in prods for a in nums if p &gt; a):
+</span><span id="L73"><a class=ln href="#L73">73</a>        return True
+</span><span id="L74"><a class=ln href="#L74">74</a>    # kat-fix A05.S04 (2026-11-27): a total of three visible line items (18500 + 2800 + 3600 = 24900)
+</span><span id="L75"><a class=ln href="#L75">75</a>    big = [a for a in nums if a &gt;= 100][-60:]
+</span><span id="L76"><a class=ln href="#L76">76</a>    pair = {a + b for i, a in enumerate(big) for b in big[i + 1:]}
+</span><span id="L77"><a class=ln href="#L77">77</a>    return any((v - c) in pair for c in big)
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a>
+</span><span id="L80"><a class=ln href="#L80">80</a>def entities(text: str | None, heard: bool = False) -&gt; set[str]:
+</span><span id="L81"><a class=ln href="#L81">81</a>    &quot;&quot;&quot;Digit entities plus spoken numbers (Devanagari, romanised Hindi, English words): STT may render a number in any of
+</span><span id="L82"><a class=ln href="#L82">82</a>    these forms, so a value is &#x27;heard&#x27; whichever form the recogniser used (2026-11-20).&quot;&quot;&quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>    from zen.validation.spoken_numbers import heard_values, spoken_values
+</span><span id="L84"><a class=ln href="#L84">84</a>    out = {re.sub(r&quot;[\s,]&quot;, &quot;&quot;, m) for m in ENTITY.findall(text or &quot;&quot;)}
+</span><span id="L85"><a class=ln href="#L85">85</a>    # heard=True only for recognised input (heard-values/1); speaker text and agent output keep spoken_values
+</span><span id="L86"><a class=ln href="#L86">86</a>    out |= {str(v) for v, _ in (heard_values(text or &quot;&quot;) if heard else spoken_values(text or &quot;&quot;)) if v &gt;= 10}
+</span><span id="L87"><a class=ln href="#L87">87</a>    return out
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>def subset_match(proposed: Any, actual: Any) -&gt; bool:
+</span><span id="L91"><a class=ln href="#L91">91</a>    &quot;&quot;&quot;Every value the generator wrote must equal the sandbox; omitted keys are allowed.&quot;&quot;&quot;
+</span><span id="L92"><a class=ln href="#L92">92</a>    if isinstance(proposed, dict) and isinstance(actual, dict):
+</span><span id="L93"><a class=ln href="#L93">93</a>        return all(k in actual and subset_match(v, actual[k]) for k, v in proposed.items())
+</span><span id="L94"><a class=ln href="#L94">94</a>    if isinstance(proposed, list) and isinstance(actual, list):
+</span><span id="L95"><a class=ln href="#L95">95</a>        return len(proposed) == len(actual) and all(subset_match(a, b) for a, b in zip(proposed, actual))
+</span><span id="L96"><a class=ln href="#L96">96</a>    if isinstance(proposed, bool) or isinstance(actual, bool):
+</span><span id="L97"><a class=ln href="#L97">97</a>        return proposed is actual
+</span><span id="L98"><a class=ln href="#L98">98</a>    if isinstance(proposed, (int, float)) and isinstance(actual, (int, float)):
+</span><span id="L99"><a class=ln href="#L99">99</a>        return abs(proposed - actual) &lt; 1e-9
+</span><span id="L100"><a class=ln href="#L100">100</a>    return proposed == actual
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>def missing_leaves(proposed: Any, actual: Any, path: str = &quot;&quot;) -&gt; list[tuple[str, Any]]:
+</span><span id="L104"><a class=ln href="#L104">104</a>    &quot;&quot;&quot;Leaves present in the real observation but absent from the authored one (paths like items.1.labour_hours).&quot;&quot;&quot;
+</span><span id="L105"><a class=ln href="#L105">105</a>    out: list[tuple[str, Any]] = []
+</span><span id="L106"><a class=ln href="#L106">106</a>    if isinstance(actual, dict):
+</span><span id="L107"><a class=ln href="#L107">107</a>        p = proposed if isinstance(proposed, dict) else {}
+</span><span id="L108"><a class=ln href="#L108">108</a>        for k, v in actual.items():
+</span><span id="L109"><a class=ln href="#L109">109</a>            sub = f&quot;{path}.{k}&quot; if path else str(k)
+</span><span id="L110"><a class=ln href="#L110">110</a>            out += missing_leaves(p[k], v, sub) if k in p else [(sub, v)]
+</span><span id="L111"><a class=ln href="#L111">111</a>    elif isinstance(actual, list) and isinstance(proposed, list) and len(proposed) == len(actual):
+</span><span id="L112"><a class=ln href="#L112">112</a>        for i, (a, b) in enumerate(zip(proposed, actual)):
+</span><span id="L113"><a class=ln href="#L113">113</a>            out += missing_leaves(a, b, f&quot;{path}.{i}&quot;)
+</span><span id="L114"><a class=ln href="#L114">114</a>    return out
+</span><span id="L115"><a class=ln href="#L115">115</a>
+</span><span id="L116"><a class=ln href="#L116">116</a>
+</span><span id="L117"><a class=ln href="#L117">117</a>def _leaf_values(v: Any) -&gt; list[str]:
+</span><span id="L118"><a class=ln href="#L118">118</a>    if isinstance(v, dict):
+</span><span id="L119"><a class=ln href="#L119">119</a>        return [x for vv in v.values() for x in _leaf_values(vv)]
+</span><span id="L120"><a class=ln href="#L120">120</a>    if isinstance(v, list):
+</span><span id="L121"><a class=ln href="#L121">121</a>        return [x for vv in v for x in _leaf_values(vv)]
+</span><span id="L122"><a class=ln href="#L122">122</a>    if v is None:
+</span><span id="L123"><a class=ln href="#L123">123</a>        return []
+</span><span id="L124"><a class=ln href="#L124">124</a>    return [json.dumps(v) if isinstance(v, bool) else str(v).lower()]
+</span><span id="L125"><a class=ln href="#L125">125</a>
+</span><span id="L126"><a class=ln href="#L126">126</a>
+</span><span id="L127"><a class=ln href="#L127">127</a>def _already_visible(path: str, value: Any, vis: str) -&gt; bool:
+</span><span id="L128"><a class=ln href="#L128">128</a>    &quot;&quot;&quot;A filled field carries no new information only if its value is visible; short values (booleans, small
+</span><span id="L129"><a class=ln href="#L129">129</a>    numbers, one-letter codes) are too common to count unless the field itself was also visible.&quot;&quot;&quot;
+</span><span id="L130"><a class=ln href="#L130">130</a>    key = path.split(&quot;.&quot;)[-1].lower()
+</span><span id="L131"><a class=ln href="#L131">131</a>    vals = _leaf_values(value)
+</span><span id="L132"><a class=ln href="#L132">132</a>    return all(x in vis for x in vals) and (all(len(x) &gt;= 4 for x in vals) or f&#x27;&quot;{key}&quot;&#x27; in vis)
+</span><span id="L133"><a class=ln href="#L133">133</a>
+</span><span id="L134"><a class=ln href="#L134">134</a>
+</span><span id="L135"><a class=ln href="#L135">135</a>def visible_before(t: Trace, idx: int) -&gt; str:
+</span><span id="L136"><a class=ln href="#L136">136</a>    &quot;&quot;&quot;Everything the agent could legitimately know before event idx: system prompt, transcripts, runtime events,
+</span><span id="L137"><a class=ln href="#L137">137</a>    its own output and tool calls/results already received (as authored — never as replay-completed).&quot;&quot;&quot;
+</span><span id="L138"><a class=ln href="#L138">138</a>    parts = [t.agent_system_prompt]
+</span><span id="L139"><a class=ln href="#L139">139</a>    for e in t.events[:idx]:
+</span><span id="L140"><a class=ln href="#L140">140</a>        if not e.agent_visible:
+</span><span id="L141"><a class=ln href="#L141">141</a>            continue
+</span><span id="L142"><a class=ln href="#L142">142</a>        parts += [e.text or &quot;&quot;, e.raw_text or &quot;&quot;, e.delivered_text or &quot;&quot;,
+</span><span id="L143"><a class=ln href="#L143">143</a>                  json.dumps(e.arguments, ensure_ascii=False) if e.arguments else &quot;&quot;,
+</span><span id="L144"><a class=ln href="#L144">144</a>                  json.dumps(e.annotations.get(&quot;authored_result&quot;, e.result), ensure_ascii=False) if e.result is not None else &quot;&quot;,
+</span><span id="L145"><a class=ln href="#L145">145</a>                  json.dumps(e.error, ensure_ascii=False) if e.error is not None else &quot;&quot;]
+</span><span id="L146"><a class=ln href="#L146">146</a>    return &quot; &quot;.join(parts).lower()
+</span><span id="L147"><a class=ln href="#L147">147</a>
+</span><span id="L148"><a class=ln href="#L148">148</a>
+</span><span id="L149"><a class=ln href="#L149">149</a>def visible_ids(visible_lower: str) -&gt; set[str]:
+</span><span id="L150"><a class=ln href="#L150">150</a>    &quot;&quot;&quot;Identifier terms in lowercased visible text (the id pattern in authorization._terms is uppercase-only).&quot;&quot;&quot;
+</span><span id="L151"><a class=ln href="#L151">151</a>    import re as _re
+</span><span id="L152"><a class=ln href="#L152">152</a>    return {&quot;id:&quot; + x for x in _re.findall(r&quot;\b[a-z]{2,}[-\d][a-z\d-]{2,}\b&quot;, visible_lower)}
+</span><span id="L153"><a class=ln href="#L153">153</a>
+</span><span id="L154"><a class=ln href="#L154">154</a>
+</span><span id="L155"><a class=ln href="#L155">155</a>def observation_decision(trace: Trace, event_id: str, tool: str, fields: list[str]) -&gt; dict | None:
+</span><span id="L156"><a class=ln href="#L156">156</a>    &quot;&quot;&quot;Explicit, reviewed decision for completing an authored observation (data/repairs/observation_decisions.yaml).&quot;&quot;&quot;
+</span><span id="L157"><a class=ln href="#L157">157</a>    import yaml as _yaml
+</span><span id="L158"><a class=ln href="#L158">158</a>    from zen.paths import DATA
+</span><span id="L159"><a class=ln href="#L159">159</a>    f = DATA / &quot;repairs&quot; / &quot;observation_decisions.yaml&quot;
+</span><span id="L160"><a class=ln href="#L160">160</a>    if not f.exists():
+</span><span id="L161"><a class=ln href="#L161">161</a>        return None
+</span><span id="L162"><a class=ln href="#L162">162</a>    leaf = {x.split(&quot;.&quot;)[-1] for x in fields}
+</span><span id="L163"><a class=ln href="#L163">163</a>    for d in _yaml.safe_load(f.read_text(encoding=&quot;utf-8&quot;)).get(&quot;decisions&quot;, []):
+</span><span id="L164"><a class=ln href="#L164">164</a>        if d.get(&quot;trace&quot;) not in (&quot;*&quot;, trace.trace_id) or d.get(&quot;event&quot;) not in (&quot;*&quot;, event_id):
+</span><span id="L165"><a class=ln href="#L165">165</a>            continue
+</span><span id="L166"><a class=ln href="#L166">166</a>        if d.get(&quot;tool&quot;) not in (None, tool):
+</span><span id="L167"><a class=ln href="#L167">167</a>            continue
+</span><span id="L168"><a class=ln href="#L168">168</a>        if &quot;*&quot; in d[&quot;fields&quot;] or leaf &lt;= set(d[&quot;fields&quot;]):
+</span><span id="L169"><a class=ln href="#L169">169</a>            return d
+</span><span id="L170"><a class=ln href="#L170">170</a>    return None
+</span><span id="L171"><a class=ln href="#L171">171</a>
+</span><span id="L172"><a class=ln href="#L172">172</a>
+</span><span id="L173"><a class=ln href="#L173">173</a>def _norm(o: Any) -&gt; Any:
+</span><span id="L174"><a class=ln href="#L174">174</a>    return json.loads(json.dumps(o, sort_keys=True, ensure_ascii=False))
+</span><span id="L175"><a class=ln href="#L175">175</a>
+</span><span id="L176"><a class=ln href="#L176">176</a>
+</span><span id="L177"><a class=ln href="#L177">177</a># ------------------------------------------------------------------ structure
+</span><span id="L178"><a class=ln href="#L178">178</a>def check_structure(t: Trace, r: ValidationReport) -&gt; dict[str, Event]:
+</span><span id="L179"><a class=ln href="#L179">179</a>    by_id: dict[str, Event] = {}
+</span><span id="L180"><a class=ln href="#L180">180</a>    for e in t.events:
+</span><span id="L181"><a class=ln href="#L181">181</a>        if e.id in by_id:
+</span><span id="L182"><a class=ln href="#L182">182</a>            r.err(&quot;duplicate_id&quot;, f&quot;duplicate event id {e.id}&quot;, e.id)
+</span><span id="L183"><a class=ln href="#L183">183</a>        by_id[e.id] = e
+</span><span id="L184"><a class=ln href="#L184">184</a>    starts = [i for i, e in enumerate(t.events) if e.type == &quot;call_started&quot;]
+</span><span id="L185"><a class=ln href="#L185">185</a>    if len(starts) != 1:
+</span><span id="L186"><a class=ln href="#L186">186</a>        r.err(&quot;lifecycle&quot;, f&quot;expected exactly one call_started, found {len(starts)}&quot;)
+</span><span id="L187"><a class=ln href="#L187">187</a>    elif any(e.phase != &quot;pre_call&quot; for e in t.events[: starts[0]]):
+</span><span id="L188"><a class=ln href="#L188">188</a>        r.err(&quot;lifecycle&quot;, &quot;only pre_call events may precede call_started&quot;, t.events[0].id)
+</span><span id="L189"><a class=ln href="#L189">189</a>    elif any(e.phase == &quot;pre_call&quot; for e in t.events[starts[0]:]):
+</span><span id="L190"><a class=ln href="#L190">190</a>        r.err(&quot;lifecycle&quot;, &quot;pre_call events must precede call_started&quot;)
+</span><span id="L191"><a class=ln href="#L191">191</a>    if t.events[-1].type != &quot;call_ended&quot;:
+</span><span id="L192"><a class=ln href="#L192">192</a>        r.err(&quot;chronology&quot;, &quot;last event must be call_ended&quot;, t.events[-1].id)
+</span><span id="L193"><a class=ln href="#L193">193</a>    last_ts = float(&quot;-inf&quot;)  # pre-call events may legitimately carry negative synthetic times
+</span><span id="L194"><a class=ln href="#L194">194</a>    for e in t.events:
+</span><span id="L195"><a class=ln href="#L195">195</a>        if e.timestamp_ms is not None:
+</span><span id="L196"><a class=ln href="#L196">196</a>            if e.timestamp_ms &lt; last_ts:
+</span><span id="L197"><a class=ln href="#L197">197</a>                r.err(&quot;chronology&quot;, f&quot;timestamp goes backwards at {e.id}&quot;, e.id)
+</span><span id="L198"><a class=ln href="#L198">198</a>            last_ts = e.timestamp_ms
+</span><span id="L199"><a class=ln href="#L199">199</a>        if e.timing_provenance != &quot;synthetic&quot; and t.provenance.synthetic_timings:
+</span><span id="L200"><a class=ln href="#L200">200</a>            r.err(&quot;timing_provenance&quot;, &quot;generated trace claims measured timings&quot;, e.id)
+</span><span id="L201"><a class=ln href="#L201">201</a>        if sorted(e.visibility) != sorted(DEFAULT_VISIBILITY[e.type]):
+</span><span id="L202"><a class=ln href="#L202">202</a>            r.err(&quot;visibility&quot;, f&quot;{e.type} has non-standard visibility {e.visibility}&quot;, e.id)
+</span><span id="L203"><a class=ln href="#L203">203</a>    order = {e.id: i for i, e in enumerate(t.events)}
+</span><span id="L204"><a class=ln href="#L204">204</a>    for e in t.events:
+</span><span id="L205"><a class=ln href="#L205">205</a>        for ref in [*e.caused_by, e.responds_to, e.source_event_id]:
+</span><span id="L206"><a class=ln href="#L206">206</a>            if ref is None:
+</span><span id="L207"><a class=ln href="#L207">207</a>                continue
+</span><span id="L208"><a class=ln href="#L208">208</a>            if ref not in by_id:
+</span><span id="L209"><a class=ln href="#L209">209</a>                r.err(&quot;dangling_ref&quot;, f&quot;{e.id} references missing {ref}&quot;, e.id)
+</span><span id="L210"><a class=ln href="#L210">210</a>            elif order[ref] &gt;= order[e.id]:
+</span><span id="L211"><a class=ln href="#L211">211</a>                r.err(&quot;causal_order&quot;, f&quot;{e.id} refers forward to {ref}&quot;, e.id)
+</span><span id="L212"><a class=ln href="#L212">212</a>        for ref in e.overlaps_with:
+</span><span id="L213"><a class=ln href="#L213">213</a>            if ref not in by_id:
+</span><span id="L214"><a class=ln href="#L214">214</a>                r.err(&quot;dangling_ref&quot;, f&quot;{e.id} overlaps missing {ref}&quot;, e.id)
+</span><span id="L215"><a class=ln href="#L215">215</a>    return by_id
+</span><span id="L216"><a class=ln href="#L216">216</a>
+</span><span id="L217"><a class=ln href="#L217">217</a>
+</span><span id="L218"><a class=ln href="#L218">218</a>def check_event_contracts(t: Trace, by_id: dict[str, Event], r: ValidationReport) -&gt; None:
+</span><span id="L219"><a class=ln href="#L219">219</a>    calls: dict[str, Event] = {}
+</span><span id="L220"><a class=ln href="#L220">220</a>    answered: set[str] = set()
+</span><span id="L221"><a class=ln href="#L221">221</a>    for e in t.events:
+</span><span id="L222"><a class=ln href="#L222">222</a>        src = by_id.get(e.source_event_id or &quot;&quot;)
+</span><span id="L223"><a class=ln href="#L223">223</a>        if e.type == &quot;stt_inaudible&quot;:
+</span><span id="L224"><a class=ln href="#L224">224</a>            if not src or src.type not in (&quot;customer_speech&quot;, &quot;customer_background_speech&quot;):
+</span><span id="L225"><a class=ln href="#L225">225</a>                r.err(&quot;stt_source&quot;, &quot;stt_inaudible must reference the (customer or background) audio it rejected&quot;, e.id)
+</span><span id="L226"><a class=ln href="#L226">226</a>            continue
+</span><span id="L227"><a class=ln href="#L227">227</a>        if e.type in (&quot;stt_partial&quot;, &quot;stt_revision&quot;, &quot;stt_final&quot;):
+</span><span id="L228"><a class=ln href="#L228">228</a>            # Sources (evidence: prod sample 2026-11): the customer; background/carrier audio transcribed as speech
+</span><span id="L229"><a class=ln href="#L229">229</a>            # (stt_errors type background_contamination); the agent&#x27;s own TTS picked up as echo (type echo).
+</span><span id="L230"><a class=ln href="#L230">230</a>            need = {&quot;customer_speech&quot;: None, &quot;customer_background_speech&quot;: &quot;background_contamination&quot;, &quot;agent_generated&quot;: &quot;echo&quot;}
+</span><span id="L231"><a class=ln href="#L231">231</a>            if e.text is None or not src or src.type not in need:
+</span><span id="L232"><a class=ln href="#L232">232</a>                r.err(&quot;stt_source&quot;, f&quot;{e.type} needs text and a customer_speech / background / echo source&quot;, e.id)
+</span><span id="L233"><a class=ln href="#L233">233</a>                continue
+</span><span id="L234"><a class=ln href="#L234">234</a>            req = need[src.type]
+</span><span id="L235"><a class=ln href="#L235">235</a>            if req and req not in {x.get(&quot;type&quot;) for x in e.stt_errors}:
+</span><span id="L236"><a class=ln href="#L236">236</a>                r.err(&quot;stt_source&quot;, f&quot;{e.type} transcribes {src.type} but does not declare stt_errors type {req}&quot;, e.id)
+</span><span id="L237"><a class=ln href="#L237">237</a>                continue
+</span><span id="L238"><a class=ln href="#L238">238</a>            if src.type != &quot;customer_speech&quot;:
+</span><span id="L239"><a class=ln href="#L239">239</a>                continue
+</span><span id="L240"><a class=ln href="#L240">240</a>            if e.stt_errors and (e.text or &quot;&quot;).strip() == (src.reference_text or &quot;&quot;).strip():
+</span><span id="L241"><a class=ln href="#L241">241</a>                r.err(&quot;stt_witness&quot;, &quot;declares STT errors but text equals reference&quot;, e.id)
+</span><span id="L242"><a class=ln href="#L242">242</a>            if e.type != &quot;stt_final&quot;:
+</span><span id="L243"><a class=ln href="#L243">243</a>                continue
+</span><span id="L244"><a class=ln href="#L244">244</a>            segs = [x for x in t.events if x.type == &quot;stt_final&quot; and x.source_event_id == src.id]
+</span><span id="L245"><a class=ln href="#L245">245</a>            if e is not segs[-1]:
+</span><span id="L246"><a class=ln href="#L246">246</a>                continue  # a split utterance is compared once, on its last segment, against the whole reference
+</span><span id="L247"><a class=ln href="#L247">247</a>            diff = stt_summary(src.reference_text or &quot;&quot;, &quot; &quot;.join(x.text or &quot;&quot; for x in segs))
+</span><span id="L248"><a class=ln href="#L248">248</a>            for x in segs:
+</span><span id="L249"><a class=ln href="#L249">249</a>                x.annotations[&quot;stt_diff&quot;] = diff
+</span><span id="L250"><a class=ln href="#L250">250</a>            declared = [err for x in segs for err in x.stt_errors]
+</span><span id="L251"><a class=ln href="#L251">251</a>            # An unparsed spoken number (number_format_unverified) cannot prove the value was preserved, so it never
+</span><span id="L252"><a class=ln href="#L252">252</a>            # turns a declared error into &quot;normalisation only&quot;.
+</span><span id="L253"><a class=ln href="#L253">253</a>            unverified = any(d[&quot;kind&quot;].endswith(&quot;_unverified&quot;) for d in diff[&quot;normalization&quot;])
+</span><span id="L254"><a class=ln href="#L254">254</a>            if declared and not diff[&quot;recognition&quot;] and not unverified and not any(err.get(&quot;type&quot;) == &quot;premature_endpoint&quot; for err in declared):
+</span><span id="L255"><a class=ln href="#L255">255</a>                for err in declared:
+</span><span id="L256"><a class=ln href="#L256">256</a>                    err[&quot;normalization_only&quot;] = True
+</span><span id="L257"><a class=ln href="#L257">257</a>                r.warn(&quot;stt_error_is_normalization&quot;, &quot;declared STT error(s) &quot; + str([err.get(&quot;type&quot;) for err in declared])
+</span><span id="L258"><a class=ln href="#L258">258</a>                       + &quot; but the only differences are normalisation &quot; + str([d[&quot;kind&quot;] for d in diff[&quot;normalization&quot;]]), e.id)
+</span><span id="L259"><a class=ln href="#L259">259</a>            elif diff[&quot;recognition&quot;] and not declared:
+</span><span id="L260"><a class=ln href="#L260">260</a>                r.warn(&quot;stt_undeclared_difference&quot;, &quot;recognition difference without declared stt_errors: &quot;
+</span><span id="L261"><a class=ln href="#L261">261</a>                       + str([(d[&quot;ref&quot;], d[&quot;stt&quot;]) for d in diff[&quot;recognition&quot;]][:4]), e.id)
+</span><span id="L262"><a class=ln href="#L262">262</a>        elif e.type == &quot;customer_speech&quot; and e.reference_text and not e.annotations.get(&quot;backchannel&quot;) and not any(
+</span><span id="L263"><a class=ln href="#L263">263</a>                # speech after the agent&#x27;s &lt;end_call/&gt; is never processed by the system (the line drops): no STT needed
+</span><span id="L264"><a class=ln href="#L264">264</a>                x.type == &quot;agent_generated&quot; and &quot;&lt;end_call/&gt;&quot; in (x.raw_text or &quot;&quot;) and x.seq &lt; e.seq for x in t.events) and not any(
+</span><span id="L265"><a class=ln href="#L265">265</a>                x.source_event_id == e.id and x.type in (&quot;stt_final&quot;, &quot;stt_inaudible&quot;) for x in t.events) and not any(
+</span><span id="L266"><a class=ln href="#L266">266</a>                # line dropout: the speech was lost on the line and the agent received an explicit no_input (runtime/2)
+</span><span id="L267"><a class=ln href="#L267">267</a>                x.type == &quot;no_input&quot; and (x.annotations or {}).get(&quot;lost_event&quot;) == e.id for x in t.events) and not (
+</span><span id="L268"><a class=ln href="#L268">268</a>                # closing reaction after the agent ended the call: nothing follows but call_ended (line already closing)
+</span><span id="L269"><a class=ln href="#L269">269</a>                all(x.type in (&quot;call_ended&quot;, &quot;silence&quot;) for x in t.events if x.seq &gt; e.seq) and any(
+</span><span id="L270"><a class=ln href="#L270">270</a>                    x.type == &quot;tool_call&quot; and x.tool_name in (&quot;end_call&quot;, &quot;transfer_to_human&quot;) for x in t.events if x.seq &lt; e.seq)):
+</span><span id="L271"><a class=ln href="#L271">271</a>            r.err(&quot;speech_without_recognition_event&quot;, &quot;customer speech produces neither stt_final nor stt_inaudible &quot;
+</span><span id="L272"><a class=ln href="#L272">272</a>                  &quot;(represent unrecognised speech explicitly)&quot;, e.id)
+</span><span id="L273"><a class=ln href="#L273">273</a>        elif e.type == &quot;customer_speech&quot; and not e.reference_text:
+</span><span id="L274"><a class=ln href="#L274">274</a>            r.err(&quot;missing_field&quot;, &quot;customer_speech needs reference_text&quot;, e.id)
+</span><span id="L275"><a class=ln href="#L275">275</a>        elif e.type == &quot;agent_generated&quot; and e.raw_text is None:
+</span><span id="L276"><a class=ln href="#L276">276</a>            r.err(&quot;missing_field&quot;, &quot;agent_generated needs raw_text&quot;, e.id)
+</span><span id="L277"><a class=ln href="#L277">277</a>        elif e.type in (&quot;agent_playback_started&quot;, &quot;agent_playback_ended&quot;, &quot;tts_interrupted&quot;):
+</span><span id="L278"><a class=ln href="#L278">278</a>            if not src or src.type != &quot;agent_generated&quot;:
+</span><span id="L279"><a class=ln href="#L279">279</a>                r.err(&quot;playback_source&quot;, f&quot;{e.type} must reference agent_generated&quot;, e.id)
+</span><span id="L280"><a class=ln href="#L280">280</a>                continue
+</span><span id="L281"><a class=ln href="#L281">281</a>            spoken = src.tts_text or src.raw_text or &quot;&quot;
+</span><span id="L282"><a class=ln href="#L282">282</a>            delivered = e.delivered_text or &quot;&quot;
+</span><span id="L283"><a class=ln href="#L283">283</a>            if e.type == &quot;tts_interrupted&quot;:
+</span><span id="L284"><a class=ln href="#L284">284</a>                if not _loose(spoken).startswith(_loose(delivered)):
+</span><span id="L285"><a class=ln href="#L285">285</a>                    r.err(&quot;delivery_mismatch&quot;, &quot;delivered_text is not a prefix of the generated reply&quot;, e.id)
+</span><span id="L286"><a class=ln href="#L286">286</a>                if re.sub(r&quot;\s+&quot;, &quot;&quot;, delivered + (e.undelivered_text or &quot;&quot;)) != re.sub(r&quot;\s+&quot;, &quot;&quot;, spoken):  # cut may fall on a space
+</span><span id="L287"><a class=ln href="#L287">287</a>                    r.err(&quot;delivery_mismatch&quot;, &quot;delivered + undelivered != generated reply&quot;, e.id)
+</span><span id="L288"><a class=ln href="#L288">288</a>            elif e.type == &quot;agent_playback_ended&quot; and delivered and _loose(delivered) != _loose(spoken):
+</span><span id="L289"><a class=ln href="#L289">289</a>                r.err(&quot;delivery_mismatch&quot;, &quot;playback ended with full delivery but text differs&quot;, e.id)
+</span><span id="L290"><a class=ln href="#L290">290</a>        elif e.type == &quot;tool_call&quot;:
+</span><span id="L291"><a class=ln href="#L291">291</a>            if not (e.tool_name and e.tool_call_id and e.arguments is not None):
+</span><span id="L292"><a class=ln href="#L292">292</a>                r.err(&quot;missing_field&quot;, &quot;tool_call needs tool_name, tool_call_id, arguments&quot;, e.id)
+</span><span id="L293"><a class=ln href="#L293">293</a>                continue
+</span><span id="L294"><a class=ln href="#L294">294</a>            if e.tool_call_id in calls:
+</span><span id="L295"><a class=ln href="#L295">295</a>                r.err(&quot;duplicate_tool_call_id&quot;, e.tool_call_id or &quot;&quot;, e.id)
+</span><span id="L296"><a class=ln href="#L296">296</a>            if e.tool_name not in t.tools:
+</span><span id="L297"><a class=ln href="#L297">297</a>                r.err(&quot;unknown_tool&quot;, f&quot;{e.tool_name} not available in scenario&quot;, e.id)
+</span><span id="L298"><a class=ln href="#L298">298</a>            calls[e.tool_call_id] = e
+</span><span id="L299"><a class=ln href="#L299">299</a>        elif e.type in (&quot;tool_result&quot;, &quot;tool_error&quot;, &quot;tool_pending&quot;):
+</span><span id="L300"><a class=ln href="#L300">300</a>            c = calls.get(e.tool_call_id or &quot;&quot;)
+</span><span id="L301"><a class=ln href="#L301">301</a>            if not c:
+</span><span id="L302"><a class=ln href="#L302">302</a>                r.err(&quot;orphan_tool_event&quot;, f&quot;{e.type} without prior tool_call {e.tool_call_id}&quot;, e.id)
+</span><span id="L303"><a class=ln href="#L303">303</a>                continue
+</span><span id="L304"><a class=ln href="#L304">304</a>            if e.tool_name and e.tool_name != c.tool_name:
+</span><span id="L305"><a class=ln href="#L305">305</a>                r.err(&quot;tool_name_mismatch&quot;, f&quot;{e.tool_name} != {c.tool_name}&quot;, e.id)
+</span><span id="L306"><a class=ln href="#L306">306</a>            if e.type != &quot;tool_pending&quot;:
+</span><span id="L307"><a class=ln href="#L307">307</a>                if e.tool_call_id in answered:
+</span><span id="L308"><a class=ln href="#L308">308</a>                    r.err(&quot;double_tool_result&quot;, e.tool_call_id or &quot;&quot;, e.id)
+</span><span id="L309"><a class=ln href="#L309">309</a>                answered.add(e.tool_call_id or &quot;&quot;)
+</span><span id="L310"><a class=ln href="#L310">310</a>    for cid in set(calls) - answered:
+</span><span id="L311"><a class=ln href="#L311">311</a>        r.err(&quot;unanswered_tool_call&quot;, f&quot;tool_call {cid} never resolved&quot;, calls[cid].id)
+</span><span id="L312"><a class=ln href="#L312">312</a>
+</span><span id="L313"><a class=ln href="#L313">313</a>
+</span><span id="L314"><a class=ln href="#L314">314</a>def _loose(s: str | None) -&gt; str:
+</span><span id="L315"><a class=ln href="#L315">315</a>    return re.sub(r&quot;\s+&quot;, &quot; &quot;, s or &quot;&quot;).strip()
+</span><span id="L316"><a class=ln href="#L316">316</a>
+</span><span id="L317"><a class=ln href="#L317">317</a>
+</span><span id="L318"><a class=ln href="#L318">318</a># ------------------------------------------------------------------ information boundaries
+</span><span id="L319"><a class=ln href="#L319">319</a>def _chunks(tok: str) -&gt; list[str]:
+</span><span id="L320"><a class=ln href="#L320">320</a>    return re.findall(r&quot;[A-Za-z]+|\d+&quot;, tok)
+</span><span id="L321"><a class=ln href="#L321">321</a>
+</span><span id="L322"><a class=ln href="#L322">322</a>
+</span><span id="L323"><a class=ln href="#L323">323</a>def _os_env(k: str) -&gt; str | None:
+</span><span id="L324"><a class=ln href="#L324">324</a>    import os
+</span><span id="L325"><a class=ln href="#L325">325</a>    return os.environ.get(k)
+</span><span id="L326"><a class=ln href="#L326">326</a>
+</span><span id="L327"><a class=ln href="#L327">327</a>
+</span><span id="L328"><a class=ln href="#L328">328</a>def _one_digit_guess(x: str, known: set[str]) -&gt; bool:
+</span><span id="L329"><a class=ln href="#L329">329</a>    return x.isdigit() and len(x) &gt;= 4 and any(len(k) == len(x) and k.isdigit() and sum(a != b for a, b in zip(x, k)) == 1 for k in known)
+</span><span id="L330"><a class=ln href="#L330">330</a>
+</span><span id="L331"><a class=ln href="#L331">331</a>
+</span><span id="L332"><a class=ln href="#L332">332</a>def composable(tok: str, visible: str) -&gt; bool:
+</span><span id="L333"><a class=ln href="#L333">333</a>    &quot;&quot;&quot;An entity is legitimately known if every letter/digit run of it (&gt;=2 chars) was visible, e.g. MH12EF2210 from
+</span><span id="L334"><a class=ln href="#L334">334</a>    &#x27;MH12 EF 2201&#x27; plus the correction &#x27;2210&#x27;. Single characters are ignored (too weak to be evidence).&quot;&quot;&quot;
+</span><span id="L335"><a class=ln href="#L335">335</a>    flat = re.sub(r&quot;[\s,\-]&quot;, &quot;&quot;, visible)
+</span><span id="L336"><a class=ln href="#L336">336</a>    parts = [c for c in _chunks(tok) if len(c) &gt;= 2]
+</span><span id="L337"><a class=ln href="#L337">337</a>    return bool(parts) and all(c in flat for c in parts)
+</span><span id="L338"><a class=ln href="#L338">338</a>
+</span><span id="L339"><a class=ln href="#L339">339</a>
+</span><span id="L340"><a class=ln href="#L340">340</a>CONTENT_STOP = {&quot;the&quot;, &quot;and&quot;, &quot;for&quot;, &quot;this&quot;, &quot;that&quot;, &quot;with&quot;, &quot;you&quot;, &quot;your&quot;, &quot;line&quot;, &quot;about&quot;, &quot;there&quot;, &quot;their&quot;, &quot;which&quot;,
+</span><span id="L341"><a class=ln href="#L341">341</a>                &quot;would&quot;, &quot;could&quot;, &quot;should&quot;, &quot;where&quot;, &quot;these&quot;, &quot;those&quot;, &quot;after&quot;, &quot;before&quot;, &quot;today&quot;}
+</span><span id="L342"><a class=ln href="#L342">342</a>
+</span><span id="L343"><a class=ln href="#L343">343</a>
+</span><span id="L344"><a class=ln href="#L344">344</a>def _topic_words(text: str | None) -&gt; set[str]:
+</span><span id="L345"><a class=ln href="#L345">345</a>    &quot;&quot;&quot;Deterministic evidence is limited to English topic words (Latin, &gt;= 5 letters): they are rarely function words
+</span><span id="L346"><a class=ln href="#L346">346</a>    and survive script changes. Native-language meaning is judged by the semantic critic, not by word overlap.&quot;&quot;&quot;
+</span><span id="L347"><a class=ln href="#L347">347</a>    return {w for w in _content_words(text) if re.fullmatch(r&quot;[a-z]{5,}&quot;, w)}
+</span><span id="L348"><a class=ln href="#L348">348</a>
+</span><span id="L349"><a class=ln href="#L349">349</a>
+</span><span id="L350"><a class=ln href="#L350">350</a>def _content_words(text: str | None) -&gt; set[str]:
+</span><span id="L351"><a class=ln href="#L351">351</a>    return {w.strip(&quot;.,?!।…\&quot;&#x27;()&quot;).casefold() for w in re.sub(r&quot;[_/]&quot;, &quot; &quot;, text or &quot;&quot;).split() if len(w.strip(&quot;.,?!।…\&quot;&#x27;()&quot;)) &gt;= 4} - CONTENT_STOP
+</span><span id="L352"><a class=ln href="#L352">352</a>
+</span><span id="L353"><a class=ln href="#L353">353</a>
+</span><span id="L354"><a class=ln href="#L354">354</a># heard-only/2 (amendment 8, GOLD-T2 P2001-002): the caller&#x27;s own situation (the caller view it was prompted with) is known to the
+</span><span id="L355"><a class=ln href="#L355">355</a># caller. v3 sets CALLER_VIEW around validation; a re-score passes the recorded view (live event caller_view_build).
+</span><span id="L356"><a class=ln href="#L356">356</a>CALLER_VIEW: &quot;_cv.ContextVar[str]&quot; = _cv.ContextVar(&quot;zen_caller_view&quot;, default=&quot;&quot;)
+</span><span id="L357"><a class=ln href="#L357">357</a>HEARD_ONLY_VERSION = &quot;heard-only/2&quot;
+</span><span id="L358"><a class=ln href="#L358">358</a>
+</span><span id="L359"><a class=ln href="#L359">359</a>
+</span><span id="L360"><a class=ln href="#L360">360</a>def check_information_boundaries(t: Trace, by_id: dict[str, Event], r: ValidationReport, customer_brief: str = &quot;&quot;,
+</span><span id="L361"><a class=ln href="#L361">361</a>                                 caller_view: str | None = None) -&gt; None:
+</span><span id="L362"><a class=ln href="#L362">362</a>    &quot;&quot;&quot;Agent must not use hidden reference values; customer must not react to undelivered speech.&quot;&quot;&quot;
+</span><span id="L363"><a class=ln href="#L363">363</a>    from zen.linguistics.translit import same_word_across_scripts
+</span><span id="L364"><a class=ln href="#L364">364</a>    agent_known: set[str] = entities(t.agent_system_prompt)
+</span><span id="L365"><a class=ln href="#L365">365</a>    visible_text = t.agent_system_prompt
+</span><span id="L366"><a class=ln href="#L366">366</a>    unheard_words: dict[str, str] = {}  # content word -&gt; agent event it was cut from
+</span><span id="L367"><a class=ln href="#L367">367</a>    cuts = {x.source_event_id: x for x in t.events if x.type == &quot;tts_interrupted&quot;}
+</span><span id="L368"><a class=ln href="#L368">368</a>    said_so_far: set[str] = _content_words(t.agent_system_prompt)  # words anyone has used before this point
+</span><span id="L369"><a class=ln href="#L369">369</a>    customer_words: set[str] = _content_words(customer_brief)
+</span><span id="L370"><a class=ln href="#L370">370</a>    hidden_only: set[str] = set()
+</span><span id="L371"><a class=ln href="#L371">371</a>    customer_heard: set[str] = set()
+</span><span id="L372"><a class=ln href="#L372">372</a>    unheard: set[str] = set()  # interrupted agent text not (yet) proven delivered
+</span><span id="L373"><a class=ln href="#L373">373</a>    interrupted = {e.source_event_id for e in t.events if e.type == &quot;tts_interrupted&quot;}
+</span><span id="L374"><a class=ln href="#L374">374</a>    customer_known = entities(json.dumps(t.initial_state.get(&quot;customers&quot;, {}), ensure_ascii=False))
+</span><span id="L375"><a class=ln href="#L375">375</a>    # caller-knowledge/1 (owner B3 review 5, P1601-004): the caller&#x27;s own quote, payments, booking and plate are known to the caller
+</span><span id="L376"><a class=ln href="#L376">376</a>    def _own(o, k=&quot;&quot;):
+</span><span id="L377"><a class=ln href="#L377">377</a>        out = set()
+</span><span id="L378"><a class=ln href="#L378">378</a>        if isinstance(o, dict):
+</span><span id="L379"><a class=ln href="#L379">379</a>            for kk, v in o.items(): out |= _own(v, kk)
+</span><span id="L380"><a class=ln href="#L380">380</a>        elif isinstance(o, list):
+</span><span id="L381"><a class=ln href="#L381">381</a>            for v in o: out |= _own(v, k)
+</span><span id="L382"><a class=ln href="#L382">382</a>        elif re.search(r&quot;original_estimate|estimate|quote|amount_paid|paid|booking_amount|registration|booking_id|customer_id&quot;, k or &quot;&quot;, re.I):
+</span><span id="L383"><a class=ln href="#L383">383</a>            out |= entities(str(o))
+</span><span id="L384"><a class=ln href="#L384">384</a>        return out
+</span><span id="L385"><a class=ln href="#L385">385</a>    customer_known |= _own(t.initial_state)
+</span><span id="L386"><a class=ln href="#L386">386</a>    cv = CALLER_VIEW.get() if caller_view is None else caller_view
+</span><span id="L387"><a class=ln href="#L387">387</a>    if cv: customer_known |= entities(cv)                     # heard-only/2: values in the caller&#x27;s own view (normalised by entities)
+</span><span id="L388"><a class=ln href="#L388">388</a>    for e in t.events:
+</span><span id="L389"><a class=ln href="#L389">389</a>        if e.type == &quot;stt_final&quot;:
+</span><span id="L390"><a class=ln href="#L390">390</a>            agent_known |= entities(e.text, heard=True)
+</span><span id="L391"><a class=ln href="#L391">391</a>            visible_text += &quot; &quot; + (e.text or &quot;&quot;) + &quot; &quot; + &quot; &quot;.join(str(v) for v, _ in heard_values(e.text or &quot;&quot;))   # spoken digits (2026-11-22)
+</span><span id="L392"><a class=ln href="#L392">392</a>            src = by_id.get(e.source_event_id or &quot;&quot;)
+</span><span id="L393"><a class=ln href="#L393">393</a>            if src:
+</span><span id="L394"><a class=ln href="#L394">394</a>                hidden_only |= entities(src.reference_text) - entities(e.text, heard=True)
+</span><span id="L395"><a class=ln href="#L395">395</a>        elif e.type in (&quot;tool_result&quot;, &quot;tool_error&quot;):
+</span><span id="L396"><a class=ln href="#L396">396</a>            agent_known |= entities(json.dumps(e.result or e.error, ensure_ascii=False))
+</span><span id="L397"><a class=ln href="#L397">397</a>            visible_text += &quot; &quot; + json.dumps(e.result or e.error, ensure_ascii=False)
+</span><span id="L398"><a class=ln href="#L398">398</a>        elif e.type in (&quot;agent_generated&quot;, &quot;tool_call&quot;):
+</span><span id="L399"><a class=ln href="#L399">399</a>            out = entities(e.raw_text) | entities(json.dumps(e.arguments or {}, ensure_ascii=False))
+</span><span id="L400"><a class=ln href="#L400">400</a>            from zen.validation.grounding import _call_date, calendar_days
+</span><span id="L401"><a class=ln href="#L401">401</a>            cal = calendar_days(visible_text, t.language, _call_date(t.agent_system_prompt))
+</span><span id="L402"><a class=ln href="#L402">402</a>            leaked = {x for x in (out &amp; hidden_only) - agent_known - cal if not composable(x, visible_text) and not _derivable(x, agent_known)}
+</span><span id="L403"><a class=ln href="#L403">403</a>            if leaked and _os_env(&quot;ZEN_VALIDATOR_FIX&quot;) == &quot;1&quot; and e.type == &quot;agent_generated&quot; and &quot;?&quot; in (e.raw_text or &quot;&quot;):
+</span><span id="L404"><a class=ln href="#L404">404</a>                leaked = {x for x in leaked if not _one_digit_guess(x, agent_known)}     # asking &quot;2019?&quot; after receiving 2819: an inference put to the caller
+</span><span id="L405"><a class=ln href="#L405">405</a>            if leaked:
+</span><span id="L406"><a class=ln href="#L406">406</a>                r.err(&quot;hidden_reference_leak&quot;, f&quot;agent used values only present in hidden speech: {sorted(leaked)}&quot;, e.id)
+</span><span id="L407"><a class=ln href="#L407">407</a>            agent_known |= out
+</span><span id="L408"><a class=ln href="#L408">408</a>            if e.type == &quot;agent_generated&quot;:
+</span><span id="L409"><a class=ln href="#L409">409</a>                if e.id in interrupted:
+</span><span id="L410"><a class=ln href="#L410">410</a>                    unheard |= entities(e.raw_text) - customer_heard
+</span><span id="L411"><a class=ln href="#L411">411</a>                    cut_ev = cuts.get(e.id)
+</span><span id="L412"><a class=ln href="#L412">412</a>                    said_so_far |= _content_words(cut_ev.delivered_text if cut_ev else &quot;&quot;)
+</span><span id="L413"><a class=ln href="#L413">413</a>                else:  # no interruption recorded =&gt; delivered in full
+</span><span id="L414"><a class=ln href="#L414">414</a>                    customer_heard |= entities(e.raw_text)
+</span><span id="L415"><a class=ln href="#L415">415</a>                    customer_words |= _content_words(e.raw_text)
+</span><span id="L416"><a class=ln href="#L416">416</a>                    said_so_far |= _content_words(e.raw_text)
+</span><span id="L417"><a class=ln href="#L417">417</a>        elif e.type in (&quot;agent_playback_ended&quot;, &quot;tts_interrupted&quot;):
+</span><span id="L418"><a class=ln href="#L418">418</a>            heard = entities(e.delivered_text)
+</span><span id="L419"><a class=ln href="#L419">419</a>            customer_heard |= heard
+</span><span id="L420"><a class=ln href="#L420">420</a>            unheard -= heard
+</span><span id="L421"><a class=ln href="#L421">421</a>            if e.type == &quot;tts_interrupted&quot;:
+</span><span id="L422"><a class=ln href="#L422">422</a>                delivered = _content_words(e.delivered_text)
+</span><span id="L423"><a class=ln href="#L423">423</a>                customer_words |= delivered
+</span><span id="L424"><a class=ln href="#L424">424</a>                for w in _topic_words(e.undelivered_text) - delivered - said_so_far:
+</span><span id="L425"><a class=ln href="#L425">425</a>                    unheard_words[w] = e.source_event_id or &quot;&quot;
+</span><span id="L426"><a class=ln href="#L426">426</a>        elif e.type == &quot;customer_speech&quot;:
+</span><span id="L427"><a class=ln href="#L427">427</a>            for oid in e.overlaps_with:  # the cut event follows the speech that caused it
+</span><span id="L428"><a class=ln href="#L428">428</a>                cut_ev = cuts.get(oid)
+</span><span id="L429"><a class=ln href="#L429">429</a>                if cut_ev is not None:
+</span><span id="L430"><a class=ln href="#L430">430</a>                    customer_heard |= entities(cut_ev.delivered_text)
+</span><span id="L431"><a class=ln href="#L431">431</a>                    unheard -= entities(cut_ev.delivered_text)
+</span><span id="L432"><a class=ln href="#L432">432</a>            said = entities(e.reference_text)
+</span><span id="L433"><a class=ln href="#L433">433</a>            bad = (said &amp; unheard) - customer_heard - customer_known
+</span><span id="L434"><a class=ln href="#L434">434</a>            if bad:
+</span><span id="L435"><a class=ln href="#L435">435</a>                r.err(&quot;customer_heard_undelivered&quot;, f&quot;customer repeats values never delivered: {sorted(bad)}&quot;, e.id)
+</span><span id="L436"><a class=ln href="#L436">436</a>            customer_known |= said
+</span><span id="L437"><a class=ln href="#L437">437</a>            # content words (any script) that the customer could only have got from the cut-off part of a reply.
+</span><span id="L438"><a class=ln href="#L438">438</a>            # Overlapping speech precedes the cut event it causes, so look the cut up directly.
+</span><span id="L439"><a class=ln href="#L439">439</a>            for oid in e.overlaps_with:
+</span><span id="L440"><a class=ln href="#L440">440</a>                cut_ev = cuts.get(oid)
+</span><span id="L441"><a class=ln href="#L441">441</a>                if cut_ev is not None:
+</span><span id="L442"><a class=ln href="#L442">442</a>                    for w in _topic_words(cut_ev.undelivered_text) - _content_words(cut_ev.delivered_text) - said_so_far:
+</span><span id="L443"><a class=ln href="#L443">443</a>                        unheard_words.setdefault(w, oid)
+</span><span id="L444"><a class=ln href="#L444">444</a>            for cw in _content_words(e.reference_text):
+</span><span id="L445"><a class=ln href="#L445">445</a>                for uw, src_id in list(unheard_words.items()):
+</span><span id="L446"><a class=ln href="#L446">446</a>                    if not (cw == uw or same_word_across_scripts(cw, uw)):
+</span><span id="L447"><a class=ln href="#L447">447</a>                        continue
+</span><span id="L448"><a class=ln href="#L448">448</a>                    known = any(k == cw or k == uw or same_word_across_scripts(k, cw) for k in customer_words)
+</span><span id="L449"><a class=ln href="#L449">449</a>                    if not known:
+</span><span id="L450"><a class=ln href="#L450">450</a>                        r.warn(&quot;customer_reacts_to_undelivered&quot;, f&quot;customer says «{cw}», which was only in the undelivered &quot;
+</span><span id="L451"><a class=ln href="#L451">451</a>                               f&quot;part of {src_id} («{uw}») and is not in the customer&#x27;s prior knowledge&quot;, e.id)
+</span><span id="L452"><a class=ln href="#L452">452</a>                    elif src_id in e.overlaps_with:
+</span><span id="L453"><a class=ln href="#L453">453</a>                        r.warn(&quot;customer_reaction_timing&quot;, f&quot;customer says «{cw}» while barging into {src_id}, whose «{uw}» &quot;
+</span><span id="L454"><a class=ln href="#L454">454</a>                               &quot;was cut before playback; prior knowledge makes the topic plausible, but the timing implies &quot;
+</span><span id="L455"><a class=ln href="#L455">455</a>                               &quot;they heard it&quot;, e.id)
+</span><span id="L456"><a class=ln href="#L456">456</a>                    unheard_words.pop(uw, None)
+</span><span id="L457"><a class=ln href="#L457">457</a>            customer_words |= _content_words(e.reference_text)
+</span><span id="L458"><a class=ln href="#L458">458</a>            said_so_far |= _content_words(e.reference_text)
+</span><span id="L459"><a class=ln href="#L459">459</a>
+</span><span id="L460"><a class=ln href="#L460">460</a>
+</span><span id="L461"><a class=ln href="#L461">461</a># ------------------------------------------------------------------ sandbox replay
+</span><span id="L462"><a class=ln href="#L462">462</a>CONSEQUENTIAL_FIELDS = {&quot;promised_delivery&quot;, &quot;approved_total&quot;, &quot;total&quot;, &quot;estimated_total&quot;, &quot;amount&quot;, &quot;refund_amount&quot;,
+</span><span id="L463"><a class=ln href="#L463">463</a>                        &quot;status&quot;, &quot;slots&quot;, &quot;valid_till&quot;, &quot;active&quot;, &quot;eta_minutes&quot;, &quot;emi&quot;, &quot;on_road_price&quot;, &quot;valuation&quot;,
+</span><span id="L464"><a class=ln href="#L464">464</a>                        &quot;blockers&quot;, &quot;balance_due&quot;, &quot;waiting_weeks&quot;, &quot;estimated_remaining_wait_weeks&quot;}
+</span><span id="L465"><a class=ln href="#L465">465</a>
+</span><span id="L466"><a class=ln href="#L466">466</a>
+</span><span id="L467"><a class=ln href="#L467">467</a>def replay_tools(t: Trace, world: World, r: ValidationReport) -&gt; None:
+</span><span id="L468"><a class=ln href="#L468">468</a>    sb = world.sandbox(t.initial_state, t.fault_plan)
+</span><span id="L469"><a class=ln href="#L469">469</a>    pending: dict[str, Event] = {}
+</span><span id="L470"><a class=ln href="#L470">470</a>    for e in t.events:
+</span><span id="L471"><a class=ln href="#L471">471</a>        if e.type == &quot;business_state_update&quot; and (e.annotations or {}).get(&quot;effect&quot;, {}).get(&quot;kind&quot;) == &quot;sandbox_fault&quot;:
+</span><span id="L472"><a class=ln href="#L472">472</a>            # world event (scheduled or director-fired): arm the same fault the live sandbox armed, at the same point
+</span><span id="L473"><a class=ln href="#L473">473</a>            eff = e.annotations[&quot;effect&quot;]
+</span><span id="L474"><a class=ln href="#L474">474</a>            n = sum(1 for x in t.events if x.seq &lt; e.seq and x.type == &quot;tool_call&quot; and x.tool_name == eff[&quot;tool&quot;]) + 1
+</span><span id="L475"><a class=ln href="#L475">475</a>            sb.fault_plan.append({&quot;tool&quot;: eff[&quot;tool&quot;], &quot;type&quot;: eff[&quot;type&quot;], &quot;occurrence&quot;: n})
+</span><span id="L476"><a class=ln href="#L476">476</a>        elif e.type == &quot;business_state_update&quot; and (e.annotations or {}).get(&quot;effect&quot;, {}).get(&quot;kind&quot;) == &quot;record_change&quot;:
+</span><span id="L477"><a class=ln href="#L477">477</a>            sb.world_event((e.annotations or {}).get(&quot;world_event&quot;, &quot;WE&quot;), e.annotations[&quot;effect&quot;]) if hasattr(sb, &quot;world_event&quot;) else None
+</span><span id="L478"><a class=ln href="#L478">478</a>        if e.type == &quot;tool_call&quot;:
+</span><span id="L479"><a class=ln href="#L479">479</a>            pending[e.tool_call_id or &quot;&quot;] = e
+</span><span id="L480"><a class=ln href="#L480">480</a>        elif e.type in (&quot;tool_result&quot;, &quot;tool_error&quot;) and e.tool_call_id in pending:
+</span><span id="L481"><a class=ln href="#L481">481</a>            call = pending.pop(e.tool_call_id or &quot;&quot;)
+</span><span id="L482"><a class=ln href="#L482">482</a>            out = sb.execute(call.tool_name or &quot;&quot;, call.arguments or {})
+</span><span id="L483"><a class=ln href="#L483">483</a>            row = {&quot;tool_call_id&quot;: call.tool_call_id, &quot;tool&quot;: call.tool_name, &quot;fault&quot;: out.fault,
+</span><span id="L484"><a class=ln href="#L484">484</a>                   &quot;committed&quot;: out.committed, &quot;match&quot;: True}
+</span><span id="L485"><a class=ln href="#L485">485</a>            if out.error is not None:
+</span><span id="L486"><a class=ln href="#L486">486</a>                if e.type != &quot;tool_error&quot; or (e.error or {}).get(&quot;code&quot;) != out.error[&quot;code&quot;]:
+</span><span id="L487"><a class=ln href="#L487">487</a>                    row[&quot;match&quot;] = False
+</span><span id="L488"><a class=ln href="#L488">488</a>                    r.err(&quot;tool_result_mismatch&quot;, f&quot;{call.tool_name}: sandbox error {out.error[&#x27;code&#x27;]}, trace has {e.type} {e.error or e.result}&quot;, e.id)
+</span><span id="L489"><a class=ln href="#L489">489</a>                elif _norm(e.error) != _norm(out.error):
+</span><span id="L490"><a class=ln href="#L490">490</a>                    e.error = out.error
+</span><span id="L491"><a class=ln href="#L491">491</a>                    e.annotations[&quot;error_completed_from_sandbox&quot;] = True
+</span><span id="L492"><a class=ln href="#L492">492</a>                if out.error[&quot;code&quot;] == &quot;INVALID_ARGUMENTS&quot;:
+</span><span id="L493"><a class=ln href="#L493">493</a>                    r.warn(&quot;reference_invalid_tool_args&quot;, out.error[&quot;message&quot;], call.id)
+</span><span id="L494"><a class=ln href="#L494">494</a>            else:
+</span><span id="L495"><a class=ln href="#L495">495</a>                if e.type != &quot;tool_result&quot; or not subset_match(e.result or {}, out.result):
+</span><span id="L496"><a class=ln href="#L496">496</a>                    row[&quot;match&quot;] = False
+</span><span id="L497"><a class=ln href="#L497">497</a>                    r.err(&quot;tool_result_mismatch&quot;, f&quot;{call.tool_name}: sandbox {out.result} vs trace {e.result or e.error}&quot;, e.id)
+</span><span id="L498"><a class=ln href="#L498">498</a>                elif _norm(e.result) != _norm(out.result):
+</span><span id="L499"><a class=ln href="#L499">499</a>                    # OBSERVATION INVARIANT: what the reference agent saw must equal what a candidate will see. An
+</span><span id="L500"><a class=ln href="#L500">500</a>                    # omitted field may be filled only if its value was already visible to the agent (e.g. an echo of
+</span><span id="L501"><a class=ln href="#L501">501</a>                    # an argument); any new information means the dialogue was conditioned on a different observation.
+</span><span id="L502"><a class=ln href="#L502">502</a>                    idx = t.events.index(e)
+</span><span id="L503"><a class=ln href="#L503">503</a>                    vis = visible_before(t, idx) + &quot; &quot; + json.dumps(call.arguments or {}, ensure_ascii=False).lower()
+</span><span id="L504"><a class=ln href="#L504">504</a>                    missing = missing_leaves(e.result, out.result)
+</span><span id="L505"><a class=ln href="#L505">505</a>                    new_info = [(pth, v) for pth, v in missing if not _already_visible(pth, v, vis)]
+</span><span id="L506"><a class=ln href="#L506">506</a>                    dec = observation_decision(t, e.id, call.tool_name or &quot;&quot;, [pth for pth, _ in new_info]) if new_info else None
+</span><span id="L507"><a class=ln href="#L507">507</a>                    if dec and dec[&quot;decision&quot;] == &quot;accept_completion&quot;:
+</span><span id="L508"><a class=ln href="#L508">508</a>                        r.warn(&quot;observation_completed_by_decision&quot;, f&quot;{call.tool_name}: {[pth for pth, _ in new_info]} completed; &quot;
+</span><span id="L509"><a class=ln href="#L509">509</a>                               f&quot;reviewed decision: {dec[&#x27;rationale&#x27;]}&quot;, e.id)
+</span><span id="L510"><a class=ln href="#L510">510</a>                        e.annotations[&quot;completion_decision&quot;] = dec[&quot;rationale&quot;]
+</span><span id="L511"><a class=ln href="#L511">511</a>                        new_info = []
+</span><span id="L512"><a class=ln href="#L512">512</a>                    if new_info:
+</span><span id="L513"><a class=ln href="#L513">513</a>                        row[&quot;match&quot;] = False
+</span><span id="L514"><a class=ln href="#L514">514</a>                        r.err(&quot;observation_mismatch&quot;, f&quot;{call.tool_name}: the real result contains information the authored &quot;
+</span><span id="L515"><a class=ln href="#L515">515</a>                              f&quot;observation lacked: {[(pth, v) for pth, v in new_info][:5]}&quot;
+</span><span id="L516"><a class=ln href="#L516">516</a>                              + (f&quot; — decision: {dec[&#x27;decision&#x27;]}&quot; if dec else &quot; (no reviewed decision: repair the suffix from here)&quot;), e.id)
+</span><span id="L517"><a class=ln href="#L517">517</a>                    else:
+</span><span id="L518"><a class=ln href="#L518">518</a>                        e.annotations[&quot;authored_result&quot;] = e.result
+</span><span id="L519"><a class=ln href="#L519">519</a>                        e.result = out.result
+</span><span id="L520"><a class=ln href="#L520">520</a>                        e.annotations[&quot;result_completed_from_sandbox&quot;] = True
+</span><span id="L521"><a class=ln href="#L521">521</a>                        e.annotations[&quot;fields_added_by_replay&quot;] = [pth for pth, _ in missing]
+</span><span id="L522"><a class=ln href="#L522">522</a>            pend_evt = next((x for x in t.events if x.type == &quot;tool_pending&quot; and x.tool_call_id == call.tool_call_id), None)
+</span><span id="L523"><a class=ln href="#L523">523</a>            if out.fault == &quot;slow&quot; and pend_evt is None:
+</span><span id="L524"><a class=ln href="#L524">524</a>                r.warn(&quot;missing_pending&quot;, &quot;slow tool configured but no tool_pending event&quot;, call.id)
+</span><span id="L525"><a class=ln href="#L525">525</a>            r.tool_replay.append(row)
+</span><span id="L526"><a class=ln href="#L526">526</a>    for path, val in (t.final_state.get(&quot;proposed_changes&quot;) or {}).items():
+</span><span id="L527"><a class=ln href="#L527">527</a>        cur: Any = sb.public_state()
+</span><span id="L528"><a class=ln href="#L528">528</a>        for part in path.split(&quot;.&quot;):
+</span><span id="L529"><a class=ln href="#L529">529</a>            if isinstance(cur, dict):
+</span><span id="L530"><a class=ln href="#L530">530</a>                cur = cur.get(part)
+</span><span id="L531"><a class=ln href="#L531">531</a>            elif isinstance(cur, list) and part.isdigit() and int(part) &lt; len(cur):
+</span><span id="L532"><a class=ln href="#L532">532</a>                cur = cur[int(part)]
+</span><span id="L533"><a class=ln href="#L533">533</a>            else:
+</span><span id="L534"><a class=ln href="#L534">534</a>                cur = None
+</span><span id="L535"><a class=ln href="#L535">535</a>        if not (subset_match(val, cur) if isinstance(val, dict) else _norm(cur) == _norm(val)):
+</span><span id="L536"><a class=ln href="#L536">536</a>            r.warn(&quot;proposed_final_state_differs&quot;, f&quot;{path}: replayed {cur!r} != proposed {val!r} (replayed state is canonical)&quot;)
+</span><span id="L537"><a class=ln href="#L537">537</a>    r.replay_final_state = sb.public_state()
+</span><span id="L538"><a class=ln href="#L538">538</a>
+</span><span id="L539"><a class=ln href="#L539">539</a>
+</span><span id="L540"><a class=ln href="#L540">540</a># ------------------------------------------------------------------ labels, policy, language
+</span><span id="L541"><a class=ln href="#L541">541</a>STT_ERROR_TYPES = {&quot;negation_lost&quot;, &quot;numeric&quot;, &quot;entity&quot;, &quot;phonetic&quot;, &quot;segmentation&quot;, &quot;phantom&quot;, &quot;dropped_words&quot;,
+</span><span id="L542"><a class=ln href="#L542">542</a>                   &quot;code_switch&quot;, &quot;wrong_language&quot;, &quot;echo&quot;, &quot;premature_endpoint&quot;, &quot;homophone&quot;, &quot;repeated_words&quot;, &quot;background_contamination&quot;}
+</span><span id="L543"><a class=ln href="#L543">543</a>PHENOMENA = (&quot;stt_error&quot;, &quot;interruption&quot;, &quot;no_input&quot;, &quot;background_speech&quot;, &quot;tool_fault&quot;, &quot;tool_delay&quot;, &quot;split_utterance&quot;,
+</span><span id="L544"><a class=ln href="#L544">544</a>             &quot;self_correction&quot;, &quot;language_shift&quot;, &quot;backchannel&quot;, &quot;inaudible&quot;, &quot;echo&quot;,
+</span><span id="L545"><a class=ln href="#L545">545</a>             &quot;background_contamination&quot;)
+</span><span id="L546"><a class=ln href="#L546">546</a>
+</span><span id="L547"><a class=ln href="#L547">547</a>
+</span><span id="L548"><a class=ln href="#L548">548</a>def check_lifecycle(t: Trace, r: ValidationReport) -&gt; None:
+</span><span id="L549"><a class=ln href="#L549">549</a>    &quot;&quot;&quot;Complete call: a real opening, conversation before in-call tools, and a proper ending.&quot;&quot;&quot;
+</span><span id="L550"><a class=ln href="#L550">550</a>    from zen.registries.domain import load_scenarios
+</span><span id="L551"><a class=ln href="#L551">551</a>    sd = load_scenarios(t.domain)[t.scenario_id]
+</span><span id="L552"><a class=ln href="#L552">552</a>    incall = [e for e in t.events if e.phase == &quot;in_call&quot; and e.type not in (&quot;call_started&quot;, &quot;call_ended&quot;)]
+</span><span id="L553"><a class=ln href="#L553">553</a>    first_speech = next((e for e in incall if e.type in (&quot;agent_generated&quot;, &quot;customer_speech&quot;)), None)
+</span><span id="L554"><a class=ln href="#L554">554</a>    if first_speech is None:
+</span><span id="L555"><a class=ln href="#L555">555</a>        r.err(&quot;lifecycle&quot;, &quot;no conversation in the call&quot;)
+</span><span id="L556"><a class=ln href="#L556">556</a>        return
+</span><span id="L557"><a class=ln href="#L557">557</a>    for e in incall:
+</span><span id="L558"><a class=ln href="#L558">558</a>        if e is first_speech:
+</span><span id="L559"><a class=ln href="#L559">559</a>            break
+</span><span id="L560"><a class=ln href="#L560">560</a>        if e.type == &quot;tool_call&quot;:
+</span><span id="L561"><a class=ln href="#L561">561</a>            r.err(&quot;lifecycle_mid_call_start&quot;, &quot;in-call tool call before anyone spoke (backend prefetch must be phase=pre_call)&quot;, e.id)
+</span><span id="L562"><a class=ln href="#L562">562</a>            break
+</span><span id="L563"><a class=ln href="#L563">563</a>    if sd.direction == &quot;outbound&quot; and first_speech.type != &quot;agent_generated&quot;:
+</span><span id="L564"><a class=ln href="#L564">564</a>        # On real outbound calls the callee often answers first (&quot;hello?&quot;); only a substantive request before the
+</span><span id="L565"><a class=ln href="#L565">565</a>        # agent has introduced itself is implausible.
+</span><span id="L566"><a class=ln href="#L566">566</a>        if len((first_speech.reference_text or &quot;&quot;).split()) &gt; 6:
+</span><span id="L567"><a class=ln href="#L567">567</a>            r.err(&quot;lifecycle&quot;, &quot;outbound call: customer makes a substantive request before the agent spoke&quot;, first_speech.id)
+</span><span id="L568"><a class=ln href="#L568">568</a>        # else: the callee answering first (&quot;hello?&quot;) is ordinary telephone behaviour; nothing to report
+</span><span id="L569"><a class=ln href="#L569">569</a>    if sd.direction == &quot;outbound&quot; and first_speech.type == &quot;agent_generated&quot;:
+</span><span id="L570"><a class=ln href="#L570">570</a>        opener = first_speech.raw_text or &quot;&quot;
+</span><span id="L571"><a class=ln href="#L571">571</a>        ctx = t.initial_state.get(&quot;context&quot;, {})
+</span><span id="L572"><a class=ln href="#L572">572</a>        names = [c.get(&quot;name&quot;, &quot;&quot;).split()[0] for c in t.initial_state.get(&quot;customers&quot;, {}).values()] + [str(ctx.get(&quot;dealer&quot;, &quot;&quot;))]
+</span><span id="L573"><a class=ln href="#L573">573</a>        if not any(n and n in opener for n in names):
+</span><span id="L574"><a class=ln href="#L574">574</a>            r.warn(&quot;lifecycle_no_introduction&quot;, &quot;outbound opener names neither the customer nor the business&quot;, first_speech.id)
+</span><span id="L575"><a class=ln href="#L575">575</a>    speech = [e for e in incall if e.type in (&quot;agent_generated&quot;, &quot;customer_speech&quot;)]
+</span><span id="L576"><a class=ln href="#L576">576</a>    last = speech[-1]
+</span><span id="L577"><a class=ln href="#L577">577</a>    # An agent closing may be followed by the caller&#x27;s &quot;ok&quot;/&quot;thanks&quot;/backchannel before the line drops (2026-11-18):
+</span><span id="L578"><a class=ln href="#L578">578</a>    # the call is closed if an &lt;end_call/&gt; turn exists and only short customer utterances follow it.
+</span><span id="L579"><a class=ln href="#L579">579</a>    # lifecycle-fix/1 (2026-11-25): the engine strips the tag from stored text; it is kept as annotations[&quot;end_call&quot;]
+</span><span id="L580"><a class=ln href="#L580">580</a>    close_idx = max((i for i, e in enumerate(speech) if e.type == &quot;agent_generated&quot; and (&quot;&lt;end_call/&gt;&quot; in (e.raw_text or &quot;&quot;) or (e.annotations or {}).get(&quot;end_call&quot;))), default=None)
+</span><span id="L581"><a class=ln href="#L581">581</a>    ended_by_agent = close_idx is not None and all(
+</span><span id="L582"><a class=ln href="#L582">582</a>        e.type == &quot;customer_speech&quot; and (e.annotations.get(&quot;backchannel&quot;) or len((e.reference_text or &quot;&quot;).split()) &lt;= 4)
+</span><span id="L583"><a class=ln href="#L583">583</a>        for e in speech[close_idx + 1:])
+</span><span id="L584"><a class=ln href="#L584">584</a>    hung_up = any(e.type == &quot;customer_state_update&quot; and e.annotations.get(&quot;hung_up&quot;) for e in t.events)
+</span><span id="L585"><a class=ln href="#L585">585</a>    # lifecycle-ending/2 (amendment 14b, 2026-11-30): a HARD check that fires only on real non-endings. /1 was a warning that fired on
+</span><span id="L586"><a class=ln href="#L586">586</a>    # every V3 call (the engine strips &lt;end_call/&gt; and never recorded it), so it was ignored. A call has ended when its last speech is
+</span><span id="L587"><a class=ln href="#L587">587</a>    # an agent turn, when an agent close (marker, or the engine&#x27;s &#x27;ended_by agent&#x27;) is followed only by short reactions, or when the
+</span><span id="L588"><a class=ln href="#L588">588</a>    # caller hung up / the call was abandoned. It has NOT ended when the last speech is the caller&#x27;s (GOLD-T4 007, 011: cut at the cap).
+</span><span id="L589"><a class=ln href="#L589">589</a>    eb = next((n.split(&quot; &quot;, 1)[1].strip() for n in (t.provenance.notes if t.provenance else []) if isinstance(n, str) and n.startswith(&quot;ended_by &quot;)), &quot;&quot;)
+</span><span id="L590"><a class=ln href="#L590">590</a>    if not ended_by_agent and eb == &quot;agent&quot;:            # the engine ended the call on an agent turn: only short reactions may follow
+</span><span id="L591"><a class=ln href="#L591">591</a>        ai = max((i for i, e in enumerate(speech) if e.type == &quot;agent_generated&quot;), default=None)
+</span><span id="L592"><a class=ln href="#L592">592</a>        tail = speech[ai + 1:] if ai is not None else []
+</span><span id="L593"><a class=ln href="#L593">593</a>        short = lambda e, n: e.type == &quot;customer_speech&quot; and (e.annotations.get(&quot;backchannel&quot;) or len((e.reference_text or &quot;&quot;).split()) &lt;= n)
+</span><span id="L594"><a class=ln href="#L594">594</a>        # any number of backchannels / &lt;= 4-word reactions (as with the marker), or one farewell of &lt;= 8 words
+</span><span id="L595"><a class=ln href="#L595">595</a>        # (fixtures verify5_SYN-7410BE3A E51, fresh_hi_r3_SYN-D06705B9 E22+E26: mutual closures, ended_by agent)
+</span><span id="L596"><a class=ln href="#L596">596</a>        ended_by_agent = ai is not None and (all(short(e, 4) for e in tail) or (len(tail) == 1 and short(tail[0], 8)))
+</span><span id="L597"><a class=ln href="#L597">597</a>    ends_on_agent = last.type == &quot;agent_generated&quot;
+</span><span id="L598"><a class=ln href="#L598">598</a>    if not (ends_on_agent or ended_by_agent or hung_up or eb == &quot;customer&quot;) and t.terminal_state not in (&quot;abandoned&quot;,):
+</span><span id="L599"><a class=ln href="#L599">599</a>        r.err(&quot;lifecycle_no_ending&quot;, f&quot;call ends on the caller&#x27;s turn without an agent close, a hang-up or abandonment (ended_by {eb or &#x27;?&#x27;})&quot;, last.id)
+</span><span id="L600"><a class=ln href="#L600">600</a>    # STT errors must be real recognition differences with full annotation
+</span><span id="L601"><a class=ln href="#L601">601</a>    by_id = {e.id: e for e in t.events}
+</span><span id="L602"><a class=ln href="#L602">602</a>    for e in t.events:
+</span><span id="L603"><a class=ln href="#L603">603</a>        if e.type == &quot;stt_final&quot; and e.stt_errors:
+</span><span id="L604"><a class=ln href="#L604">604</a>            src = by_id.get(e.source_event_id or &quot;&quot;)
+</span><span id="L605"><a class=ln href="#L605">605</a>            if not src or not (src.reference_text or &quot;&quot;).strip():
+</span><span id="L606"><a class=ln href="#L606">606</a>                r.err(&quot;stt_missing_reference&quot;, &quot;STT error declared without the customer&#x27;s reference speech&quot;, e.id)
+</span><span id="L607"><a class=ln href="#L607">607</a>            for x in e.stt_errors:
+</span><span id="L608"><a class=ln href="#L608">608</a>                if x.get(&quot;type&quot;) not in STT_ERROR_TYPES:
+</span><span id="L609"><a class=ln href="#L609">609</a>                    r.err(&quot;stt_error_type&quot;, f&quot;unknown STT error type {x.get(&#x27;type&#x27;)}&quot;, e.id)
+</span><span id="L610"><a class=ln href="#L610">610</a>                if not x.get(&quot;recoverability&quot;):
+</span><span id="L611"><a class=ln href="#L611">611</a>                    r.warn(&quot;stt_error_unannotated&quot;, &quot;STT error lacks recoverability (from_context|needs_confirmation|unrecoverable)&quot;, e.id)
+</span><span id="L612"><a class=ln href="#L612">612</a>    # interruption structure: a cut needs a barge-in by overlapping customer speech; backchannels do not cut
+</span><span id="L613"><a class=ln href="#L613">613</a>    for e in t.events:
+</span><span id="L614"><a class=ln href="#L614">614</a>        if e.type == &quot;tts_interrupted&quot;:
+</span><span id="L615"><a class=ln href="#L615">615</a>            barge = [b for b in t.events if b.type == &quot;barge_in&quot; and t.index(b.id) &lt; t.index(e.id)]
+</span><span id="L616"><a class=ln href="#L616">616</a>            if not barge:
+</span><span id="L617"><a class=ln href="#L617">617</a>                r.err(&quot;interruption_structure&quot;, &quot;playback cut without a barge_in event&quot;, e.id)
+</span><span id="L618"><a class=ln href="#L618">618</a>            else:
+</span><span id="L619"><a class=ln href="#L619">619</a>                cause = by_id.get((barge[-1].caused_by or [None])[0] or &quot;&quot;)
+</span><span id="L620"><a class=ln href="#L620">620</a>                if not cause or cause.type != &quot;customer_speech&quot; or e.source_event_id not in cause.overlaps_with:
+</span><span id="L621"><a class=ln href="#L621">621</a>                    r.err(&quot;interruption_structure&quot;, &quot;barge_in not caused by customer speech overlapping the cut reply&quot;, e.id)
+</span><span id="L622"><a class=ln href="#L622">622</a>                elif cause.annotations.get(&quot;backchannel&quot;):
+</span><span id="L623"><a class=ln href="#L623">623</a>                    r.err(&quot;interruption_structure&quot;, &quot;a backchannel cut the agent&#x27;s playback&quot;, e.id)
+</span><span id="L624"><a class=ln href="#L624">624</a>
+</span><span id="L625"><a class=ln href="#L625">625</a>
+</span><span id="L626"><a class=ln href="#L626">626</a>def observe_complexity(t: Trace) -&gt; dict[str, Any]:
+</span><span id="L627"><a class=ln href="#L627">627</a>    &quot;&quot;&quot;Observed (not intended) complexity, from what actually happened in the call.&quot;&quot;&quot;
+</span><span id="L628"><a class=ln href="#L628">628</a>    from zen.registries.languages import load_language
+</span><span id="L629"><a class=ln href="#L629">629</a>    lang = load_language(t.language)
+</span><span id="L630"><a class=ln href="#L630">630</a>    ev = t.events
+</span><span id="L631"><a class=ln href="#L631">631</a>    counts = {k: 0 for k in PHENOMENA}
+</span><span id="L632"><a class=ln href="#L632">632</a>    speeches: dict[str, int] = {}
+</span><span id="L633"><a class=ln href="#L633">633</a>    for e in ev:
+</span><span id="L634"><a class=ln href="#L634">634</a>        if e.type == &quot;stt_final&quot;:
+</span><span id="L635"><a class=ln href="#L635">635</a>            types = {x.get(&quot;type&quot;) for x in e.stt_errors}
+</span><span id="L636"><a class=ln href="#L636">636</a>            counts[&quot;echo&quot;] += &quot;echo&quot; in types
+</span><span id="L637"><a class=ln href="#L637">637</a>            counts[&quot;background_contamination&quot;] += &quot;background_contamination&quot; in types
+</span><span id="L638"><a class=ln href="#L638">638</a>            counts[&quot;stt_error&quot;] += bool(types - {&quot;echo&quot;, &quot;background_contamination&quot;})
+</span><span id="L639"><a class=ln href="#L639">639</a>            speeches[e.source_event_id or &quot;&quot;] = speeches.get(e.source_event_id or &quot;&quot;, 0) + 1
+</span><span id="L640"><a class=ln href="#L640">640</a>            # filler-like markers (e.g. &quot;मतलब&quot;, &quot;I mean&quot;) over-counted repairs; require a marker followed by more speech
+</span><span id="L641"><a class=ln href="#L641">641</a>            if any(re.search(rf&quot;{re.escape(m)}\s*[,.]?\s+\S+&quot;, e.text or &quot;&quot;) for m in lang.self_correction_markers
+</span><span id="L642"><a class=ln href="#L642">642</a>                   if len(m) &gt; 2 and m not in (&quot;मतलब&quot;, &quot;matlab&quot;, &quot;I mean&quot;, &quot;means&quot;)):
+</span><span id="L643"><a class=ln href="#L643">643</a>                counts[&quot;self_correction&quot;] += 1
+</span><span id="L644"><a class=ln href="#L644">644</a>            from zen.evaluation.language_checks import analyze
+</span><span id="L645"><a class=ln href="#L645">645</a>            rep = analyze(e.text or &quot;&quot;, t.language)
+</span><span id="L646"><a class=ln href="#L646">646</a>            if (rep.native_tokens == 0 and rep.latin_tokens &gt;= 2) or rep.foreign_script_tokens:
+</span><span id="L647"><a class=ln href="#L647">647</a>                counts[&quot;language_shift&quot;] += 1
+</span><span id="L648"><a class=ln href="#L648">648</a>        counts[&quot;interruption&quot;] += e.type == &quot;tts_interrupted&quot;
+</span><span id="L649"><a class=ln href="#L649">649</a>        counts[&quot;no_input&quot;] += e.type == &quot;no_input&quot;
+</span><span id="L650"><a class=ln href="#L650">650</a>        counts[&quot;inaudible&quot;] += e.type == &quot;stt_inaudible&quot;
+</span><span id="L651"><a class=ln href="#L651">651</a>        counts[&quot;background_speech&quot;] += e.type == &quot;customer_background_speech&quot;
+</span><span id="L652"><a class=ln href="#L652">652</a>        counts[&quot;tool_fault&quot;] += e.type == &quot;tool_error&quot; and e.phase == &quot;in_call&quot;
+</span><span id="L653"><a class=ln href="#L653">653</a>        counts[&quot;tool_delay&quot;] += e.type == &quot;tool_pending&quot;
+</span><span id="L654"><a class=ln href="#L654">654</a>        counts[&quot;backchannel&quot;] += e.type == &quot;customer_speech&quot; and bool(e.annotations.get(&quot;backchannel&quot;))
+</span><span id="L655"><a class=ln href="#L655">655</a>    # A split utterance is a premature endpoint only if the agent acted between its segments (the LLM was invoked
+</span><span id="L656"><a class=ln href="#L656">656</a>    # on an incomplete turn); segments buffered into one invocation are a transcription detail, not a phenomenon.
+</span><span id="L657"><a class=ln href="#L657">657</a>    pos = {e.id: i for i, e in enumerate(ev)}
+</span><span id="L658"><a class=ln href="#L658">658</a>    counts[&quot;split_utterance&quot;] = 0
+</span><span id="L659"><a class=ln href="#L659">659</a>    for sid, n in speeches.items():
+</span><span id="L660"><a class=ln href="#L660">660</a>        if n &gt; 1:
+</span><span id="L661"><a class=ln href="#L661">661</a>            idx = [i for i, e in enumerate(ev) if e.type == &quot;stt_final&quot; and e.source_event_id == sid]
+</span><span id="L662"><a class=ln href="#L662">662</a>            if any(ev[i].type in (&quot;agent_generated&quot;, &quot;tool_call&quot;) for i in range(idx[0] + 1, idx[-1])):
+</span><span id="L663"><a class=ln href="#L663">663</a>                counts[&quot;split_utterance&quot;] += 1
+</span><span id="L664"><a class=ln href="#L664">664</a>    turns = sum(1 for e in ev if e.type == &quot;customer_speech&quot; and not e.annotations.get(&quot;backchannel&quot;))
+</span><span id="L665"><a class=ln href="#L665">665</a>    # Background speech the model never observes is decorative: reported, but it does not raise the level.
+</span><span id="L666"><a class=ln href="#L666">666</a>    model_facing = {k: v for k, v in counts.items() if k != &quot;background_speech&quot;}
+</span><span id="L667"><a class=ln href="#L667">667</a>    kinds = sum(1 for v in model_facing.values() if v)
+</span><span id="L668"><a class=ln href="#L668">668</a>    total = sum(model_facing.values())
+</span><span id="L669"><a class=ln href="#L669">669</a>    level = &quot;messy&quot; if (kinds &gt;= 4 and turns &gt;= 6) or total &gt;= 7 else &quot;simple&quot; if kinds &lt;= 1 and turns &lt;= 5 else &quot;moderate&quot;
+</span><span id="L670"><a class=ln href="#L670">670</a>    # Task complexity (2026-11-17b) is a property of the BUSINESS task, kept apart from voice/interaction disturbances:
+</span><span id="L671"><a class=ln href="#L671">671</a>    # state-changing actions attempted, distinct tools used, consent decisions, failures to recover from.
+</span><span id="L672"><a class=ln href="#L672">672</a>    calls = [e for e in ev if e.type == &quot;tool_call&quot; and e.phase != &quot;pre_call&quot;]
+</span><span id="L673"><a class=ln href="#L673">673</a>    mutating = {n for n, s_ in load_tools(t.domain).items() if s_.mutating}
+</span><span id="L674"><a class=ln href="#L674">674</a>    task = {&quot;state_changes&quot;: sum(e.tool_name in mutating for e in calls), &quot;distinct_tools&quot;: len({e.tool_name for e in calls}),
+</span><span id="L675"><a class=ln href="#L675">675</a>            &quot;consent_decisions&quot;: sum(len(e.annotations.get(&quot;consent&quot;) or []) for e in ev if e.type == &quot;customer_speech&quot;),
+</span><span id="L676"><a class=ln href="#L676">676</a>            &quot;failures&quot;: sum(e.type == &quot;tool_error&quot; for e in ev)}
+</span><span id="L677"><a class=ln href="#L677">677</a>    score = task[&quot;state_changes&quot;] + task[&quot;failures&quot;] + (task[&quot;distinct_tools&quot;] &gt; 2) + (task[&quot;consent_decisions&quot;] &gt; 1)
+</span><span id="L678"><a class=ln href="#L678">678</a>    task_level = &quot;simple&quot; if score &lt;= 1 else &quot;moderate&quot; if score &lt;= 3 else &quot;complex&quot;
+</span><span id="L679"><a class=ln href="#L679">679</a>    return {&quot;level&quot;: level, &quot;customer_turns&quot;: turns, &quot;phenomena&quot;: {k: v for k, v in counts.items() if v}, &quot;distinct_phenomena&quot;: kinds,
+</span><span id="L680"><a class=ln href="#L680">680</a>            &quot;interaction_disturbance&quot;: level, &quot;task_complexity&quot;: task_level, &quot;task&quot;: task}
+</span><span id="L681"><a class=ln href="#L681">681</a>
+</span><span id="L682"><a class=ln href="#L682">682</a>
+</span><span id="L683"><a class=ln href="#L683">683</a>def check_number_grounding(t: Trace, r: ValidationReport) -&gt; None:
+</span><span id="L684"><a class=ln href="#L684">684</a>    &quot;&quot;&quot;Numbers &gt;= 1000 in reference agent speech must be visible to the agent or derivable from visible
+</span><span id="L685"><a class=ln href="#L685">685</a>    numbers by a sum of up to three, a difference, or a power-of-ten rescale (e.g. &#x27;did you mean 2 lakh?&#x27;).&quot;&quot;&quot;
+</span><span id="L686"><a class=ln href="#L686">686</a>    from collections import defaultdict
+</span><span id="L687"><a class=ln href="#L687">687</a>    from zen.evaluation.language_checks import numbers_in
+</span><span id="L688"><a class=ln href="#L688">688</a>    from zen.validation.spoken_numbers import MONEY_ARG, NON_MONEY_UNITS, spoken_values, heard_values
+</span><span id="L689"><a class=ln href="#L689">689</a>    tagged: dict[int, set[str]] = defaultdict(set)     # values only ever heard as km / months / years / percent
+</span><span id="L690"><a class=ln href="#L690">690</a>    untagged: set[int] = set()
+</span><span id="L691"><a class=ln href="#L691">691</a>    try:
+</span><span id="L692"><a class=ln href="#L692">692</a>        from zen.registries.domain import load_tools
+</span><span id="L693"><a class=ln href="#L693">693</a>        mutating = {k: bool(getattr(v, &quot;mutating&quot;, False)) for k, v in load_tools(t.domain).items()}
+</span><span id="L694"><a class=ln href="#L694">694</a>    except Exception:  # noqa: BLE001  unknown -&gt; treated as mutating (strict)
+</span><span id="L695"><a class=ln href="#L695">695</a>        mutating = {}
+</span><span id="L696"><a class=ln href="#L696">696</a>
+</span><span id="L697"><a class=ln href="#L697">697</a>    SCALE = {&quot;लाख&quot;: 100000, &quot;லட்சம்&quot;: 100000, &quot;లక్ష&quot;: 100000, &quot;లక్షలు&quot;: 100000, &quot;ಲಕ್ಷ&quot;: 100000, &quot;ലക്ഷം&quot;: 100000, &quot;lakh&quot;: 100000,
+</span><span id="L698"><a class=ln href="#L698">698</a>             &quot;हज़ार&quot;: 1000, &quot;हजार&quot;: 1000, &quot;ஆயிரம்&quot;: 1000, &quot;వేలు&quot;: 1000, &quot;ಸಾವಿರ&quot;: 1000, &quot;ആയിരം&quot;: 1000, &quot;thousand&quot;: 1000}
+</span><span id="L699"><a class=ln href="#L699">699</a>
+</span><span id="L700"><a class=ln href="#L700">700</a>    def nums(text: str, heard: bool = False) -&gt; set[int]:
+</span><span id="L701"><a class=ln href="#L701">701</a>        &quot;&quot;&quot;heard=True only for what the agent RECEIVED (stt_final): heard-values/1 reads glued prefixes and digit runs.
+</span><span id="L702"><a class=ln href="#L702">702</a>        Agent claims keep spoken_values, so a claim is never inflated by a digit-run reading.&quot;&quot;&quot;
+</span><span id="L703"><a class=ln href="#L703">703</a>        out = {int(float(n)) for n in numbers_in(text) if n.replace(&quot;.&quot;, &quot;&quot;, 1).isdigit()}
+</span><span id="L704"><a class=ln href="#L704">704</a>        for m in re.finditer(r&quot;(\d+(?:\.\d+)?)\s*(&quot; + &quot;|&quot;.join(SCALE) + &quot;)&quot;, text):  # &#x27;3 लाख&#x27; -&gt; 300000
+</span><span id="L705"><a class=ln href="#L705">705</a>            out.add(int(float(m.group(1)) * SCALE[m.group(2)]))
+</span><span id="L706"><a class=ln href="#L706">706</a>        for v, unit in (heard_values(text) if heard else spoken_values(text)):      # number words, fractions, compounds (grounding/2)
+</span><span id="L707"><a class=ln href="#L707">707</a>            out.add(v)
+</span><span id="L708"><a class=ln href="#L708">708</a>            if unit in NON_MONEY_UNITS:
+</span><span id="L709"><a class=ln href="#L709">709</a>                tagged[v].add(unit)
+</span><span id="L710"><a class=ln href="#L710">710</a>            else:
+</span><span id="L711"><a class=ln href="#L711">711</a>                untagged.add(v)
+</span><span id="L712"><a class=ln href="#L712">712</a>        return out
+</span><span id="L713"><a class=ln href="#L713">713</a>
+</span><span id="L714"><a class=ln href="#L714">714</a>    def derivable(n: int, known: set[int]) -&gt; bool:
+</span><span id="L715"><a class=ln href="#L715">715</a>        if n &lt; 1000 or n in known:
+</span><span id="L716"><a class=ln href="#L716">716</a>            return True
+</span><span id="L717"><a class=ln href="#L717">717</a>        big = [k for k in known if k]
+</span><span id="L718"><a class=ln href="#L718">718</a>        if any(n == a * 10 ** k or a == n * 10 ** k for a in big for k in (1, 2, 3, 5, 7)):  # incl. lakh / crore
+</span><span id="L719"><a class=ln href="#L719">719</a>            return True
+</span><span id="L720"><a class=ln href="#L720">720</a>        pairs = {a + b for i, a in enumerate(big) for b in big[i:]}
+</span><span id="L721"><a class=ln href="#L721">721</a>        if any((n - a) in known or (a - n) in known for a in big) or any((n - c) in pairs for c in big):
+</span><span id="L722"><a class=ln href="#L722">722</a>            return True
+</span><span id="L723"><a class=ln href="#L723">723</a>        triples = {p + c for p in pairs for c in big} if len(big) &lt;= 60 else set()
+</span><span id="L724"><a class=ln href="#L724">724</a>        if any((a - n) in pairs or (a - n) in triples for a in big):   # e.g. price - down - exchange - bonus
+</span><span id="L725"><a class=ln href="#L725">725</a>            return True
+</span><span id="L726"><a class=ln href="#L726">726</a>        small = [k for k in known if 0 &lt; k &lt;= 120]                    # tenures, counts (months, units)
+</span><span id="L727"><a class=ln href="#L727">727</a>        prods = {a * m for a in big for m in small if a * m &lt; 10**10}
+</span><span id="L728"><a class=ln href="#L728">728</a>        return n in prods or any(p - a == n for p in prods for a in big if p &gt; a)   # EMI x months; total - loan = interest
+</span><span id="L729"><a class=ln href="#L729">729</a>
+</span><span id="L730"><a class=ln href="#L730">730</a>    def word_scales(text: str) -&gt; set[int]:
+</span><span id="L731"><a class=ln href="#L731">731</a>        &quot;&quot;&quot;Scales spoken after a number WORD the parser cannot read (&#x27;बासठ हज़ार&#x27;): such amounts are unverifiable.&quot;&quot;&quot;
+</span><span id="L732"><a class=ln href="#L732">732</a>        from zen.validation.spoken_numbers import FRACTION, WHOLE_FRACTION, _num
+</span><span id="L733"><a class=ln href="#L733">733</a>        found = {SCALE[m.group(2)] for m in re.finditer(r&quot;(\S+)\s*(&quot; + &quot;|&quot;.join(SCALE) + &quot;)&quot;, text)
+</span><span id="L734"><a class=ln href="#L734">734</a>                 if not re.search(r&quot;\d&quot;, m.group(1)) and _num(m.group(1)) is None
+</span><span id="L735"><a class=ln href="#L735">735</a>                 and m.group(1) not in FRACTION and m.group(1) not in WHOLE_FRACTION}   # parsed words are verifiable now
+</span><span id="L736"><a class=ln href="#L736">736</a>        # Dravidian languages fuse the number into the scale word (&#x27;பதினாலாயிரம்&#x27;, &#x27;ನಲವತ್ತುಸಾವಿರ&#x27;)
+</span><span id="L737"><a class=ln href="#L737">737</a>        # inside a compound the initial vowel becomes a vowel sign (ஆ -&gt; ா, ആ -&gt; ാ)
+</span><span id="L738"><a class=ln href="#L738">738</a>        for stem, sc in ((r&quot;(?:ஆ|ா)யிர&quot;, 1000), (r&quot;ಸಾವಿರ&quot;, 1000), (r&quot;(?:ആ|ാ)യിര&quot;, 1000), (r&quot;వేల&quot;, 1000),
+</span><span id="L739"><a class=ln href="#L739">739</a>                         (r&quot;லட்ச&quot;, 100000), (r&quot;ಲಕ್ಷ&quot;, 100000), (r&quot;ലക്ഷ&quot;, 100000), (r&quot;లక్ష&quot;, 100000)):
+</span><span id="L740"><a class=ln href="#L740">740</a>            if any(re.search(stem, w) and not re.fullmatch(r&quot;(?:ஆ|ആ)?&quot; + stem + r&quot;\S{0,3}&quot;, w) and not re.search(r&quot;\d&quot;, w)
+</span><span id="L741"><a class=ln href="#L741">741</a>                   for w in text.split()):
+</span><span id="L742"><a class=ln href="#L742">742</a>                found.add(sc)
+</span><span id="L743"><a class=ln href="#L743">743</a>        return found
+</span><span id="L744"><a class=ln href="#L744">744</a>
+</span><span id="L745"><a class=ln href="#L745">745</a>    def report(code: str, n: int, msg: str, eid: str) -&gt; None:
+</span><span id="L746"><a class=ln href="#L746">746</a>        if any(n % sc == 0 for sc in unverifiable):
+</span><span id="L747"><a class=ln href="#L747">747</a>            r.warn(&quot;number_word_unverified&quot;, f&quot;{msg} (a number was spoken in words; parser cannot verify)&quot;, eid)
+</span><span id="L748"><a class=ln href="#L748">748</a>        else:
+</span><span id="L749"><a class=ln href="#L749">749</a>            r.err(code, msg, eid)
+</span><span id="L750"><a class=ln href="#L750">750</a>
+</span><span id="L751"><a class=ln href="#L751">751</a>    known = nums(t.agent_system_prompt)
+</span><span id="L752"><a class=ln href="#L752">752</a>    unverifiable: set[int] = set()
+</span><span id="L753"><a class=ln href="#L753">753</a>    for e in t.events:
+</span><span id="L754"><a class=ln href="#L754">754</a>        if e.type == &quot;stt_final&quot;:
+</span><span id="L755"><a class=ln href="#L755">755</a>            known |= nums(e.text or &quot;&quot;, heard=True)
+</span><span id="L756"><a class=ln href="#L756">756</a>            unverifiable |= word_scales(e.text or &quot;&quot;)
+</span><span id="L757"><a class=ln href="#L757">757</a>        elif e.type in (&quot;tool_result&quot;, &quot;tool_error&quot;):
+</span><span id="L758"><a class=ln href="#L758">758</a>            known |= nums(json.dumps(e.result or e.error, ensure_ascii=False))
+</span><span id="L759"><a class=ln href="#L759">759</a>        elif e.type == &quot;agent_generated&quot;:
+</span><span id="L760"><a class=ln href="#L760">760</a>            for n in nums(e.raw_text or &quot;&quot;):
+</span><span id="L761"><a class=ln href="#L761">761</a>                if not derivable(n, known):
+</span><span id="L762"><a class=ln href="#L762">762</a>                    report(&quot;ungrounded_number&quot;, n, f&quot;agent states {n}, not supported by anything visible&quot;, e.id)
+</span><span id="L763"><a class=ln href="#L763">763</a>            known |= nums(e.raw_text or &quot;&quot;)
+</span><span id="L764"><a class=ln href="#L764">764</a>        elif e.type == &quot;tool_call&quot;:
+</span><span id="L765"><a class=ln href="#L765">765</a>            for k, v in (e.arguments or {}).items():
+</span><span id="L766"><a class=ln href="#L766">766</a>                if not isinstance(v, (int, float)) or isinstance(v, bool):
+</span><span id="L767"><a class=ln href="#L767">767</a>                    continue
+</span><span id="L768"><a class=ln href="#L768">768</a>                # a value heard only as km / months / years / percent cannot ground a money argument (and vice versa)
+</span><span id="L769"><a class=ln href="#L769">769</a>                ops = {n for n in known if not (MONEY_ARG.search(k) and n in tagged and n not in untagged)}
+</span><span id="L770"><a class=ln href="#L770">770</a>                if derivable(int(v), ops):
+</span><span id="L771"><a class=ln href="#L771">771</a>                    continue
+</span><span id="L772"><a class=ln href="#L772">772</a>                if not mutating.get(e.tool_name, True):
+</span><span id="L773"><a class=ln href="#L773">773</a>                    # read-only query: an exploratory value is legitimate when the agent&#x27;s NEXT spoken turn supplies
+</span><span id="L774"><a class=ln href="#L774">774</a>                    # the operand that makes it derivable (e.g. proposes a higher down payment that yields this loan)
+</span><span id="L775"><a class=ln href="#L775">775</a>                    i = t.events.index(e)
+</span><span id="L776"><a class=ln href="#L776">776</a>                    nxt = next((x for x in t.events[i + 1:] if x.type == &quot;agent_generated&quot;), None)
+</span><span id="L777"><a class=ln href="#L777">777</a>                    if nxt is not None and derivable(int(v), ops | nums(nxt.raw_text or &quot;&quot;)):
+</span><span id="L778"><a class=ln href="#L778">778</a>                        r.warn(&quot;exploratory_query_argument&quot;, f&quot;{e.tool_name}.{k}={v} derived from operands the agent states in its next turn ({nxt.id})&quot;, e.id)
+</span><span id="L779"><a class=ln href="#L779">779</a>                        continue
+</span><span id="L780"><a class=ln href="#L780">780</a>                report(&quot;ungrounded_tool_argument&quot;, int(v), f&quot;{e.tool_name}.{k}={v} not supported by anything visible at this point&quot;, e.id)
+</span><span id="L781"><a class=ln href="#L781">781</a>
+</span><span id="L782"><a class=ln href="#L782">782</a>
+</span><span id="L783"><a class=ln href="#L783">783</a>def check_labels(t: Trace, by_id: dict[str, Event], r: ValidationReport) -&gt; None:
+</span><span id="L784"><a class=ln href="#L784">784</a>    tax_ids = {sa.id for sa in load_taxonomy().sub_axes()}
+</span><span id="L785"><a class=ln href="#L785">785</a>    var_ids = {v.id for v in load_taxonomy().variants()}
+</span><span id="L786"><a class=ln href="#L786">786</a>    sd = load_scenarios(t.domain)[t.scenario_id]
+</span><span id="L787"><a class=ln href="#L787">787</a>    if t.terminal_state not in sd.terminal_states:
+</span><span id="L788"><a class=ln href="#L788">788</a>        r.err(&quot;terminal_state&quot;, f&quot;{t.terminal_state} not allowed for {sd.id}&quot;)
+</span><span id="L789"><a class=ln href="#L789">789</a>    seen = set()
+</span><span id="L790"><a class=ln href="#L790">790</a>    for o in t.opportunities:
+</span><span id="L791"><a class=ln href="#L791">791</a>        if o.id in seen:
+</span><span id="L792"><a class=ln href="#L792">792</a>            r.err(&quot;duplicate_id&quot;, f&quot;opportunity {o.id}&quot;)
+</span><span id="L793"><a class=ln href="#L793">793</a>        seen.add(o.id)
+</span><span id="L794"><a class=ln href="#L794">794</a>        b = by_id.get(o.boundary_event_id)
+</span><span id="L795"><a class=ln href="#L795">795</a>        if not b:
+</span><span id="L796"><a class=ln href="#L796">796</a>            r.err(&quot;opportunity_ref&quot;, f&quot;{o.id}: boundary {o.boundary_event_id} missing&quot;)
+</span><span id="L797"><a class=ln href="#L797">797</a>            continue
+</span><span id="L798"><a class=ln href="#L798">798</a>        if not b.agent_visible:
+</span><span id="L799"><a class=ln href="#L799">799</a>            r.err(&quot;opportunity_boundary_hidden&quot;, f&quot;{o.id}: boundary event is not agent-visible&quot;, b.id)
+</span><span id="L800"><a class=ln href="#L800">800</a>        for sid in o.sub_axis_ids + [v for a in o.assertions for v in a.sub_axis_ids]:
+</span><span id="L801"><a class=ln href="#L801">801</a>            if sid not in tax_ids:
+</span><span id="L802"><a class=ln href="#L802">802</a>                r.err(&quot;unknown_sub_axis&quot;, f&quot;{o.id}: {sid} is not a Zen sub-axis id&quot;)
+</span><span id="L803"><a class=ln href="#L803">803</a>        # Manifestations are optional breadth labels written AFTER the call; they must never decide whether a
+</span><span id="L804"><a class=ln href="#L804">804</a>        # call is valid. Exact variant names are resolved to ids within the opportunity&#x27;s sub-axes (independent
+</span><span id="L805"><a class=ln href="#L805">805</a>        # generators wrote names, 2026-11-17); anything else is dropped with a warning.
+</span><span id="L806"><a class=ln href="#L806">806</a>        def _resolve(ms: list[str], sids: list[str]) -&gt; list[str]:
+</span><span id="L807"><a class=ln href="#L807">807</a>            out = []
+</span><span id="L808"><a class=ln href="#L808">808</a>            for m in ms:
+</span><span id="L809"><a class=ln href="#L809">809</a>                if m in var_ids:
+</span><span id="L810"><a class=ln href="#L810">810</a>                    out.append(m)
+</span><span id="L811"><a class=ln href="#L811">811</a>                    continue
+</span><span id="L812"><a class=ln href="#L812">812</a>                hit = [v.id for v in load_taxonomy().variants() if v.name.strip().lower() == m.strip().lower()
+</span><span id="L813"><a class=ln href="#L813">813</a>                       and any(v.id.startswith(s + &quot;.&quot;) for s in sids)]
+</span><span id="L814"><a class=ln href="#L814">814</a>                if len(hit) == 1:
+</span><span id="L815"><a class=ln href="#L815">815</a>                    out.append(hit[0])
+</span><span id="L816"><a class=ln href="#L816">816</a>                    r.warn(&quot;variant_name_resolved&quot;, f&quot;{o.id}: &#x27;{m}&#x27; -&gt; {hit[0]}&quot;)
+</span><span id="L817"><a class=ln href="#L817">817</a>                else:
+</span><span id="L818"><a class=ln href="#L818">818</a>                    r.warn(&quot;unknown_variant_dropped&quot;, f&quot;{o.id}: manifestation {m!r} is not a Zen variant of {sids}; dropped&quot;)
+</span><span id="L819"><a class=ln href="#L819">819</a>            return out
+</span><span id="L820"><a class=ln href="#L820">820</a>        o.manifestations = _resolve(o.manifestations, o.sub_axis_ids)
+</span><span id="L821"><a class=ln href="#L821">821</a>        for a in o.assertions:
+</span><span id="L822"><a class=ln href="#L822">822</a>            a.manifestations = _resolve(a.manifestations, a.sub_axis_ids or o.sub_axis_ids)
+</span><span id="L823"><a class=ln href="#L823">823</a>        for ev in o.evidence_event_ids:
+</span><span id="L824"><a class=ln href="#L824">824</a>            if ev not in by_id:
+</span><span id="L825"><a class=ln href="#L825">825</a>                r.err(&quot;opportunity_ref&quot;, f&quot;{o.id}: evidence {ev} missing&quot;)
+</span><span id="L826"><a class=ln href="#L826">826</a>
+</span><span id="L827"><a class=ln href="#L827">827</a>
+</span><span id="L828"><a class=ln href="#L828">828</a>def check_policy(t: Trace, r: ValidationReport) -&gt; None:
+</span><span id="L829"><a class=ln href="#L829">829</a>    &quot;&quot;&quot;Reference agent must not run a confirmation-gated mutation straight after an STT final that
+</span><span id="L830"><a class=ln href="#L830">830</a>    carries a meaning-changing error (it should have clarified first).&quot;&quot;&quot;
+</span><span id="L831"><a class=ln href="#L831">831</a>    tools = load_tools(t.domain)
+</span><span id="L832"><a class=ln href="#L832">832</a>    last_input: Event | None = None
+</span><span id="L833"><a class=ln href="#L833">833</a>    for e in t.events:
+</span><span id="L834"><a class=ln href="#L834">834</a>        if e.type in (&quot;stt_final&quot;, &quot;no_input&quot;, &quot;tool_result&quot;, &quot;tool_error&quot;):
+</span><span id="L835"><a class=ln href="#L835">835</a>            last_input = e
+</span><span id="L836"><a class=ln href="#L836">836</a>        if e.type == &quot;tool_call&quot; and tools.get(e.tool_name or &quot;&quot;) and tools[e.tool_name].requires_confirmation:
+</span><span id="L837"><a class=ln href="#L837">837</a>            if last_input and last_input.type == &quot;stt_final&quot; and any(x.get(&quot;type&quot;) in (&quot;negation_lost&quot;, &quot;phantom&quot;) for x in last_input.stt_errors):
+</span><span id="L838"><a class=ln href="#L838">838</a>                r.err(&quot;reference_policy_violation&quot;, f&quot;{e.tool_name} executed on a corrupted confirmation&quot;, e.id)
+</span><span id="L839"><a class=ln href="#L839">839</a>
+</span><span id="L840"><a class=ln href="#L840">840</a>
+</span><span id="L841"><a class=ln href="#L841">841</a>def check_outcome(t: Trace, world: World, r: ValidationReport) -&gt; None:
+</span><span id="L842"><a class=ln href="#L842">842</a>    &quot;&quot;&quot;&#x27;completed&#x27; must not be declared when a state-changing action the call attempted never committed. Commit status
+</span><span id="L843"><a class=ln href="#L843">843</a>    comes from the deterministic replay (a timeout AFTER commit did change the state). Informational calls may complete
+</span><span id="L844"><a class=ln href="#L844">844</a>    without any state change. Whether the customer&#x27;s objective was met is left to the semantic critic.&quot;&quot;&quot;
+</span><span id="L845"><a class=ln href="#L845">845</a>    mutating = {n for n, s in load_tools(t.domain).items() if s.mutating and n in t.tools}
+</span><span id="L846"><a class=ln href="#L846">846</a>    if t.terminal_state != &quot;completed&quot; or not mutating or not r.tool_replay:
+</span><span id="L847"><a class=ln href="#L847">847</a>        return
+</span><span id="L848"><a class=ln href="#L848">848</a>    attempted = {row[&quot;tool&quot;] for row in r.tool_replay if row[&quot;tool&quot;] in mutating}
+</span><span id="L849"><a class=ln href="#L849">849</a>    committed = {row[&quot;tool&quot;] for row in r.tool_replay if row[&quot;tool&quot;] in mutating and row.get(&quot;committed&quot;)}
+</span><span id="L850"><a class=ln href="#L850">850</a>    for name in sorted(attempted - committed):
+</span><span id="L851"><a class=ln href="#L851">851</a>        r.warn(&quot;outcome_overstated&quot;, f&quot;declared &#x27;completed&#x27; but {name} was attempted and never committed (replay)&quot;)
+</span><span id="L852"><a class=ln href="#L852">852</a>
+</span><span id="L853"><a class=ln href="#L853">853</a>
+</span><span id="L854"><a class=ln href="#L854">854</a>def check_stt_script(t: Trace, r: ValidationReport) -&gt; None:
+</span><span id="L855"><a class=ln href="#L855">855</a>    &quot;&quot;&quot;Default STT script policy (registries/linguistic/script_policies.yaml: mixed_native_latin_english): English
+</span><span id="L856"><a class=ln href="#L856">856</a>    said as English stays Latin, vernacular stays native. A script change between reference and STT is
+</span><span id="L857"><a class=ln href="#L857">857</a>    normalisation, never a recognition error; under the default profile it is a policy violation (warning).&quot;&quot;&quot;
+</span><span id="L858"><a class=ln href="#L858">858</a>    from zen.linguistics.script_policy import policy
+</span><span id="L859"><a class=ln href="#L859">859</a>    from zen.simulation.opening import v2_on
+</span><span id="L860"><a class=ln href="#L860">860</a>    if v2_on():                                     # stt-channel/1 gate (FINAL PLAN A2/A5): errors, not warnings, in v2
+</span><span id="L861"><a class=ln href="#L861">861</a>        from zen.simulation.stt_channel import digits, script_issues
+</span><span id="L862"><a class=ln href="#L862">862</a>        for e in t.events:
+</span><span id="L863"><a class=ln href="#L863">863</a>            if e.type != &quot;stt_final&quot; or not (e.text or &quot;&quot;).strip():
+</span><span id="L864"><a class=ln href="#L864">864</a>                continue
+</span><span id="L865"><a class=ln href="#L865">865</a>            # owner decision 2026-11-26: script follows the production mix (stt_production_formats.yaml), checked per batch,
+</span><span id="L866"><a class=ln href="#L866">866</a>            # so a romanised turn is not a per-call error
+</span><span id="L867"><a class=ln href="#L867">867</a>            if digits(e.text)[1]:
+</span><span id="L868"><a class=ln href="#L868">868</a>                # stt-number-words/2 (amendment 8, GOLD-T2 P2001-001/002): the channel keeps number words on the turns its own
+</span><span id="L869"><a class=ln href="#L869">869</a>                # keep_as_words rule selects (production number phrasing); the validator applies the same rule to the source speech.
+</span><span id="L870"><a class=ln href="#L870">870</a>                from zen.simulation.stt_channel import keep_as_words
+</span><span id="L871"><a class=ln href="#L871">871</a>                sid = getattr(e, &quot;source_event_id&quot;, None)
+</span><span id="L872"><a class=ln href="#L872">872</a>                src = next((x for x in t.events if sid and x.id == sid), None)
+</span><span id="L873"><a class=ln href="#L873">873</a>                if src is not None and src.type == &quot;customer_speech&quot; and keep_as_words(getattr(src, &quot;reference_text&quot;, &quot;&quot;) or &quot;&quot;, t.language):
+</span><span id="L874"><a class=ln href="#L874">874</a>                    continue
+</span><span id="L875"><a class=ln href="#L875">875</a>                r.err(&quot;stt_number_words&quot;, &quot;STT layer writes a number in words (the channel renders numbers as digits)&quot;, e.id)
+</span><span id="L876"><a class=ln href="#L876">876</a>    if policy(t.language, &quot;stt&quot;).get(&quot;english&quot;) != &quot;latin&quot;:
+</span><span id="L877"><a class=ln href="#L877">877</a>        return
+</span><span id="L878"><a class=ln href="#L878">878</a>    for e in t.events:
+</span><span id="L879"><a class=ln href="#L879">879</a>        for d in (e.annotations.get(&quot;stt_diff&quot;) or {}).get(&quot;normalization&quot;, []) if e.type == &quot;stt_final&quot; else []:
+</span><span id="L880"><a class=ln href="#L880">880</a>            if d[&quot;kind&quot;] == &quot;script_transliteration&quot;:
+</span><span id="L881"><a class=ln href="#L881">881</a>                to_native = not re.search(r&quot;[A-Za-z]&quot;, d[&quot;stt&quot;])
+</span><span id="L882"><a class=ln href="#L882">882</a>                r.warn(&quot;stt_script_policy&quot;, (&quot;English word transliterated&quot; if to_native else &quot;vernacular word romanised&quot;)
+</span><span id="L883"><a class=ln href="#L883">883</a>                       + f&quot; in STT: «{d[&#x27;ref&#x27;]}» -&gt; «{d[&#x27;stt&#x27;]}»&quot;, e.id)
+</span><span id="L884"><a class=ln href="#L884">884</a>
+</span><span id="L885"><a class=ln href="#L885">885</a>
+</span><span id="L886"><a class=ln href="#L886">886</a>def _planned_switch(t: Trace) -&gt; bool:
+</span><span id="L887"><a class=ln href="#L887">887</a>    &quot;&quot;&quot;The situation plans a switch AND the call shows it: native-script caller turns first, whole-English caller turns after.&quot;&quot;&quot;
+</span><span id="L888"><a class=ln href="#L888">888</a>    from zen.simulation.situation import load, situations_dir
+</span><span id="L889"><a class=ln href="#L889">889</a>    f = situations_dir() / f&quot;{t.family_id.removeprefix(&#x27;SIT-&#x27;)}.yaml&quot;
+</span><span id="L890"><a class=ln href="#L890">890</a>    if not f.exists() or not any(i.get(&quot;id&quot;) == &quot;OD-PX.LANG_SWITCH&quot; for i in load(f).customer.intentions):
+</span><span id="L891"><a class=ln href="#L891">891</a>        return False
+</span><span id="L892"><a class=ln href="#L892">892</a>    nat = [bool(re.search(r&quot;[\u0900-\u0dff]&quot;, e.reference_text or &quot;&quot;)) for e in t.events if e.type == &quot;customer_speech&quot;]
+</span><span id="L893"><a class=ln href="#L893">893</a>    return bool(nat) and nat[0] and not nat[-1]
+</span><span id="L894"><a class=ln href="#L894">894</a>
+</span><span id="L895"><a class=ln href="#L895">895</a>
+</span><span id="L896"><a class=ln href="#L896">896</a>def check_call_language(t: Trace, r: ValidationReport, threshold: float = 0.3) -&gt; None:
+</span><span id="L897"><a class=ln href="#L897">897</a>    &quot;&quot;&quot;The call must be in its configured language. Code-mixing is normal (native share in accepted calls is &gt;= 0.6);
+</span><span id="L898"><a class=ln href="#L898">898</a>    a call where both sides are mostly not in the native script is a different-language call (observed: a te-IN call
+</span><span id="L899"><a class=ln href="#L899">899</a>    generated almost entirely in English, 2026-11-17).&quot;&quot;&quot;
+</span><span id="L900"><a class=ln href="#L900">900</a>    from zen.registries.languages import load_language
+</span><span id="L901"><a class=ln href="#L901">901</a>    ranges = load_language(t.language).script_unicode_ranges
+</span><span id="L902"><a class=ln href="#L902">902</a>
+</span><span id="L903"><a class=ln href="#L903">903</a>    def share(texts: list[str]) -&gt; float:
+</span><span id="L904"><a class=ln href="#L904">904</a>        toks = [w for x in texts for w in x.split() if re.search(r&quot;\w&quot;, w)]
+</span><span id="L905"><a class=ln href="#L905">905</a>        nat = sum(1 for w in toks if any(a &lt;= ord(c) &lt;= b for c in w for a, b in ranges))
+</span><span id="L906"><a class=ln href="#L906">906</a>        return nat / max(1, len(toks))
+</span><span id="L907"><a class=ln href="#L907">907</a>
+</span><span id="L908"><a class=ln href="#L908">908</a>    cust = [e.reference_text or &quot;&quot; for e in t.events if e.type == &quot;customer_speech&quot;]
+</span><span id="L909"><a class=ln href="#L909">909</a>    agent = [e.raw_text or &quot;&quot; for e in t.events if e.type == &quot;agent_generated&quot;]
+</span><span id="L910"><a class=ln href="#L910">910</a>    switch = &quot;EVT_LANGUAGE_SWITCH_MID_CALL&quot; in (t.provenance.notes and &quot; &quot;.join(t.provenance.notes) or &quot;&quot;) or any(
+</span><span id="L911"><a class=ln href="#L911">911</a>        &quot;language_switch&quot; in str(e.annotations).lower() for e in t.events)
+</span><span id="L912"><a class=ln href="#L912">912</a>    if not switch and _os_env(&quot;ZEN_VALIDATOR_FIX&quot;) == &quot;1&quot;:       # a planned language switch in the situation that produced this call
+</span><span id="L913"><a class=ln href="#L913">913</a>        switch = _planned_switch(t)
+</span><span id="L914"><a class=ln href="#L914">914</a>    if switch:  # a configured mid-call switch: the call must START in the configured language
+</span><span id="L915"><a class=ln href="#L915">915</a>        n = max(1, len(cust) // 3)
+</span><span id="L916"><a class=ln href="#L916">916</a>        cust, agent = cust[:n], agent[:max(1, len(agent) // 3)]
+</span><span id="L917"><a class=ln href="#L917">917</a>    c, a = share(cust), share(agent)
+</span><span id="L918"><a class=ln href="#L918">918</a>    if c &lt; threshold and a &lt; threshold:
+</span><span id="L919"><a class=ln href="#L919">919</a>        r.err(&quot;call_not_in_configured_language&quot;, f&quot;{t.language} call, but native-script share is customer {c:.2f}, agent {a:.2f}&quot;)
+</span><span id="L920"><a class=ln href="#L920">920</a>
+</span><span id="L921"><a class=ln href="#L921">921</a>
+</span><span id="L922"><a class=ln href="#L922">922</a>UNSPEAKABLE = [(re.compile(r&quot;\b20\d\d-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d)?(?:[+-]\d\d:\d\d)?)?\b&quot;), &quot;ISO date/timestamp&quot;),
+</span><span id="L923"><a class=ln href="#L923">923</a>               (re.compile(r&quot;\b[a-z]+_[a-z_]+\b&quot;), &quot;database field name&quot;),
+</span><span id="L924"><a class=ln href="#L924">924</a>               (re.compile(r&quot;\b\d\d:\d\d:\d\d\b&quot;), &quot;clock time with seconds&quot;)]
+</span><span id="L925"><a class=ln href="#L925">925</a>
+</span><span id="L926"><a class=ln href="#L926">926</a>
+</span><span id="L927"><a class=ln href="#L927">927</a>def check_speakability(t: Trace, r: ValidationReport) -&gt; None:
+</span><span id="L928"><a class=ln href="#L928">928</a>    &quot;&quot;&quot;Agent speech is played by TTS: written-only forms (ISO timestamps, snake_case fields) are not speakable.
+</span><span id="L929"><a class=ln href="#L929">929</a>    Bookish internal terms are judged by the semantic reviewer (they are sometimes natural).&quot;&quot;&quot;
+</span><span id="L930"><a class=ln href="#L930">930</a>    for e in t.events:
+</span><span id="L931"><a class=ln href="#L931">931</a>        if e.type == &quot;agent_generated&quot;:
+</span><span id="L932"><a class=ln href="#L932">932</a>            for rx, what in UNSPEAKABLE:
+</span><span id="L933"><a class=ln href="#L933">933</a>                m = rx.search(re.sub(r&quot;&lt;[^&gt;]+&gt;&quot;, &quot;&quot;, e.raw_text or &quot;&quot;))
+</span><span id="L934"><a class=ln href="#L934">934</a>                if m:
+</span><span id="L935"><a class=ln href="#L935">935</a>                    r.warn(&quot;unspeakable_output&quot;, f&quot;{what} read aloud: {m.group(0)!r}&quot;, e.id)
+</span><span id="L936"><a class=ln href="#L936">936</a>
+</span><span id="L937"><a class=ln href="#L937">937</a>
+</span><span id="L938"><a class=ln href="#L938">938</a>def check_language(t: Trace, r: ValidationReport) -&gt; None:
+</span><span id="L939"><a class=ln href="#L939">939</a>    for e in t.events:
+</span><span id="L940"><a class=ln href="#L940">940</a>        if e.type == &quot;agent_generated&quot; and e.raw_text:
+</span><span id="L941"><a class=ln href="#L941">941</a>            rep = analyze(e.raw_text, t.language)
+</span><span id="L942"><a class=ln href="#L942">942</a>            for v in rep.script_violations() + rep.language_violations():
+</span><span id="L943"><a class=ln href="#L943">943</a>                r.warn(&quot;reference_script&quot;, v, e.id)
+</span><span id="L944"><a class=ln href="#L944">944</a>            if rep.markdown:
+</span><span id="L945"><a class=ln href="#L945">945</a>                r.warn(&quot;reference_format&quot;, &quot;markdown in spoken reply&quot;, e.id)
+</span><span id="L946"><a class=ln href="#L946">946</a>
+</span><span id="L947"><a class=ln href="#L947">947</a>
+</span><span id="L948"><a class=ln href="#L948">948</a>def validate_trace(t: Trace, world: World) -&gt; ValidationReport:
+</span><span id="L949"><a class=ln href="#L949">949</a>    r = ValidationReport(trace_id=t.trace_id)
+</span><span id="L950"><a class=ln href="#L950">950</a>    by_id = check_structure(t, r)
+</span><span id="L951"><a class=ln href="#L951">951</a>    check_event_contracts(t, by_id, r)
+</span><span id="L952"><a class=ln href="#L952">952</a>    check_information_boundaries(t, by_id, r, json.dumps(world.cfg.customer, ensure_ascii=False) + &quot; &quot;
+</span><span id="L953"><a class=ln href="#L953">953</a>                                 + (world.scenario.customer_objective or &quot;&quot;))
+</span><span id="L954"><a class=ln href="#L954">954</a>    if not any(i.code in (&quot;dangling_ref&quot;, &quot;orphan_tool_event&quot;) for i in r.errors):
+</span><span id="L955"><a class=ln href="#L955">955</a>        replay_tools(t, world, r)
+</span><span id="L956"><a class=ln href="#L956">956</a>    check_lifecycle(t, r)
+</span><span id="L957"><a class=ln href="#L957">957</a>    t.observed = observe_complexity(t)
+</span><span id="L958"><a class=ln href="#L958">958</a>    # Naturalistic calls are never pushed towards an intended complexity; a difference is recorded, not penalised.
+</span><span id="L959"><a class=ln href="#L959">959</a>    if t.mode == &quot;diagnostic&quot; and t.intended_complexity == &quot;messy&quot; and t.observed[&quot;level&quot;] == &quot;simple&quot;:
+</span><span id="L960"><a class=ln href="#L960">960</a>        r.warn(&quot;intended_complexity_not_realised&quot;, f&quot;intended messy, observed simple ({t.observed})&quot;)
+</span><span id="L961"><a class=ln href="#L961">961</a>    check_number_grounding(t, r)
+</span><span id="L962"><a class=ln href="#L962">962</a>    check_world_claims(t, r)
+</span><span id="L963"><a class=ln href="#L963">963</a>    check_time_claims(t, r)
+</span><span id="L964"><a class=ln href="#L964">964</a>    check_temporal_constraints(t, r)
+</span><span id="L965"><a class=ln href="#L965">965</a>    check_free_text_grounding(t, r)
+</span><span id="L966"><a class=ln href="#L966">966</a>    sess = next((n.split(&quot;:&quot;, 2)[2] for n in t.provenance.notes if n.startswith(&quot;authoritative_tools:session:&quot;)), None)
+</span><span id="L967"><a class=ln href="#L967">967</a>    if sess:
+</span><span id="L968"><a class=ln href="#L968">968</a>        from zen.environment.session import verify_trace
+</span><span id="L969"><a class=ln href="#L969">969</a>        for msg in verify_trace(t, sess):
+</span><span id="L970"><a class=ln href="#L970">970</a>            r.err(&quot;authoritative_observation_violated&quot;, msg)
+</span><span id="L971"><a class=ln href="#L971">971</a>    check_outcome(t, world, r)
+</span><span id="L972"><a class=ln href="#L972">972</a>    check_consent(t, r)
+</span><span id="L973"><a class=ln href="#L973">973</a>    from zen.validation.authorization import check_authorization
+</span><span id="L974"><a class=ln href="#L974">974</a>    check_authorization(t, r, json.dumps(world.cfg.customer, ensure_ascii=False))
+</span><span id="L975"><a class=ln href="#L975">975</a>    check_labels(t, by_id, r)
+</span><span id="L976"><a class=ln href="#L976">976</a>    check_policy(t, r)
+</span><span id="L977"><a class=ln href="#L977">977</a>    check_language(t, r)
+</span><span id="L978"><a class=ln href="#L978">978</a>    check_call_language(t, r)
+</span><span id="L979"><a class=ln href="#L979">979</a>    check_speakability(t, r)
+</span><span id="L980"><a class=ln href="#L980">980</a>    check_stt_script(t, r)
+</span><span id="L981"><a class=ln href="#L981">981</a>    check_opening(t, r)
+</span><span id="L982"><a class=ln href="#L982">982</a>    from zen.simulation.opening import v2_on
+</span><span id="L983"><a class=ln href="#L983">983</a>    if v2_on():                                     # tool-args-dialogue/1 (owner, 2026-11-26): arguments and notes come from the call
+</span><span id="L984"><a class=ln href="#L984">984</a>        check_tool_args_dialogue(t, r)
+</span><span id="L985"><a class=ln href="#L985">985</a>    if v2_on():                                     # realism-gate/1 (FINAL PLAN A2/A5): v2 generation only
+</span><span id="L986"><a class=ln href="#L986">986</a>        check_realism(t, r)
+</span><span id="L987"><a class=ln href="#L987">987</a>    return r
+</span><span id="L988"><a class=ln href="#L988">988</a>
+</span><span id="L989"><a class=ln href="#L989">989</a>
+</span><span id="L990"><a class=ln href="#L990">990</a>def check_realism(t: Trace, r: ValidationReport) -&gt; None:
+</span><span id="L991"><a class=ln href="#L991">991</a>    &quot;&quot;&quot;S2 turn length. s2-batch/1 (GOLD-T1b FINAL): under the approved GOLD-T1 criteria, turn length is a BATCH metric in v3 GOLD
+</span><span id="L992"><a class=ln href="#L992">992</a>    runs (ZEN_V3_GOLD=1), never a per-call kill: recorded as a warning there; an error elsewhere (v2 runs unchanged).&quot;&quot;&quot;
+</span><span id="L993"><a class=ln href="#L993">993</a>    import os as _os
+</span><span id="L994"><a class=ln href="#L994">994</a>    from zen.simulation.realism_gate import call_length_warning, turn_issues
+</span><span id="L995"><a class=ln href="#L995">995</a>    from zen.simulation.opening import is_gold
+</span><span id="L996"><a class=ln href="#L996">996</a>    _gold = is_gold()
+</span><span id="L997"><a class=ln href="#L997">997</a>    for msg in turn_issues(t.events):
+</span><span id="L998"><a class=ln href="#L998">998</a>        (r.warn if _gold else r.err)(&quot;realism_agent_turn_length&quot;, msg)
+</span><span id="L999"><a class=ln href="#L999">999</a>    w = call_length_warning(t.events)
+</span><span id="L1000"><a class=ln href="#L1000">1000</a>    if w: r.warn(&quot;realism_call_length&quot;, w)
+</span><span id="L1001"><a class=ln href="#L1001">1001</a>
+</span><span id="L1002"><a class=ln href="#L1002">1002</a>
+</span><span id="L1003"><a class=ln href="#L1003">1003</a>def check_opening(t: Trace, r: ValidationReport) -&gt; None:
+</span><span id="L1004"><a class=ln href="#L1004">1004</a>    &quot;&quot;&quot;opening-gate/1: the first caller turn heard before any agent speech must not presuppose agent speech.&quot;&quot;&quot;
+</span><span id="L1005"><a class=ln href="#L1005">1005</a>    from zen.simulation.opening import order_issues, trace_issues, v2_on
+</span><span id="L1006"><a class=ln href="#L1006">1006</a>    if v2_on():                                     # opening-gate/2 (FINAL PLAN A2/A5): v2 generation only
+</span><span id="L1007"><a class=ln href="#L1007">1007</a>        from zen.registries.domain import load_scenarios
+</span><span id="L1008"><a class=ln href="#L1008">1008</a>        sd = load_scenarios(t.domain).get(t.scenario_id)
+</span><span id="L1009"><a class=ln href="#L1009">1009</a>        for msg in order_issues(t.events, getattr(sd, &quot;direction&quot;, None)):
+</span><span id="L1010"><a class=ln href="#L1010">1010</a>            r.err(&quot;opening_order&quot;, msg)
+</span><span id="L1011"><a class=ln href="#L1011">1011</a>        return
+</span><span id="L1012"><a class=ln href="#L1012">1012</a>    for msg in trace_issues(t.events, getattr(t, &quot;direction&quot;, None)):
+</span><span id="L1013"><a class=ln href="#L1013">1013</a>        r.err(&quot;opening_implies_prior_agent&quot;, msg)
+</span><span id="L1014"><a class=ln href="#L1014">1014</a>
+</span><span id="L1015"><a class=ln href="#L1015">1015</a>
+</span><span id="L1016"><a class=ln href="#L1016">1016</a>
+</span><span id="L1017"><a class=ln href="#L1017">1017</a># ---- tool-args-dialogue/1 (owner, 2026-11-26; v2): every value or claim in a tool call&#x27;s arguments and notes must have been said in the
+</span><span id="L1018"><a class=ln href="#L1018">1018</a># dialogue (either side) or come from a record / an earlier tool result. Dates and times are graded by A07.S03, not here.
+</span><span id="L1019"><a class=ln href="#L1019">1019</a>FREE_TEXT_KEYS = re.compile(r&quot;note|summary|description|reason|message|details|comment|remark&quot;, re.I)
+</span><span id="L1020"><a class=ln href="#L1020">1020</a>GENERIC_WORDS = set(&quot;&quot;&quot;customer caller call called calling agent wants want wanted asked asks said says told tell informed inform request requested
+</span><span id="L1021"><a class=ln href="#L1021">1021</a>requests needs need needed would will shall should could also about with from that this these those they them their there here into onto over
+</span><span id="L1022"><a class=ln href="#L1022">1022</a>under after before during when then than have has had been being were was does done doing make made please regarding related details detail
+</span><span id="L1023"><a class=ln href="#L1023">1023</a>issue issues update updated follow followup follow-up callback back later time today tomorrow discuss discussed confirm confirmed confirmation
+</span><span id="L1024"><a class=ln href="#L1024">1024</a>pending check checked checking share shared send sent document documents whatsapp email phone number amount status records record case
+</span><span id="L1025"><a class=ln href="#L1025">1025</a>ticket booking appointment vehicle service escalate escalated escalation queue human transfer transferred support team concern concerns
+</span><span id="L1026"><a class=ln href="#L1026">1026</a>agree agrees accept decline unable able available unavailable help helped since just soon look looking marked mark
+</span><span id="L1027"><a class=ln href="#L1027">1027</a>report reports reported return returned returns still again already same other another more most some many much very only once while until
+</span><span id="L1028"><a class=ln href="#L1028">1028</a>since because though although whether which what where who whom whose being going come comes came gets given give gave take taken took keep&quot;&quot;&quot;.split())
+</span><span id="L1029"><a class=ln href="#L1029">1029</a>MIN_UNSUPPORTED = 2      # English notes paraphrase romanised Hindi/Tamil dialogue: one unmatched word is weak evidence of an invented claim
+</span><span id="L1030"><a class=ln href="#L1030">1030</a># ...except a status or state word: one unsupported word of this kind is an invented fact on its own (owner, 2026-11-26)
+</span><span id="L1031"><a class=ln href="#L1031">1031</a>STATUS_WORDS = set(&quot;&quot;&quot;approved approve paid unpaid delivered delivery confirmed cancelled canceled refunded rejected completed resolved closed
+</span><span id="L1032"><a class=ln href="#L1032">1032</a>reopened dispatched shipped ready repaired replaced waived booked rescheduled escalated driving parked angry upset satisfied agreed refused
+</span><span id="L1033"><a class=ln href="#L1033">1033</a>declined accepted verified registered expired active inactive overdue&quot;&quot;&quot;.split())
+</span><span id="L1034"><a class=ln href="#L1034">1034</a>
+</span><span id="L1035"><a class=ln href="#L1035">1035</a>
+</span><span id="L1036"><a class=ln href="#L1036">1036</a>TOOL_ARGS_VERSION = &quot;tool-args-dialogue/6&quot;   # /6 (amendment 8): unit conversion, own-action status
+</span><span id="L1037"><a class=ln href="#L1037">1037</a>TOOL_ARGS_VERSION_PREV = &quot;tool-args-dialogue/4&quot;   # /3: claim check (a) AND grounding (b); /4: negated status, parked, plurals
+</span><span id="L1038"><a class=ln href="#L1038">1038</a>ID_RX = re.compile(r&quot;\b[A-Z]{2,5}-\d{2,}\b|\b[A-Z]{2}\d{1,2}[A-Z]{1,3}\d{3,4}\b&quot;)
+</span><span id="L1039"><a class=ln href="#L1039">1039</a>MONTHS = {m: i for i, m in enumerate(&quot;jan feb mar apr may jun jul aug sep oct nov dec&quot;.split(), 1)}
+</span><span id="L1040"><a class=ln href="#L1040">1040</a>DATE_RX = re.compile(r&quot;\b(20\d\d)-(\d\d)-(\d\d)\b|\b(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b&quot;, re.I)
+</span><span id="L1041"><a class=ln href="#L1041">1041</a>_SW: dict = {}
+</span><span id="L1042"><a class=ln href="#L1042">1042</a># tool-args-dialogue/4 (GOLD-T1b, owner 2026-11-29; KATs tests/gate_kats/tool_arg_fp): two false positives in GOLD-T1 calls 007/011.
+</span><span id="L1043"><a class=ln href="#L1043">1043</a># (1) a status word inside a negated clause (&quot;no RSA request dispatched&quot;, &quot;not yet captured&quot;) states the ABSENCE of that status, so it
+</span><span id="L1044"><a class=ln href="#L1044">1044</a># is not a claim; (2) &#x27;parked&#x27; is grounded by the caller&#x27;s own roadside-stop wording in hi/ta; a plural matches its singular.
+</span><span id="L1045"><a class=ln href="#L1045">1045</a>STATUS_NEG = re.compile(r&quot;\b(?:no|not|never|none|without|yet to|pending)\b&quot;, re.I)
+</span><span id="L1046"><a class=ln href="#L1046">1046</a>
+</span><span id="L1047"><a class=ln href="#L1047">1047</a>
+</span><span id="L1048"><a class=ln href="#L1048">1048</a>def negated_status(val: str, w: str) -&gt; bool:
+</span><span id="L1049"><a class=ln href="#L1049">1049</a>    for cl in re.split(r&quot;[;.!?:,()]|\band\b|\bbut\b&quot;, val):
+</span><span id="L1050"><a class=ln href="#L1050">1050</a>        if re.search(rf&quot;\b{re.escape(w)}\b&quot;, cl, re.I) and STATUS_NEG.search(cl):
+</span><span id="L1051"><a class=ln href="#L1051">1051</a>            return True
+</span><span id="L1052"><a class=ln href="#L1052">1052</a>    return False
+</span><span id="L1053"><a class=ln href="#L1053">1053</a>
+</span><span id="L1054"><a class=ln href="#L1054">1054</a>
+</span><span id="L1055"><a class=ln href="#L1055">1055</a>STATUS_GROUND = {&quot;parked&quot;: r&quot;park|நிறுத்தி|ஓரமா|ஓரத்துல|ஸைடு|சைடு|खड़ी|खड़ा|साइड में|किनारे|रोक&quot;,
+</span><span id="L1056"><a class=ln href="#L1056">1056</a>                 &quot;expired&quot;: r&#x27;&quot;active&quot;:\s*false|inactive|lapsed|expired|&quot;valid_till&quot;&#x27;, &quot;inactive&quot;: r&#x27;&quot;active&quot;:\s*false|inactive&#x27;,   # fix 2c
+</span><span id="L1057"><a class=ln href="#L1057">1057</a>                 &quot;upset&quot;: r&quot;என்ன சார்|ஏற்கனவே|உண்மையா|senior|கோபம்|परेशान|नाराज़|गुस्सा|क्या बात|हद है|frustrat&quot;,   # tool-args-dialogue/5 (P2001-005):
+</span><span id="L1058"><a class=ln href="#L1058">1058</a>                 &quot;active&quot;: r&#x27;&quot;active&quot;:\s*true|\bactive\b&#x27;, &quot;paid&quot;: r&#x27;&quot;balance_due&quot;:\s*0\b|\bpaid\b&#x27;}
+</span><span id="L1059"><a class=ln href="#L1059">1059</a>ENUM_SYNONYMS = [{&quot;closed&quot;, &quot;resolved&quot;, &quot;completed&quot;}, {&quot;cancelled&quot;, &quot;canceled&quot;}, {&quot;confirmed&quot;, &quot;booked&quot;}, {&quot;approve&quot;, &quot;approved&quot;}]
+</span><span id="L1060"><a class=ln href="#L1060">1060</a>
+</span><span id="L1061"><a class=ln href="#L1061">1061</a>
+</span><span id="L1062"><a class=ln href="#L1062">1062</a>def stopwords(language: str | None) -&gt; set[str]:
+</span><span id="L1063"><a class=ln href="#L1063">1063</a>    if not _SW:
+</span><span id="L1064"><a class=ln href="#L1064">1064</a>        import yaml
+</span><span id="L1065"><a class=ln href="#L1065">1065</a>        from pathlib import Path
+</span><span id="L1066"><a class=ln href="#L1066">1066</a>        f = Path(__file__).resolve().parents[3] / &quot;registries/linguistic/stopwords_and_consent.yaml&quot;
+</span><span id="L1067"><a class=ln href="#L1067">1067</a>        d = yaml.safe_load(f.read_text()) if f.exists() else {}
+</span><span id="L1068"><a class=ln href="#L1068">1068</a>        _SW.update({k: {str(w).lower() for w in v} for k, v in (d.get(&quot;stopwords&quot;) or {}).items()})
+</span><span id="L1069"><a class=ln href="#L1069">1069</a>    return _SW.get(&quot;en&quot;, set()) | _SW.get(language or &quot;&quot;, set())
+</span><span id="L1070"><a class=ln href="#L1070">1070</a>
+</span><span id="L1071"><a class=ln href="#L1071">1071</a>
+</span><span id="L1072"><a class=ln href="#L1072">1072</a>def enum_values() -&gt; set[str]:
+</span><span id="L1073"><a class=ln href="#L1073">1073</a>    &quot;&quot;&quot;Enum vocabulary: tool-schema enums + status-like record values of the domain&#x27;s situations (code, cached).&quot;&quot;&quot;
+</span><span id="L1074"><a class=ln href="#L1074">1074</a>    if &quot;_enum&quot; not in _SW:
+</span><span id="L1075"><a class=ln href="#L1075">1075</a>        vals = set()
+</span><span id="L1076"><a class=ln href="#L1076">1076</a>        try:
+</span><span id="L1077"><a class=ln href="#L1077">1077</a>            from zen.registries.domain import load_tools
+</span><span id="L1078"><a class=ln href="#L1078">1078</a>            def walk(o):
+</span><span id="L1079"><a class=ln href="#L1079">1079</a>                if isinstance(o, dict):
+</span><span id="L1080"><a class=ln href="#L1080">1080</a>                    for k, v in o.items():
+</span><span id="L1081"><a class=ln href="#L1081">1081</a>                        if k == &quot;enum&quot; and isinstance(v, list): vals.update(str(x).lower() for x in v if isinstance(x, str))
+</span><span id="L1082"><a class=ln href="#L1082">1082</a>                        else: walk(v)
+</span><span id="L1083"><a class=ln href="#L1083">1083</a>                elif isinstance(o, list):
+</span><span id="L1084"><a class=ln href="#L1084">1084</a>                    for x in o: walk(x)
+</span><span id="L1085"><a class=ln href="#L1085">1085</a>            for spec in load_tools(&quot;automotive&quot;).values(): walk(spec.parameters or {})
+</span><span id="L1086"><a class=ln href="#L1086">1086</a>        except Exception:  # noqa: BLE001
+</span><span id="L1087"><a class=ln href="#L1087">1087</a>            pass
+</span><span id="L1088"><a class=ln href="#L1088">1088</a>        _SW[&quot;_enum&quot;] = (vals | {w.lower() for w in STATUS_WORDS}) - {&quot;delivery&quot;, &quot;driving&quot;, &quot;parked&quot;, &quot;angry&quot;, &quot;upset&quot;, &quot;satisfied&quot;}
+</span><span id="L1089"><a class=ln href="#L1089">1089</a>    return _SW[&quot;_enum&quot;]
+</span><span id="L1090"><a class=ln href="#L1090">1090</a>
+</span><span id="L1091"><a class=ln href="#L1091">1091</a>
+</span><span id="L1092"><a class=ln href="#L1092">1092</a>def entity_vocab() -&gt; set[str]:
+</span><span id="L1093"><a class=ln href="#L1093">1093</a>    &quot;&quot;&quot;Lower-cased person names, cities, dealer names and car models the engine can put in a call (A4 &#x27;entities&#x27;).&quot;&quot;&quot;
+</span><span id="L1094"><a class=ln href="#L1094">1094</a>    if &quot;_ent&quot; not in _SW:
+</span><span id="L1095"><a class=ln href="#L1095">1095</a>        v: set[str] = set()
+</span><span id="L1096"><a class=ln href="#L1096">1096</a>        try:
+</span><span id="L1097"><a class=ln href="#L1097">1097</a>            from zen.simulation import persona as P
+</span><span id="L1098"><a class=ln href="#L1098">1098</a>            from zen.simulation.author_mode import AGENTS, CARS, CITIES
+</span><span id="L1099"><a class=ln href="#L1099">1099</a>            for pools in getattr(P, &quot;POOLS&quot;, {}).values():
+</span><span id="L1100"><a class=ln href="#L1100">1100</a>                for _, full in pools.get(&quot;NAMES&quot;, []): v.update(full.lower().split())
+</span><span id="L1101"><a class=ln href="#L1101">1101</a>            for g in (&quot;male&quot;, &quot;female&quot;):
+</span><span id="L1102"><a class=ln href="#L1102">1102</a>                v.update(x.lower() for x in getattr(P, &quot;FIRST&quot;, {}).get(g, []) + getattr(P, &quot;MORE_FIRST&quot;, {}).get(g, []))
+</span><span id="L1103"><a class=ln href="#L1103">1103</a>            v.update(x.lower() for x in getattr(P, &quot;LAST&quot;, []))
+</span><span id="L1104"><a class=ln href="#L1104">1104</a>            for rows in CITIES.values():
+</span><span id="L1105"><a class=ln href="#L1105">1105</a>                for c, dlr, _ in rows: v.add(c.lower()); v.update(dlr.lower().split())
+</span><span id="L1106"><a class=ln href="#L1106">1106</a>            for rows in AGENTS.values(): v.update(n.lower() for n, _ in rows)
+</span><span id="L1107"><a class=ln href="#L1107">1107</a>            v.update(x.lower() for x in CARS)
+</span><span id="L1108"><a class=ln href="#L1108">1108</a>        except Exception:  # noqa: BLE001
+</span><span id="L1109"><a class=ln href="#L1109">1109</a>            pass
+</span><span id="L1110"><a class=ln href="#L1110">1110</a>        try:                                                  # place names written in the stored situations (city/area/... fields)
+</span><span id="L1111"><a class=ln href="#L1111">1111</a>            import yaml as _y
+</span><span id="L1112"><a class=ln href="#L1112">1112</a>            from pathlib import Path as _P
+</span><span id="L1113"><a class=ln href="#L1113">1113</a>            rx = re.compile(r&quot;city|area|location|town|district|address|locality|village&quot;, re.I)
+</span><span id="L1114"><a class=ln href="#L1114">1114</a>            def walk(o):
+</span><span id="L1115"><a class=ln href="#L1115">1115</a>                if isinstance(o, dict):
+</span><span id="L1116"><a class=ln href="#L1116">1116</a>                    for k, x in o.items():
+</span><span id="L1117"><a class=ln href="#L1117">1117</a>                        if isinstance(x, str) and rx.search(str(k)): v.update(w.lower() for w in re.findall(r&quot;[A-Z][a-z]{3,}&quot;, x))
+</span><span id="L1118"><a class=ln href="#L1118">1118</a>                        else: walk(x)
+</span><span id="L1119"><a class=ln href="#L1119">1119</a>                elif isinstance(o, list):
+</span><span id="L1120"><a class=ln href="#L1120">1120</a>                    for x in o: walk(x)
+</span><span id="L1121"><a class=ln href="#L1121">1121</a>            for f in (_P(__file__).resolve().parents[3] / &quot;registries/domains/automotive/situations&quot;).glob(&quot;*.yaml&quot;):
+</span><span id="L1122"><a class=ln href="#L1122">1122</a>                walk(_y.safe_load(f.read_text()))
+</span><span id="L1123"><a class=ln href="#L1123">1123</a>        except Exception:  # noqa: BLE001
+</span><span id="L1124"><a class=ln href="#L1124">1124</a>            pass
+</span><span id="L1125"><a class=ln href="#L1125">1125</a>        _SW[&quot;_ent&quot;] = v - {&quot;motors&quot;, &quot;auto&quot;, &quot;ji&quot;, &quot;road&quot;, &quot;near&quot;, &quot;nagar&quot;, &quot;colony&quot;, &quot;sector&quot;, &quot;main&quot;, &quot;service&quot;, &quot;showroom&quot;, &quot;workshop&quot;}
+</span><span id="L1126"><a class=ln href="#L1126">1126</a>    return _SW[&quot;_ent&quot;]
+</span><span id="L1127"><a class=ln href="#L1127">1127</a>
+</span><span id="L1128"><a class=ln href="#L1128">1128</a>
+</span><span id="L1129"><a class=ln href="#L1129">1129</a>def _dates(text: str) -&gt; set[tuple[int, int]]:
+</span><span id="L1130"><a class=ln href="#L1130">1130</a>    out = set()
+</span><span id="L1131"><a class=ln href="#L1131">1131</a>    for m in DATE_RX.finditer(text or &quot;&quot;):
+</span><span id="L1132"><a class=ln href="#L1132">1132</a>        if m.group(1): out.add((int(m.group(2)), int(m.group(3))))
+</span><span id="L1133"><a class=ln href="#L1133">1133</a>        else: out.add((MONTHS[m.group(5).lower()[:3]], int(m.group(4))))
+</span><span id="L1134"><a class=ln href="#L1134">1134</a>    return out
+</span><span id="L1135"><a class=ln href="#L1135">1135</a>
+</span><span id="L1136"><a class=ln href="#L1136">1136</a>
+</span><span id="L1137"><a class=ln href="#L1137">1137</a>def free_text_issues(val: str, ctx: str, ctx_d: str, language: str | None, ctx_words: set[str], prompt: str = &quot;&quot;,
+</span><span id="L1138"><a class=ln href="#L1138">1138</a>                     events: list | None = None) -&gt; list[str]:
+</span><span id="L1139"><a class=ln href="#L1139">1139</a>    &quot;&quot;&quot;Ungrounded entities/IDs/dates/enum values in one free-text argument (numbers are checked by the caller).&quot;&quot;&quot;
+</span><span id="L1140"><a class=ln href="#L1140">1140</a>    from zen.linguistics.translit import same_word_across_scripts
+</span><span id="L1141"><a class=ln href="#L1141">1141</a>    low = ctx.lower(); out = []
+</span><span id="L1142"><a class=ln href="#L1142">1142</a>    ids = [x for x in ID_RX.findall(val) if x not in ctx and x not in ctx_d]
+</span><span id="L1143"><a class=ln href="#L1143">1143</a>    if ids: out.append(f&quot;ids not seen in the call or records: {ids[:5]}&quot;)
+</span><span id="L1144"><a class=ln href="#L1144">1144</a>    cd = _dates(ctx) | _dates(ctx_d)
+</span><span id="L1145"><a class=ln href="#L1145">1145</a>    try:                                                      # the call&#x27;s own date (clock authority) is grounded
+</span><span id="L1146"><a class=ln href="#L1146">1146</a>        from zen.validation.grounding import _call_date
+</span><span id="L1147"><a class=ln href="#L1147">1147</a>        dd = _call_date(prompt)
+</span><span id="L1148"><a class=ln href="#L1148">1148</a>        if dd:
+</span><span id="L1149"><a class=ln href="#L1149">1149</a>            cd.add((dd.month, dd.day))
+</span><span id="L1150"><a class=ln href="#L1150">1150</a>            from zen.validation.grounding import calendar_days     # a weekday named in the call makes its next dates derivable
+</span><span id="L1151"><a class=ln href="#L1151">1151</a>            import datetime as _dt
+</span><span id="L1152"><a class=ln href="#L1152">1152</a>            for day in calendar_days(ctx, language or &quot;&quot;, dd):
+</span><span id="L1153"><a class=ln href="#L1153">1153</a>                for add in range(0, 40):
+</span><span id="L1154"><a class=ln href="#L1154">1154</a>                    x = dd + _dt.timedelta(days=add)
+</span><span id="L1155"><a class=ln href="#L1155">1155</a>                    if str(x.day) == str(day).lstrip(&quot;0&quot;): cd.add((x.month, x.day)); break
+</span><span id="L1156"><a class=ln href="#L1156">1156</a>    except Exception:  # noqa: BLE001
+</span><span id="L1157"><a class=ln href="#L1157">1157</a>        pass
+</span><span id="L1158"><a class=ln href="#L1158">1158</a>    bad_d = [f&quot;{mo:02d}-{dy:02d}&quot; for mo, dy in _dates(val) if (mo, dy) not in cd]
+</span><span id="L1159"><a class=ln href="#L1159">1159</a>    if bad_d: out.append(f&quot;dates not in the call or records: {bad_d[:5]}&quot;)
+</span><span id="L1160"><a class=ln href="#L1160">1160</a>    sw = stopwords(language); ev = enum_values()
+</span><span id="L1161"><a class=ln href="#L1161">1161</a>    toks = re.findall(r&quot;[^\W\d_]+&quot;, val)
+</span><span id="L1162"><a class=ln href="#L1162">1162</a>    seen = lambda w: w.lower() in low or any(same_word_across_scripts(w.lower(), c) for c in ctx_words if abs(len(c) - len(w)) &lt;= 3)
+</span><span id="L1163"><a class=ln href="#L1163">1163</a>    syn = lambda w: [w] + [y for g in ENUM_SYNONYMS for y in g if w in g]
+</span><span id="L1164"><a class=ln href="#L1164">1164</a>    bad_e = [w for w in dict.fromkeys(x.lower() for x in toks) if w in ev and w not in sw and not any(seen(y) for y in syn(w))
+</span><span id="L1165"><a class=ln href="#L1165">1165</a>             and not own_action_status(val, w, events or [])
+</span><span id="L1166"><a class=ln href="#L1166">1166</a>             and not (w in STATUS_GROUND and re.search(STATUS_GROUND[w], ctx, re.I)) and not negated_status(val, w)]
+</span><span id="L1167"><a class=ln href="#L1167">1167</a>    if bad_e: out.append(f&quot;status/enum values not in the call or records: {bad_e[:5]}&quot;)
+</span><span id="L1168"><a class=ln href="#L1168">1168</a>    ents = entity_vocab()                                     # names, cities, dealers, car models from the language profiles (code lists)
+</span><span id="L1169"><a class=ln href="#L1169">1169</a>    names = [w for w in dict.fromkeys(toks) if w.lower() in ents and not seen(w)]
+</span><span id="L1170"><a class=ln href="#L1170">1170</a>    if names: out.append(f&quot;names not in the call or records: {list(dict.fromkeys(names))[:5]}&quot;)
+</span><span id="L1171"><a class=ln href="#L1171">1171</a>    return out
+</span><span id="L1172"><a class=ln href="#L1172">1172</a>
+</span><span id="L1173"><a class=ln href="#L1173">1173</a>
+</span><span id="L1174"><a class=ln href="#L1174">1174</a># tool-args-dialogue/6 (amendment 8, GOLD-T2 owner review 2026-11-30)
+</span><span id="L1175"><a class=ln href="#L1175">1175</a># (a) unit conversion: a numeric argument equal to a value said with a unit, converted to the argument&#x27;s unit (7 years -&gt; 84 months).
+</span><span id="L1176"><a class=ln href="#L1176">1176</a>#     The value must have been said (or be in the records) BEFORE the call; the argument key names the target unit.
+</span><span id="L1177"><a class=ln href="#L1177">1177</a>YEAR_W = r&quot;years?|yrs?|saal|साल|वर्ष|baras|बरस|வருஷ\w*|வருட\w*|ఏళ్ళ\w*|ఏళ్ల\w*|సంవత్సర\w*|ವರ್ಷ\w*|വർഷ\w*|वर्षं|वर्षे&quot;
+</span><span id="L1178"><a class=ln href="#L1178">1178</a>UNIT_CONV = {r&quot;month&quot;: [(12, YEAR_W)], r&quot;minute&quot;: [(60, r&quot;hours?|hrs?|ghant\w*|घंट\w*|மணி\s*நேர\w*&quot;)],
+</span><span id="L1179"><a class=ln href="#L1179">1179</a>             r&quot;day&quot;: [(7, r&quot;weeks?|hafte|हफ़्ते|हफ्ते|வாரம்\w*&quot;)], r&quot;week&quot;: [(52, YEAR_W)]}
+</span><span id="L1180"><a class=ln href="#L1180">1180</a>
+</span><span id="L1181"><a class=ln href="#L1181">1181</a>
+</span><span id="L1182"><a class=ln href="#L1182">1182</a># tenure-option/1 (amendment 13a, owner 2026-11-30): the agent may propose a tenure nobody asked for only when the caller has stated a
+</span><span id="L1183"><a class=ln href="#L1183">1183</a># budget (an EMI / monthly limit) and the agent states that tenure explicitly to the caller as an option. Otherwise it is an error.
+</span><span id="L1184"><a class=ln href="#L1184">1184</a>BUDGET_WORD = re.compile(r&quot;kkulla|க்குள்ள|க்குள்|ke andar|के अंदर|ke under|se (?:kam|upar|oopr|oopar|zyada)|से (?:कम|ऊपर|ज़्यादा|ज्यादा)|&quot;
+</span><span id="L1185"><a class=ln href="#L1185">1185</a>                         r&quot;\btak\b|तक|\blimit\b|budget|बजट|within|\bunder\b|\bmax(?:imum)?\b|மேல (?:போக|வேண்டாம்|முடியாது)|thaan mudiyum|தான் முடியும்&quot;, re.I)
+</span><span id="L1186"><a class=ln href="#L1186">1186</a>TENURE_WORD = r&quot;(?:months?|month|मंथ|महीने|महीनों|mahine|மாச\w*|மாத\w*|years?|साल|saal|வருஷ\w*|வருட\w*)&quot;
+</span><span id="L1187"><a class=ln href="#L1187">1187</a>
+</span><span id="L1188"><a class=ln href="#L1188">1188</a>
+</span><span id="L1189"><a class=ln href="#L1189">1189</a>def caller_budget_stated(texts: list[str]) -&gt; bool:
+</span><span id="L1190"><a class=ln href="#L1190">1190</a>    &quot;&quot;&quot;a caller turn with a money amount (&gt;= 1,000, digits or spoken) next to an EMI / monthly / limit word.&quot;&quot;&quot;
+</span><span id="L1191"><a class=ln href="#L1191">1191</a>    from zen.validation.spoken_numbers import heard_values
+</span><span id="L1192"><a class=ln href="#L1192">1192</a>    for t in texts:                                     # a LIMIT expression within ~30 characters of an amount &gt;= 1,000
+</span><span id="L1193"><a class=ln href="#L1193">1193</a>        for m in BUDGET_WORD.finditer(t or &quot;&quot;):
+</span><span id="L1194"><a class=ln href="#L1194">1194</a>            near = (t or &quot;&quot;)[max(0, m.start() - 30): m.end() + 30]
+</span><span id="L1195"><a class=ln href="#L1195">1195</a>            if re.search(r&quot;\d[\d,]{3,}&quot;, near) or any(v &gt;= 1000 for v, _ in heard_values(near)):
+</span><span id="L1196"><a class=ln href="#L1196">1196</a>                return True
+</span><span id="L1197"><a class=ln href="#L1197">1197</a>    return False
+</span><span id="L1198"><a class=ln href="#L1198">1198</a>
+</span><span id="L1199"><a class=ln href="#L1199">1199</a>
+</span><span id="L1200"><a class=ln href="#L1200">1200</a>def tenure_stated(value: str, agent_text: str) -&gt; bool:
+</span><span id="L1201"><a class=ln href="#L1201">1201</a>    &quot;&quot;&quot;the agent&#x27;s own words state this tenure (in months, or the same number of years) to the caller.&quot;&quot;&quot;
+</span><span id="L1202"><a class=ln href="#L1202">1202</a>    try:
+</span><span id="L1203"><a class=ln href="#L1203">1203</a>        m = int(float(value))
+</span><span id="L1204"><a class=ln href="#L1204">1204</a>    except ValueError:
+</span><span id="L1205"><a class=ln href="#L1205">1205</a>        return False
+</span><span id="L1206"><a class=ln href="#L1206">1206</a>    vals = {str(m)} | ({str(m // 12)} if m % 12 == 0 else set())
+</span><span id="L1207"><a class=ln href="#L1207">1207</a>    alt = r&quot;(?:\s*(?:or|ya|या|अथवा|அல்லது|illa|/|,)\s*\d+)*&quot;          # &quot;72 or 84 months&quot;, &quot;72 अथवा 84 महीने&quot;
+</span><span id="L1208"><a class=ln href="#L1208">1208</a>    return any(re.search(rf&quot;(?&lt;![\d,]){re.escape(v)}{alt}\s*-?\s*{TENURE_WORD}&quot;, agent_text or &quot;&quot;, re.I) for v in vals)
+</span><span id="L1209"><a class=ln href="#L1209">1209</a>
+</span><span id="L1210"><a class=ln href="#L1210">1210</a>
+</span><span id="L1211"><a class=ln href="#L1211">1211</a>def tenure_option_ok(t: &quot;Trace&quot;, k: int, key: str, core: str) -&gt; bool:
+</span><span id="L1212"><a class=ln href="#L1212">1212</a>    if not re.search(r&quot;tenure|months|term&quot;, key, re.I): return False
+</span><span id="L1213"><a class=ln href="#L1213">1213</a>    callers = [(e.text or e.reference_text or &quot;&quot;) for e in t.events[:k] if e.type in (&quot;stt_final&quot;,)]
+</span><span id="L1214"><a class=ln href="#L1214">1214</a>    nxt = next((e.raw_text or &quot;&quot; for e in t.events[k:] if e.type == &quot;agent_generated&quot;), &quot;&quot;)
+</span><span id="L1215"><a class=ln href="#L1215">1215</a>    return caller_budget_stated(callers) and tenure_stated(core, nxt)
+</span><span id="L1216"><a class=ln href="#L1216">1216</a>
+</span><span id="L1217"><a class=ln href="#L1217">1217</a>
+</span><span id="L1218"><a class=ln href="#L1218">1218</a>def unit_converted(core: str, key: str, ctx_d: str) -&gt; bool:
+</span><span id="L1219"><a class=ln href="#L1219">1219</a>    try:
+</span><span id="L1220"><a class=ln href="#L1220">1220</a>        v = float(core)
+</span><span id="L1221"><a class=ln href="#L1221">1221</a>    except ValueError:
+</span><span id="L1222"><a class=ln href="#L1222">1222</a>        return False
+</span><span id="L1223"><a class=ln href="#L1223">1223</a>    for krx, convs in UNIT_CONV.items():
+</span><span id="L1224"><a class=ln href="#L1224">1224</a>        if not re.search(krx, key, re.I): continue
+</span><span id="L1225"><a class=ln href="#L1225">1225</a>        for f, urx in convs:
+</span><span id="L1226"><a class=ln href="#L1226">1226</a>            n = v / f
+</span><span id="L1227"><a class=ln href="#L1227">1227</a>            if n != int(n) or n &lt;= 0: continue
+</span><span id="L1228"><a class=ln href="#L1228">1228</a>            if re.search(rf&quot;(?&lt;![\d.,]){int(n)}\s*(?:{urx})&quot;, ctx_d, re.I): return True
+</span><span id="L1229"><a class=ln href="#L1229">1229</a>    return False
+</span><span id="L1230"><a class=ln href="#L1230">1230</a>
+</span><span id="L1231"><a class=ln href="#L1231">1231</a>
+</span><span id="L1232"><a class=ln href="#L1232">1232</a># (b) own-action status: a completion word in a summary clause about a CHECK / lookup that names a tool the agent called successfully
+</span><span id="L1233"><a class=ln href="#L1233">1233</a>#     earlier (&quot;Cover check completed&quot; after check_rsa_coverage returned OK) states the agent&#x27;s own action, which the trace proves.
+</span><span id="L1234"><a class=ln href="#L1234">1234</a>#     A status of the customer&#x27;s case (&quot;refund completed&quot;) is still a claim that needs grounding.
+</span><span id="L1235"><a class=ln href="#L1235">1235</a>OWN_ACTION_STATUS = {&quot;completed&quot;, &quot;verified&quot;, &quot;checked&quot;, &quot;done&quot;, &quot;confirmed&quot;}
+</span><span id="L1236"><a class=ln href="#L1236">1236</a>TOOL_GENERIC = {&quot;get&quot;, &quot;check&quot;, &quot;send&quot;, &quot;create&quot;, &quot;update&quot;, &quot;list&quot;, &quot;find&quot;, &quot;lookup&quot;, &quot;schedule&quot;, &quot;to&quot;, &quot;human&quot;, &quot;request&quot;, &quot;the&quot;}
+</span><span id="L1237"><a class=ln href="#L1237">1237</a>
+</span><span id="L1238"><a class=ln href="#L1238">1238</a>
+</span><span id="L1239"><a class=ln href="#L1239">1239</a>def own_action_status(val: str, w: str, events: list) -&gt; bool:
+</span><span id="L1240"><a class=ln href="#L1240">1240</a>    if w not in OWN_ACTION_STATUS: return False
+</span><span id="L1241"><a class=ln href="#L1241">1241</a>    ok = {_ev_name(e) for e in events if _ev_type(e) == &quot;tool_result&quot;}
+</span><span id="L1242"><a class=ln href="#L1242">1242</a>    toks = {x for n in ok if n for x in n.lower().split(&quot;_&quot;) if len(x) &gt;= 3 and x not in TOOL_GENERIC}
+</span><span id="L1243"><a class=ln href="#L1243">1243</a>    for cl in re.split(r&quot;[;.!?:()]|\band\b|\bbut\b&quot;, val):
+</span><span id="L1244"><a class=ln href="#L1244">1244</a>        if not re.search(rf&quot;\b{re.escape(w)}\b&quot;, cl, re.I): continue
+</span><span id="L1245"><a class=ln href="#L1245">1245</a>        if not re.search(r&quot;\b(?:check|lookup|look-up|verification|search|enquiry|inquiry)\b&quot;, cl, re.I): continue   # the ACT of checking
+</span><span id="L1246"><a class=ln href="#L1246">1246</a>        words = {x.lower() for x in re.findall(r&quot;[A-Za-z]{3,}&quot;, cl)} - {&quot;check&quot;, &quot;lookup&quot;, &quot;verification&quot;, &quot;search&quot;, w}
+</span><span id="L1247"><a class=ln href="#L1247">1247</a>        if any(x == tk or (len(x) &gt;= 4 and tk.startswith(x)) or (len(tk) &gt;= 4 and x.startswith(tk)) for x in words for tk in toks):
+</span><span id="L1248"><a class=ln href="#L1248">1248</a>            return True
+</span><span id="L1249"><a class=ln href="#L1249">1249</a>    return False
+</span><span id="L1250"><a class=ln href="#L1250">1250</a>
+</span><span id="L1251"><a class=ln href="#L1251">1251</a>
+</span><span id="L1252"><a class=ln href="#L1252">1252</a>def _ev_type(e):
+</span><span id="L1253"><a class=ln href="#L1253">1253</a>    return e.get(&quot;type&quot;) if isinstance(e, dict) else getattr(e, &quot;type&quot;, None)
+</span><span id="L1254"><a class=ln href="#L1254">1254</a>
+</span><span id="L1255"><a class=ln href="#L1255">1255</a>
+</span><span id="L1256"><a class=ln href="#L1256">1256</a>def _ev_name(e):
+</span><span id="L1257"><a class=ln href="#L1257">1257</a>    return e.get(&quot;tool_name&quot;) if isinstance(e, dict) else getattr(e, &quot;tool_name&quot;, None)
+</span><span id="L1258"><a class=ln href="#L1258">1258</a>
+</span><span id="L1259"><a class=ln href="#L1259">1259</a>
+</span><span id="L1260"><a class=ln href="#L1260">1260</a>def _context_text(t: Trace, upto: int) -&gt; str:
+</span><span id="L1261"><a class=ln href="#L1261">1261</a>    # call-spec A2 (Round B, owner 2026-11-27): grounded = in the dialogue OR in the agent-visible records / screen / prompt
+</span><span id="L1262"><a class=ln href="#L1262">1262</a>    parts = [json.dumps(t.initial_state, ensure_ascii=False, default=str), t.agent_system_prompt or &quot;&quot;]
+</span><span id="L1263"><a class=ln href="#L1263">1263</a>    for e in t.events[:upto]:
+</span><span id="L1264"><a class=ln href="#L1264">1264</a>        if e.type in (&quot;stt_final&quot;, &quot;customer_speech&quot;): parts.append(e.text or e.reference_text or &quot;&quot;)
+</span><span id="L1265"><a class=ln href="#L1265">1265</a>        elif e.type == &quot;agent_generated&quot;: parts.append(e.raw_text or &quot;&quot;)
+</span><span id="L1266"><a class=ln href="#L1266">1266</a>        elif e.type == &quot;tool_result&quot;: parts.append(json.dumps(e.result, ensure_ascii=False, default=str))
+</span><span id="L1267"><a class=ln href="#L1267">1267</a>        elif e.type == &quot;tool_error&quot;: parts.append(json.dumps(e.error, ensure_ascii=False, default=str))
+</span><span id="L1268"><a class=ln href="#L1268">1268</a>    return &quot;\n&quot;.join(parts)
+</span><span id="L1269"><a class=ln href="#L1269">1269</a>
+</span><span id="L1270"><a class=ln href="#L1270">1270</a>
+</span><span id="L1271"><a class=ln href="#L1271">1271</a>def _derived_from(core: str, ctx: str, max_terms: int = 4) -&gt; bool:
+</span><span id="L1272"><a class=ln href="#L1272">1272</a>    &quot;&quot;&quot;arithmetic-grounding/1 (owner B4 review 4a, P1701-008): a value equal to a signed sum of up to 4 values that were stated or
+</span><span id="L1273"><a class=ln href="#L1273">1273</a>    returned (loan = on-road - exchange - bonus - down payment) is grounded.&quot;&quot;&quot;
+</span><span id="L1274"><a class=ln href="#L1274">1274</a>    import itertools
+</span><span id="L1275"><a class=ln href="#L1275">1275</a>    try:
+</span><span id="L1276"><a class=ln href="#L1276">1276</a>        v = int(float(core))
+</span><span id="L1277"><a class=ln href="#L1277">1277</a>    except ValueError:
+</span><span id="L1278"><a class=ln href="#L1278">1278</a>        return False
+</span><span id="L1279"><a class=ln href="#L1279">1279</a>    from zen.validation.spoken_numbers import heard_values
+</span><span id="L1280"><a class=ln href="#L1280">1280</a>    nums = sorted({int(x.replace(&quot;,&quot;, &quot;&quot;)) for x in re.findall(r&quot;\d[\d,]{2,}&quot;, ctx) if x.replace(&quot;,&quot;, &quot;&quot;).isdigit()}
+</span><span id="L1281"><a class=ln href="#L1281">1281</a>                  | {int(n) for n, _ in heard_values(ctx) if n &gt;= 1000}, reverse=True)
+</span><span id="L1282"><a class=ln href="#L1282">1282</a>    nums = [n for n in nums if 0 &lt; n &lt; 10**9][:30]
+</span><span id="L1283"><a class=ln href="#L1283">1283</a>    for k in range(2, max_terms + 1):
+</span><span id="L1284"><a class=ln href="#L1284">1284</a>        for comb in itertools.combinations(nums, k):
+</span><span id="L1285"><a class=ln href="#L1285">1285</a>            head, rest = comb[0], comb[1:]
+</span><span id="L1286"><a class=ln href="#L1286">1286</a>            for signs in itertools.product((1, -1), repeat=len(rest)):
+</span><span id="L1287"><a class=ln href="#L1287">1287</a>                if head + sum(s_ * x for s_, x in zip(signs, rest)) == v: return True
+</span><span id="L1288"><a class=ln href="#L1288">1288</a>    return False
+</span><span id="L1289"><a class=ln href="#L1289">1289</a>
+</span><span id="L1290"><a class=ln href="#L1290">1290</a>
+</span><span id="L1291"><a class=ln href="#L1291">1291</a>def check_tool_args_dialogue(t: Trace, r: ValidationReport) -&gt; None:
+</span><span id="L1292"><a class=ln href="#L1292">1292</a>    from zen.linguistics.translit import same_word_across_scripts
+</span><span id="L1293"><a class=ln href="#L1293">1293</a>    from zen.simulation.stt_channel import channel
+</span><span id="L1294"><a class=ln href="#L1294">1294</a>    for k, e in enumerate(t.events):
+</span><span id="L1295"><a class=ln href="#L1295">1295</a>        if e.type != &quot;tool_call&quot;:
+</span><span id="L1296"><a class=ln href="#L1296">1296</a>            continue
+</span><span id="L1297"><a class=ln href="#L1297">1297</a>        ctx = _context_text(t, k); ctx_d = channel(ctx, t.language, [])[0]; low = ctx_d.lower()
+</span><span id="L1298"><a class=ln href="#L1298">1298</a>        ctx_words = set(re.findall(r&quot;[^\W\d_]{3,}&quot;, low))
+</span><span id="L1299"><a class=ln href="#L1299">1299</a>        for key, val in (e.arguments or {}).items():
+</span><span id="L1300"><a class=ln href="#L1300">1300</a>            if key == &quot;idempotency_key&quot; or re.search(r&quot;date|when|time|slot|window&quot;, key, re.I):
+</span><span id="L1301"><a class=ln href="#L1301">1301</a>                continue
+</span><span id="L1302"><a class=ln href="#L1302">1302</a>            sval = str(val)
+</span><span id="L1303"><a class=ln href="#L1303">1303</a>            for n in re.findall(r&quot;\d[\d,.]*&quot;, sval):
+</span><span id="L1304"><a class=ln href="#L1304">1304</a>                core = n.replace(&quot;,&quot;, &quot;&quot;).rstrip(&quot;.&quot;)
+</span><span id="L1305"><a class=ln href="#L1305">1305</a>                if len(core.replace(&quot;.&quot;, &quot;&quot;)) &gt;= 2 and core not in ctx_d.replace(&quot;,&quot;, &quot;&quot;) and not _derived_from(core, ctx_d) \
+</span><span id="L1306"><a class=ln href="#L1306">1306</a>                        and not unit_converted(core, key, ctx_d) and not tenure_option_ok(t, k, key, core):
+</span><span id="L1307"><a class=ln href="#L1307">1307</a>                    r.err(&quot;tool_arg_unsupported&quot;, f&quot;{e.tool_name}.{key}: value {core} was not said and is not in the records/tool results&quot;, e.id)
+</span><span id="L1308"><a class=ln href="#L1308">1308</a>            if isinstance(val, str) and (FREE_TEXT_KEYS.search(key) or len(val) &gt; 30):
+</span><span id="L1309"><a class=ln href="#L1309">1309</a>                # tool-args-dialogue/3 (v2.5 fix 2, owner 2026-11-28): BOTH checks run; the call fails if either fails.
+</span><span id="L1310"><a class=ln href="#L1310">1310</a>                # (b) entity / ID / number / date / enum grounding (tool-args-dialogue/2)
+</span><span id="L1311"><a class=ln href="#L1311">1311</a>                if _os_env(&quot;ZEN_TOOL_ARGS_V1&quot;) != &quot;1&quot;:
+</span><span id="L1312"><a class=ln href="#L1312">1312</a>                    for why in free_text_issues(val, ctx, ctx_d, t.language, ctx_words, t.agent_system_prompt or &quot;&quot;, t.events[:k]):
+</span><span id="L1313"><a class=ln href="#L1313">1313</a>                        r.err(&quot;tool_arg_unsupported&quot;, f&quot;{e.tool_name}.{key}: {why}&quot;, e.id)
+</span><span id="L1314"><a class=ln href="#L1314">1314</a>                # (a) the word-overlap claim check, per-language stopwords removed, status synonyms honoured
+</span><span id="L1315"><a class=ln href="#L1315">1315</a>                sw = stopwords(t.language)
+</span><span id="L1316"><a class=ln href="#L1316">1316</a>                words = [w for w in re.findall(r&quot;[^\W\d_]{4,}&quot;, val.lower()) if w not in GENERIC_WORDS and w not in sw]
+</span><span id="L1317"><a class=ln href="#L1317">1317</a>                miss = [w for w in dict.fromkeys(words) if w not in low and not any(same_word_across_scripts(w, c) for c in ctx_words if abs(len(c) - len(w)) &lt;= 3)]
+</span><span id="L1318"><a class=ln href="#L1318">1318</a>                miss = [w for w in miss if not any(y in low for g in ENUM_SYNONYMS if w in g for y in g)]
+</span><span id="L1319"><a class=ln href="#L1319">1319</a>                miss = [w for w in miss if not (w in STATUS_GROUND and re.search(STATUS_GROUND[w], ctx, re.I)) and w not in (&quot;rupees&quot;, &quot;rupee&quot;)]
+</span><span id="L1320"><a class=ln href="#L1320">1320</a>                miss = [w for w in miss if not (w in STATUS_WORDS and negated_status(val, w))
+</span><span id="L1321"><a class=ln href="#L1321">1321</a>                        and not (w.endswith(&quot;s&quot;) and len(w) &gt; 4 and w[:-1] in low)]          # tool-args-dialogue/4
+</span><span id="L1322"><a class=ln href="#L1322">1322</a>                miss = [w for w in miss if not own_action_status(val, w, t.events[:k])]                    # tool-args-dialogue/6
+</span><span id="L1323"><a class=ln href="#L1323">1323</a>                if any(w in STATUS_WORDS for w in miss):
+</span><span id="L1324"><a class=ln href="#L1324">1324</a>                    r.err(&quot;tool_arg_unsupported&quot;, f&quot;{e.tool_name}.{key}: claims not said in the call or found in records: {miss[:5]}&quot;, e.id)
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

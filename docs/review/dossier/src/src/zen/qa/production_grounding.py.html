@@ -1,0 +1,98 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/qa/production_grounding.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/qa/production_grounding.py</h1><div class=mut>84 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Abstract production grounding (grounding-cards/1). Reads private calls locally; only counts leave this module. No model, no network.
+</span><span id="L2"><a class=ln href="#L2">2</a>The generation/held-out split is by agent (same hash as automotive_aggregates_v1); a held-out call is never used for a card.&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>from __future__ import annotations
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>import hashlib
+</span><span id="L6"><a class=ln href="#L6">6</a>import json
+</span><span id="L7"><a class=ln href="#L7">7</a>import re
+</span><span id="L8"><a class=ln href="#L8">8</a>from pathlib import Path
+</span><span id="L9"><a class=ln href="#L9">9</a>from typing import Any
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>VERSION = &quot;grounding-cards/2&quot;      # 2: injected metadata messages are not caller speech (first user message of every stored call)
+</span><span id="L12"><a class=ln href="#L12">12</a>MIN_N = 50
+</span><span id="L13"><a class=ln href="#L13">13</a>EDGES = [(1, 1), (2, 3), (4, 6), (7, 9), (10, 14), (15, 20), (21, 30), (31, 45)]
+</span><span id="L14"><a class=ln href="#L14">14</a>ACK = re.compile(r&quot;^(?:(?:haan|han|haa|ha|ji|hmm|ok|okay|achha|acha|accha|theek|thik|hai|bilkul|sahi|yes|bolo|boliye|hello|हाँ|हां|जी|अच्छा|ठीक|है|हम्म|बोलिए|हेलो)[\s.,?!।]*)+$&quot;, re.I)
+</span><span id="L15"><a class=ln href="#L15">15</a>QUESTION = re.compile(r&quot;[?？]|\b(kya|kyun|kyon|kab|kahan|kaise|kitna|kitne|kitni|kaun|kaunsa|kis)\b|क्या|क्यों|कब|कहाँ|कैसे|कितन|कौन&quot;, re.I)
+</span><span id="L16"><a class=ln href="#L16">16</a>DONT_KNOW = re.compile(r&quot;\b(pata nahi|nahi pata|yaad nahi|maloom nahi)\b|पता नहीं|याद नहीं|मालूम नहीं&quot;, re.I)
+</span><span id="L17"><a class=ln href="#L17">17</a>CALLBACK = re.compile(r&quot;\b(baad mein|baad me|bad me)\b.*\b(call|baat)|\bcall back\b|बाद में&quot;, re.I)
+</span><span id="L18"><a class=ln href="#L18">18</a>IRRIT = re.compile(r&quot;\b(kitni baar|pareshan|bekaar|time waste|kab tak)\b|कितनी बार|परेशान&quot;, re.I)
+</span><span id="L19"><a class=ln href="#L19">19</a>NUMBER = re.compile(r&quot;\d{2,}&quot;)
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>META = re.compile(r&quot;[{}\[\]&lt;&gt;_\n]|:\s|\bhttp&quot;)
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>def spoken(messages: list[dict], role: str = &quot;user&quot;) -&gt; list[str]:
+</span><span id="L26"><a class=ln href="#L26">26</a>    &quot;&quot;&quot;Speech turns only: text of `role`, without markup-like runtime messages.&quot;&quot;&quot;
+</span><span id="L27"><a class=ln href="#L27">27</a>    return [m[&quot;content&quot;] for m in messages if m.get(&quot;role&quot;) == role and isinstance(m.get(&quot;content&quot;), str) and m[&quot;content&quot;].strip() and not META.search(m[&quot;content&quot;])]
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>def half(agent_id: str) -&gt; str:
+</span><span id="L31"><a class=ln href="#L31">31</a>    return &quot;generation&quot; if int(hashlib.sha256(f&quot;split1|{agent_id}&quot;.encode()).hexdigest(), 16) % 2 == 0 else &quot;heldout&quot;
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def fingerprint(turns: list[str]) -&gt; str:
+</span><span id="L35"><a class=ln href="#L35">35</a>    return hashlib.sha256(&quot;|&quot;.join(re.sub(r&quot;\W&quot;, &quot;&quot;, t.lower()) for t in turns).encode()).hexdigest()
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>def phases(n: int) -&gt; list[str]:
+</span><span id="L39"><a class=ln href="#L39">39</a>    return [&quot;opening&quot; if i &lt; 2 else &quot;closing&quot; if i &gt;= n - 2 else &quot;middle&quot; for i in range(n)]
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>def rates(turns: list[str]) -&gt; dict[str, Any]:
+</span><span id="L43"><a class=ln href="#L43">43</a>    L = [len(t.split()) for t in turns]; n = len(L); r = lambda rx: round(sum(bool(rx.search(t)) for t in turns) / n, 4)
+</span><span id="L44"><a class=ln href="#L44">44</a>    b = [{&quot;lo&quot;: a, &quot;hi&quot;: z, &quot;p&quot;: round(sum(a &lt;= x &lt;= (z if (a, z) != EDGES[-1] else 10**6) for x in L) / n, 4)} for a, z in EDGES]
+</span><span id="L45"><a class=ln href="#L45">45</a>    return {&quot;n_turns&quot;: n, &quot;ack_only&quot;: r(ACK), &quot;question&quot;: r(QUESTION), &quot;does_not_know&quot;: r(DONT_KNOW), &quot;asks_call_later&quot;: r(CALLBACK), &quot;irritation&quot;: r(IRRIT), &quot;contains_number&quot;: r(NUMBER), &quot;length_buckets&quot;: b}
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>BAD = {&quot;phone&quot;: re.compile(r&quot;(?&lt;!\d)[6-9]\d{9}(?!\d)&quot;), &quot;plate&quot;: re.compile(r&quot;\b[A-Z]{2}[ -]?\d{1,2}[ -]?[A-Z]{1,3}[ -]?\d{3,4}\b&quot;), &quot;identifier&quot;: re.compile(r&quot;\b[A-Z]{2,4}-?\d{3,}\b&quot;),
+</span><span id="L49"><a class=ln href="#L49">49</a>       &quot;email&quot;: re.compile(r&quot;\S+@\S+\.\S+&quot;), &quot;pincode&quot;: re.compile(r&quot;(?&lt;!\d)[1-9]\d{5}(?!\d)&quot;), &quot;address&quot;: re.compile(r&quot;\b(flat|house|plot|sector|street|road|nagar|colony|floor) ?(no\.?|number)? ?\d+&quot;, re.I),
+</span><span id="L50"><a class=ln href="#L50">50</a>       &quot;vocative&quot;: re.compile(r&quot;\b(?!haan|theek|achha)[A-Za-z]{3,} ji\b&quot;, re.I), &quot;honorific&quot;: re.compile(r&quot;\b(Mr|Mrs|Ms|Shri|Smt)\.? [A-Z]&quot;), &quot;native_text&quot;: re.compile(r&quot;[ऀ-෿]{3,}&quot;), &quot;long_text&quot;: re.compile(r&quot;(?:\w+\W+){25,}&quot;)}
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>def reject(card: Any, names: set[str] = frozenset()) -&gt; list[str]:
+</span><span id="L54"><a class=ln href="#L54">54</a>    &quot;&quot;&quot;Why a card may not be stored. Pattern-based: lowers the risk, is not a proof of de-identification.&quot;&quot;&quot;
+</span><span id="L55"><a class=ln href="#L55">55</a>    out = []
+</span><span id="L56"><a class=ln href="#L56">56</a>
+</span><span id="L57"><a class=ln href="#L57">57</a>    def walk(o, path=&quot;&quot;):
+</span><span id="L58"><a class=ln href="#L58">58</a>        if isinstance(o, dict):
+</span><span id="L59"><a class=ln href="#L59">59</a>            for k, v in o.items():
+</span><span id="L60"><a class=ln href="#L60">60</a>                walk(k, path); walk(v, f&quot;{path}.{k}&quot;)
+</span><span id="L61"><a class=ln href="#L61">61</a>        elif isinstance(o, list):
+</span><span id="L62"><a class=ln href="#L62">62</a>            for v in o:
+</span><span id="L63"><a class=ln href="#L63">63</a>                walk(v, path)
+</span><span id="L64"><a class=ln href="#L64">64</a>        elif isinstance(o, str):
+</span><span id="L65"><a class=ln href="#L65">65</a>            out.extend(f&quot;{path}: {k}&quot; for k, rx in BAD.items() if rx.search(o))
+</span><span id="L66"><a class=ln href="#L66">66</a>            out.extend(f&quot;{path}: known name&quot; for w in re.findall(r&quot;[A-Za-z]{3,}&quot;, o) if w.lower() in names)
+</span><span id="L67"><a class=ln href="#L67">67</a>    walk(card)
+</span><span id="L68"><a class=ln href="#L68">68</a>    return sorted(set(out))
+</span><span id="L69"><a class=ln href="#L69">69</a>
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>def w1(a: list[int], b: list[int]) -&gt; float:
+</span><span id="L72"><a class=ln href="#L72">72</a>    &quot;&quot;&quot;Wasserstein-1 distance between two word-count samples (words).&quot;&quot;&quot;
+</span><span id="L73"><a class=ln href="#L73">73</a>    q = lambda v, p: sorted(v)[min(len(v) - 1, int(p * len(v)))]
+</span><span id="L74"><a class=ln href="#L74">74</a>    return round(sum(abs(q(a, (i + .5) / 200) - q(b, (i + .5) / 200)) for i in range(200)) / 200, 2)
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>def ks(a: list[int], b: list[int]) -&gt; float:
+</span><span id="L78"><a class=ln href="#L78">78</a>    return round(max(abs(sum(x &lt;= t for x in a) / len(a) - sum(x &lt;= t for x in b) / len(b)) for t in set(a) | set(b)), 3)
+</span><span id="L79"><a class=ln href="#L79">79</a>
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>def distance(real: list[str], synth: list[str]) -&gt; dict[str, Any]:
+</span><span id="L82"><a class=ln href="#L82">82</a>    A, B = [len(t.split()) for t in real], [len(t.split()) for t in synth]; ra, rb = rates(real), rates(synth)
+</span><span id="L83"><a class=ln href="#L83">83</a>    return {&quot;n_real&quot;: len(A), &quot;n_synth&quot;: len(B), &quot;length_w1_words&quot;: w1(A, B), &quot;length_ks&quot;: ks(A, B),
+</span><span id="L84"><a class=ln href="#L84">84</a>            **{k: {&quot;real&quot;: ra[k], &quot;synth&quot;: rb[k], &quot;diff&quot;: round(rb[k] - ra[k], 3)} for k in (&quot;ack_only&quot;, &quot;question&quot;, &quot;does_not_know&quot;, &quot;contains_number&quot;)}}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

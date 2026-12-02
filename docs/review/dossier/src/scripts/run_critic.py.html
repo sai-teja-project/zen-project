@@ -1,0 +1,83 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/run_critic.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/run_critic.py</h1><div class=mut>69 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Semantic critic over a dataset via the file handoff (independent reviewer: a fresh subagent per trace).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>  python scripts/run_critic.py render  &lt;dataset&gt;   # writes data/handoff/critic-subagent/&lt;trace_id&gt;.prompt.md
+</span><span id="L4"><a class=ln href="#L4">4</a>  python scripts/run_critic.py collect &lt;dataset&gt;   # parses responses -&gt; data/datasets/&lt;d&gt;/critic_reports.jsonl
+</span><span id="L5"><a class=ln href="#L5">5</a>                                                   # and records findings as feedback (source=critic)
+</span><span id="L6"><a class=ln href="#L6">6</a>&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>from __future__ import annotations
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>import datetime as dt
+</span><span id="L10"><a class=ln href="#L10">10</a>import json
+</span><span id="L11"><a class=ln href="#L11">11</a>import sys
+</span><span id="L12"><a class=ln href="#L12">12</a>from pathlib import Path
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.generation.world import build_world
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.paths import DATA
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.schemas.config import ScenarioConfig
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.schemas.trace import Trace
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.storage.store import Dataset, read_jsonl
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.validation.critic import CRITIC_VERSION, build_prompt, parse
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>HANDOFF = DATA / &quot;handoff&quot; / &quot;critic-subagent&quot;
+</span><span id="L22"><a class=ln href="#L22">22</a>FEEDBACK = DATA / &quot;feedback&quot; / &quot;issues.jsonl&quot;
+</span><span id="L23"><a class=ln href="#L23">23</a># critic category -&gt; failure class (feedback registry); unmapped categories go to FC-NEW for triage
+</span><span id="L24"><a class=ln href="#L24">24</a>CLASS = {&quot;agent_knowledge_leak&quot;: &quot;FC-AGENT-HIDDEN-STATE&quot;, &quot;customer_knowledge_leak&quot;: &quot;FC-CUSTOMER-BOUNDARY&quot;,
+</span><span id="L25"><a class=ln href="#L25">25</a>         &quot;authorization&quot;: &quot;FC-AUTHORIZATION&quot;, &quot;constraint_violation&quot;: &quot;FC-TEMPORAL-CONSTRAINT&quot;,
+</span><span id="L26"><a class=ln href="#L26">26</a>         &quot;outcome_mislabel&quot;: &quot;FC-OUTCOME-LABEL&quot;, &quot;implausible_stt_error&quot;: &quot;FC-STT-IMPLAUSIBLE&quot;}
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def _traces(d: str):
+</span><span id="L30"><a class=ln href="#L30">30</a>    ds = Dataset(d)
+</span><span id="L31"><a class=ln href="#L31">31</a>    cfgs = {c[&quot;config_id&quot;]: ScenarioConfig.model_validate(c) for c in read_jsonl(ds.configs)}
+</span><span id="L32"><a class=ln href="#L32">32</a>    reps = {json.loads(l)[&quot;trace_id&quot;]: json.loads(l) for l in (DATA / &quot;datasets&quot; / d / &quot;validation_reports.jsonl&quot;).read_text().splitlines() if l.strip()}
+</span><span id="L33"><a class=ln href="#L33">33</a>    for t in read_jsonl(ds.raw, Trace):
+</span><span id="L34"><a class=ln href="#L34">34</a>        yield t, build_world(cfgs[t.provenance.config_id]), reps.get(t.trace_id, {})
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>def render(d: str) -&gt; None:
+</span><span id="L38"><a class=ln href="#L38">38</a>    HANDOFF.mkdir(parents=True, exist_ok=True)
+</span><span id="L39"><a class=ln href="#L39">39</a>    for t, w, rep in _traces(d):
+</span><span id="L40"><a class=ln href="#L40">40</a>        (HANDOFF / f&quot;{t.trace_id}.prompt.md&quot;).write_text(&quot;# SYSTEM\nIndependent reviewer. Output only JSON.\n\n# USER\n&quot;
+</span><span id="L41"><a class=ln href="#L41">41</a>                                                          + build_prompt(t, w, rep), encoding=&quot;utf-8&quot;)
+</span><span id="L42"><a class=ln href="#L42">42</a>        print(t.trace_id, t.language, t.scenario_id)
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>def collect(d: str) -&gt; None:
+</span><span id="L46"><a class=ln href="#L46">46</a>    out, rows = [], []
+</span><span id="L47"><a class=ln href="#L47">47</a>    for t, _, _ in _traces(d):
+</span><span id="L48"><a class=ln href="#L48">48</a>        f = HANDOFF / f&quot;{t.trace_id}.response.json&quot;
+</span><span id="L49"><a class=ln href="#L49">49</a>        if not f.exists():
+</span><span id="L50"><a class=ln href="#L50">50</a>            print(&quot;missing&quot;, t.trace_id)
+</span><span id="L51"><a class=ln href="#L51">51</a>            continue
+</span><span id="L52"><a class=ln href="#L52">52</a>        rep = parse(f.read_text(encoding=&quot;utf-8&quot;), t.trace_id, &quot;critic-subagent (sonnet)&quot;)
+</span><span id="L53"><a class=ln href="#L53">53</a>        out.append(rep.model_dump())
+</span><span id="L54"><a class=ln href="#L54">54</a>        for x in rep.findings:
+</span><span id="L55"><a class=ln href="#L55">55</a>            rows.append({&quot;trace_id&quot;: t.trace_id, &quot;event&quot;: &quot;,&quot;.join(x.event_ids), &quot;content&quot;: x.evidence, &quot;explanation&quot;: x.explanation,
+</span><span id="L56"><a class=ln href="#L56">56</a>                         &quot;category&quot;: CLASS.get(x.category, &quot;FC-NEW&quot;), &quot;critic_category&quot;: x.category, &quot;severity&quot;: x.severity,
+</span><span id="L57"><a class=ln href="#L57">57</a>                         &quot;certainty&quot;: x.certainty, &quot;invalidates&quot;: x.invalidates, &quot;expected&quot;: x.prevention, &quot;constraint&quot;: &quot;&quot;,
+</span><span id="L58"><a class=ln href="#L58">58</a>                         &quot;reviewer&quot;: &quot;critic-subagent&quot;, &quot;source&quot;: &quot;critic&quot;, &quot;critic_version&quot;: CRITIC_VERSION,
+</span><span id="L59"><a class=ln href="#L59">59</a>                         &quot;recorded_at&quot;: dt.datetime.now().isoformat(timespec=&quot;seconds&quot;)})
+</span><span id="L60"><a class=ln href="#L60">60</a>    (DATA / &quot;datasets&quot; / d / &quot;critic_reports.jsonl&quot;).write_text(&quot;\n&quot;.join(json.dumps(o, ensure_ascii=False) for o in out) + &quot;\n&quot;)
+</span><span id="L61"><a class=ln href="#L61">61</a>    FEEDBACK.parent.mkdir(parents=True, exist_ok=True)
+</span><span id="L62"><a class=ln href="#L62">62</a>    with FEEDBACK.open(&quot;a&quot;, encoding=&quot;utf-8&quot;) as fh:
+</span><span id="L63"><a class=ln href="#L63">63</a>        for r in rows:
+</span><span id="L64"><a class=ln href="#L64">64</a>            fh.write(json.dumps(r, ensure_ascii=False) + &quot;\n&quot;)
+</span><span id="L65"><a class=ln href="#L65">65</a>    print(f&quot;{len(out)} reports, {len(rows)} findings recorded&quot;)
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L69"><a class=ln href="#L69">69</a>    {&quot;render&quot;: render, &quot;collect&quot;: collect}[sys.argv[1]](sys.argv[2])
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

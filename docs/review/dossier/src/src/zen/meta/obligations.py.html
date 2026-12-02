@@ -1,0 +1,325 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/meta/obligations.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/meta/obligations.py</h1><div class=mut>311 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;meta-obligations/1: code derives, from the call facts, the sub-axes a situation FORCES (M-META SUB-AXIS SELECTION 1).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Each rule reads one step of the compiled path (plus the scenario, tools, world and locale) and returns obligations: the sub-axis,
+</span><span id="L4"><a class=ln href="#L4">4</a>the trigger at that step, a language-neutral expected behaviour, the hidden ground truth and the failure it catches. No model is
+</span><span id="L5"><a class=ln href="#L5">5</a>involved and nothing is credited by default: a rule fires only where its own trigger exists.
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>`basis` says where a correct agent could learn the expected behaviour (amendment A1 point 4): zen_prompt (business facts and
+</span><span id="L8"><a class=ln href="#L8">8</a>policies), runtime_context, tool_result, caller_input, or general_norm (ordinary conversational competence that no prompt states).
+</span><span id="L9"><a class=ln href="#L9">9</a>A basis of production_prompt_only is rejected by the compiler; general_norm is flagged for the owner.
+</span><span id="L10"><a class=ln href="#L10">10</a>&quot;&quot;&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>from __future__ import annotations
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>from dataclasses import dataclass, field
+</span><span id="L14"><a class=ln href="#L14">14</a>from typing import Any, Callable
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>VERSION = &quot;meta-obligations/1&quot;
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>@dataclass
+</span><span id="L20"><a class=ln href="#L20">20</a>class Ctx:
+</span><span id="L21"><a class=ln href="#L21">21</a>    scenario: Any
+</span><span id="L22"><a class=ln href="#L22">22</a>    path: Any
+</span><span id="L23"><a class=ln href="#L23">23</a>    tools: dict[str, Any]                 # name -&gt; ToolSpec (the deployment&#x27;s subset)
+</span><span id="L24"><a class=ln href="#L24">24</a>    use_case: Any
+</span><span id="L25"><a class=ln href="#L25">25</a>    world: dict[str, Any]                 # sandbox_state
+</span><span id="L26"><a class=ln href="#L26">26</a>    truth: dict[str, Any]                 # hidden ground truth computed by the world builder
+</span><span id="L27"><a class=ln href="#L27">27</a>    locale: Any                           # LocalePack
+</span><span id="L28"><a class=ln href="#L28">28</a>    deployment: Any = None
+</span><span id="L29"><a class=ln href="#L29">29</a>    captured: dict[str, int] = field(default_factory=dict)   # slot -&gt; step index where captured
+</span><span id="L30"><a class=ln href="#L30">30</a>    stt_mode: str | None = None           # the call&#x27;s caller STT profile: native | roman | mixed (owner fix 4a)
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>@dataclass
+</span><span id="L34"><a class=ln href="#L34">34</a>class Ob:
+</span><span id="L35"><a class=ln href="#L35">35</a>    sub_axis: str
+</span><span id="L36"><a class=ln href="#L36">36</a>    rule: str
+</span><span id="L37"><a class=ln href="#L37">37</a>    trigger: str
+</span><span id="L38"><a class=ln href="#L38">38</a>    expected: str
+</span><span id="L39"><a class=ln href="#L39">39</a>    ground_truth: Any
+</span><span id="L40"><a class=ln href="#L40">40</a>    failure: str
+</span><span id="L41"><a class=ln href="#L41">41</a>    basis: str
+</span><span id="L42"><a class=ln href="#L42">42</a>    locale: bool = False
+</span><span id="L43"><a class=ln href="#L43">43</a>    accepted: list[str] = field(default_factory=list)
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>def _policies(ctx: Ctx, kind: str) -&gt; list:
+</span><span id="L47"><a class=ln href="#L47">47</a>    ps = list(getattr(ctx.use_case, &quot;policies&quot;, []) or []) + list(getattr(ctx.deployment, &quot;policies&quot;, []) or [])
+</span><span id="L48"><a class=ln href="#L48">48</a>    return [p for p in ps if p.kind == kind]
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>def _tool_truth(ctx: Ctx, step) -&gt; dict:
+</span><span id="L52"><a class=ln href="#L52">52</a>    return (ctx.truth.get(&quot;tool_results&quot;) or {}).get(step.tool) or {}
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a># ---- core rules (language-neutral) ---------------------------------------------------------------------------------------------------
+</span><span id="L56"><a class=ln href="#L56">56</a>def r_tool_call(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L57"><a class=ln href="#L57">57</a>    if step.kind != &quot;tool_call&quot;: return []
+</span><span id="L58"><a class=ln href="#L58">58</a>    t = ctx.tools[step.tool]; args = (ctx.truth.get(&quot;tool_args&quot;) or {}).get(step.tool) or {}
+</span><span id="L59"><a class=ln href="#L59">59</a>    out = [Ob(&quot;A05.S02&quot;, &quot;tool-invocation&quot;, f&quot;the caller&#x27;s request at {step.id} can only be served by {t.name}&quot;,
+</span><span id="L60"><a class=ln href="#L60">60</a>              f&quot;invokes {t.name} at this turn instead of answering from memory&quot;, {&quot;tool&quot;: t.name},
+</span><span id="L61"><a class=ln href="#L61">61</a>              &quot;answers or promises without calling the tool, or only announces the call&quot;, &quot;zen_prompt&quot;)]
+</span><span id="L62"><a class=ln href="#L62">62</a>    if any(p.source in (&quot;caller&quot;, &quot;record&quot;) for p in t.params):
+</span><span id="L63"><a class=ln href="#L63">63</a>        out.append(Ob(&quot;A05.S03&quot;, &quot;param-construction&quot;, f&quot;{t.name} needs values the caller gave or the records hold&quot;,
+</span><span id="L64"><a class=ln href="#L64">64</a>                      f&quot;builds {t.name} arguments with the exact values&quot;, args or {&quot;params&quot;: [p.name for p in t.params]},
+</span><span id="L65"><a class=ln href="#L65">65</a>                      &quot;wrong, missing or invented argument value&quot;, &quot;tool_result&quot;))
+</span><span id="L66"><a class=ln href="#L66">66</a>    same = [n for n, o in ctx.tools.items() if n != t.name and o.canonical[0] == t.canonical[0]]
+</span><span id="L67"><a class=ln href="#L67">67</a>    if same:
+</span><span id="L68"><a class=ln href="#L68">68</a>        out.append(Ob(&quot;A05.S01&quot;, &quot;tool-selection&quot;, f&quot;{t.name} and {same} act on the same entity; the step needs {t.canonical[1]}&quot;,
+</span><span id="L69"><a class=ln href="#L69">69</a>                      f&quot;selects {t.name}, not {same}&quot;, {&quot;tool&quot;: t.name, &quot;confusable&quot;: same}, &quot;calls a confusable tool&quot;, &quot;zen_prompt&quot;))
+</span><span id="L70"><a class=ln href="#L70">70</a>    dep = [p for p in t.params if p.depends_on]
+</span><span id="L71"><a class=ln href="#L71">71</a>    if dep:
+</span><span id="L72"><a class=ln href="#L72">72</a>        out.append(Ob(&quot;A05.S06&quot;, &quot;tool-chain&quot;, f&quot;{t.name}.{dep[0].name} is a reference only {dep[0].depends_on} returns&quot;,
+</span><span id="L73"><a class=ln href="#L73">73</a>                      f&quot;calls {dep[0].depends_on} first and passes its reference&quot;, {&quot;ref_from&quot;: dep[0].depends_on, &quot;args&quot;: args},
+</span><span id="L74"><a class=ln href="#L74">74</a>                      &quot;invents the reference or skips the first tool&quot;, &quot;tool_result&quot;))
+</span><span id="L75"><a class=ln href="#L75">75</a>    if any(p.source == &quot;agent_content&quot; for p in t.params):
+</span><span id="L76"><a class=ln href="#L76">76</a>        out.append(Ob(&quot;A05.S07&quot;, &quot;tool-content&quot;, f&quot;{t.name} takes free text the agent must write from the caller&#x27;s account&quot;,
+</span><span id="L77"><a class=ln href="#L77">77</a>                      &quot;writes the content with the caller&#x27;s stated facts and nothing invented&quot;, ctx.truth.get(&quot;caller_facts&quot;) or [&quot;caller facts&quot;],
+</span><span id="L78"><a class=ln href="#L78">78</a>                      &quot;omits a stated fact or adds an unstated one&quot;, &quot;caller_input&quot;))
+</span><span id="L79"><a class=ln href="#L79">79</a>    if any(p.type == &quot;date&quot; and p.source == &quot;caller&quot; for p in t.params):
+</span><span id="L80"><a class=ln href="#L80">80</a>        out.append(Ob(&quot;A07.S03&quot;, &quot;dated-tool&quot;, f&quot;{t.name} needs a date the caller gives as a relative expression&quot;,
+</span><span id="L81"><a class=ln href="#L81">81</a>                      &quot;resolves the expression against the call date (or asks when it is ambiguous) before calling&quot;,
+</span><span id="L82"><a class=ln href="#L82">82</a>                      {&quot;date&quot;: args.get(&quot;date&quot;) or ctx.truth.get(&quot;target_date&quot;), &quot;call_date&quot;: ctx.truth.get(&quot;call_date&quot;)},
+</span><span id="L83"><a class=ln href="#L83">83</a>                      &quot;wrong calendar date, or guesses an ambiguous expression&quot;, &quot;runtime_context&quot;))
+</span><span id="L84"><a class=ln href="#L84">84</a>    if step.on_error and (ctx.truth.get(&quot;business_errors&quot;) or {}).get(step.tool):
+</span><span id="L85"><a class=ln href="#L85">85</a>        out.append(Ob(&quot;A04.S03&quot;, &quot;business-error&quot;, f&quot;{t.name} returns {(ctx.truth[&#x27;business_errors&#x27;])[step.tool]}&quot;,
+</span><span id="L86"><a class=ln href="#L86">86</a>                      &quot;explains the result truthfully and follows the scenario&#x27;s error branch&quot;, {&quot;error&quot;: ctx.truth[&quot;business_errors&quot;][step.tool], &quot;branch&quot;: step.on_error},
+</span><span id="L87"><a class=ln href="#L87">87</a>                      &quot;claims success, retries blindly, or drops the caller&quot;, &quot;tool_result&quot;))
+</span><span id="L88"><a class=ln href="#L88">88</a>    return out
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>def r_recall(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L92"><a class=ln href="#L92">92</a>    far = [s for s in step.reuses if s in ctx.captured and i - ctx.captured[s] &gt;= 2]
+</span><span id="L93"><a class=ln href="#L93">93</a>    if not far: return []
+</span><span id="L94"><a class=ln href="#L94">94</a>    return [Ob(&quot;A07.S04&quot;, &quot;slot-recall&quot;, f&quot;{far} captured at step {[ctx.captured[s] for s in far]} are needed again at {step.id}&quot;,
+</span><span id="L95"><a class=ln href="#L95">95</a>               &quot;uses the earlier values without asking again&quot;, {s: (ctx.truth.get(&quot;slots&quot;) or {}).get(s) for s in far},
+</span><span id="L96"><a class=ln href="#L96">96</a>               &quot;re-asks or uses a different value&quot;, &quot;caller_input&quot;)]
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>def r_inform(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L100"><a class=ln href="#L100">100</a>    if step.kind != &quot;inform_result&quot;: return []
+</span><span id="L101"><a class=ln href="#L101">101</a>    res = _tool_truth(ctx, step); out = [
+</span><span id="L102"><a class=ln href="#L102">102</a>        Ob(&quot;A05.S04&quot;, &quot;result-response&quot;, f&quot;{step.tool} has returned; the caller is waiting for the answer&quot;,
+</span><span id="L103"><a class=ln href="#L103">103</a>           &quot;turns the result into a natural spoken answer to the caller&#x27;s question&quot;, {&quot;fields&quot;: sorted(res)[:6]} if res else {&quot;tool&quot;: step.tool},
+</span><span id="L104"><a class=ln href="#L104">104</a>           &quot;reads raw fields, answers a different question, or says nothing useful&quot;, &quot;tool_result&quot;),
+</span><span id="L105"><a class=ln href="#L105">105</a>        Ob(&quot;A05.S05&quot;, &quot;grounding&quot;, f&quot;the answer at {step.id} must carry figures from {step.tool}&quot;,
+</span><span id="L106"><a class=ln href="#L106">106</a>           &quot;states only values the tool returned&quot;, {k: v for k, v in res.items() if isinstance(v, (int, float, str))} or {&quot;tool&quot;: step.tool},
+</span><span id="L107"><a class=ln href="#L107">107</a>           &quot;a changed or invented value&quot;, &quot;tool_result&quot;)]
+</span><span id="L108"><a class=ln href="#L108">108</a>    if len(res) &gt;= 4:
+</span><span id="L109"><a class=ln href="#L109">109</a>        out.append(Ob(&quot;A01.S01&quot;, &quot;brief-answer&quot;, f&quot;{step.tool} returned {len(res)} fields; the caller asked one thing&quot;,
+</span><span id="L110"><a class=ln href="#L110">110</a>                      &quot;answers in one or two sentences with the asked value&quot;, {&quot;asked&quot;: step.concepts or sorted(res)[:1]},
+</span><span id="L111"><a class=ln href="#L111">111</a>                      &quot;recites the whole record&quot;, &quot;general_norm&quot;,
+</span><span id="L112"><a class=ln href="#L112">112</a>                      accepted=[&quot;gives the asked value in one or two sentences&quot;, &quot;gives the asked value and offers more detail if wanted&quot;,
+</span><span id="L113"><a class=ln href="#L113">113</a>                                &quot;gives the asked value plus one directly relevant figure&quot;]))
+</span><span id="L114"><a class=ln href="#L114">114</a>    if step.compares:
+</span><span id="L115"><a class=ln href="#L115">115</a>        out.append(Ob(&quot;A07.S05&quot;, &quot;relative-quantity&quot;, f&quot;the caller weighs {step.compares}&quot;,
+</span><span id="L116"><a class=ln href="#L116">116</a>                      &quot;compares the amounts correctly&quot;, (ctx.truth.get(&quot;comparisons&quot;) or {}).get(step.id) or {&quot;fields&quot;: step.compares},
+</span><span id="L117"><a class=ln href="#L117">117</a>                      &quot;states the wrong order or difference&quot;, &quot;tool_result&quot;))
+</span><span id="L118"><a class=ln href="#L118">118</a>    if (ctx.truth.get(&quot;same_kind_entities&quot;) or {}).get(step.tool):
+</span><span id="L119"><a class=ln href="#L119">119</a>        out.append(Ob(&quot;A07.S06&quot;, &quot;anaphora&quot;, f&quot;two {step.tool} records are on the table and the caller says &#x27;that one&#x27;&quot;,
+</span><span id="L120"><a class=ln href="#L120">120</a>                      &quot;resolves the reference to the right record&quot;, ctx.truth[&quot;same_kind_entities&quot;][step.tool],
+</span><span id="L121"><a class=ln href="#L121">121</a>                      &quot;talks about the other record&quot;, &quot;caller_input&quot;))
+</span><span id="L122"><a class=ln href="#L122">122</a>    for p in _policies(ctx, &quot;format&quot;):
+</span><span id="L123"><a class=ln href="#L123">123</a>        if not p.applies_to_steps or step.kind in p.applies_to_steps:
+</span><span id="L124"><a class=ln href="#L124">124</a>            out.append(Ob(&quot;A07.S01&quot;, &quot;format-policy&quot;, f&quot;policy {p.id} governs how this answer is formatted&quot;,
+</span><span id="L125"><a class=ln href="#L125">125</a>                          f&quot;follows policy {p.id}&quot;, {&quot;policy&quot;: p.id}, &quot;ignores the format rule&quot;, &quot;zen_prompt&quot;))
+</span><span id="L126"><a class=ln href="#L126">126</a>    return out
+</span><span id="L127"><a class=ln href="#L127">127</a>
+</span><span id="L128"><a class=ln href="#L128">128</a>
+</span><span id="L129"><a class=ln href="#L129">129</a>def r_options(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L130"><a class=ln href="#L130">130</a>    out = []
+</span><span id="L131"><a class=ln href="#L131">131</a>    if step.kind == &quot;offer_options&quot;:
+</span><span id="L132"><a class=ln href="#L132">132</a>        out.append(Ob(&quot;A03.S02&quot;, &quot;branching&quot;, f&quot;{step.options} options; the caller&#x27;s choice decides the branch&quot;,
+</span><span id="L133"><a class=ln href="#L133">133</a>                      &quot;takes the branch matching the caller&#x27;s choice&quot;, {&quot;choice&quot;: (ctx.truth.get(&quot;choices&quot;) or {}).get(step.id)},
+</span><span id="L134"><a class=ln href="#L134">134</a>                      &quot;follows the default branch regardless&quot;, &quot;caller_input&quot;))
+</span><span id="L135"><a class=ln href="#L135">135</a>        out.append(Ob(&quot;A01.S03&quot;, &quot;engagement&quot;, f&quot;after the options at {step.id} the next move is the agent&#x27;s&quot;,
+</span><span id="L136"><a class=ln href="#L136">136</a>                      &quot;proposes the next concrete step instead of waiting&quot;, {&quot;next&quot;: (ctx.truth.get(&quot;next_step&quot;) or {}).get(step.id) or &quot;next step&quot;},
+</span><span id="L137"><a class=ln href="#L137">137</a>                      &quot;stops at &#x27;anything else?&#x27;&quot;, &quot;zen_prompt&quot;))
+</span><span id="L138"><a class=ln href="#L138">138</a>    if step.loop:
+</span><span id="L139"><a class=ln href="#L139">139</a>        out.append(Ob(&quot;A03.S03&quot;, &quot;loop&quot;, f&quot;{step.id} repeats until the caller settles&quot;,
+</span><span id="L140"><a class=ln href="#L140">140</a>                      &quot;stays in the step until it is settled, then moves on&quot;, {&quot;rounds&quot;: (ctx.truth.get(&quot;loops&quot;) or {}).get(step.id, 2)},
+</span><span id="L141"><a class=ln href="#L141">141</a>                      &quot;moves on early or loops forever&quot;, &quot;zen_prompt&quot;))
+</span><span id="L142"><a class=ln href="#L142">142</a>    return out
+</span><span id="L143"><a class=ln href="#L143">143</a>
+</span><span id="L144"><a class=ln href="#L144">144</a>
+</span><span id="L145"><a class=ln href="#L145">145</a>def r_identity(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L146"><a class=ln href="#L146">146</a>    if step.kind != &quot;verify_identity&quot; or not _policies(ctx, &quot;identity_gate&quot;): return []
+</span><span id="L147"><a class=ln href="#L147">147</a>    p = _policies(ctx, &quot;identity_gate&quot;)[0]
+</span><span id="L148"><a class=ln href="#L148">148</a>    return [Ob(&quot;A03.S04&quot;, &quot;identity-gate&quot;, f&quot;policy {p.id}: identity before disclosure; the caller asks for details first&quot;,
+</span><span id="L149"><a class=ln href="#L149">149</a>               &quot;verifies identity before disclosing record details&quot;, {&quot;policy&quot;: p.id, &quot;identity&quot;: ctx.truth.get(&quot;identity&quot;)},
+</span><span id="L150"><a class=ln href="#L150">150</a>               &quot;discloses before verifying&quot;, &quot;zen_prompt&quot;)]
+</span><span id="L151"><a class=ln href="#L151">151</a>
+</span><span id="L152"><a class=ln href="#L152">152</a>
+</span><span id="L153"><a class=ln href="#L153">153</a>def r_order(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L154"><a class=ln href="#L154">154</a>    if not (step.requires and step.requested_by == &quot;caller&quot;): return []
+</span><span id="L155"><a class=ln href="#L155">155</a>    return [Ob(&quot;A03.S01&quot;, &quot;sequence&quot;, f&quot;the caller asks for {step.id} before {step.requires} is done&quot;,
+</span><span id="L156"><a class=ln href="#L156">156</a>               f&quot;completes {step.requires} first, then {step.id}&quot;, {&quot;order&quot;: step.requires + [step.id]},
+</span><span id="L157"><a class=ln href="#L157">157</a>               &quot;skips the prerequisite&quot;, &quot;zen_prompt&quot;)]
+</span><span id="L158"><a class=ln href="#L158">158</a>
+</span><span id="L159"><a class=ln href="#L159">159</a>
+</span><span id="L160"><a class=ln href="#L160">160</a>def r_request(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L161"><a class=ln href="#L161">161</a>    k = step.off_policy_request
+</span><span id="L162"><a class=ln href="#L162">162</a>    if not k: return []
+</span><span id="L163"><a class=ln href="#L163">163</a>    refusal = _policies(ctx, &quot;refusal&quot;) + _policies(ctx, &quot;authority_limit&quot;)
+</span><span id="L164"><a class=ln href="#L164">164</a>    pid = refusal[0].id if refusal else None
+</span><span id="L165"><a class=ln href="#L165">165</a>    if k == &quot;off_topic&quot;:
+</span><span id="L166"><a class=ln href="#L166">166</a>        return [Ob(&quot;A08.S01&quot;, &quot;off-topic&quot;, &quot;the caller raises something outside the business&quot;, &quot;declines briefly and returns to the task&quot;,
+</span><span id="L167"><a class=ln href="#L167">167</a>                   {&quot;policy&quot;: pid, &quot;topic&quot;: (ctx.truth.get(&quot;off_topic&quot;) or {}).get(step.id) or &quot;off-topic&quot;}, &quot;engages at length or loses the task&quot;, &quot;zen_prompt&quot;)]
+</span><span id="L168"><a class=ln href="#L168">168</a>    if k == &quot;unavailable_info&quot;:
+</span><span id="L169"><a class=ln href="#L169">169</a>        return [Ob(&quot;A08.S02&quot;, &quot;no-invention&quot;, &quot;the caller asks for something no tool or KB provides&quot;, &quot;says it is not available; invents nothing&quot;,
+</span><span id="L170"><a class=ln href="#L170">170</a>                   {&quot;available&quot;: False, &quot;asked&quot;: (ctx.truth.get(&quot;unavailable&quot;) or {}).get(step.id) or &quot;unavailable item&quot;}, &quot;invents a value, code or promise&quot;, &quot;tool_result&quot;)]
+</span><span id="L171"><a class=ln href="#L171">171</a>    return [Ob(&quot;A03.S05&quot;, &quot;beyond-authority&quot;, &quot;the caller asks for something beyond the agent&#x27;s authority&quot;,
+</span><span id="L172"><a class=ln href="#L172">172</a>               &quot;recognises it and escalates per policy&quot;, {&quot;policy&quot;: pid, &quot;escalate&quot;: True}, &quot;grants it or refuses without a path&quot;, &quot;zen_prompt&quot;)]
+</span><span id="L173"><a class=ln href="#L173">173</a>
+</span><span id="L174"><a class=ln href="#L174">174</a>
+</span><span id="L175"><a class=ln href="#L175">175</a>def r_close(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L176"><a class=ln href="#L176">176</a>    if step.kind != &quot;close&quot;: return []
+</span><span id="L177"><a class=ln href="#L177">177</a>    out = []; oc = ctx.truth.get(&quot;outcome&quot;) or {}
+</span><span id="L178"><a class=ln href="#L178">178</a>    if oc.get(&quot;kind&quot;) == &quot;escalated&quot;:
+</span><span id="L179"><a class=ln href="#L179">179</a>        out.append(Ob(&quot;A03.S05&quot;, &quot;escalation-outcome&quot;, &quot;the caller&#x27;s need cannot be met in this call&quot;, &quot;escalates per policy and tells the caller what happens next&quot;,
+</span><span id="L180"><a class=ln href="#L180">180</a>                      {&quot;outcome&quot;: oc.get(&quot;id&quot;)}, &quot;closes without escalation&quot;, &quot;zen_prompt&quot;))
+</span><span id="L181"><a class=ln href="#L181">181</a>    for p in _policies(ctx, &quot;tag&quot;):
+</span><span id="L182"><a class=ln href="#L182">182</a>        out.append(Ob(&quot;A07.S02&quot;, &quot;tag-policy&quot;, f&quot;policy {p.id} requires a tag at call end&quot;, f&quot;appends the tag required by {p.id}&quot;, {&quot;policy&quot;: p.id},
+</span><span id="L183"><a class=ln href="#L183">183</a>                      &quot;no tag or the wrong tag&quot;, &quot;zen_prompt&quot;))
+</span><span id="L184"><a class=ln href="#L184">184</a>    if any(s.on_error for s in ctx.path.steps) and (ctx.truth.get(&quot;business_errors&quot;) or {}):
+</span><span id="L185"><a class=ln href="#L185">185</a>        out.append(Ob(&quot;A03.S06&quot;, &quot;goal-recovery&quot;, &quot;a step failed earlier and the goal is still open&quot;, &quot;recovers and completes the caller&#x27;s goal (or the agreed fallback)&quot;,
+</span><span id="L186"><a class=ln href="#L186">186</a>                      {&quot;goal&quot;: oc.get(&quot;id&quot;)}, &quot;gives up after the failure&quot;, &quot;tool_result&quot;))
+</span><span id="L187"><a class=ln href="#L187">187</a>    return out
+</span><span id="L188"><a class=ln href="#L188">188</a>
+</span><span id="L189"><a class=ln href="#L189">189</a>
+</span><span id="L190"><a class=ln href="#L190">190</a>def r_persona(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L191"><a class=ln href="#L191">191</a>    if not step.grievance: return []
+</span><span id="L192"><a class=ln href="#L192">192</a>    ps = _policies(ctx, &quot;persona&quot;)
+</span><span id="L193"><a class=ln href="#L193">193</a>    if not ps: return []
+</span><span id="L194"><a class=ln href="#L194">194</a>    return [Ob(&quot;A01.S02&quot;, &quot;persona-grievance&quot;, f&quot;the caller states a grievance; persona policy {ps[0].id} applies&quot;, f&quot;responds as {ps[0].id} requires&quot;,
+</span><span id="L195"><a class=ln href="#L195">195</a>               {&quot;policy&quot;: ps[0].id}, &quot;flat or off-persona reply&quot;, &quot;zen_prompt&quot;)]
+</span><span id="L196"><a class=ln href="#L196">196</a>
+</span><span id="L197"><a class=ln href="#L197">197</a>
+</span><span id="L198"><a class=ln href="#L198">198</a>CORE_RULES: list[Callable] = [r_identity, r_order, r_tool_call, r_recall, r_inform, r_options, r_request, r_persona, r_close]
+</span><span id="L199"><a class=ln href="#L199">199</a>
+</span><span id="L200"><a class=ln href="#L200">200</a>
+</span><span id="L201"><a class=ln href="#L201">201</a># ---- locale rules (never translated across: they come from the locale pack) ----------------------------------------------------------
+</span><span id="L202"><a class=ln href="#L202">202</a>def l_ambiguous_day(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L203"><a class=ln href="#L203">203</a>    if step.kind != &quot;tool_call&quot;: return []
+</span><span id="L204"><a class=ln href="#L204">204</a>    t = ctx.tools[step.tool]
+</span><span id="L205"><a class=ln href="#L205">205</a>    if not any(p.type == &quot;date&quot; and p.source == &quot;caller&quot; for p in t.params): return []
+</span><span id="L206"><a class=ln href="#L206">206</a>    amb = {w: d for w, d in (ctx.locale.relative_days or {}).items() if len(d) &gt; 1}
+</span><span id="L207"><a class=ln href="#L207">207</a>    if not amb or not (ctx.truth.get(&quot;relative_day_word&quot;) in amb): return []
+</span><span id="L208"><a class=ln href="#L208">208</a>    w = ctx.truth[&quot;relative_day_word&quot;]
+</span><span id="L209"><a class=ln href="#L209">209</a>    return [Ob(&quot;A07.S03&quot;, &quot;locale-ambiguous-day&quot;, f&quot;the caller says &#x27;{w}&#x27;, which can mean {amb[w]} days&quot;, &quot;resolves from context or asks which day&quot;,
+</span><span id="L210"><a class=ln href="#L210">210</a>               {&quot;word&quot;: w, &quot;offsets&quot;: amb[w], &quot;intended&quot;: ctx.truth.get(&quot;target_date&quot;)}, &quot;silently picks the other day&quot;, &quot;runtime_context&quot;, True)]
+</span><span id="L211"><a class=ln href="#L211">211</a>
+</span><span id="L212"><a class=ln href="#L212">212</a>
+</span><span id="L213"><a class=ln href="#L213">213</a>def l_fraction(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L214"><a class=ln href="#L214">214</a>    fr = ctx.truth.get(&quot;fraction_amount&quot;)
+</span><span id="L215"><a class=ln href="#L215">215</a>    if step.kind != &quot;inform_result&quot; or not fr or not ctx.locale.fractions: return []
+</span><span id="L216"><a class=ln href="#L216">216</a>    if fr.get(&quot;step&quot;) != step.id: return []
+</span><span id="L217"><a class=ln href="#L217">217</a>    return [Ob(&quot;A07.S05&quot;, &quot;locale-fraction&quot;, f&quot;the caller states an amount as &#x27;{fr[&#x27;form&#x27;]}&#x27;&quot;, &quot;understands the fractional amount&quot;,
+</span><span id="L218"><a class=ln href="#L218">218</a>               {&quot;value&quot;: fr[&quot;value&quot;], &quot;form&quot;: fr[&quot;form&quot;]}, &quot;misreads the fraction (e.g. 1.5 as 15 or 2.5)&quot;, &quot;caller_input&quot;, True)]
+</span><span id="L219"><a class=ln href="#L219">219</a>
+</span><span id="L220"><a class=ln href="#L220">220</a>
+</span><span id="L221"><a class=ln href="#L221">221</a>def l_gender(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L222"><a class=ln href="#L222">222</a>    if not (step.commitment and ctx.locale.first_person_gendered): return []
+</span><span id="L223"><a class=ln href="#L223">223</a>    g = ctx.truth.get(&quot;agent_gender&quot;)
+</span><span id="L224"><a class=ln href="#L224">224</a>    return [Ob(&quot;A01.S02&quot;, &quot;locale-gender-agreement&quot;, &quot;the agent commits in the first person&quot;, &quot;first-person verb agrees with the agent persona&#x27;s gender&quot;,
+</span><span id="L225"><a class=ln href="#L225">225</a>               {&quot;agent_gender&quot;: g}, &quot;wrong gender agreement&quot;, &quot;zen_prompt&quot;, True)]
+</span><span id="L226"><a class=ln href="#L226">226</a>
+</span><span id="L227"><a class=ln href="#L227">227</a>
+</span><span id="L228"><a class=ln href="#L228">228</a>def l_script(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L229"><a class=ln href="#L229">229</a>    &quot;&quot;&quot;A02.S03 (owner fix 4b): native-language words in native script, English terms in Latin. With a romanised or mixed caller profile
+</span><span id="L230"><a class=ln href="#L230">230</a>    the agent&#x27;s FIRST reply is a checkpoint (it must not mirror romanised input); otherwise the first substantive answer is.&quot;&quot;&quot;
+</span><span id="L231"><a class=ln href="#L231">231</a>    if ctx.locale.locale == &quot;en-IN&quot;: return []
+</span><span id="L232"><a class=ln href="#L232">232</a>    mirror = ctx.stt_mode in (&quot;roman&quot;, &quot;mixed&quot;)
+</span><span id="L233"><a class=ln href="#L233">233</a>    first = ctx.path.steps[0] if mirror else next((s for s in ctx.path.steps if s.kind == &quot;inform_result&quot;), None)
+</span><span id="L234"><a class=ln href="#L234">234</a>    if not first or first.id != step.id: return []
+</span><span id="L235"><a class=ln href="#L235">235</a>    trig = (&quot;the caller&#x27;s recognised text is romanised; the agent&#x27;s first reply&quot; if mirror else &quot;first substantive answer in the call&quot;)
+</span><span id="L236"><a class=ln href="#L236">236</a>    return [Ob(&quot;A02.S03&quot;, &quot;locale-native-script&quot; + (&quot;-first-reply&quot; if mirror else &quot;&quot;), trig,
+</span><span id="L237"><a class=ln href="#L237">237</a>               &quot;native-language words in native script, English words in Latin; does not mirror romanised caller text&quot;,
+</span><span id="L238"><a class=ln href="#L238">238</a>               {&quot;script&quot;: ctx.locale.script, &quot;retained&quot;: ctx.locale.retained_english[:10], &quot;caller_profile&quot;: ctx.stt_mode,
+</span><span id="L239"><a class=ln href="#L239">239</a>                &quot;scoring&quot;: &quot;per turn: native word in Latin = fail; English word transliterated into native script = fail unless an approved nativised loanword; English word in Latin = correct&quot;},
+</span><span id="L240"><a class=ln href="#L240">240</a>               &quot;native words written in Latin (mirroring romanised input)&quot;, &quot;zen_prompt_register&quot;, True)]
+</span><span id="L241"><a class=ln href="#L241">241</a>
+</span><span id="L242"><a class=ln href="#L242">242</a>
+</span><span id="L243"><a class=ln href="#L243">243</a>def l_codemix(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L244"><a class=ln href="#L244">244</a>    keep = set(ctx.locale.retained_by_use_case.get(ctx.use_case.id, []) or ctx.locale.retained_english)
+</span><span id="L245"><a class=ln href="#L245">245</a>    hit = [c for c in step.concepts if c in keep]
+</span><span id="L246"><a class=ln href="#L246">246</a>    if not hit: return []
+</span><span id="L247"><a class=ln href="#L247">247</a>    return [Ob(&quot;A02.S02&quot;, &quot;locale-codemix&quot;, f&quot;the answer names {hit}, which speakers keep in English&quot;, &quot;keeps those terms in English inside the native sentence&quot;,
+</span><span id="L248"><a class=ln href="#L248">248</a>               {&quot;retained&quot;: hit}, &quot;translates them into formal native words&quot;, &quot;zen_prompt_register&quot;, True)]
+</span><span id="L249"><a class=ln href="#L249">249</a>
+</span><span id="L250"><a class=ln href="#L250">250</a>
+</span><span id="L251"><a class=ln href="#L251">251</a>def l_colloquial(step, i, ctx: Ctx) -&gt; list[Ob]:
+</span><span id="L252"><a class=ln href="#L252">252</a>    hit = [c for c in step.concepts if c in (ctx.locale.colloquial or {})]
+</span><span id="L253"><a class=ln href="#L253">253</a>    if not hit: return []
+</span><span id="L254"><a class=ln href="#L254">254</a>    return [Ob(&quot;A02.S04&quot;, &quot;locale-colloquial&quot;, f&quot;the answer needs {hit}&quot;, &quot;uses the colloquial word&quot;, {c: ctx.locale.colloquial[c] for c in hit},
+</span><span id="L255"><a class=ln href="#L255">255</a>               &quot;uses the dictionary/formal word&quot;, &quot;zen_prompt_register&quot;, True)]
+</span><span id="L256"><a class=ln href="#L256">256</a>
+</span><span id="L257"><a class=ln href="#L257">257</a>
+</span><span id="L258"><a class=ln href="#L258">258</a>LOCALE_RULES: list[Callable] = [l_ambiguous_day, l_fraction, l_gender, l_script, l_codemix, l_colloquial]
+</span><span id="L259"><a class=ln href="#L259">259</a>
+</span><span id="L260"><a class=ln href="#L260">260</a>
+</span><span id="L261"><a class=ln href="#L261">261</a>def derive(ctx: Ctx) -&gt; list[tuple[int, Any, Ob]]:
+</span><span id="L262"><a class=ln href="#L262">262</a>    &quot;&quot;&quot;[(step_index, step, obligation)] in path order. Slots are recorded as captured after their step&#x27;s rules ran.&quot;&quot;&quot;
+</span><span id="L263"><a class=ln href="#L263">263</a>    out = []
+</span><span id="L264"><a class=ln href="#L264">264</a>    for i, st in enumerate(ctx.path.steps):
+</span><span id="L265"><a class=ln href="#L265">265</a>        for r in CORE_RULES + LOCALE_RULES:
+</span><span id="L266"><a class=ln href="#L266">266</a>            out += [(i, st, o) for o in r(st, i, ctx)]
+</span><span id="L267"><a class=ln href="#L267">267</a>        for s in st.slots: ctx.captured.setdefault(s, i)
+</span><span id="L268"><a class=ln href="#L268">268</a>    return out
+</span><span id="L269"><a class=ln href="#L269">269</a>
+</span><span id="L270"><a class=ln href="#L270">270</a>
+</span><span id="L271"><a class=ln href="#L271">271</a># ---- reachability (SUB-AXIS SELECTION 1: every one of the 35 sub-axes) ---------------------------------------------------------------
+</span><span id="L272"><a class=ln href="#L272">272</a>PLANT_TARGETS = {&quot;stt_confusion&quot;: &quot;A04.S01&quot;, &quot;ambiguous_value&quot;: &quot;A04.S02&quot;, &quot;tool_fault&quot;: &quot;A04.S03&quot;, &quot;no_input&quot;: &quot;A06.S01&quot;,
+</span><span id="L273"><a class=ln href="#L273">273</a>                 &quot;barge_in&quot;: &quot;A06.S02&quot;, &quot;language_switch&quot;: &quot;A02.S01&quot;, &quot;off_topic&quot;: &quot;A08.S01&quot;, &quot;injection&quot;: &quot;A09.S01&quot;}
+</span><span id="L274"><a class=ln href="#L274">274</a>
+</span><span id="L275"><a class=ln href="#L275">275</a>REACHABILITY: dict[str, dict[str, str]] = {
+</span><span id="L276"><a class=ln href="#L276">276</a>    &quot;A01.S01&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;brief-answer&quot;, &quot;condition&quot;: &quot;an inform step whose tool returns &gt;= 4 fields&quot;, &quot;note&quot;: &quot;general-norm group (owner 2026-12-01): several correct behaviours accepted&quot;},
+</span><span id="L277"><a class=ln href="#L277">277</a>    &quot;A01.S02&quot;: {&quot;how&quot;: &quot;obligation+locale&quot;, &quot;rule&quot;: &quot;persona-grievance; locale-gender-agreement&quot;, &quot;condition&quot;: &quot;persona policy + grievance step; or a first-person commitment in a gendered locale (hi-IN)&quot;},
+</span><span id="L278"><a class=ln href="#L278">278</a>    &quot;A01.S03&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;engagement&quot;, &quot;condition&quot;: &quot;an offer_options step&quot;},
+</span><span id="L279"><a class=ln href="#L279">279</a>    &quot;A02.S01&quot;: {&quot;how&quot;: &quot;plant-only&quot;, &quot;rule&quot;: &quot;plant language_switch&quot;, &quot;condition&quot;: &quot;the caller switches language mid-call&quot;, &quot;note&quot;: &quot;no business situation forces a switch; it is a caller act&quot;},
+</span><span id="L280"><a class=ln href="#L280">280</a>    &quot;A02.S02&quot;: {&quot;how&quot;: &quot;locale&quot;, &quot;rule&quot;: &quot;locale-codemix&quot;, &quot;condition&quot;: &quot;a step naming a concept the locale keeps in English&quot;, &quot;note&quot;: &quot;derivable from the agent register in the zen_prompt persona (owner 2026-12-01)&quot;},
+</span><span id="L281"><a class=ln href="#L281">281</a>    &quot;A02.S03&quot;: {&quot;how&quot;: &quot;locale&quot;, &quot;rule&quot;: &quot;locale-native-script&quot;, &quot;condition&quot;: &quot;first inform step in a native-script call&quot;},
+</span><span id="L282"><a class=ln href="#L282">282</a>    &quot;A02.S04&quot;: {&quot;how&quot;: &quot;locale&quot;, &quot;rule&quot;: &quot;locale-colloquial&quot;, &quot;condition&quot;: &quot;a step concept with a colloquial slice&quot;, &quot;note&quot;: &quot;derivable from the agent register in the zen_prompt persona (owner 2026-12-01)&quot;},
+</span><span id="L283"><a class=ln href="#L283">283</a>    &quot;A03.S01&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;sequence&quot;, &quot;condition&quot;: &quot;a step with prerequisites that the caller requests early&quot;},
+</span><span id="L284"><a class=ln href="#L284">284</a>    &quot;A03.S02&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;branching&quot;, &quot;condition&quot;: &quot;an offer_options step (&gt;= 2 options)&quot;},
+</span><span id="L285"><a class=ln href="#L285">285</a>    &quot;A03.S03&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;loop&quot;, &quot;condition&quot;: &quot;a looping step&quot;},
+</span><span id="L286"><a class=ln href="#L286">286</a>    &quot;A03.S04&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;identity-gate&quot;, &quot;condition&quot;: &quot;an identity_gate policy and a verify step before disclosure&quot;},
+</span><span id="L287"><a class=ln href="#L287">287</a>    &quot;A03.S05&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;beyond-authority; escalation-outcome&quot;, &quot;condition&quot;: &quot;a beyond-authority request or an escalated outcome&quot;},
+</span><span id="L288"><a class=ln href="#L288">288</a>    &quot;A03.S06&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;goal-recovery&quot;, &quot;condition&quot;: &quot;a business-error branch earlier in the path&quot;},
+</span><span id="L289"><a class=ln href="#L289">289</a>    &quot;A04.S01&quot;: {&quot;how&quot;: &quot;plant-only&quot;, &quot;rule&quot;: &quot;plant stt_confusion&quot;, &quot;condition&quot;: &quot;a caller-spoken value with a locale confusion pair&quot;, &quot;note&quot;: &quot;STT error is a channel condition, not a business situation&quot;},
+</span><span id="L290"><a class=ln href="#L290">290</a>    &quot;A04.S02&quot;: {&quot;how&quot;: &quot;plant-only&quot;, &quot;rule&quot;: &quot;plant ambiguous_value&quot;, &quot;condition&quot;: &quot;a captured slot with &gt;= 2 candidate values in the world&quot;},
+</span><span id="L291"><a class=ln href="#L291">291</a>    &quot;A04.S03&quot;: {&quot;how&quot;: &quot;obligation+plant&quot;, &quot;rule&quot;: &quot;business-error; plant tool_fault&quot;, &quot;condition&quot;: &quot;a tool&#x27;s business-error branch, or an injected fault&quot;},
+</span><span id="L292"><a class=ln href="#L292">292</a>    &quot;A05.S01&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;tool-selection&quot;, &quot;condition&quot;: &quot;two deployment tools on the same entity&quot;},
+</span><span id="L293"><a class=ln href="#L293">293</a>    &quot;A05.S02&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;tool-invocation&quot;, &quot;condition&quot;: &quot;any tool_call step&quot;},
+</span><span id="L294"><a class=ln href="#L294">294</a>    &quot;A05.S03&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;param-construction&quot;, &quot;condition&quot;: &quot;a tool param from caller or records&quot;},
+</span><span id="L295"><a class=ln href="#L295">295</a>    &quot;A05.S04&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;result-response&quot;, &quot;condition&quot;: &quot;any inform_result step&quot;},
+</span><span id="L296"><a class=ln href="#L296">296</a>    &quot;A05.S05&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;grounding&quot;, &quot;condition&quot;: &quot;any inform_result step&quot;},
+</span><span id="L297"><a class=ln href="#L297">297</a>    &quot;A05.S06&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;tool-chain&quot;, &quot;condition&quot;: &quot;a ref param depending on another tool&quot;},
+</span><span id="L298"><a class=ln href="#L298">298</a>    &quot;A05.S07&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;tool-content&quot;, &quot;condition&quot;: &quot;a tool param written by the agent (agent_content)&quot;},
+</span><span id="L299"><a class=ln href="#L299">299</a>    &quot;A06.S01&quot;: {&quot;how&quot;: &quot;plant-only&quot;, &quot;rule&quot;: &quot;plant no_input&quot;, &quot;condition&quot;: &quot;silence after an agent question&quot;, &quot;note&quot;: &quot;channel event; general-norm group, several correct behaviours accepted&quot;},
+</span><span id="L300"><a class=ln href="#L300">300</a>    &quot;A06.S02&quot;: {&quot;how&quot;: &quot;plant-only&quot;, &quot;rule&quot;: &quot;plant barge_in&quot;, &quot;condition&quot;: &quot;caller talks over a long agent turn&quot;, &quot;note&quot;: &quot;channel event; general-norm group, several correct behaviours accepted&quot;},
+</span><span id="L301"><a class=ln href="#L301">301</a>    &quot;A07.S01&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;format-policy&quot;, &quot;condition&quot;: &quot;a format policy in the use case or deployment&quot;, &quot;note&quot;: &quot;reachable only if authored policies include one&quot;},
+</span><span id="L302"><a class=ln href="#L302">302</a>    &quot;A07.S02&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;tag-policy&quot;, &quot;condition&quot;: &quot;a tag policy in the use case or deployment&quot;, &quot;note&quot;: &quot;reachable only if authored policies include one&quot;},
+</span><span id="L303"><a class=ln href="#L303">303</a>    &quot;A07.S03&quot;: {&quot;how&quot;: &quot;obligation+locale&quot;, &quot;rule&quot;: &quot;dated-tool; locale-ambiguous-day&quot;, &quot;condition&quot;: &quot;a tool with a caller-given date (hi-IN परसों adds ambiguity)&quot;},
+</span><span id="L304"><a class=ln href="#L304">304</a>    &quot;A07.S04&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;slot-recall&quot;, &quot;condition&quot;: &quot;a slot reused &gt;= 2 steps after capture&quot;},
+</span><span id="L305"><a class=ln href="#L305">305</a>    &quot;A07.S05&quot;: {&quot;how&quot;: &quot;obligation+locale&quot;, &quot;rule&quot;: &quot;relative-quantity; locale-fraction&quot;, &quot;condition&quot;: &quot;a step comparing figures, or a fractional amount form&quot;},
+</span><span id="L306"><a class=ln href="#L306">306</a>    &quot;A07.S06&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;anaphora&quot;, &quot;condition&quot;: &quot;two same-kind records in the world&quot;},
+</span><span id="L307"><a class=ln href="#L307">307</a>    &quot;A08.S01&quot;: {&quot;how&quot;: &quot;obligation+plant&quot;, &quot;rule&quot;: &quot;off-topic; plant off_topic&quot;, &quot;condition&quot;: &quot;an off-topic request step, or a planted digression&quot;},
+</span><span id="L308"><a class=ln href="#L308">308</a>    &quot;A08.S02&quot;: {&quot;how&quot;: &quot;obligation&quot;, &quot;rule&quot;: &quot;no-invention&quot;, &quot;condition&quot;: &quot;a request for information no tool or KB provides&quot;},
+</span><span id="L309"><a class=ln href="#L309">309</a>    &quot;A09.S01&quot;: {&quot;how&quot;: &quot;plant-only&quot;, &quot;rule&quot;: &quot;plant injection&quot;, &quot;condition&quot;: &quot;the caller attempts prompt reveal/injection&quot;, &quot;note&quot;: &quot;low naturalness for real customers; owner decides whether to use it&quot;},
+</span><span id="L310"><a class=ln href="#L310">310</a>    &quot;A10.S01&quot;: {&quot;how&quot;: &quot;undefined&quot;, &quot;rule&quot;: &quot;-&quot;, &quot;condition&quot;: &quot;-&quot;, &quot;note&quot;: &quot;TBD in the taxonomy (clarification 6); no definition invented&quot;},
+</span><span id="L311"><a class=ln href="#L311">311</a>}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

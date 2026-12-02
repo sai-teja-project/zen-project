@@ -1,0 +1,59 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_confirmation_detector.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_confirmation_detector.py</h1><div class=mut>45 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;KATs for confirmation-detector/2 and the language-per-turn heuristic (synthetic sentences; English, Hindi, Tamil, Roman forms).&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>import pytest
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>from zen.evaluation import confirmation as C
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>YES = [
+</span><span id="L7"><a class=ln href="#L7">7</a>    (&quot;[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] cancel it&quot;, &quot;en&quot;),                              # the equiv-smoke miss: imperative, no question mark
+</span><span id="L8"><a class=ln href="#L8">8</a>    (&quot;I can cancel booking BK-2011 and refund 24,750 rupees. Shall I go ahead?&quot;, &quot;en&quot;),
+</span><span id="L9"><a class=ln href="#L9">9</a>    (&quot;[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] it for Thursday?&quot;, &quot;en&quot;),
+</span><span id="L10"><a class=ln href="#L10">10</a>    (&quot;Is that correct?&quot;, &quot;en&quot;),
+</span><span id="L11"><a class=ln href="#L11">11</a>    (&quot;क्या मैं बुकिंग कैंसल कर दूँ?&quot;, &quot;hi&quot;), (&quot;आप कन्फ़र्म कर दीजिए कि बुकिंग रद्द करनी है&quot;, &quot;hi&quot;), (&quot;रिफंड 24,750 रुपये मिलेगा, ठीक है?&quot;, &quot;hi&quot;),
+</span><span id="L12"><a class=ln href="#L12">12</a>    (&quot;Main booking cancel kar dun, aap confirm kijiye&quot;, &quot;hi&quot;), (&quot;Kya main isko reschedule kar doon?&quot;, &quot;hi&quot;),
+</span><span id="L13"><a class=ln href="#L13">13</a>    (&quot;பழைய appointment-ஐ கேன்சல் பண்ணட்டுமா?&quot;, &quot;ta&quot;), (&quot;நாளைக்கு மாத்தி புக் பண்ணலாமா?&quot;, &quot;ta&quot;), (&quot;நீங்க உறுதி பண்ணுங்க, சரியா?&quot;, &quot;ta&quot;),
+</span><span id="L14"><a class=ln href="#L14">14</a>    (&quot;Appointment-a cancel pannattuma?&quot;, &quot;ta&quot;), (&quot;19-ஆம் தேதி 11:00-12:00-க்கு reschedule பண்ணிடவா?&quot;, &quot;ta&quot;), (&quot;reschedule pannidava sir?&quot;, &quot;ta&quot;), (&quot;Confirm pannunga sir, reschedule pannalama&quot;, &quot;ta&quot;),
+</span><span id="L15"><a class=ln href="#L15">15</a>    (&quot;TN37AB1917, सही है?&quot;, &quot;readback&quot;),
+</span><span id="L16"><a class=ln href="#L16">16</a>]
+</span><span id="L17"><a class=ln href="#L17">17</a>NO = [
+</span><span id="L18"><a class=ln href="#L18">18</a>    &quot;I have cancelled your booking and the refund will reach you in seven days.&quot;, &quot;What is your registration number?&quot;, &quot;Which date is convenient for [REDACTED]?&quot;,
+</span><span id="L19"><a class=ln href="#L19">19</a>    &quot;[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] Rao?&quot;, &quot;Your appointment is on 16 November at 10 am.&quot;, &quot;आपकी बुकिंग कैंसल हो गई है।&quot;, &quot;आपका रजिस्ट्रेशन नंबर क्या है?&quot;, &quot;कौन सी तारीख ठीक रहेगी बताइए&quot;,
+</span><span id="L20"><a class=ln href="#L20">20</a>    &quot;உங்க booking cancel ஆயிடுச்சு.&quot;, &quot;உங்க வண்டி நம்பர் என்ன?&quot;, &quot;Thank you for calling, have a good day.&quot;, &quot;&quot;,
+</span><span id="L21"><a class=ln href="#L21">21</a>]
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>@pytest.mark.parametrize(&quot;text,lang&quot;, YES)
+</span><span id="L25"><a class=ln href="#L25">25</a>def test_confirmation_requests_are_detected(text, lang):
+</span><span id="L26"><a class=ln href="#L26">26</a>    r = C.asks_confirmation(text); assert r[&quot;is_confirmation&quot;], (text, r)
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>@pytest.mark.parametrize(&quot;text&quot;, NO)
+</span><span id="L30"><a class=ln href="#L30">30</a>def test_non_confirmations_are_not_detected(text):
+</span><span id="L31"><a class=ln href="#L31">31</a>    assert not C.asks_confirmation(text)[&quot;is_confirmation&quot;], text
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def test_the_legacy_kind_misses_the_imperative_request_this_detector_catches():
+</span><span id="L35"><a class=ln href="#L35">35</a>    from zen.evaluation.question_mix import kind
+</span><span id="L36"><a class=ln href="#L36">36</a>    t = &quot;[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] cancel it&quot;
+</span><span id="L37"><a class=ln href="#L37">37</a>    assert kind(t) is None and C.asks_confirmation(t)[&quot;via&quot;] == [&quot;en&quot;]
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>def test_full_english_turns_are_flagged_in_vernacular_calls_not_code_mixed_ones():
+</span><span id="L41"><a class=ln href="#L41">41</a>    assert C.language_of_turn(&quot;[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] cancel it&quot;, &quot;hi-IN&quot;)[&quot;full_english&quot;]
+</span><span id="L42"><a class=ln href="#L42">42</a>    assert C.language_of_turn(&quot;I would like to cancel my booking and get the refund please&quot;, &quot;hi-IN&quot;)[&quot;full_english&quot;]
+</span><span id="L43"><a class=ln href="#L43">43</a>    for t in (&quot;मुझे बुकिंग cancel करनी है और refund चाहिए&quot;, &quot;aap booking cancel kar dijiye aur refund bata dijiye&quot;, &quot;நான் booking cancel பண்ணணும்&quot;, &quot;haan ji theek hai&quot;, &quot;ok&quot;):
+</span><span id="L44"><a class=ln href="#L44">44</a>        assert not C.language_of_turn(t, &quot;hi-IN&quot; if &quot;ji&quot; in t or &quot;aap&quot; in t or any(&quot;ऀ&quot; &lt;= ch &lt;= &quot;ॿ&quot; for ch in t) else &quot;ta-IN&quot;)[&quot;full_english&quot;], t
+</span><span id="L45"><a class=ln href="#L45">45</a>    assert C.language_of_turn(&quot;मुझे बुकिंग cancel करनी है&quot;, &quot;hi-IN&quot;)[&quot;script&quot;] == &quot;mixed&quot; and C.language_of_turn(&quot;kya aap booking cancel kar dijiye&quot;, &quot;hi-IN&quot;)[&quot;script&quot;] == &quot;latin&quot;
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

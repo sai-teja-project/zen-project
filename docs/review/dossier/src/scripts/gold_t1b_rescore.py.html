@@ -1,0 +1,100 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/gold_t1b_rescore.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/gold_t1b_rescore.py</h1><div class=mut>86 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;GOLD-T1b FINAL re-score (owner 2026-11-29). No generation; stored call records are never edited.
+</span><span id="L2"><a class=ln href="#L2">2</a>Writes &lt;run&gt;/RESCORE_FINAL.json: per call spotless/rejected, the first rejecting gate and the reasons, under the approved GOLD-T1
+</span><span id="L3"><a class=ln href="#L3">3</a>criteria as implemented by s2-batch/1 (S2 turn length is a batch metric, not a per-call gate) and the 005 gate fixes
+</span><span id="L4"><a class=ln href="#L4">4</a>(hour-words/3, tool-args-dialogue/5), re-checked in code on the stored trace.
+</span><span id="L5"><a class=ln href="#L5">5</a>- A call stopped by a per-turn gate stays rejected as generated (000, 001).
+</span><span id="L6"><a class=ln href="#L6">6</a>- A call whose only per-call findings were S2 (or a re-checked gate false positive) never reached the blocking audit at generation
+</span><span id="L7"><a class=ln href="#L7">7</a>  time (the audit runs only on gate-clean calls). With --audit, the SAME blocking auditor (ZEN_AUDIT_PROFILES) audits the stored
+</span><span id="L8"><a class=ln href="#L8">8</a>  call once; the result is stored in RESCORE_FINAL.json and the API ledger (ref audit-gate-&lt;plan&gt;), never in the call record.
+</span><span id="L9"><a class=ln href="#L9">9</a>Re-score (c) (amendment 5, --c): also re-checks the whole-call promise gate (promise/5) and re-runs the blocking audit once per call
+</span><span id="L10"><a class=ln href="#L10">10</a>that reaches it, with audit-context/1 (workflow + business policies; identity item only when required). Output RESCORE_C.json.
+</span><span id="L11"><a class=ln href="#L11">11</a>Usage: gold_t1b_rescore.py &lt;run_dir&gt; [--audit] [--c]&quot;&quot;&quot;
+</span><span id="L12"><a class=ln href="#L12">12</a>import asyncio, glob, json, os, sys
+</span><span id="L13"><a class=ln href="#L13">13</a>from pathlib import Path
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L16"><a class=ln href="#L16">16</a>os.environ.setdefault(&quot;ZEN_V3_GOLD&quot;, &quot;1&quot;)
+</span><span id="L17"><a class=ln href="#L17">17</a>RECHECK = {&quot;ungrounded_time&quot;, &quot;tool_arg_unsupported&quot;}      # validator codes re-checked in code after the 005 fixes
+</span><span id="L18"><a class=ln href="#L18">18</a>BATCH_ONLY = {&quot;realism&quot;, &quot;realism_rate&quot;}                   # s2-batch/1
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>def recheck_validator(d: dict) -&gt; list[str]:
+</span><span id="L22"><a class=ln href="#L22">22</a>    from zen.schemas.trace import Trace
+</span><span id="L23"><a class=ln href="#L23">23</a>    from zen.validation.grounding import check_time_claims
+</span><span id="L24"><a class=ln href="#L24">24</a>    from zen.validation.validators import ValidationReport, check_tool_args_dialogue
+</span><span id="L25"><a class=ln href="#L25">25</a>    t = Trace.model_validate(d[&quot;trace&quot;]); r = ValidationReport(trace_id=t.trace_id)
+</span><span id="L26"><a class=ln href="#L26">26</a>    check_time_claims(t, r); check_tool_args_dialogue(t, r)
+</span><span id="L27"><a class=ln href="#L27">27</a>    return sorted({e.code for e in r.errors} &amp; RECHECK)
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>def recheck_promise(d: dict) -&gt; list[str]:
+</span><span id="L31"><a class=ln href="#L31">31</a>    from zen.engine.v2_gates import promise_issues
+</span><span id="L32"><a class=ln href="#L32">32</a>    return promise_issues(d[&quot;trace&quot;])
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>async def main(run: Path, do_audit: bool, c: bool = False) -&gt; None:
+</span><span id="L36"><a class=ln href="#L36">36</a>    out = {}
+</span><span id="L37"><a class=ln href="#L37">37</a>    for f in sorted(glob.glob(str(run / &quot;calls/*.json&quot;))):
+</span><span id="L38"><a class=ln href="#L38">38</a>        d = json.load(open(f)); pid = d[&quot;plan&quot;][&quot;plan_id&quot;]; side = d.get(&quot;side&quot;) or {}; g = dict(d.get(&quot;gates&quot;) or {})
+</span><span id="L39"><a class=ln href="#L39">39</a>        rec = {&quot;stored_gates&quot;: sorted(g), &quot;dropped_batch_only&quot;: sorted(set(g) &amp; BATCH_ONLY)}
+</span><span id="L40"><a class=ln href="#L40">40</a>        if side.get(&quot;per_turn_failed&quot;):
+</span><span id="L41"><a class=ln href="#L41">41</a>            rec.update(status=&quot;rejected&quot;, first_gate=&quot;per_turn&quot;, reasons=g.get(&quot;per_turn&quot;, []), note=&quot;stopped by a per-turn gate; kept as generated&quot;)
+</span><span id="L42"><a class=ln href="#L42">42</a>            out[pid] = rec; continue
+</span><span id="L43"><a class=ln href="#L43">43</a>        for k in BATCH_ONLY: g.pop(k, None)
+</span><span id="L44"><a class=ln href="#L44">44</a>        if &quot;validator&quot; in g:
+</span><span id="L45"><a class=ln href="#L45">45</a>            still = recheck_validator(d); old = [x for x in g[&quot;validator&quot;] if isinstance(x, str)]
+</span><span id="L46"><a class=ln href="#L46">46</a>            keep = [x for x in old if x not in RECHECK or x in still]
+</span><span id="L47"><a class=ln href="#L47">47</a>            rec[&quot;validator_recheck&quot;] = {&quot;before&quot;: old, &quot;after&quot;: keep}
+</span><span id="L48"><a class=ln href="#L48">48</a>            if keep: g[&quot;validator&quot;] = keep
+</span><span id="L49"><a class=ln href="#L49">49</a>            else: g.pop(&quot;validator&quot;)
+</span><span id="L50"><a class=ln href="#L50">50</a>        if c and &quot;promise&quot; in g:                     # promise/5
+</span><span id="L51"><a class=ln href="#L51">51</a>            still = recheck_promise(d); rec[&quot;promise_recheck&quot;] = {&quot;before&quot;: g[&quot;promise&quot;], &quot;after&quot;: still}
+</span><span id="L52"><a class=ln href="#L52">52</a>            if still: g[&quot;promise&quot;] = still
+</span><span id="L53"><a class=ln href="#L53">53</a>            else: g.pop(&quot;promise&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>        if c: g.pop(&quot;audit&quot;, None)                   # the audit is re-run below with audit-context/1
+</span><span id="L55"><a class=ln href="#L55">55</a>        if g:
+</span><span id="L56"><a class=ln href="#L56">56</a>            first = sorted(g)[0]; rec.update(status=&quot;rejected&quot;, first_gate=first, reasons=[f&quot;{k}: {v[0] if v else &#x27;&#x27;}&quot; for k, v in sorted(g.items())])
+</span><span id="L57"><a class=ln href="#L57">57</a>        elif side.get(&quot;audit_runs&quot;) and not c:
+</span><span id="L58"><a class=ln href="#L58">58</a>            fails = {k: v for a in side[&quot;audit_runs&quot;] for k, v in (a.get(&quot;failures&quot;) or {}).items()}
+</span><span id="L59"><a class=ln href="#L59">59</a>            rec.update(status=&quot;rejected&quot; if fails else &quot;spotless&quot;, first_gate=&quot;audit&quot; if fails else None,
+</span><span id="L60"><a class=ln href="#L60">60</a>                       reasons=[x for v in fails.values() for x in v], audit=&quot;at generation&quot;)
+</span><span id="L61"><a class=ln href="#L61">61</a>        elif do_audit:
+</span><span id="L62"><a class=ln href="#L62">62</a>            from zen.engine.audit_gate import audit as _audit, mark_tool_outcomes as _mto, screen_view as _sv, policy_context as _pc
+</span><span id="L63"><a class=ln href="#L63">63</a>            from zen.providers.base import make_client
+</span><span id="L64"><a class=ln href="#L64">64</a>            fails = {}
+</span><span id="L65"><a class=ln href="#L65">65</a>            for ap_ in [x for x in os.environ.get(&quot;ZEN_AUDIT_PROFILES&quot;, &quot;engine-claude-opus&quot;).split(&quot;,&quot;) if x]:
+</span><span id="L66"><a class=ln href="#L66">66</a>                cl = make_client(ap_, ledger_path=run / &quot;api_ledger.jsonl&quot;, cache=False)
+</span><span id="L67"><a class=ln href="#L67">67</a>                try:
+</span><span id="L68"><a class=ln href="#L68">68</a>                    one = await _audit(_mto(side.get(&quot;final_turns&quot;) or [], d[&quot;trace&quot;].get(&quot;events&quot;) or []), d[&quot;plan&quot;], d[&quot;plan&quot;][&quot;language&quot;], cl,
+</span><span id="L69"><a class=ln href="#L69">69</a>                                       screen=_sv(d[&quot;trace&quot;].get(&quot;agent_system_prompt&quot;) or &quot;&quot;),
+</span><span id="L70"><a class=ln href="#L70">70</a>                                       **({&quot;policies&quot;: _pc(d[&quot;trace&quot;].get(&quot;agent_system_prompt&quot;) or &quot;&quot;)} if c else {}))
+</span><span id="L71"><a class=ln href="#L71">71</a>                except Exception as e:  # noqa: BLE001
+</span><span id="L72"><a class=ln href="#L72">72</a>                    one = {&quot;_call&quot;: [f&quot;audit error: {str(e)[:120]}&quot;]}
+</span><span id="L73"><a class=ln href="#L73">73</a>                for k, v in one.items(): fails.setdefault(f&quot;{ap_}:{k}&quot;, []).extend(v)
+</span><span id="L74"><a class=ln href="#L74">74</a>            rec.update(status=&quot;rejected&quot; if fails else &quot;spotless&quot;, first_gate=&quot;audit&quot; if fails else None,
+</span><span id="L75"><a class=ln href="#L75">75</a>                       reasons=[x for v in fails.values() for x in v], audit=&quot;re-score (c): stored call, same auditor, audit-context/1&quot; if c else &quot;re-score (stored call, same auditor)&quot;)
+</span><span id="L76"><a class=ln href="#L76">76</a>        else:
+</span><span id="L77"><a class=ln href="#L77">77</a>            rec.update(status=&quot;audit_pending&quot;, first_gate=None, reasons=[])
+</span><span id="L78"><a class=ln href="#L78">78</a>        out[pid] = rec
+</span><span id="L79"><a class=ln href="#L79">79</a>    (run / (&quot;RESCORE_C.json&quot; if c else &quot;RESCORE_FINAL.json&quot;)).write_text(json.dumps(out, ensure_ascii=False, indent=1))
+</span><span id="L80"><a class=ln href="#L80">80</a>    (run / (&quot;RESCORE_AFTER_C.json&quot; if c else &quot;RESCORE_AFTER.json&quot;)).write_text(json.dumps({p: {&quot;after&quot;: [] if v[&quot;status&quot;] == &quot;spotless&quot; else [v.get(&quot;first_gate&quot;) or v[&quot;status&quot;]]}
+</span><span id="L81"><a class=ln href="#L81">81</a>                                                        for p, v in out.items()}, indent=1))     # blind_preference --new-rescore
+</span><span id="L82"><a class=ln href="#L82">82</a>    print(json.dumps({p: (v[&quot;status&quot;], v.get(&quot;first_gate&quot;)) for p, v in out.items()}))
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>
+</span><span id="L85"><a class=ln href="#L85">85</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L86"><a class=ln href="#L86">86</a>    asyncio.run(main(Path(sys.argv[1]).expanduser(), &quot;--audit&quot; in sys.argv, &quot;--c&quot; in sys.argv))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

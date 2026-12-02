@@ -1,0 +1,164 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_v2_fixes_round6.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_v2_fixes_round6.py</h1><div class=mut>150 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Known answers, round 6 (owner, 2026-11-27): call language, persona pool, plates by region, agent persona/address, STT tags.&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>import json
+</span><span id="L3"><a class=ln href="#L3">3</a>import re
+</span><span id="L4"><a class=ln href="#L4">4</a>from pathlib import Path
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>FIX = Path(__file__).resolve().parents[1] / &quot;fixtures/v2&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>def test_p506_007_romanised_hindi_in_tamil_call_is_rejected():
+</span><span id="L10"><a class=ln href="#L10">10</a>    from zen.engine.v2_gates import address_issues, language_issues
+</span><span id="L11"><a class=ln href="#L11">11</a>    d = json.loads((FIX / &quot;P506-007.json&quot;).read_text())
+</span><span id="L12"><a class=ln href="#L12">12</a>    assert d[&quot;plan&quot;][&quot;language&quot;] == &quot;ta-IN&quot;
+</span><span id="L13"><a class=ln href="#L13">13</a>    assert any(&quot;romanised hi-IN&quot; in x for x in language_issues(d[&quot;trace&quot;], &quot;ta-IN&quot;))
+</span><span id="L14"><a class=ln href="#L14">14</a>    assert address_issues(d[&quot;trace&quot;])                                  # a male agent addressed with the female form
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>def test_language_gate_known_answers():
+</span><span id="L18"><a class=ln href="#L18">18</a>    from zen.engine.v2_gates import language_issues
+</span><span id="L19"><a class=ln href="#L19">19</a>    tr = lambda *ts: {&quot;events&quot;: [{&quot;id&quot;: f&quot;E{i}&quot;, &quot;type&quot;: &quot;customer_speech&quot;, &quot;text&quot;: t} for i, t in enumerate(ts)]}
+</span><span id="L20"><a class=ln href="#L20">20</a>    assert not language_issues(tr(&quot;சரி, என் car service எப்போ முடியும்?&quot;, &quot;booking number BK-1815&quot;), &quot;ta-IN&quot;)
+</span><span id="L21"><a class=ln href="#L21">21</a>    assert language_issues(tr(&quot;मेरी गाड़ी कहाँ है?&quot;), &quot;ta-IN&quot;)                       # Devanagari in a Tamil call
+</span><span id="L22"><a class=ln href="#L22">22</a>    assert language_issues(tr(&quot;haan ji mera booking kab hoga&quot;), &quot;ta-IN&quot;)
+</span><span id="L23"><a class=ln href="#L23">23</a>    assert language_issues(tr(&quot;enna aachu, vandi eppo varum sollunga&quot;), &quot;hi-IN&quot;)
+</span><span id="L24"><a class=ln href="#L24">24</a>    assert not language_issues(tr(&quot;haan ji mera booking kab hoga&quot;), &quot;hi-IN&quot;)
+</span><span id="L25"><a class=ln href="#L25">25</a>    assert not language_issues(tr(&quot;சரி।&quot;), &quot;ta-IN&quot;)                                 # a danda is punctuation, not Hindi
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>def test_localised_situation_takes_plan_persona_and_register(monkeypatch):
+</span><span id="L29"><a class=ln href="#L29">29</a>    import sys
+</span><span id="L30"><a class=ln href="#L30">30</a>    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / &quot;scripts&quot;))
+</span><span id="L31"><a class=ln href="#L31">31</a>    monkeypatch.setattr(sys, &quot;argv&quot;, [&quot;x&quot;, &quot;--profile&quot;, &quot;zen-v2-single&quot;])
+</span><span id="L32"><a class=ln href="#L32">32</a>    import os
+</span><span id="L33"><a class=ln href="#L33">33</a>    saved = dict(os.environ)
+</span><span id="L34"><a class=ln href="#L34">34</a>    try:
+</span><span id="L35"><a class=ln href="#L35">35</a>        import v2_run as R                          # v2_run sets ZEN_PROFILE + the v2 env at import: restore it, or later tests run as v2
+</span><span id="L36"><a class=ln href="#L36">36</a>        d = json.loads((FIX / &quot;P506-007.json&quot;).read_text())
+</span><span id="L37"><a class=ln href="#L37">37</a>        s = R.mock_situation(d[&quot;plan&quot;])
+</span><span id="L38"><a class=ln href="#L38">38</a>    finally:
+</span><span id="L39"><a class=ln href="#L39">39</a>        os.environ.clear(); os.environ.update(saved)
+</span><span id="L40"><a class=ln href="#L40">40</a>    assert s.customer.persona.split(&quot;,&quot;)[0] == d[&quot;plan&quot;][&quot;persona&quot;][&quot;name&quot;] and &quot;Tamil&quot; in s.speech_profile[&quot;register&quot;]
+</span><span id="L41"><a class=ln href="#L41">41</a>    from zen.simulation.persona import POOLS
+</span><span id="L42"><a class=ln href="#L42">42</a>    assert d[&quot;plan&quot;][&quot;persona&quot;][&quot;name&quot;] in {f for _, f in POOLS[&quot;ta-IN&quot;][&quot;NAMES&quot;]}
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>def test_plates_follow_dealer_city_and_agent_persona():
+</span><span id="L46"><a class=ln href="#L46">46</a>    from zen.simulation.author_mode import AGENTS, CITIES
+</span><span id="L47"><a class=ln href="#L47">47</a>    from zen.simulation.world_check import plate_issues
+</span><span id="L48"><a class=ln href="#L48">48</a>    assert plate_issues({&quot;context&quot;: {&quot;city&quot;: &quot;Madurai&quot;}, &quot;v&quot;: {&quot;registration&quot;: &quot;BR01AB1234&quot;}})
+</span><span id="L49"><a class=ln href="#L49">49</a>    assert not plate_issues({&quot;context&quot;: {&quot;city&quot;: &quot;Madurai&quot;}, &quot;v&quot;: {&quot;registration&quot;: &quot;TN59AB1234&quot;}})
+</span><span id="L50"><a class=ln href="#L50">50</a>    for lang, L in AGENTS.items():
+</span><span id="L51"><a class=ln href="#L51">51</a>        assert {g for _, g in L} == {&quot;male&quot;, &quot;female&quot;} and len({n for n, _ in L}) == len(L)
+</span><span id="L52"><a class=ln href="#L52">52</a>    assert all(r[:2] in (&quot;UP&quot;, &quot;DL&quot;) for _, _, r in CITIES[&quot;hi-IN&quot;]) and all(r[:2] == &quot;TN&quot; for _, _, r in CITIES[&quot;ta-IN&quot;])
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>def test_address_gate_by_agent_gender():
+</span><span id="L56"><a class=ln href="#L56">56</a>    from zen.engine.v2_gates import address_issues
+</span><span id="L57"><a class=ln href="#L57">57</a>    tr = lambda g, said: {&quot;agent_system_prompt&quot;: f&quot;x\n\nAGENT PERSONA: you are Priya ({g}); ...&quot;, &quot;events&quot;: [{&quot;id&quot;: &quot;E1&quot;, &quot;type&quot;: &quot;customer_speech&quot;, &quot;text&quot;: said}]}
+</span><span id="L58"><a class=ln href="#L58">58</a>    assert address_issues(tr(&quot;male&quot;, &quot;ma&#x27;am, मेरी booking बताइए&quot;)) and not address_issues(tr(&quot;female&quot;, &quot;ma&#x27;am, मेरी booking बताइए&quot;))
+</span><span id="L59"><a class=ln href="#L59">59</a>    assert address_issues(tr(&quot;female&quot;, &quot;சார், என் வண்டி&quot;))
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>def test_digit_rendering_is_not_a_confusion():
+</span><span id="L63"><a class=ln href="#L63">63</a>    from zen.simulation.runtime import Runtime
+</span><span id="L64"><a class=ln href="#L64">64</a>    import inspect
+</span><span id="L65"><a class=ln href="#L65">65</a>    assert &quot;rendering_only&quot; in inspect.getsource(Runtime)
+</span><span id="L66"><a class=ln href="#L66">66</a>    from zen.simulation import author_mode as AM
+</span><span id="L67"><a class=ln href="#L67">67</a>    src = inspect.getsource(AM)
+</span><span id="L68"><a class=ln href="#L68">68</a>    assert &#x27;rendering_only = v2_on() and not (err and err.get(&quot;planted&quot;))&#x27; in src
+</span><span id="L69"><a class=ln href="#L69">69</a>
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>def test_confusion_first_clean_id_never_in_agent_speech():
+</span><span id="L72"><a class=ln href="#L72">72</a>    from zen.engine import planted_lines as PL
+</span><span id="L73"><a class=ln href="#L73">73</a>    from zen.simulation.stt_channel import confuse
+</span><span id="L74"><a class=ln href="#L74">74</a>    st = {&quot;bookings&quot;: {&quot;BK-1815&quot;: {}}}
+</span><span id="L75"><a class=ln href="#L75">75</a>    pl = PL.lines({&quot;conditions&quot;: [{&quot;condition&quot;: &quot;stt_confusion:booking_id&quot;, &quot;caller_turn&quot;: 2}]}, &quot;hi-IN&quot;, {}, st)
+</span><span id="L76"><a class=ln href="#L76">76</a>    rc = pl[2][&quot;recognised&quot;]
+</span><span id="L77"><a class=ln href="#L77">77</a>    assert rc == {&quot;clean&quot;: &quot;BK-1815&quot;, &quot;heard&quot;: confuse(&quot;BK-1815&quot;, &quot;hi-IN&quot;), &quot;type&quot;: &quot;digit&quot;} and rc[&quot;heard&quot;] != rc[&quot;clean&quot;]   # replay applies the same form
+</span><span id="L78"><a class=ln href="#L78">78</a>    blk = PL.block(pl); assert &quot;RECOGNISES «BK-1815» as «BK-1850»&quot; in blk and &quot;never says or uses «BK-1815»&quot; in blk
+</span><span id="L79"><a class=ln href="#L79">79</a>    T = lambda *x: [dict(t) for t in x]
+</span><span id="L80"><a class=ln href="#L80">80</a>    base = [{&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;नमस्ते&quot;}, {&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;hello&quot;}, {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;booking नंबर?&quot;},
+</span><span id="L81"><a class=ln href="#L81">81</a>            {&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;मेरा booking number BK-1815 है।&quot;}]
+</span><span id="L82"><a class=ln href="#L82">82</a>    bad = T(*base, {&quot;speaker&quot;: &quot;agent_tool&quot;, &quot;name&quot;: &quot;get_booking&quot;, &quot;arguments&quot;: {&quot;booking_id&quot;: &quot;BK-1815&quot;}},
+</span><span id="L83"><a class=ln href="#L83">83</a>            {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;जी, BK 1815 मिल गई।&quot;})
+</span><span id="L84"><a class=ln href="#L84">84</a>    got = PL.clean_id_after_confusion(bad, pl)
+</span><span id="L85"><a class=ln href="#L85">85</a>    assert set(got) == {4, 5}                                                     # the lookup and the agent speech (any spacing)
+</span><span id="L86"><a class=ln href="#L86">86</a>    good = T(*base, {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;BK-1850, सही है?&quot;}, {&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;नहीं, BK-1815&quot;},
+</span><span id="L87"><a class=ln href="#L87">87</a>             {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;जी, BK-1815, देखती हूँ।&quot;})
+</span><span id="L88"><a class=ln href="#L88">88</a>    assert PL.clean_id_after_confusion(good, pl) == {}                            # after the caller repeats it, it is known
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>def test_precompute_never_uses_mock_idempotency_key():
+</span><span id="L92"><a class=ln href="#L92">92</a>    # P507-028: the mock author&#x27;s fixed &quot;mock-k1&quot; reached a real call through precompute
+</span><span id="L93"><a class=ln href="#L93">93</a>    from zen.simulation.author_mode import precompute, remap_ids, vary_records
+</span><span id="L94"><a class=ln href="#L94">94</a>    from zen.simulation.situation import build, load, situations_dir
+</span><span id="L95"><a class=ln href="#L95">95</a>    for f in sorted(situations_dir().glob(&quot;*.yaml&quot;))[:40]:
+</span><span id="L96"><a class=ln href="#L96">96</a>        s = load(f); w = build(s)
+</span><span id="L97"><a class=ln href="#L97">97</a>        for t, v in precompute(w).items():
+</span><span id="L98"><a class=ln href="#L98">98</a>            k = (v.get(&quot;arguments&quot;) or {}).get(&quot;idempotency_key&quot;)
+</span><span id="L99"><a class=ln href="#L99">99</a>            assert k != &quot;mock-k1&quot; and (k is None or k.startswith(&quot;idem-&quot;)), (f.name, t, k)
+</span><span id="L100"><a class=ln href="#L100">100</a>
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>def test_script_per_word_gate():
+</span><span id="L103"><a class=ln href="#L103">103</a>    from zen.engine.v2_gates import script_issues, translit_words
+</span><span id="L104"><a class=ln href="#L104">104</a>    assert translit_words(&quot;சாரி, உங்க நம்பர் கன்ஃபர்ம் பண்ணட்டுமா?&quot;, &quot;ta-IN&quot;) == [&quot;சாரி&quot;, &quot;நம்பர்&quot;, &quot;கன்ஃபர்ம்&quot;]
+</span><span id="L105"><a class=ln href="#L105">105</a>    assert translit_words(&quot;जी, आपका नंबर मिल गया&quot;, &quot;hi-IN&quot;) == [&quot;नंबर&quot;]
+</span><span id="L106"><a class=ln href="#L106">106</a>    assert not translit_words(&quot;சரி, உங்க booking number confirm ஆயிடுச்சு.&quot;, &quot;ta-IN&quot;)
+</span><span id="L107"><a class=ln href="#L107">107</a>    tr = {&quot;events&quot;: [{&quot;id&quot;: &quot;E1&quot;, &quot;type&quot;: &quot;agent_generated&quot;, &quot;raw_text&quot;: &quot;जी, booking number confirm हो गया।&quot;}]}
+</span><span id="L108"><a class=ln href="#L108">108</a>    assert not script_issues(tr, &quot;hi-IN&quot;)
+</span><span id="L109"><a class=ln href="#L109">109</a>
+</span><span id="L110"><a class=ln href="#L110">110</a>
+</span><span id="L111"><a class=ln href="#L111">111</a>def test_promise_without_action_gate():
+</span><span id="L112"><a class=ln href="#L112">112</a>    from zen.engine.v2_gates import promise_issues
+</span><span id="L113"><a class=ln href="#L113">113</a>    ag = lambda t: {&quot;id&quot;: &quot;E1&quot;, &quot;type&quot;: &quot;agent_generated&quot;, &quot;raw_text&quot;: t}
+</span><span id="L114"><a class=ln href="#L114">114</a>    assert promise_issues({&quot;events&quot;: [ag(&quot;[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]&quot;)]})
+</span><span id="L115"><a class=ln href="#L115">115</a>    assert promise_issues({&quot;events&quot;: [ag(&quot;நான் உங்களுக்கு நாளைக்கு call பண்றேன்.&quot;)]})
+</span><span id="L116"><a class=ln href="#L116">116</a>    assert not promise_issues({&quot;events&quot;: [ag(&quot;मैं link भेज देती हूँ।&quot;), {&quot;id&quot;: &quot;E2&quot;, &quot;type&quot;: &quot;tool_call&quot;, &quot;tool_name&quot;: &quot;send_document&quot;}]})
+</span><span id="L117"><a class=ln href="#L117">117</a>    assert not promise_issues({&quot;events&quot;: [ag(&quot;जी, आपकी booking confirm है।&quot;)]})
+</span><span id="L118"><a class=ln href="#L118">118</a>
+</span><span id="L119"><a class=ln href="#L119">119</a>
+</span><span id="L120"><a class=ln href="#L120">120</a>TIME_RX = __import__(&quot;re&quot;).compile(r&quot;\d|बजे|मिनट|घंटे|कल|परसों|मणி|மணி|நிமிஷ|நாளைக்கு|tomorrow|minute&quot;, __import__(&quot;re&quot;).I)
+</span><span id="L121"><a class=ln href="#L121">121</a>
+</span><span id="L122"><a class=ln href="#L122">122</a>
+</span><span id="L123"><a class=ln href="#L123">123</a>def test_every_prompt_example_passes_script_promise_and_time_checks():
+</span><span id="L124"><a class=ln href="#L124">124</a>    from zen.engine.v2_gates import PROMISE, translit_words
+</span><span id="L125"><a class=ln href="#L125">125</a>    from zen.simulation import author_mode as AM
+</span><span id="L126"><a class=ln href="#L126">126</a>    ex = [(l, x) for l, xs in AM.EXAMPLE_TURNS.items() for x in xs] + list(AM.SCRIPT_EX.items()) + [(l, v[1]) for l, v in AM.NO_TIME.items()]
+</span><span id="L127"><a class=ln href="#L127">127</a>    for lang, x in ex:
+</span><span id="L128"><a class=ln href="#L128">128</a>        assert not translit_words(x, lang), (lang, x)
+</span><span id="L129"><a class=ln href="#L129">129</a>        assert not any(rx.search(x) for rx in PROMISE.values()), (lang, x)
+</span><span id="L130"><a class=ln href="#L130">130</a>        assert not TIME_RX.search(x), (lang, x)
+</span><span id="L131"><a class=ln href="#L131">131</a>    for lang, (bad, good) in AM.NO_TIME.items():
+</span><span id="L132"><a class=ln href="#L132">132</a>        assert TIME_RX.search(bad)                               # the counter-example really states a time
+</span><span id="L133"><a class=ln href="#L133">133</a>
+</span><span id="L134"><a class=ln href="#L134">134</a>
+</span><span id="L135"><a class=ln href="#L135">135</a>def test_precomp_block_compact_and_fails_loudly():
+</span><span id="L136"><a class=ln href="#L136">136</a>    import pytest
+</span><span id="L137"><a class=ln href="#L137">137</a>    from zen.simulation import author_mode as AM
+</span><span id="L138"><a class=ln href="#L138">138</a>    blk = AM.precomp_block({&quot;get_booking&quot;: {&quot;arguments&quot;: {&quot;booking_id&quot;: &quot;BK-1&quot;}, &quot;returns&quot;: {&quot;a&quot;: 1}}}, &quot;hi-IN&quot;)
+</span><span id="L139"><a class=ln href="#L139">139</a>    assert &#x27;{&quot;get_booking&quot;:{&quot;arguments&quot;:{&quot;booking_id&quot;:&quot;BK-1&quot;}&#x27; in blk
+</span><span id="L140"><a class=ln href="#L140">140</a>    with pytest.raises(ValueError, match=&quot;refusing to cut&quot;):
+</span><span id="L141"><a class=ln href="#L141">141</a>        AM.precomp_block({&quot;x&quot;: {&quot;returns&quot;: &quot;y&quot; * (AM.PRECOMP_MAX + 10)}}, &quot;hi-IN&quot;)
+</span><span id="L142"><a class=ln href="#L142">142</a>
+</span><span id="L143"><a class=ln href="#L143">143</a>
+</span><span id="L144"><a class=ln href="#L144">144</a>def test_confusion_repair_only_when_clean_value_present():
+</span><span id="L145"><a class=ln href="#L145">145</a>    from zen.simulation.author_mode import _has_clean
+</span><span id="L146"><a class=ln href="#L146">146</a>    assert _has_clean(&quot;जी, BK 1815 मिल गई&quot;, &quot;BK-1815&quot;) and not _has_clean(&quot;जी, BK-1850 सही है?&quot;, &quot;BK-1815&quot;)
+</span><span id="L147"><a class=ln href="#L147">147</a>    import inspect
+</span><span id="L148"><a class=ln href="#L148">148</a>    from zen.simulation import author_mode as AM
+</span><span id="L149"><a class=ln href="#L149">149</a>    src = inspect.getsource(AM._run)
+</span><span id="L150"><a class=ln href="#L150">150</a>    assert src.count(&quot;_has_clean(&quot;) &gt;= 2 and &quot;rc[\&quot;turn\&quot;] not in confusion_repaired&quot; not in src
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

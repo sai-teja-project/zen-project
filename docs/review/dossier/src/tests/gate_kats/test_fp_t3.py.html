@@ -1,0 +1,96 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/gate_kats/test_fp_t3.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/gate_kats/test_fp_t3.py</h1><div class=mut>82 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Amendment 11 KATs (GOLD-T3 owner review, 2026-11-30). Fixtures in fp_t3/ are unedited copies of GOLD-T3 call records plus the raw
+</span><span id="L2"><a class=ln href="#L2">2</a>Opus caller output for P2001-002 from the live recording. LISTS.yaml is untouched. Each fix has a known answer from a stored trace and a
+</span><span id="L3"><a class=ln href="#L3">3</a>true positive that must still be caught.&quot;&quot;&quot;
+</span><span id="L4"><a class=ln href="#L4">4</a>import json, re, sys
+</span><span id="L5"><a class=ln href="#L5">5</a>from pathlib import Path
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT / &quot;src&quot;))
+</span><span id="L8"><a class=ln href="#L8">8</a>K = Path(__file__).parent / &quot;fp_t3&quot;; K2 = Path(__file__).parent / &quot;fp_t2&quot;
+</span><span id="L9"><a class=ln href="#L9">9</a>REC = json.loads((K / &quot;recorded.json&quot;).read_text())
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>def _call(n, k=K): return json.loads((k / f&quot;P2001-{n}.call.json&quot;).read_text())
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>def _replay(d):
+</span><span id="L16"><a class=ln href="#L16">16</a>    &quot;&quot;&quot;(event id, caller utterance, history as the caller heard it, agent gender) for every caller turn of a stored call.&quot;&quot;&quot;
+</span><span id="L17"><a class=ln href="#L17">17</a>    sp = d[&quot;trace&quot;][&quot;agent_system_prompt&quot;] or &quot;&quot;
+</span><span id="L18"><a class=ln href="#L18">18</a>    m = re.search(r&quot;AGENT PERSONA: you are \w+ \((male|female)\)&quot;, sp); g = m.group(1) if m else None
+</span><span id="L19"><a class=ln href="#L19">19</a>    hist, out = [], []
+</span><span id="L20"><a class=ln href="#L20">20</a>    for e in d[&quot;trace&quot;][&quot;events&quot;]:
+</span><span id="L21"><a class=ln href="#L21">21</a>        if e[&quot;type&quot;] == &quot;agent_generated&quot;: hist.append((&quot;agent&quot;, e.get(&quot;raw_text&quot;) or &quot;&quot;))
+</span><span id="L22"><a class=ln href="#L22">22</a>        elif e[&quot;type&quot;] == &quot;customer_speech&quot;:
+</span><span id="L23"><a class=ln href="#L23">23</a>            out.append((e[&quot;id&quot;], e.get(&quot;reference_text&quot;) or &quot;&quot;, list(hist), g)); hist.append((&quot;you&quot;, e.get(&quot;reference_text&quot;) or &quot;&quot;))
+</span><span id="L24"><a class=ln href="#L24">24</a>    return out
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a># ---- caller-parse/2: wrapper tags are stripped, the hang-up marker is kept (P2001-002)
+</span><span id="L28"><a class=ln href="#L28">28</a>def test_strip_wrapper_tags_on_recorded_output():
+</span><span id="L29"><a class=ln href="#L29">29</a>    from zen.engine.v3_turn_gates import strip_wrapper_tags
+</span><span id="L30"><a class=ln href="#L30">30</a>    raw = REC[&quot;raw_caller_output_002&quot;]
+</span><span id="L31"><a class=ln href="#L31">31</a>    assert raw.startswith(&quot;&lt;answer&gt;&quot;)
+</span><span id="L32"><a class=ln href="#L32">32</a>    out = strip_wrapper_tags(raw)
+</span><span id="L33"><a class=ln href="#L33">33</a>    assert &quot;&lt;answer&gt;&quot; not in out and &quot;&lt;/answer&gt;&quot; not in out and &quot;&lt;hangup/&gt;&quot; in out and &quot;नहीं, बस।&quot; in out
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a># ---- markup-gate/2: any tag except hangup / end_call is markup (P2001-002 E43)
+</span><span id="L37"><a class=ln href="#L37">37</a>def test_markup_gate_catches_answer_tag():
+</span><span id="L38"><a class=ln href="#L38">38</a>    from zen.engine.v3_turn_gates import markup_tags
+</span><span id="L39"><a class=ln href="#L39">39</a>    ev = _call(&quot;002&quot;)[&quot;trace&quot;][&quot;events&quot;]
+</span><span id="L40"><a class=ln href="#L40">40</a>    e43 = next(e for e in ev if e[&quot;id&quot;] == &quot;E43&quot;)
+</span><span id="L41"><a class=ln href="#L41">41</a>    stt = next(e for e in ev if e[&quot;type&quot;] == &quot;stt_final&quot; and e.get(&quot;source_event_id&quot;) == &quot;E43&quot;)
+</span><span id="L42"><a class=ln href="#L42">42</a>    assert markup_tags(e43.get(&quot;reference_text&quot;)) and markup_tags(stt.get(&quot;text&quot;) or &quot;&quot;)      # said, and passed on by STT
+</span><span id="L43"><a class=ln href="#L43">43</a>    assert markup_tags(&quot;ok &lt;hangup/&gt;&quot;) == [] and markup_tags(&quot;धन्यवाद &lt;end_call/&gt;&quot;) == []
+</span><span id="L44"><a class=ln href="#L44">44</a>    assert markup_tags(&quot;&lt;thinking&gt;x&lt;/thinking&gt; हाँ&quot;)
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a># ---- address-gate/2: &quot;सर&quot; inside &quot;तीसरी&quot; is not a title (P2001-006 E21, a GOLD-T3 false positive)
+</span><span id="L48"><a class=ln href="#L48">48</a>def test_address_gate_no_longer_matches_inside_words():
+</span><span id="L49"><a class=ln href="#L49">49</a>    from zen.engine.v2_gates import address_issues
+</span><span id="L50"><a class=ln href="#L50">50</a>    assert address_issues(_call(&quot;006&quot;)[&quot;trace&quot;]) == []
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>def test_address_true_positives_kept():
+</span><span id="L54"><a class=ln href="#L54">54</a>    from zen.engine.v3_turn_gates import caller_address_issues
+</span><span id="L55"><a class=ln href="#L55">55</a>    assert caller_address_issues(&quot;सर, बताइए ना&quot;, &quot;female&quot;) and caller_address_issues(&quot;சார், சொல்லுங்க&quot;, &quot;female&quot;)
+</span><span id="L56"><a class=ln href="#L56">56</a>    assert caller_address_issues(&quot;ok madam&quot;, &quot;male&quot;) and not caller_address_issues(&quot;ठीक है मैडम&quot;, &quot;female&quot;)
+</span><span id="L57"><a class=ln href="#L57">57</a>    assert not caller_address_issues(&quot;மேடம்... இல்ல, சார். 60,000 km&quot;, &quot;male&quot;)       # a slip corrected in the same turn
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a># ---- caller-checks/1 repeat: a question the agent already answered (P2001-011 E42, the audit&#x27;s S3 finding)
+</span><span id="L61"><a class=ln href="#L61">61</a>def test_repeat_answered_question_caught():
+</span><span id="L62"><a class=ln href="#L62">62</a>    from zen.engine.v3_turn_gates import caller_repeat_issues
+</span><span id="L63"><a class=ln href="#L63">63</a>    t = {eid: (u, h) for eid, u, h, _ in _replay(_call(&quot;011&quot;))}
+</span><span id="L64"><a class=ln href="#L64">64</a>    u, h = t[&quot;E42&quot;]
+</span><span id="L65"><a class=ln href="#L65">65</a>    assert caller_repeat_issues(u, h)
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>def test_repeat_true_negatives():
+</span><span id="L69"><a class=ln href="#L69">69</a>    from zen.engine.v3_turn_gates import caller_repeat_issues
+</span><span id="L70"><a class=ln href="#L70">70</a>    t2 = {eid: (u, h) for eid, u, h, _ in _replay(_call(&quot;000&quot;, K2))}
+</span><span id="L71"><a class=ln href="#L71">71</a>    u, h = t2[&quot;E26&quot;]                                   # GOLD-T2: the same question with a changed down payment is a new question
+</span><span id="L72"><a class=ln href="#L72">72</a>    assert caller_repeat_issues(u, h) == []
+</span><span id="L73"><a class=ln href="#L73">73</a>    u, h = {eid: (u, h) for eid, u, h, _ in _replay(_call(&quot;011&quot;))}[&quot;E14&quot;]
+</span><span id="L74"><a class=ln href="#L74">74</a>    assert caller_repeat_issues(u, h) == []           # the first time it was asked
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a># ---- the spotless GOLD-T3 calls trigger none of the new caller checks
+</span><span id="L78"><a class=ln href="#L78">78</a>def test_spotless_calls_untouched():
+</span><span id="L79"><a class=ln href="#L79">79</a>    from zen.engine.v3_turn_gates import caller_address_issues, caller_repeat_issues, markup_tags
+</span><span id="L80"><a class=ln href="#L80">80</a>    for n in (&quot;000&quot;, &quot;001&quot;, &quot;004&quot;, &quot;009&quot;, &quot;010&quot;):
+</span><span id="L81"><a class=ln href="#L81">81</a>        for eid, u, h, g in _replay(_call(n)):
+</span><span id="L82"><a class=ln href="#L82">82</a>            assert not markup_tags(u) and not caller_address_issues(u, g) and not caller_repeat_issues(u, h), (n, eid)
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,380 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/slice_author.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/slice_author.py</h1><div class=mut>366 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;M-META vertical slice authoring (owner 2026-12-01): ONE deployment, the dealer service line. Cap $6 for authoring and sourcing.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Authors: Opus for domain (builder&#x27;s choice, flagged), use case, deployment, prompts; Sonnet for tools, scenarios, situation templates,
+</span><span id="L4"><a class=ln href="#L4">4</a>transitions and hi/ta locale phrasing. Review (A5): Gemini AND the non-authoring Anthropic model must accept. A rejected item gets ONE
+</span><span id="L5"><a class=ln href="#L5">5</a>revision round with the reviewers&#x27; reasons (distinct ids, every attempt kept). Any alarm stops the run and is reported; a rerun with the
+</span><span id="L6"><a class=ln href="#L6">6</a>same --out resumes. Nothing is approved here: the output is the owner&#x27;s approval batch (flagged items first) plus a ₹0 dry compile.
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>Usage: slice_author.py --out ~/zen_experiments/m-meta-slice [--cap-usd 6] [--mock] [--only-assemble]
+</span><span id="L9"><a class=ln href="#L9">9</a>&quot;&quot;&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>from __future__ import annotations
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>import argparse
+</span><span id="L13"><a class=ln href="#L13">13</a>import hashlib
+</span><span id="L14"><a class=ln href="#L14">14</a>import json
+</span><span id="L15"><a class=ln href="#L15">15</a>import sys
+</span><span id="L16"><a class=ln href="#L16">16</a>from pathlib import Path
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>import yaml
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L21"><a class=ln href="#L21">21</a>from zen.meta import authoring as A  # noqa: E402
+</span><span id="L22"><a class=ln href="#L22">22</a>from zen.meta import validators as V  # noqa: E402
+</span><span id="L23"><a class=ln href="#L23">23</a>from zen.meta.script_convention import convention_text  # noqa: E402
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>OPUS, SONNET, GEMINI = &quot;engine-claude-opus&quot;, &quot;litellm-sonnet&quot;, &quot;litellm-gemini-3.7-flash&quot;
+</span><span id="L26"><a class=ln href="#L26">26</a>AUTHOR = {&quot;domain&quot;: OPUS, &quot;use_cases&quot;: OPUS, &quot;tools&quot;: SONNET, &quot;scenarios&quot;: SONNET, &quot;situation_templates&quot;: SONNET,
+</span><span id="L27"><a class=ln href="#L27">27</a>          &quot;unobserved_transitions&quot;: SONNET, &quot;deployments&quot;: OPUS, &quot;prompts&quot;: OPUS, &quot;locale_phrasing&quot;: SONNET}
+</span><span id="L28"><a class=ln href="#L28">28</a>ORDER = list(AUTHOR)
+</span><span id="L29"><a class=ln href="#L29">29</a>LAYER_CAPS = {&quot;tools&quot;: 0.40}            # owner 2026-12-01: re-authoring the tools costs at most $0.40 (within the $6 slice cap)
+</span><span id="L30"><a class=ln href="#L30">30</a>DEPLOYMENT, USE_CASE = &quot;DEP-SERVICE&quot;, &quot;UC-SVC&quot;
+</span><span id="L31"><a class=ln href="#L31">31</a>LOCALES = (&quot;hi-IN&quot;, &quot;ta-IN&quot;)
+</span><span id="L32"><a class=ln href="#L32">32</a># (slice scenario id, catalog scenario, name, direction)
+</span><span id="L33"><a class=ln href="#L33">33</a>SCENARIOS = [(&quot;SC-SVC-1&quot;, &quot;AUT-04-S2&quot;, &quot;Reschedule or cancel a service appointment&quot;, &quot;inbound&quot;),
+</span><span id="L34"><a class=ln href="#L34">34</a>             (&quot;SC-SVC-2&quot;, &quot;AUT-04-S10&quot;, &quot;Additional repair estimate approval&quot;, &quot;outbound&quot;),
+</span><span id="L35"><a class=ln href="#L35">35</a>             (&quot;SC-SVC-3&quot;, &quot;AUT-04-S8&quot;, &quot;Repair status enquiry, with a callback when the status is not final&quot;, &quot;inbound&quot;),
+</span><span id="L36"><a class=ln href="#L36">36</a>             (&quot;SC-SVC-4&quot;, &quot;AUT-04-S12&quot;, &quot;Vehicle ready and final bill notification&quot;, &quot;outbound&quot;)]
+</span><span id="L37"><a class=ln href="#L37">37</a>CHAIN = (&quot;SC-SVC-3&quot;, &quot;SC-SVC-1&quot;)             # within-deployment chain, both inbound (mixed-direction chains do not compile)
+</span><span id="L38"><a class=ln href="#L38">38</a>TOOLS = [&quot;get_appointment&quot;, &quot;get_service_slots&quot;, &quot;reschedule_appointment&quot;, &quot;get_job_card&quot;, &quot;approve_estimate_items&quot;, &quot;get_bill&quot;,
+</span><span id="L39"><a class=ln href="#L39">39</a>         &quot;schedule_callback&quot;, &quot;transfer_to_human&quot;]
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>def _j(x) -&gt; str:
+</span><span id="L43"><a class=ln href="#L43">43</a>    return json.dumps(x, ensure_ascii=False, separators=(&quot;,&quot;, &quot;:&quot;))
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>def _clean(item: dict) -&gt; dict:
+</span><span id="L47"><a class=ln href="#L47">47</a>    return {k: v for k, v in item.items() if k not in (&quot;prov&quot;, &quot;_prov&quot;)}
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>def repo_tools() -&gt; dict[str, dict]:
+</span><span id="L51"><a class=ln href="#L51">51</a>    return {t[&quot;name&quot;]: t for t in yaml.safe_load((REPO / &quot;registries/domains/automotive/tools.yaml&quot;).read_text())[&quot;tools&quot;]}
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>SUPPORTED = &quot;id, ref, date, price, amount, int, bool, slots, registration, model, or enum:a|b&quot;
+</span><span id="L55"><a class=ln href="#L55">55</a>APPROVE = &quot;approve_estimate_items&quot;
+</span><span id="L56"><a class=ln href="#L56">56</a>CONTRACT = {APPROVE: &quot;It records the customer&#x27;s decision for EACH additional-estimate item, approvals AND declines, so a decline is logged on the job card: &quot;
+</span><span id="L57"><a class=ln href="#L57">57</a>                     &quot;params include item_id (ref from get_job_card) and a `decision` enum param with values approved|declined (called once per item); &quot;
+</span><span id="L58"><a class=ln href="#L58">58</a>                     &quot;returns include a `decision` field of type enum:approved|declined.&quot;}
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>def figure_names(out: Path) -&gt; list[str]:
+</span><span id="L62"><a class=ln href="#L62">62</a>    dom = items_of(out, &quot;domain&quot;)
+</span><span id="L63"><a class=ln href="#L63">63</a>    return sorted((dom[0].get(&quot;figure_ranges&quot;) or {}) if dom else [])
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>def tool_contract_problems(tools: list[dict]) -&gt; list[str]:
+</span><span id="L67"><a class=ln href="#L67">67</a>    &quot;&quot;&quot;owner 2026-12-01: approve_estimate_items records approvals AND declines (a decision field per item).&quot;&quot;&quot;
+</span><span id="L68"><a class=ln href="#L68">68</a>    t = next((x for x in tools if x.get(&quot;name&quot;) == APPROVE), None)
+</span><span id="L69"><a class=ln href="#L69">69</a>    if t is None: return []
+</span><span id="L70"><a class=ln href="#L70">70</a>    dec = next((p for p in t.get(&quot;params&quot;) or [] if p.get(&quot;name&quot;) == &quot;decision&quot; and p.get(&quot;type&quot;) == &quot;enum&quot;), None)
+</span><span id="L71"><a class=ln href="#L71">71</a>    vals = &quot; &quot;.join(dec.get(&quot;enum&quot;) or []).lower() if dec else &quot;&quot;
+</span><span id="L72"><a class=ln href="#L72">72</a>    out = []
+</span><span id="L73"><a class=ln href="#L73">73</a>    if not (dec and &quot;approv&quot; in vals and &quot;declin&quot; in vals): out.append(f&quot;{APPROVE}: needs a `decision` enum param with approved and declined values (declines are logged too)&quot;)
+</span><span id="L74"><a class=ln href="#L74">74</a>    if not any(k == &quot;decision&quot; and str(v).startswith(&quot;enum:&quot;) and &quot;declin&quot; in v for k, v in (t.get(&quot;returns&quot;) or {}).items()):
+</span><span id="L75"><a class=ln href="#L75">75</a>        out.append(f&quot;{APPROVE}: needs a `decision` enum return including declined&quot;)
+</span><span id="L76"><a class=ln href="#L76">76</a>    return out
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a>def key_of(layer: str, item: dict, i: int) -&gt; str:
+</span><span id="L80"><a class=ln href="#L80">80</a>    return {&quot;tools&quot;: item.get(&quot;name&quot;), &quot;locale_phrasing&quot;: item.get(&quot;locale&quot;), &quot;prompts&quot;: item.get(&quot;kind&quot;)}.get(layer) or item.get(&quot;id&quot;) or f&quot;{layer}-{i}&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>def registry(out: Path, layer: str) -&gt; list[dict]:
+</span><span id="L84"><a class=ln href="#L84">84</a>    f = out / layer / &quot;registry.jsonl&quot;
+</span><span id="L85"><a class=ln href="#L85">85</a>    return [json.loads(l) for l in f.read_text().splitlines() if l.strip()] if f.exists() else []
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>def latest(out: Path, layer: str) -&gt; dict[str, dict]:
+</span><span id="L89"><a class=ln href="#L89">89</a>    &quot;&quot;&quot;item id without the revision suffix -&gt; its latest registry row (item, status via prov).&quot;&quot;&quot;
+</span><span id="L90"><a class=ln href="#L90">90</a>    got: dict[str, dict] = {}
+</span><span id="L91"><a class=ln href="#L91">91</a>    for r in registry(out, layer): got[r[&quot;registry_item&quot;].replace(&quot;-V2&quot;, &quot;&quot;)] = r
+</span><span id="L92"><a class=ln href="#L92">92</a>    return got
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>def status_of(item: dict) -&gt; str:
+</span><span id="L96"><a class=ln href="#L96">96</a>    return (item.get(&quot;prov&quot;) or item.get(&quot;_prov&quot;) or {}).get(&quot;status&quot;) or &quot;?&quot;
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>def items_of(out: Path, layer: str) -&gt; list[dict]:
+</span><span id="L100"><a class=ln href="#L100">100</a>    return [r[&quot;item&quot;] for _, r in sorted(latest(out, layer).items())]
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>def plan(layer: str, out: Path) -&gt; list[tuple[str, dict]]:
+</span><span id="L104"><a class=ln href="#L104">104</a>    &quot;&quot;&quot;[(ref text, expectation)] for a layer, built from the items already authored.&quot;&quot;&quot;
+</span><span id="L105"><a class=ln href="#L105">105</a>    rt = repo_tools(); uc = [_clean(x) for x in items_of(out, &quot;use_cases&quot;)]; tools = [_clean(x) for x in items_of(out, &quot;tools&quot;)]
+</span><span id="L106"><a class=ln href="#L106">106</a>    names = [t[&quot;name&quot;] for t in tools] or TOOLS
+</span><span id="L107"><a class=ln href="#L107">107</a>    sc = [_clean(x) for x in items_of(out, &quot;scenarios&quot;)]
+</span><span id="L108"><a class=ln href="#L108">108</a>    compact = [{k: t.get(k) for k in (&quot;name&quot;, &quot;params&quot;, &quot;returns&quot;, &quot;errors&quot;)} for t in tools]
+</span><span id="L109"><a class=ln href="#L109">109</a>    if layer == &quot;domain&quot;:
+</span><span id="L110"><a class=ln href="#L110">110</a>        return [(f&quot;the dealer service line only. Record kinds the sandbox holds: customer, vehicle, appointment, service_slot, job_card, estimate, bill, callback. Passenger cars only, fictional brands. figure_ranges for the amount fields: estimate_amount, additional_amount, bill_total. Tools that will use it: {&#x27;, &#x27;.join(TOOLS)}&quot;, {})]
+</span><span id="L111"><a class=ln href="#L111">111</a>    if layer == &quot;use_cases&quot;:
+</span><span id="L112"><a class=ln href="#L112">112</a>        return [(f&quot;id {USE_CASE}; business dealer; direction both; the dealer service line covering: &quot; + &quot;; &quot;.join(f&quot;{c} {n} ({d})&quot; for _, c, n, d in SCENARIOS)
+</span><span id="L113"><a class=ln href="#L113">113</a>                 + f&quot;. Tools available: {&#x27;, &#x27;.join(TOOLS)}. Policies must include identity before disclosure, consent before any booking change or approval, and escalation.&quot;,
+</span><span id="L114"><a class=ln href="#L114">114</a>                 {&quot;fields&quot;: {&quot;id&quot;: USE_CASE}})]
+</span><span id="L115"><a class=ln href="#L115">115</a>    if layer == &quot;tools&quot;:
+</span><span id="L116"><a class=ln href="#L116">116</a>        amounts = &quot;, &quot;.join(figure_names(out)) or &quot;(none authored yet)&quot;
+</span><span id="L117"><a class=ln href="#L117">117</a>        return [(f&quot;the capability of the existing tool {n}; use exactly this name. Existing definition (the old description of its capability only; ignore its field types): {_j({k: rt[n].get(k) for k in (&#x27;name&#x27;, &#x27;description&#x27;, &#x27;params&#x27;)})}. &quot;
+</span><span id="L118"><a class=ln href="#L118">118</a>                 f&quot;Other tools in this set (do not overlap): {&#x27;, &#x27;.join(x for x in TOOLS if x != n)}. Return field types must each be {SUPPORTED}; an amount is typed &#x27;amount&#x27; and its field is named exactly one of: {amounts}. &quot;
+</span><span id="L119"><a class=ln href="#L119">119</a>                 + CONTRACT.get(n, &quot;&quot;), {&quot;fields&quot;: {&quot;name&quot;: n}}) for n in TOOLS]
+</span><span id="L120"><a class=ln href="#L120">120</a>    if layer == &quot;scenarios&quot;:
+</span><span id="L121"><a class=ln href="#L121">121</a>        return [(f&quot;scenario {c} &#x27;{n}&#x27;, direction {d}. Use id {sid}, use_case_id {USE_CASE}, situation_template ST-{sid[3:]}. Use case: {_j(uc[0] if uc else {})}. Tools (use only these names): {_j(compact)}. Keep it to one or two paths.&quot;,
+</span><span id="L122"><a class=ln href="#L122">122</a>                 {&quot;fields&quot;: {&quot;id&quot;: sid, &quot;use_case_id&quot;: USE_CASE, &quot;direction&quot;: d, &quot;situation_template&quot;: f&quot;ST-{sid[3:]}&quot;}, &quot;allowed_tools&quot;: names}) for sid, c, n, d in SCENARIOS]
+</span><span id="L123"><a class=ln href="#L123">123</a>    if layer == &quot;situation_templates&quot;:
+</span><span id="L124"><a class=ln href="#L124">124</a>        byid = {s[&quot;id&quot;]: s for s in sc}
+</span><span id="L125"><a class=ln href="#L125">125</a>        return [(f&quot;{sid}: {_j(byid.get(sid, {}))}. Use id ST-{sid[3:]}, scenario_id {sid}; outcome_reasons has every outcome id of the scenario.&quot;,
+</span><span id="L126"><a class=ln href="#L126">126</a>                 {&quot;fields&quot;: {&quot;id&quot;: f&quot;ST-{sid[3:]}&quot;, &quot;scenario_id&quot;: sid}}) for sid, _, _, _ in SCENARIOS]
+</span><span id="L127"><a class=ln href="#L127">127</a>    if layer == &quot;unobserved_transitions&quot;:
+</span><span id="L128"><a class=ln href="#L128">128</a>        a, b = (next((s for s in sc if s[&quot;id&quot;] == x), {&quot;id&quot;: x}) for x in CHAIN)
+</span><span id="L129"><a class=ln href="#L129">129</a>        return [(f&quot;from {a[&#x27;id&#x27;]} &#x27;{a.get(&#x27;name&#x27;)}&#x27; (inbound) to {b[&#x27;id&#x27;]} &#x27;{b.get(&#x27;name&#x27;)}&#x27;: the caller, already on the line, goes on to the second matter. Use id TR-SVC-1, direction inbound, evidence plausible_unobserved.&quot;,
+</span><span id="L130"><a class=ln href="#L130">130</a>                 {&quot;fields&quot;: {&quot;id&quot;: &quot;TR-SVC-1&quot;, &quot;from_scenario&quot;: CHAIN[0], &quot;to_scenario&quot;: CHAIN[1], &quot;evidence&quot;: &quot;plausible_unobserved&quot;}})]
+</span><span id="L131"><a class=ln href="#L131">131</a>    if layer == &quot;deployments&quot;:
+</span><span id="L132"><a class=ln href="#L132">132</a>        return [(f&quot;id {DEPLOYMENT}, the dealer service line; use_cases [{USE_CASE}]; directions inbound and outbound; tools: {&#x27;, &#x27;.join(names)}. Use case: {_j(uc[0] if uc else {})}. Include agent_register for {&#x27;, &#x27;.join(LOCALES)}.&quot;,
+</span><span id="L133"><a class=ln href="#L133">133</a>                 {&quot;fields&quot;: {&quot;id&quot;: DEPLOYMENT, &quot;use_cases&quot;: [USE_CASE]}, &quot;allowed_tools&quot;: names})]
+</span><span id="L134"><a class=ln href="#L134">134</a>    if layer == &quot;prompts&quot;:
+</span><span id="L135"><a class=ln href="#L135">135</a>        dep = [_clean(x) for x in items_of(out, &quot;deployments&quot;)]
+</span><span id="L136"><a class=ln href="#L136">136</a>        base = (f&quot;deployment {_j(dep[0] if dep else {})}. Use case SOP and policies: {_j({k: (uc[0] if uc else {}).get(k) for k in (&#x27;sop&#x27;, &#x27;persona&#x27;, &#x27;policies&#x27;)})}. &quot;
+</span><span id="L137"><a class=ln href="#L137">137</a>                f&quot;deployment_id {DEPLOYMENT}, version 1.&quot;)
+</span><span id="L138"><a class=ln href="#L138">138</a>        have = latest(out, &quot;prompts&quot;).get(&quot;prompts-001&quot;)
+</span><span id="L139"><a class=ln href="#L139">139</a>        prod = _clean(have[&quot;item&quot;]) if have else None
+</span><span id="L140"><a class=ln href="#L140">140</a>        pair = f&quot; Copy business_facts and policies EXACTLY from the production_prompt: {_j({k: prod.get(k) for k in (&#x27;business_facts&#x27;, &#x27;policies&#x27;)})}.&quot; if prod else &quot;&quot;
+</span><span id="L141"><a class=ln href="#L141">141</a>        must = [convention_text(l) for l in LOCALES]
+</span><span id="L142"><a class=ln href="#L142">142</a>        return [(f&quot;production_prompt for {base}&quot;, {&quot;fields&quot;: {&quot;kind&quot;: &quot;production_prompt&quot;, &quot;deployment_id&quot;: DEPLOYMENT}, &quot;text_contains&quot;: must}),
+</span><span id="L143"><a class=ln href="#L143">143</a>                (f&quot;zen_prompt for {base}{pair}&quot;, {&quot;fields&quot;: {&quot;kind&quot;: &quot;zen_prompt&quot;, &quot;deployment_id&quot;: DEPLOYMENT}, &quot;text_contains&quot;: must})]
+</span><span id="L144"><a class=ln href="#L144">144</a>    return [(f&quot;{loc} (dealer service line, use case {USE_CASE}; passenger cars)&quot;, {&quot;fields&quot;: {&quot;locale&quot;: loc}}) for loc in LOCALES]
+</span><span id="L145"><a class=ln href="#L145">145</a>
+</span><span id="L146"><a class=ln href="#L146">146</a>
+</span><span id="L147"><a class=ln href="#L147">147</a>def spent(out: Path) -&gt; float:
+</span><span id="L148"><a class=ln href="#L148">148</a>    return sum(float(json.loads(l).get(&quot;cost_usd&quot;) or 0) for f in out.rglob(&quot;api_ledger.jsonl&quot;) for l in f.read_text().splitlines() if l.strip())
+</span><span id="L149"><a class=ln href="#L149">149</a>
+</span><span id="L150"><a class=ln href="#L150">150</a>
+</span><span id="L151"><a class=ln href="#L151">151</a>def sourcing_spent(out: Path) -&gt; float:
+</span><span id="L152"><a class=ln href="#L152">152</a>    f = out / &quot;sourcing_spend.json&quot;
+</span><span id="L153"><a class=ln href="#L153">153</a>    return float(json.loads(f.read_text()).get(&quot;usd&quot;, 0)) if f.exists() else 0.0
+</span><span id="L154"><a class=ln href="#L154">154</a>
+</span><span id="L155"><a class=ln href="#L155">155</a>
+</span><span id="L156"><a class=ln href="#L156">156</a>def total_items() -&gt; int:
+</span><span id="L157"><a class=ln href="#L157">157</a>    return 1 + 1 + len(TOOLS) + len(SCENARIOS) * 2 + 1 + 1 + 2 + len(LOCALES)
+</span><span id="L158"><a class=ln href="#L158">158</a>
+</span><span id="L159"><a class=ln href="#L159">159</a>
+</span><span id="L160"><a class=ln href="#L160">160</a>def gazetteer(out: Path):
+</span><span id="L161"><a class=ln href="#L161">161</a>    from zen.meta.schemas import Domain
+</span><span id="L162"><a class=ln href="#L162">162</a>    from zen.meta import locale as L
+</span><span id="L163"><a class=ln href="#L163">163</a>    dom = items_of(out, &quot;domain&quot;)
+</span><span id="L164"><a class=ln href="#L164">164</a>    try: d = Domain.model_validate(dom[0]) if dom else None
+</span><span id="L165"><a class=ln href="#L165">165</a>    except ValueError: d = None
+</span><span id="L166"><a class=ln href="#L166">166</a>    return V.gazetteer(d, [L.build_pack(l) for l in LOCALES])
+</span><span id="L167"><a class=ln href="#L167">167</a>
+</span><span id="L168"><a class=ln href="#L168">168</a>
+</span><span id="L169"><a class=ln href="#L169">169</a>def sunk(out: Path) -&gt; float:
+</span><span id="L170"><a class=ln href="#L170">170</a>    &quot;&quot;&quot;money already spent on discarded attempts (folders named *_attempt*): counted in the total, never in the per-item average.&quot;&quot;&quot;
+</span><span id="L171"><a class=ln href="#L171">171</a>    return sum(float(json.loads(l).get(&quot;cost_usd&quot;) or 0) for f in out.glob(&quot;*_attempt*/**/api_ledger.jsonl&quot;) for l in f.read_text().splitlines() if l.strip())
+</span><span id="L172"><a class=ln href="#L172">172</a>
+</span><span id="L173"><a class=ln href="#L173">173</a>
+</span><span id="L174"><a class=ln href="#L174">174</a>def project(out: Path, spent_total: float, done: int) -&gt; float:
+</span><span id="L175"><a class=ln href="#L175">175</a>    &quot;&quot;&quot;spent so far + (cost per item of the CURRENT attempts) x items still to author. Before this, sunk attempts inflated the average
+</span><span id="L176"><a class=ln href="#L176">176</a>    (2026-12-01: a $0.03 tool item projected $11 against the $6 cap).&quot;&quot;&quot;
+</span><span id="L177"><a class=ln href="#L177">177</a>    live = max(0.0, spent_total - sunk(out))
+</span><span id="L178"><a class=ln href="#L178">178</a>    return spent_total + (live / done * max(0, total_items() - done) if done else 0)
+</span><span id="L179"><a class=ln href="#L179">179</a>
+</span><span id="L180"><a class=ln href="#L180">180</a>
+</span><span id="L181"><a class=ln href="#L181">181</a>def S_layer_spend(out: Path, layer: str) -&gt; float:
+</span><span id="L182"><a class=ln href="#L182">182</a>    f = out / layer / &quot;api_ledger.jsonl&quot;
+</span><span id="L183"><a class=ln href="#L183">183</a>    return sum(float(json.loads(l).get(&quot;cost_usd&quot;) or 0) for l in f.read_text().splitlines() if l.strip()) if f.exists() else 0.0
+</span><span id="L184"><a class=ln href="#L184">184</a>
+</span><span id="L185"><a class=ln href="#L185">185</a>
+</span><span id="L186"><a class=ln href="#L186">186</a>def layer_ctx(out: Path, layer: str) -&gt; dict:
+</span><span id="L187"><a class=ln href="#L187">187</a>    &quot;&quot;&quot;what code needs to check a layer&#x27;s items: literals, amount names, and the tools a scenario&#x27;s figures come from.&quot;&quot;&quot;
+</span><span id="L188"><a class=ln href="#L188">188</a>    if layer == &quot;situation_templates&quot;: return {&quot;gazetteer&quot;: gazetteer(out)}
+</span><span id="L189"><a class=ln href="#L189">189</a>    if layer == &quot;tools&quot;: return {&quot;figure_names&quot;: figure_names(out)}
+</span><span id="L190"><a class=ln href="#L190">190</a>    if layer == &quot;scenarios&quot;:
+</span><span id="L191"><a class=ln href="#L191">191</a>        from zen.meta.schemas import ToolSpec
+</span><span id="L192"><a class=ln href="#L192">192</a>        try: return {&quot;tools&quot;: [ToolSpec.model_validate(x) for x in items_of(out, &quot;tools&quot;)]}
+</span><span id="L193"><a class=ln href="#L193">193</a>        except ValueError: return {}
+</span><span id="L194"><a class=ln href="#L194">194</a>    return {}
+</span><span id="L195"><a class=ln href="#L195">195</a>
+</span><span id="L196"><a class=ln href="#L196">196</a>
+</span><span id="L197"><a class=ln href="#L197">197</a>def run_one(out: Path, layer: str, idxs: list[int], specs: list[tuple[str, dict]], cap: float, mock: bool, reasons: dict[int, str] | None, records: list) -&gt; list[dict]:
+</span><span id="L198"><a class=ln href="#L198">198</a>    &quot;&quot;&quot;one A.Run per item (its own ref and expectation), sharing the layer&#x27;s records so the alarm rates cover the whole layer.&quot;&quot;&quot;
+</span><span id="L199"><a class=ln href="#L199">199</a>    out_rows = []
+</span><span id="L200"><a class=ln href="#L200">200</a>    author = &quot;mock-meta-author&quot; if mock else AUTHOR[layer]
+</span><span id="L201"><a class=ln href="#L201">201</a>    first = &quot;mock-meta-reviewer&quot; if mock else GEMINI
+</span><span id="L202"><a class=ln href="#L202">202</a>    second = &quot;mock-meta-reviewer&quot; if mock else (SONNET if author == OPUS else OPUS)
+</span><span id="L203"><a class=ln href="#L203">203</a>
+</span><span id="L204"><a class=ln href="#L204">204</a>    def projector():
+</span><span id="L205"><a class=ln href="#L205">205</a>        sp = spent(out) + sourcing_spent(out)
+</span><span id="L206"><a class=ln href="#L206">206</a>        done = sum(len(latest(out, l)) for l in ORDER)
+</span><span id="L207"><a class=ln href="#L207">207</a>        return sp, project(out, sp, done), cap
+</span><span id="L208"><a class=ln href="#L208">208</a>    for i in idxs:
+</span><span id="L209"><a class=ln href="#L209">209</a>        ref, exp = specs[i]
+</span><span id="L210"><a class=ln href="#L210">210</a>        if reasons and i in reasons:
+</span><span id="L211"><a class=ln href="#L211">211</a>            ref += f&quot; The previous version of this item was rejected by reviewers for: {reasons[i]} Write a corrected version.&quot;
+</span><span id="L212"><a class=ln href="#L212">212</a>        sp = spent(out) + sourcing_spent(out)
+</span><span id="L213"><a class=ln href="#L213">213</a>        if sp &gt;= cap: raise A.AlarmStop({&quot;kind&quot;: &quot;projection_over_cap&quot;, &quot;detail&quot;: f&quot;spent ${sp:.3f} &gt;= cap ${cap}&quot;})
+</span><span id="L214"><a class=ln href="#L214">214</a>        lc = LAYER_CAPS.get(layer)
+</span><span id="L215"><a class=ln href="#L215">215</a>        if lc is not None and S_layer_spend(out, layer) &gt;= lc: raise A.AlarmStop({&quot;kind&quot;: &quot;layer_cap&quot;, &quot;detail&quot;: f&quot;{layer} spent ${S_layer_spend(out, layer):.3f} &gt;= its cap ${lc}&quot;})
+</span><span id="L216"><a class=ln href="#L216">216</a>        run = A.Run(layer=layer, author=author, reviewer=first, run_dir=out / layer, cap_usd=cap, n_items=1, refs=[ref], second_reviewer=second,
+</span><span id="L217"><a class=ln href="#L217">217</a>                    expect=[] if mock else [exp], ctx=layer_ctx(out, layer),
+</span><span id="L218"><a class=ln href="#L218">218</a>                    projector=projector, records=records, id_suffix=&quot;-V2&quot; if reasons else &quot;&quot;, item_offset=i)
+</span><span id="L219"><a class=ln href="#L219">219</a>        res = A.run_sync(run); out_rows += res
+</span><span id="L220"><a class=ln href="#L220">220</a>    return out_rows
+</span><span id="L221"><a class=ln href="#L221">221</a>
+</span><span id="L222"><a class=ln href="#L222">222</a>
+</span><span id="L223"><a class=ln href="#L223">223</a>def author_all(out: Path, cap: float, mock: bool) -&gt; dict:
+</span><span id="L224"><a class=ln href="#L224">224</a>    status: dict = {}
+</span><span id="L225"><a class=ln href="#L225">225</a>    for layer in ORDER:
+</span><span id="L226"><a class=ln href="#L226">226</a>        specs = plan(layer, out); records: list = []
+</span><span id="L227"><a class=ln href="#L227">227</a>        try:
+</span><span id="L228"><a class=ln href="#L228">228</a>            for i in range(len(specs)):
+</span><span id="L229"><a class=ln href="#L229">229</a>                key = f&quot;{layer}-{i+1:03d}&quot;
+</span><span id="L230"><a class=ln href="#L230">230</a>                if key not in latest(out, layer):
+</span><span id="L231"><a class=ln href="#L231">231</a>                    if layer == &quot;prompts&quot;: specs = plan(layer, out)          # the zen_prompt copies the production prompt&#x27;s facts
+</span><span id="L232"><a class=ln href="#L232">232</a>                    run_one(out, layer, [i], specs, cap, mock, None, records)
+</span><span id="L233"><a class=ln href="#L233">233</a>                row = latest(out, layer).get(key)
+</span><span id="L234"><a class=ln href="#L234">234</a>                if row and status_of(row[&quot;item&quot;]) == &quot;rejected&quot; and not row[&quot;registry_item&quot;].endswith(&quot;-V2&quot;):
+</span><span id="L235"><a class=ln href="#L235">235</a>                    why = &quot; &quot;.join(x for r in (out / layer / &quot;authoring.jsonl&quot;).read_text().splitlines() for rec in [json.loads(r)]
+</span><span id="L236"><a class=ln href="#L236">236</a>                                   if rec.get(&quot;item_id&quot;) == key and rec.get(&quot;verdict&quot;) == &quot;reject&quot; for x in rec.get(&quot;reasons&quot;, [])[:3])[:1500]
+</span><span id="L237"><a class=ln href="#L237">237</a>                    run_one(out, layer, [i], specs, cap, mock, {i: why}, records)
+</span><span id="L238"><a class=ln href="#L238">238</a>            status[layer] = &quot;done&quot;
+</span><span id="L239"><a class=ln href="#L239">239</a>        except A.AlarmStop as e:
+</span><span id="L240"><a class=ln href="#L240">240</a>            status[layer] = {&quot;alarm&quot;: e.alarm}; status[&quot;stopped&quot;] = e.alarm
+</span><span id="L241"><a class=ln href="#L241">241</a>        except Exception as e:  # noqa: BLE001  transport errors are recorded, not hidden
+</span><span id="L242"><a class=ln href="#L242">242</a>            status[layer] = {&quot;error&quot;: f&quot;{type(e).__name__}: {e}&quot;[:400]}; status[&quot;stopped&quot;] = status[layer]
+</span><span id="L243"><a class=ln href="#L243">243</a>        (out / &quot;slice_status.json&quot;).write_text(json.dumps(status, indent=1, default=str))
+</span><span id="L244"><a class=ln href="#L244">244</a>        print(f&quot;{layer:24s} {&#x27;STOPPED&#x27; if &#x27;stopped&#x27; in status else &#x27;done&#x27;:8s} spent ${spent(out):.3f} of ${cap}&quot;, flush=True)
+</span><span id="L245"><a class=ln href="#L245">245</a>        if &quot;stopped&quot; in status: break
+</span><span id="L246"><a class=ln href="#L246">246</a>    return status
+</span><span id="L247"><a class=ln href="#L247">247</a>
+</span><span id="L248"><a class=ln href="#L248">248</a>
+</span><span id="L249"><a class=ln href="#L249">249</a># ---- assembly: code-assigned fields, cross-item checks, dry compile (no model call, no approval) ------------------------------------
+</span><span id="L250"><a class=ln href="#L250">250</a>def code_fields(out: Path) -&gt; dict:
+</span><span id="L251"><a class=ln href="#L251">251</a>    &quot;&quot;&quot;fields code assigns, never the model: the deployment&#x27;s STT profile and the prompt hashes.&quot;&quot;&quot;
+</span><span id="L252"><a class=ln href="#L252">252</a>    from zen.simulation import stt_profile as SP
+</span><span id="L253"><a class=ln href="#L253">253</a>    return {&quot;caller_stt_profile&quot;: {l: SP.assign(l)[DEPLOYMENT] for l in LOCALES},
+</span><span id="L254"><a class=ln href="#L254">254</a>            &quot;prompt_sha256&quot;: {f&quot;{x[&#x27;deployment_id&#x27;]}/{x[&#x27;kind&#x27;]}&quot;: hashlib.sha256(x[&quot;text&quot;].encode()).hexdigest()
+</span><span id="L255"><a class=ln href="#L255">255</a>                              for x in (r[&quot;item&quot;] for r in registry(out, &quot;prompts&quot;))}}
+</span><span id="L256"><a class=ln href="#L256">256</a>
+</span><span id="L257"><a class=ln href="#L257">257</a>
+</span><span id="L258"><a class=ln href="#L258">258</a>def _prompts(out: Path) -&gt; list[dict]:
+</span><span id="L259"><a class=ln href="#L259">259</a>    &quot;&quot;&quot;latest version of each (deployment, kind): one deployment in the slice, but never mix two deployments&#x27; prompts.&quot;&quot;&quot;
+</span><span id="L260"><a class=ln href="#L260">260</a>    got = {}
+</span><span id="L261"><a class=ln href="#L261">261</a>    for r in registry(out, &quot;prompts&quot;): got[(r[&quot;item&quot;][&quot;deployment_id&quot;], r[&quot;item&quot;][&quot;kind&quot;])] = r[&quot;item&quot;]
+</span><span id="L262"><a class=ln href="#L262">262</a>    return list(got.values())
+</span><span id="L263"><a class=ln href="#L263">263</a>
+</span><span id="L264"><a class=ln href="#L264">264</a>
+</span><span id="L265"><a class=ln href="#L265">265</a>def cross_checks(out: Path) -&gt; list[str]:
+</span><span id="L266"><a class=ln href="#L266">266</a>    from zen.meta.schemas import Deployment, PromptVersion, Scenario, ToolSpec, UseCase
+</span><span id="L267"><a class=ln href="#L267">267</a>    problems: list[str] = []
+</span><span id="L268"><a class=ln href="#L268">268</a>
+</span><span id="L269"><a class=ln href="#L269">269</a>    def typed(layer, cls):
+</span><span id="L270"><a class=ln href="#L270">270</a>        got = []
+</span><span id="L271"><a class=ln href="#L271">271</a>        for x in items_of(out, layer):
+</span><span id="L272"><a class=ln href="#L272">272</a>            try: got.append(cls.model_validate(x))
+</span><span id="L273"><a class=ln href="#L273">273</a>            except ValueError as e: problems.append(f&quot;{layer}/{x.get(&#x27;id&#x27;) or x.get(&#x27;name&#x27;) or x.get(&#x27;kind&#x27;)}: {str(e)[:300]}&quot;)
+</span><span id="L274"><a class=ln href="#L274">274</a>        return got
+</span><span id="L275"><a class=ln href="#L275">275</a>    tools, sc, dp, pr, uc = typed(&quot;tools&quot;, ToolSpec), typed(&quot;scenarios&quot;, Scenario), typed(&quot;deployments&quot;, Deployment), typed(&quot;prompts&quot;, PromptVersion), typed(&quot;use_cases&quot;, UseCase)
+</span><span id="L276"><a class=ln href="#L276">276</a>    problems += V.tool_overlaps(tools)
+</span><span id="L277"><a class=ln href="#L277">277</a>    problems += tool_contract_problems(items_of(out, &quot;tools&quot;))
+</span><span id="L278"><a class=ln href="#L278">278</a>    names = [] if &quot;default&quot; in figure_names(out) else figure_names(out)             # a &quot;default&quot; range accepts any amount name
+</span><span id="L279"><a class=ln href="#L279">279</a>    problems += [f&quot;{t.name}.{f}: amount field must be named one of {names}&quot; for t in tools for f, k in t.returns.items() if k == &quot;amount&quot; and names and f not in names]
+</span><span id="L280"><a class=ln href="#L280">280</a>    if sc and tools: problems += V.scenario_tool_matrix(sc, tools)[1] + [x for s in sc for x in V.figure_problems(s, tools)]
+</span><span id="L281"><a class=ln href="#L281">281</a>    by = {p.kind: p for p in pr}
+</span><span id="L282"><a class=ln href="#L282">282</a>    if len(by) == 2: problems += list(V.prompt_pair_problems(by[&quot;production_prompt&quot;], by[&quot;zen_prompt&quot;]))
+</span><span id="L283"><a class=ln href="#L283">283</a>    canonical = [ToolSpec.model_construct(name=n) for n in repo_tools()]
+</span><span id="L284"><a class=ln href="#L284">284</a>    if dp and uc: problems += V.deployment_problems(dp, canonical, uc)
+</span><span id="L285"><a class=ln href="#L285">285</a>    for layer, want in ((&quot;scenarios&quot;, [s[0] for s in SCENARIOS]), (&quot;tools&quot;, TOOLS), (&quot;locale_phrasing&quot;, list(LOCALES))):
+</span><span id="L286"><a class=ln href="#L286">286</a>        have = {x.get(&quot;id&quot;) or x.get(&quot;name&quot;) or x.get(&quot;locale&quot;) for x in items_of(out, layer)}
+</span><span id="L287"><a class=ln href="#L287">287</a>        problems += [f&quot;{layer}: {w} is missing&quot; for w in want if w not in have]
+</span><span id="L288"><a class=ln href="#L288">288</a>    return problems
+</span><span id="L289"><a class=ln href="#L289">289</a>
+</span><span id="L290"><a class=ln href="#L290">290</a>
+</span><span id="L291"><a class=ln href="#L291">291</a>def dry_compile(out: Path) -&gt; dict:
+</span><span id="L292"><a class=ln href="#L292">292</a>    &quot;&quot;&quot;8 CallInfos (4 hi/ta pairs, both directions, one chain) compiled in memory to find problems BEFORE approval. Test-only approval of
+</span><span id="L293"><a class=ln href="#L293">293</a>    edges so the walker can run; nothing is stored as approved.&quot;&quot;&quot;
+</span><span id="L294"><a class=ln href="#L294">294</a>    import datetime as dt
+</span><span id="L295"><a class=ln href="#L295">295</a>    import random
+</span><span id="L296"><a class=ln href="#L296">296</a>    from zen.meta import locale as L
+</span><span id="L297"><a class=ln href="#L297">297</a>    from zen.meta.compiler import Catalog, CoverageLedger, compile_call
+</span><span id="L298"><a class=ln href="#L298">298</a>    from zen.meta.schemas import Approval, Deployment, Domain, PromptVersion, Scenario, SituationTemplate, ToolSpec, TransitionEdge, UseCase
+</span><span id="L299"><a class=ln href="#L299">299</a>    ok = {&quot;status&quot;: &quot;approved&quot;, &quot;approval&quot;: Approval(by=&quot;dry-compile-only&quot;, at=&quot;1970-01-01T00:00:00&quot;, batch=&quot;DRY&quot;).model_dump()}
+</span><span id="L300"><a class=ln href="#L300">300</a>    try:
+</span><span id="L301"><a class=ln href="#L301">301</a>        cf = code_fields(out)
+</span><span id="L302"><a class=ln href="#L302">302</a>        cat = Catalog(domain=Domain.model_validate(items_of(out, &quot;domain&quot;)[0]), use_cases=[UseCase.model_validate(x) for x in items_of(out, &quot;use_cases&quot;)],
+</span><span id="L303"><a class=ln href="#L303">303</a>                      scenarios=[Scenario.model_validate(x) for x in items_of(out, &quot;scenarios&quot;)], tools=[ToolSpec.model_validate(x) for x in items_of(out, &quot;tools&quot;)],
+</span><span id="L304"><a class=ln href="#L304">304</a>                      templates=[SituationTemplate.model_validate(x) for x in items_of(out, &quot;situation_templates&quot;)],
+</span><span id="L305"><a class=ln href="#L305">305</a>                      edges=[TransitionEdge.model_validate({**x, &quot;prov&quot;: ok}) for x in items_of(out, &quot;unobserved_transitions&quot;)],
+</span><span id="L306"><a class=ln href="#L306">306</a>                      deployments=[Deployment.model_validate({**x, &quot;caller_stt_profile&quot;: cf[&quot;caller_stt_profile&quot;]}) for x in items_of(out, &quot;deployments&quot;)],
+</span><span id="L307"><a class=ln href="#L307">307</a>                      # frozen only in memory: approval freezes them for real
+</span><span id="L308"><a class=ln href="#L308">308</a>                      prompts=[PromptVersion.model_validate({**x, &quot;frozen&quot;: True, &quot;sha256&quot;: cf[&quot;prompt_sha256&quot;][f&quot;{x[&#x27;deployment_id&#x27;]}/{x[&#x27;kind&#x27;]}&quot;]}) for x in _prompts(out)])
+</span><span id="L309"><a class=ln href="#L309">309</a>        authored = {x[&quot;locale&quot;]: x for x in items_of(out, &quot;locale_phrasing&quot;)}
+</span><span id="L310"><a class=ln href="#L310">310</a>        packs = {l: L.merge_authored(L.build_pack(l), {**authored.get(l, {}), &quot;_source&quot;: &quot;slice&quot;}) for l in LOCALES}
+</span><span id="L311"><a class=ln href="#L311">311</a>    except Exception as e:  # noqa: BLE001
+</span><span id="L312"><a class=ln href="#L312">312</a>        return {&quot;ok&quot;: 0, &quot;of&quot;: 8, &quot;problems&quot;: [f&quot;catalog does not load: {type(e).__name__}: {e}&quot;[:600]]}
+</span><span id="L313"><a class=ln href="#L313">313</a>    ledger, taken, got, probs = CoverageLedger(), set(), 0, []
+</span><span id="L314"><a class=ln href="#L314">314</a>    for k, (start, direction) in enumerate([(s[0], s[3]) for s in SCENARIOS]):
+</span><span id="L315"><a class=ln href="#L315">315</a>        for loc in LOCALES:
+</span><span id="L316"><a class=ln href="#L316">316</a>            last = None
+</span><span id="L317"><a class=ln href="#L317">317</a>            for seed in range(30):
+</span><span id="L318"><a class=ln href="#L318">318</a>                try:
+</span><span id="L319"><a class=ln href="#L319">319</a>                    compile_call(cat, DEPLOYMENT, packs[loc], list(packs.values()), ledger, seed=1000 * k + seed, taken=taken, call_date=dt.date(2026, 12, 7),
+</span><span id="L320"><a class=ln href="#L320">320</a>                                 start=start, direction=direction, pair_id=f&quot;P{k}&quot;); got += 1; last = None; break
+</span><span id="L321"><a class=ln href="#L321">321</a>                except Exception as e:  # noqa: BLE001
+</span><span id="L322"><a class=ln href="#L322">322</a>                    last = f&quot;{start}/{loc}: {type(e).__name__}: {e}&quot;[:400]
+</span><span id="L323"><a class=ln href="#L323">323</a>            if last: probs.append(last)
+</span><span id="L324"><a class=ln href="#L324">324</a>    return {&quot;ok&quot;: got, &quot;of&quot;: 8, &quot;problems&quot;: probs}
+</span><span id="L325"><a class=ln href="#L325">325</a>
+</span><span id="L326"><a class=ln href="#L326">326</a>
+</span><span id="L327"><a class=ln href="#L327">327</a>def batch(out: Path, cap: float) -&gt; dict:
+</span><span id="L328"><a class=ln href="#L328">328</a>    &quot;&quot;&quot;the owner&#x27;s approval batch: flagged items first (rejected, needs_source, review_failed, reviewer disagreement), then accepted.&quot;&quot;&quot;
+</span><span id="L329"><a class=ln href="#L329">329</a>    rows = []
+</span><span id="L330"><a class=ln href="#L330">330</a>    for layer in ORDER:
+</span><span id="L331"><a class=ln href="#L331">331</a>        recs = [json.loads(l) for l in (out / layer / &quot;authoring.jsonl&quot;).read_text().splitlines()] if (out / layer / &quot;authoring.jsonl&quot;).exists() else []
+</span><span id="L332"><a class=ln href="#L332">332</a>        for key, r in sorted(latest(out, layer).items()):
+</span><span id="L333"><a class=ln href="#L333">333</a>            item, rid = r[&quot;item&quot;], r[&quot;registry_item&quot;]
+</span><span id="L334"><a class=ln href="#L334">334</a>            verdicts = {x[&quot;role&quot;]: x[&quot;verdict&quot;] for x in recs if x.get(&quot;item_id&quot;) == rid and x.get(&quot;role&quot;, &quot;&quot;).startswith(&quot;reviewer&quot;) and x.get(&quot;verdict&quot;)}
+</span><span id="L335"><a class=ln href="#L335">335</a>            st = status_of(item)
+</span><span id="L336"><a class=ln href="#L336">336</a>            flags = ([st] if st not in (&quot;reviewed&quot;, &quot;mock&quot;) else []) + ([&quot;reviewers disagree&quot;] if len(set(verdicts.values())) &gt; 1 else []) + \
+</span><span id="L337"><a class=ln href="#L337">337</a>                    ([&quot;revised once&quot;] if rid.endswith(&quot;-V2&quot;) else []) + ([&quot;author choice by builder&quot;] if layer == &quot;domain&quot; else [])
+</span><span id="L338"><a class=ln href="#L338">338</a>            rows.append({&quot;layer&quot;: layer, &quot;id&quot;: key_of(layer, item, 0), &quot;status&quot;: st, &quot;flags&quot;: flags, &quot;verdicts&quot;: verdicts,
+</span><span id="L339"><a class=ln href="#L339">339</a>                         &quot;reasons&quot;: [x for rec in recs if rec.get(&quot;item_id&quot;) == rid and rec.get(&quot;verdict&quot;) in (&quot;reject&quot;, &quot;needs_source&quot;) for x in rec.get(&quot;reasons&quot;, [])],
+</span><span id="L340"><a class=ln href="#L340">340</a>                         &quot;item&quot;: _clean(item)})
+</span><span id="L341"><a class=ln href="#L341">341</a>    rows.sort(key=lambda r: (r[&quot;status&quot;] in (&quot;reviewed&quot;, &quot;mock&quot;), not r[&quot;flags&quot;], ORDER.index(r[&quot;layer&quot;])))
+</span><span id="L342"><a class=ln href="#L342">342</a>    res = {&quot;deployment&quot;: DEPLOYMENT, &quot;cap_usd&quot;: cap, &quot;spent_usd&quot;: round(spent(out) + sourcing_spent(out), 4), &quot;items&quot;: rows,
+</span><span id="L343"><a class=ln href="#L343">343</a>           &quot;flagged&quot;: sum(bool(r[&quot;flags&quot;]) for r in rows), &quot;code_assigned&quot;: code_fields(out), &quot;cross_check_problems&quot;: cross_checks(out),
+</span><span id="L344"><a class=ln href="#L344">344</a>           &quot;dry_compile&quot;: dry_compile(out), &quot;native_review&quot;: &quot;not_reviewed_by_native_speaker&quot;}
+</span><span id="L345"><a class=ln href="#L345">345</a>    (out / &quot;approval_batch.json&quot;).write_text(json.dumps(res, indent=1, ensure_ascii=False))
+</span><span id="L346"><a class=ln href="#L346">346</a>    return res
+</span><span id="L347"><a class=ln href="#L347">347</a>
+</span><span id="L348"><a class=ln href="#L348">348</a>
+</span><span id="L349"><a class=ln href="#L349">349</a>def main() -&gt; None:
+</span><span id="L350"><a class=ln href="#L350">350</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;--out&quot;, required=True); ap.add_argument(&quot;--cap-usd&quot;, type=float, default=6.0)
+</span><span id="L351"><a class=ln href="#L351">351</a>    ap.add_argument(&quot;--mock&quot;, action=&quot;store_true&quot;); ap.add_argument(&quot;--only-assemble&quot;, action=&quot;store_true&quot;); a = ap.parse_args()
+</span><span id="L352"><a class=ln href="#L352">352</a>    if a.cap_usd &gt; 6.0: sys.exit(&quot;the owner&#x27;s cap for slice authoring and sourcing is $6&quot;)
+</span><span id="L353"><a class=ln href="#L353">353</a>    out = Path(a.out).expanduser(); out.mkdir(parents=True, exist_ok=True)
+</span><span id="L354"><a class=ln href="#L354">354</a>    if not a.only_assemble:
+</span><span id="L355"><a class=ln href="#L355">355</a>        if not a.mock:
+</span><span id="L356"><a class=ln href="#L356">356</a>            sys.path.insert(0, str(REPO / &quot;scripts&quot;)); from meta_pilot import preflight
+</span><span id="L357"><a class=ln href="#L357">357</a>            bad = preflight([OPUS, SONNET, GEMINI])
+</span><span id="L358"><a class=ln href="#L358">358</a>            if bad: sys.exit(&quot;preflight refused (no request sent): &quot; + &quot;; &quot;.join(bad))
+</span><span id="L359"><a class=ln href="#L359">359</a>        author_all(out, a.cap_usd, a.mock)
+</span><span id="L360"><a class=ln href="#L360">360</a>    res = batch(out, a.cap_usd)
+</span><span id="L361"><a class=ln href="#L361">361</a>    print(json.dumps({&quot;spent_usd&quot;: res[&quot;spent_usd&quot;], &quot;items&quot;: len(res[&quot;items&quot;]), &quot;flagged&quot;: res[&quot;flagged&quot;],
+</span><span id="L362"><a class=ln href="#L362">362</a>                      &quot;cross_check_problems&quot;: len(res[&quot;cross_check_problems&quot;]), &quot;dry_compile&quot;: f&quot;{res[&#x27;dry_compile&#x27;][&#x27;ok&#x27;]}/{res[&#x27;dry_compile&#x27;][&#x27;of&#x27;]}&quot;}))
+</span><span id="L363"><a class=ln href="#L363">363</a>
+</span><span id="L364"><a class=ln href="#L364">364</a>
+</span><span id="L365"><a class=ln href="#L365">365</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L366"><a class=ln href="#L366">366</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

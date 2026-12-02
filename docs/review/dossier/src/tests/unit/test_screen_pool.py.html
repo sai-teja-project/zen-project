@@ -1,0 +1,330 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_screen_pool.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_screen_pool.py</h1><div class=mut>316 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Screening pool KATs (owner parallel generation, 2026-12-01): budget race, in-flight reserve, id collisions, retries, ledger integrity,
+</span><span id="L2"><a class=ln href="#L2">2</a>serial = parallel under mocks, shared model-check and drift reuse refusals, screening-only thinking settings. No network.&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>import argparse
+</span><span id="L4"><a class=ln href="#L4">4</a>import asyncio
+</span><span id="L5"><a class=ln href="#L5">5</a>import json
+</span><span id="L6"><a class=ln href="#L6">6</a>import subprocess
+</span><span id="L7"><a class=ln href="#L7">7</a>import sys
+</span><span id="L8"><a class=ln href="#L8">8</a>from pathlib import Path
+</span><span id="L9"><a class=ln href="#L9">9</a>from types import SimpleNamespace as N
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>import pytest
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>ROOT = Path(__file__).resolve().parents[2]
+</span><span id="L14"><a class=ln href="#L14">14</a>sys.path.insert(0, str(ROOT / &quot;scripts&quot;))
+</span><span id="L15"><a class=ln href="#L15">15</a>import screen_stage1 as S  # noqa: E402
+</span><span id="L16"><a class=ln href="#L16">16</a>import screen_watch as W  # noqa: E402
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>@pytest.fixture(autouse=True)
+</span><span id="L19"><a class=ln href="#L19">19</a>def _restore_environment():
+</span><span id="L20"><a class=ln href="#L20">20</a>    &quot;&quot;&quot;scripts/v2_run.py rewrites os.environ when imported (profile flags): restore it so no later test sees the leak (it broke the opening-gate and
+</span><span id="L21"><a class=ln href="#L21">21</a>    fixture-domain tests when this file ran first; same cause as the 20 failures noted in amendment 17).&quot;&quot;&quot;
+</span><span id="L22"><a class=ln href="#L22">22</a>    import os
+</span><span id="L23"><a class=ln href="#L23">23</a>    saved = dict(os.environ); yield; os.environ.clear(); os.environ.update(saved)
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>PLANS = [{&quot;plan_id&quot;: f&quot;P2601-{i:03d}&quot;, &quot;language&quot;: &quot;hi-IN&quot; if i % 2 else &quot;ta-IN&quot;, &quot;persona&quot;: {}} for i in range(12)]
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>@pytest.fixture
+</span><span id="L30"><a class=ln href="#L30">30</a>def source(tmp_path):
+</span><span id="L31"><a class=ln href="#L31">31</a>    f = tmp_path / &quot;plans.json&quot;; f.write_text(json.dumps(PLANS)); return f
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def args(**kw):
+</span><span id="L35"><a class=ln href="#L35">35</a>    return argparse.Namespace(**{&quot;cap_usd&quot;: 12.0, &quot;concurrency&quot;: 4, &quot;reserve_usd&quot;: 1.0, &quot;backoff_s&quot;: 0.0, &quot;mock&quot;: True, **kw})
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>def test_plans_take_a_new_seed_and_skip_duplicate_worlds(source):
+</span><span id="L39"><a class=ln href="#L39">39</a>    ps = S.plans_for(1, source)
+</span><span id="L40"><a class=ln href="#L40">40</a>    assert [p[&quot;plan_id&quot;] for p in ps] == [&quot;P2602-001&quot;, &quot;P2602-003&quot;] and ps[0][&quot;source_plan&quot;] == &quot;P2601-001&quot; and ps[0][&quot;persona&quot;]
+</span><span id="L41"><a class=ln href="#L41">41</a>    assert S.plans_for(1, source) == ps                                  # same seed, same plans
+</span><span id="L42"><a class=ln href="#L42">42</a>    for a, b in S.DUPLICATE_WORLDS:
+</span><span id="L43"><a class=ln href="#L43">43</a>        assert not any(a in v and b in v for v in S.PHASE_PLANS.values())
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>def test_grid_fits_the_cap_and_every_setting_changes_one_factor(source):
+</span><span id="L47"><a class=ln href="#L47">47</a>    jobs = S.jobs_for(1, None, source)
+</span><span id="L48"><a class=ln href="#L48">48</a>    assert sum(j[&quot;est_usd&quot;] for j in jobs) + S.JUDGE_RESERVE &lt;= 12.0
+</span><span id="L49"><a class=ln href="#L49">49</a>    assert len({j[&quot;id&quot;] for j in jobs}) == len(jobs)
+</span><span id="L50"><a class=ln href="#L50">50</a>    for _, factor, swap, _ in S.SETTINGS:
+</span><span id="L51"><a class=ln href="#L51">51</a>        assert len(swap) &lt;= 1 or factor == &quot;combo&quot;          # a combo is labelled as one and changes several roles on purpose
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>def test_cap_above_owner_limit_is_refused(tmp_path, monkeypatch):
+</span><span id="L55"><a class=ln href="#L55">55</a>    monkeypatch.setattr(sys, &quot;argv&quot;, [&quot;x&quot;, &quot;--out&quot;, str(tmp_path), &quot;--cap-usd&quot;, &quot;13&quot;, &quot;--mock&quot;])
+</span><span id="L56"><a class=ln href="#L56">56</a>    with pytest.raises(SystemExit, match=&quot;\\$12&quot;):
+</span><span id="L57"><a class=ln href="#L57">57</a>        S.main()
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>def _spender(usd, fail_first=()):
+</span><span id="L61"><a class=ln href="#L61">61</a>    async def runner(out, job, a, env):
+</span><span id="L62"><a class=ln href="#L62">62</a>        name = job[&quot;id&quot;] + (f&quot;__r{job[&#x27;attempt&#x27;] + 1}&quot; if job[&quot;attempt&quot;] else &quot;&quot;)
+</span><span id="L63"><a class=ln href="#L63">63</a>        d = out / &quot;jobs&quot; / name; d.mkdir(parents=True, exist_ok=False); job[&quot;dir&quot;] = name
+</span><span id="L64"><a class=ln href="#L64">64</a>        await asyncio.sleep(0.01)
+</span><span id="L65"><a class=ln href="#L65">65</a>        (d / &quot;api_ledger.jsonl&quot;).write_text(json.dumps({&quot;cost_usd&quot;: usd}) + &quot;\n&quot;)
+</span><span id="L66"><a class=ln href="#L66">66</a>        job[&quot;status&quot;], job[&quot;result&quot;] = (&quot;infra&quot;, {&quot;why&quot;: &quot;429&quot;}) if job[&quot;id&quot;] in fail_first and not job[&quot;attempt&quot;] else (&quot;completed&quot;, {&quot;spotless_candidate&quot;: True, &quot;gates&quot;: []})
+</span><span id="L67"><a class=ln href="#L67">67</a>        job[&quot;cost_usd&quot;] = usd
+</span><span id="L68"><a class=ln href="#L68">68</a>    return runner
+</span><span id="L69"><a class=ln href="#L69">69</a>
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>def test_pool_never_starts_a_job_that_could_pass_the_cap(tmp_path, source):
+</span><span id="L72"><a class=ln href="#L72">72</a>    jobs = S.jobs_for(1, None, source)
+</span><span id="L73"><a class=ln href="#L73">73</a>    for j in jobs: j[&quot;est_usd&quot;] = 1.0
+</span><span id="L74"><a class=ln href="#L74">74</a>    st = asyncio.run(S.pool(tmp_path, jobs, args(cap_usd=5.0, reserve_usd=1.0), {}, runner=_spender(1.0)))
+</span><span id="L75"><a class=ln href="#L75">75</a>    ran = [j for j in st[&quot;jobs&quot;] if j[&quot;status&quot;] == &quot;completed&quot;]
+</span><span id="L76"><a class=ln href="#L76">76</a>    assert len(ran) == 4 and S.cost(tmp_path) == 4.0 and st[&quot;stopped&quot;][&quot;rule&quot;] == &quot;projection over the cap&quot;
+</span><span id="L77"><a class=ln href="#L77">77</a>    assert all(j[&quot;status&quot;] == &quot;not_started&quot; for j in st[&quot;jobs&quot;] if j not in ran)
+</span><span id="L78"><a class=ln href="#L78">78</a>    assert json.loads((tmp_path / &quot;pool_state.json&quot;).read_text())[&quot;stopped&quot;]
+</span><span id="L79"><a class=ln href="#L79">79</a>
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>def test_running_jobs_count_against_the_cap_before_they_spend(tmp_path, source):
+</span><span id="L82"><a class=ln href="#L82">82</a>    started = []
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>    async def slow(out, job, a, env):
+</span><span id="L85"><a class=ln href="#L85">85</a>        job[&quot;dir&quot;] = job[&quot;id&quot;]; started.append(job[&quot;id&quot;]); await asyncio.sleep(0.2); job.update(status=&quot;completed&quot;, result={}, cost_usd=0.0)
+</span><span id="L86"><a class=ln href="#L86">86</a>    jobs = S.jobs_for(1, None, source)
+</span><span id="L87"><a class=ln href="#L87">87</a>    for j in jobs: j[&quot;est_usd&quot;] = 1.0
+</span><span id="L88"><a class=ln href="#L88">88</a>    st = asyncio.run(S.pool(tmp_path, jobs, args(cap_usd=3.5, reserve_usd=1.0, concurrency=8), {}, runner=slow))
+</span><span id="L89"><a class=ln href="#L89">89</a>    assert len(started) == 2 and st[&quot;stopped&quot;][&quot;running_rest_usd&quot;] == 2.0
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>
+</span><span id="L92"><a class=ln href="#L92">92</a>def test_infrastructure_failure_is_retried_once_with_a_new_id_and_kept(tmp_path, source):
+</span><span id="L93"><a class=ln href="#L93">93</a>    jobs = S.jobs_for(1, [&quot;baseline&quot;], source)
+</span><span id="L94"><a class=ln href="#L94">94</a>    st = asyncio.run(S.pool(tmp_path, jobs, args(), {}, runner=_spender(0.1, fail_first={jobs[0][&quot;id&quot;]})))
+</span><span id="L95"><a class=ln href="#L95">95</a>    first, retry = [j for j in st[&quot;jobs&quot;] if j[&quot;id&quot;] == jobs[0][&quot;id&quot;]]
+</span><span id="L96"><a class=ln href="#L96">96</a>    assert (first[&quot;status&quot;], retry[&quot;status&quot;], retry[&quot;attempt&quot;]) == (&quot;infra&quot;, &quot;completed&quot;, 1) and first[&quot;dir&quot;] != retry[&quot;dir&quot;]
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>def test_classify_separates_provider_failures(tmp_path):
+</span><span id="L100"><a class=ln href="#L100">100</a>    (tmp_path / &quot;ledger.json&quot;).write_text(json.dumps({&quot;rejected&quot;: [{&quot;reasons&quot;: [&quot;ProviderError: HTTP 429&quot;]}]}))
+</span><span id="L101"><a class=ln href="#L101">101</a>    assert S.classify(tmp_path, 0)[0] == &quot;infra&quot;
+</span><span id="L102"><a class=ln href="#L102">102</a>    (tmp_path / &quot;ledger.json&quot;).write_text(json.dumps({&quot;rejected&quot;: [{&quot;reasons&quot;: [&quot;KeyError: x&quot;]}]}))
+</span><span id="L103"><a class=ln href="#L103">103</a>    assert S.classify(tmp_path, 1)[0] == &quot;engine_failed&quot;
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>def test_budget_reservations_hold_across_processes(tmp_path):
+</span><span id="L107"><a class=ln href="#L107">107</a>    code = (&quot;import os,sys,time\nfrom zen.providers import governor as G\n&quot;
+</span><span id="L108"><a class=ln href="#L108">108</a>            &quot;r=G.Reservation(1.0)\nok=r.acquire()\nprint(int(ok),flush=True)\ntime.sleep(1.5)\n&quot;)
+</span><span id="L109"><a class=ln href="#L109">109</a>    env = {&quot;PYTHONPATH&quot;: str(ROOT / &quot;src&quot;), &quot;ZEN_SPEND_CAP_USD&quot;: &quot;3.5&quot;, &quot;ZEN_BUDGET_LEDGER_DIRS&quot;: str(tmp_path), &quot;PATH&quot;: &quot;/usr/bin:/bin&quot;}
+</span><span id="L110"><a class=ln href="#L110">110</a>    ps = [subprocess.Popen([sys.executable, &quot;-c&quot;, code], env=env, stdout=subprocess.PIPE, text=True) for _ in range(8)]
+</span><span id="L111"><a class=ln href="#L111">111</a>    got = sum(int(p.communicate(timeout=60)[0].strip() or 0) for p in ps)
+</span><span id="L112"><a class=ln href="#L112">112</a>    assert got == 3
+</span><span id="L113"><a class=ln href="#L113">113</a>
+</span><span id="L114"><a class=ln href="#L114">114</a>
+</span><span id="L115"><a class=ln href="#L115">115</a>def test_reused_drift_check_must_be_a_pass_of_the_same_version(tmp_path):
+</span><span id="L116"><a class=ln href="#L116">116</a>    import v2_run as R
+</span><span id="L117"><a class=ln href="#L117">117</a>    f = tmp_path / &quot;d.json&quot;; f.write_text(json.dumps({&quot;version&quot;: &quot;adjudicate/1&quot;, &quot;pass&quot;: True, &quot;spend_usd&quot;: 1.3, &quot;recall&quot;: 1.0}))
+</span><span id="L118"><a class=ln href="#L118">118</a>    d = R.reused_drift(str(f), &quot;adjudicate/1&quot;); assert d[&quot;spend_usd&quot;] == 0.0 and d[&quot;reused_from&quot;] == str(f)
+</span><span id="L119"><a class=ln href="#L119">119</a>    for bad in ({&quot;version&quot;: &quot;adjudicate/0&quot;, &quot;pass&quot;: True}, {&quot;version&quot;: &quot;adjudicate/1&quot;, &quot;pass&quot;: False}):
+</span><span id="L120"><a class=ln href="#L120">120</a>        f.write_text(json.dumps(bad))
+</span><span id="L121"><a class=ln href="#L121">121</a>        with pytest.raises(SystemExit): R.reused_drift(str(f), &quot;adjudicate/1&quot;)
+</span><span id="L122"><a class=ln href="#L122">122</a>
+</span><span id="L123"><a class=ln href="#L123">123</a>
+</span><span id="L124"><a class=ln href="#L124">124</a>def test_reused_model_check_still_refuses_an_unprobed_profile(tmp_path):
+</span><span id="L125"><a class=ln href="#L125">125</a>    import v2_run as R
+</span><span id="L126"><a class=ln href="#L126">126</a>    from zen.providers.canary import require
+</span><span id="L127"><a class=ln href="#L127">127</a>    f = tmp_path / &quot;c.json&quot;; f.write_text(json.dumps({&quot;aliases&quot;: [{&quot;alias&quot;: &quot;engine-claude-opus&quot;, &quot;passed&quot;: True, &quot;served_family&quot;: &quot;anthropic&quot;}]}))
+</span><span id="L128"><a class=ln href="#L128">128</a>    with pytest.raises(SystemExit): require(R.reused_canary(str(f)), {&quot;caller&quot;: &quot;screen-lite-low&quot;})
+</span><span id="L129"><a class=ln href="#L129">129</a>
+</span><span id="L130"><a class=ln href="#L130">130</a>
+</span><span id="L131"><a class=ln href="#L131">131</a>def test_one_factor_overrides_come_from_the_environment(monkeypatch):
+</span><span id="L132"><a class=ln href="#L132">132</a>    import v2_run as R
+</span><span id="L133"><a class=ln href="#L133">133</a>    monkeypatch.delenv(&quot;ZEN_CALLER_PROFILE&quot;, raising=False); monkeypatch.delenv(&quot;ZEN_AGENT_PROFILE&quot;, raising=False)
+</span><span id="L134"><a class=ln href="#L134">134</a>    assert R.gold_profiles() == {&quot;caller&quot;: &quot;engine-claude-opus&quot;, &quot;agent&quot;: &quot;vertex-gemini-4-neon&quot;}
+</span><span id="L135"><a class=ln href="#L135">135</a>    monkeypatch.setenv(&quot;ZEN_CALLER_PROFILE&quot;, &quot;screen-sonnet-low&quot;)
+</span><span id="L136"><a class=ln href="#L136">136</a>    assert R.gold_profiles() == {&quot;caller&quot;: &quot;screen-sonnet-low&quot;, &quot;agent&quot;: &quot;vertex-gemini-4-neon&quot;}
+</span><span id="L137"><a class=ln href="#L137">137</a>
+</span><span id="L138"><a class=ln href="#L138">138</a>
+</span><span id="L139"><a class=ln href="#L139">139</a>def _req(stage, msgs):
+</span><span id="L140"><a class=ln href="#L140">140</a>    from zen.providers.base import LLMRequest
+</span><span id="L141"><a class=ln href="#L141">141</a>    from zen.schemas.checkpoint import Message
+</span><span id="L142"><a class=ln href="#L142">142</a>    return LLMRequest(system=&quot;s&quot;, messages=[Message(role=r, content=c) for r, c in msgs], stage=stage)
+</span><span id="L143"><a class=ln href="#L143">143</a>
+</span><span id="L144"><a class=ln href="#L144">144</a>
+</span><span id="L145"><a class=ln href="#L145">145</a>def test_thinking_levels_minimal_is_opt_in_and_dynamic_follows_the_rule():
+</span><span id="L146"><a class=ln href="#L146">146</a>    from zen.providers.adapters import vertex_level
+</span><span id="L147"><a class=ln href="#L147">147</a>    from zen.providers.base import ProviderError
+</span><span id="L148"><a class=ln href="#L148">148</a>    with pytest.raises(ProviderError): vertex_level({&quot;thinking_level&quot;: &quot;MINIMAL&quot;}, _req(&quot;v3_agent&quot;, [(&quot;user&quot;, &quot;हाँ&quot;)]))
+</span><span id="L149"><a class=ln href="#L149">149</a>    assert vertex_level({&quot;thinking_level&quot;: &quot;MINIMAL&quot;, &quot;allow_minimal&quot;: True}, _req(&quot;v3_agent&quot;, [(&quot;user&quot;, &quot;हाँ&quot;)])) == &quot;MINIMAL&quot;
+</span><span id="L150"><a class=ln href="#L150">150</a>    dyn = {&quot;thinking_level&quot;: &quot;LOW&quot;, &quot;thinking_dynamic&quot;: True}
+</span><span id="L151"><a class=ln href="#L151">151</a>    assert vertex_level(dyn, _req(&quot;v3_agent&quot;, [(&quot;user&quot;, &quot;हाँ ठीक है&quot;)])) == &quot;LOW&quot;
+</span><span id="L152"><a class=ln href="#L152">152</a>    for msgs in ([(&quot;user&quot;, &quot;इसे cancel कर दीजिए&quot;)], [(&quot;user&quot;, &quot;मेरा नंबर 4521&quot;)], [(&quot;user&quot;, &quot;x&quot;), (&quot;tool&quot;, &quot;{}&quot;)]):
+</span><span id="L153"><a class=ln href="#L153">153</a>        assert vertex_level(dyn, _req(&quot;v3_agent&quot;, msgs)) == &quot;HIGH&quot;
+</span><span id="L154"><a class=ln href="#L154">154</a>    assert vertex_level(dyn, _req(&quot;canary&quot;, [(&quot;user&quot;, &quot;cancel&quot;)])) == &quot;LOW&quot;
+</span><span id="L155"><a class=ln href="#L155">155</a>
+</span><span id="L156"><a class=ln href="#L156">156</a>
+</span><span id="L157"><a class=ln href="#L157">157</a>def test_screening_profiles_load_and_the_tightener_is_never_swapped():
+</span><span id="L158"><a class=ln href="#L158">158</a>    from zen.providers.base import load_profiles
+</span><span id="L159"><a class=ln href="#L159">159</a>    P = load_profiles()
+</span><span id="L160"><a class=ln href="#L160">160</a>    for _, _, swap, _ in S.SETTINGS:
+</span><span id="L161"><a class=ln href="#L161">161</a>        for p in swap.values(): assert p in P
+</span><span id="L162"><a class=ln href="#L162">162</a>    assert &#x27;make_client(&quot;vertex-gemini-4-neon&quot;, ledger_path=L, cache=False)} if gold&#x27; in (ROOT / &quot;scripts/v2_run.py&quot;).read_text()
+</span><span id="L163"><a class=ln href="#L163">163</a>
+</span><span id="L164"><a class=ln href="#L164">164</a>
+</span><span id="L165"><a class=ln href="#L165">165</a>def test_status_page_has_no_call_text(tmp_path):
+</span><span id="L166"><a class=ln href="#L166">166</a>    d = tmp_path / &quot;jobs&quot; / &quot;a&quot;; (d / &quot;live&quot;).mkdir(parents=True)
+</span><span id="L167"><a class=ln href="#L167">167</a>    (d / &quot;live/events.jsonl&quot;).write_text(&#x27;{&quot;type&quot;: &quot;caller_said&quot;, &quot;payload&quot;: {&quot;text&quot;: &quot;SECRETLINE&quot;}}\n&#x27;)
+</span><span id="L168"><a class=ln href="#L168">168</a>    (tmp_path / &quot;pool_state.json&quot;).write_text(json.dumps({&quot;cap_usd&quot;: 12, &quot;stopped&quot;: None, &quot;jobs&quot;: [
+</span><span id="L169"><a class=ln href="#L169">169</a>        {&quot;setting&quot;: &quot;baseline&quot;, &quot;plan&quot;: {&quot;plan_id&quot;: &quot;P2602-001&quot;, &quot;language&quot;: &quot;hi-IN&quot;}, &quot;status&quot;: &quot;running&quot;, &quot;dir&quot;: &quot;a&quot;, &quot;attempt&quot;: 0}]}))
+</span><span id="L170"><a class=ln href="#L170">170</a>    h = W.render(tmp_path, refresh=5)
+</span><span id="L171"><a class=ln href="#L171">171</a>    assert &quot;SECRETLINE&quot; not in h and &quot;1 / 0&quot; in h and &quot;baseline&quot; in h and &quot;&lt;script&quot; not in h
+</span><span id="L172"><a class=ln href="#L172">172</a>
+</span><span id="L173"><a class=ln href="#L173">173</a>
+</span><span id="L174"><a class=ln href="#L174">174</a>def _mock_run(tmp_path, name, concurrency):
+</span><span id="L175"><a class=ln href="#L175">175</a>    out = tmp_path / name
+</span><span id="L176"><a class=ln href="#L176">176</a>    subprocess.run([sys.executable, str(ROOT / &quot;scripts/screen_stage1.py&quot;), &quot;--out&quot;, str(out), &quot;--mock&quot;, &quot;--settings&quot;, &quot;baseline&quot;, &quot;--concurrency&quot;, str(concurrency)],
+</span><span id="L177"><a class=ln href="#L177">177</a>                   check=True, capture_output=True, timeout=500, env={&quot;PYTHONPATH&quot;: str(ROOT / &quot;src&quot;), &quot;PATH&quot;: &quot;/usr/bin:/bin&quot;, &quot;HOME&quot;: str(Path.home())})
+</span><span id="L178"><a class=ln href="#L178">178</a>    got = {}
+</span><span id="L179"><a class=ln href="#L179">179</a>    for f in sorted(out.glob(&quot;jobs/*/calls/*.json&quot;)):
+</span><span id="L180"><a class=ln href="#L180">180</a>        d = json.loads(f.read_text())
+</span><span id="L181"><a class=ln href="#L181">181</a>        got[d[&quot;plan&quot;][&quot;plan_id&quot;]] = ([(e.get(&quot;type&quot;), e.get(&quot;raw_text&quot;) or e.get(&quot;text&quot;) or e.get(&quot;tool_name&quot;)) for e in d[&quot;trace&quot;][&quot;events&quot;]], sorted(d[&quot;gates&quot;]))
+</span><span id="L182"><a class=ln href="#L182">182</a>    ids = [json.loads(l).get(&quot;ref&quot;) for f in out.glob(&quot;jobs/*/api_ledger.jsonl&quot;) for l in f.read_text().splitlines()]
+</span><span id="L183"><a class=ln href="#L183">183</a>    return got, ids
+</span><span id="L184"><a class=ln href="#L184">184</a>
+</span><span id="L185"><a class=ln href="#L185">185</a>
+</span><span id="L186"><a class=ln href="#L186">186</a>@pytest.mark.skipif(not (Path.home() / &quot;zen_experiments/gold-t5/plans.json&quot;).exists(), reason=&quot;stored GOLD-T5 plans not present&quot;)
+</span><span id="L187"><a class=ln href="#L187">187</a>def test_parallel_run_equals_serial_run_with_mocks(tmp_path):
+</span><span id="L188"><a class=ln href="#L188">188</a>    serial, ids1 = _mock_run(tmp_path, &quot;serial&quot;, 1)
+</span><span id="L189"><a class=ln href="#L189">189</a>    parallel, ids2 = _mock_run(tmp_path, &quot;parallel&quot;, 2)
+</span><span id="L190"><a class=ln href="#L190">190</a>    assert len(serial) == 2 and serial == parallel and sorted(filter(None, ids1)) == sorted(filter(None, ids2))
+</span><span id="L191"><a class=ln href="#L191">191</a>
+</span><span id="L192"><a class=ln href="#L192">192</a>
+</span><span id="L193"><a class=ln href="#L193">193</a>def test_model_check_runs_in_batches_and_probes_tools_for_agents_only(tmp_path, source, monkeypatch):
+</span><span id="L194"><a class=ln href="#L194">194</a>    import zen.providers.canary as C
+</span><span id="L195"><a class=ln href="#L195">195</a>    seen = []
+</span><span id="L196"><a class=ln href="#L196">196</a>
+</span><span id="L197"><a class=ln href="#L197">197</a>    async def fake(profiles, out, tool_probes=None):
+</span><span id="L198"><a class=ln href="#L198">198</a>        seen.append((list(profiles), list(tool_probes or []))); out.mkdir(parents=True)
+</span><span id="L199"><a class=ln href="#L199">199</a>        return {&quot;aliases&quot;: [{&quot;alias&quot;: p, &quot;passed&quot;: True} for p in profiles], &quot;spend_usd&quot;: 0.01}
+</span><span id="L200"><a class=ln href="#L200">200</a>    monkeypatch.setattr(C, &quot;run&quot;, fake)
+</span><span id="L201"><a class=ln href="#L201">201</a>    jobs = S.jobs_for(1, None, source)
+</span><span id="L202"><a class=ln href="#L202">202</a>    f = asyncio.run(S.model_check(tmp_path, args(), jobs))
+</span><span id="L203"><a class=ln href="#L203">203</a>    probed = [p for c, _ in seen for p in c]
+</span><span id="L204"><a class=ln href="#L204">204</a>    assert all(len(c) &lt;= S.CHECK_BATCH for c, _ in seen) and len(probed) == len(set(probed))
+</span><span id="L205"><a class=ln href="#L205">205</a>    assert {j[&quot;roles&quot;][r] for j in jobs for r in (&quot;caller&quot;, &quot;agent&quot;)} &lt;= set(probed) == {r[&quot;alias&quot;] for r in json.loads(f.read_text())[&quot;aliases&quot;]}
+</span><span id="L206"><a class=ln href="#L206">206</a>    assert {t for _, ts in seen for t in ts} == {j[&quot;roles&quot;][&quot;agent&quot;] for j in jobs}
+</span><span id="L207"><a class=ln href="#L207">207</a>
+</span><span id="L208"><a class=ln href="#L208">208</a>
+</span><span id="L209"><a class=ln href="#L209">209</a>def test_gptoss_screening_route_is_openai_family_and_refuses_a_swapped_model(monkeypatch):
+</span><span id="L210"><a class=ln href="#L210">210</a>    from zen.providers import adapters as AD
+</span><span id="L211"><a class=ln href="#L211">211</a>    from zen.providers.base import make_provider
+</span><span id="L212"><a class=ln href="#L212">212</a>    from zen.providers.canary import served_family
+</span><span id="L213"><a class=ln href="#L213">213</a>    served = {&quot;model&quot;: &quot;openai/gpt-oss-120b-maas&quot;}
+</span><span id="L214"><a class=ln href="#L214">214</a>
+</span><span id="L215"><a class=ln href="#L215">215</a>    async def post(url, headers, body, timeout):
+</span><span id="L216"><a class=ln href="#L216">216</a>        assert url.startswith(&quot;https://us-central1-aiplatform.googleapis.com/&quot;) and body[&quot;reasoning_effort&quot;] == &quot;low&quot;
+</span><span id="L217"><a class=ln href="#L217">217</a>        return {&quot;model&quot;: served[&quot;model&quot;], &quot;choices&quot;: [{&quot;message&quot;: {&quot;content&quot;: &quot;हाँ&quot;}}], &quot;usage&quot;: {&quot;prompt_tokens&quot;: 10, &quot;completion_tokens&quot;: 3}}
+</span><span id="L218"><a class=ln href="#L218">218</a>    monkeypatch.setattr(AD, &quot;_post&quot;, post); monkeypatch.setattr(AD.VertexProvider, &quot;_token&quot;, lambda self: &quot;t&quot;)
+</span><span id="L219"><a class=ln href="#L219">219</a>    p = make_provider(&quot;screen-gptoss-low&quot;)
+</span><span id="L220"><a class=ln href="#L220">220</a>    r = asyncio.run(p._call(_req(&quot;v3_caller&quot;, [(&quot;user&quot;, &quot;x&quot;)])))
+</span><span id="L221"><a class=ln href="#L221">221</a>    ident = p.check_identity(r.raw)
+</span><span id="L222"><a class=ln href="#L222">222</a>    assert ident[&quot;verified_routing&quot;] and served_family(ident, r.model) == &quot;openai&quot;
+</span><span id="L223"><a class=ln href="#L223">223</a>    served[&quot;model&quot;] = &quot;gemini-3.8-flash&quot;
+</span><span id="L224"><a class=ln href="#L224">224</a>    bad = p.check_identity(asyncio.run(p._call(_req(&quot;v3_caller&quot;, [(&quot;user&quot;, &quot;x&quot;)]))).raw)
+</span><span id="L225"><a class=ln href="#L225">225</a>    assert bad[&quot;verified_routing&quot;] is False and &quot;routing_mismatch&quot; in bad
+</span><span id="L226"><a class=ln href="#L226">226</a>
+</span><span id="L227"><a class=ln href="#L227">227</a>
+</span><span id="L228"><a class=ln href="#L228">228</a># ---- void calls (screening 2026-12-01): a pipeline defect is kept in the record and counted for and against no model ------------------------------
+</span><span id="L229"><a class=ln href="#L229">229</a>def _call_dir(tmp, name, gates, issues):
+</span><span id="L230"><a class=ln href="#L230">230</a>    d = tmp / &quot;jobs&quot; / name / &quot;calls&quot;; d.mkdir(parents=True)
+</span><span id="L231"><a class=ln href="#L231">231</a>    (d / &quot;c.json&quot;).write_text(json.dumps({&quot;gates&quot;: gates, &quot;validation&quot;: {&quot;issues&quot;: issues}}))
+</span><span id="L232"><a class=ln href="#L232">232</a>    return tmp / &quot;jobs&quot; / name
+</span><span id="L233"><a class=ln href="#L233">233</a>
+</span><span id="L234"><a class=ln href="#L234">234</a>
+</span><span id="L235"><a class=ln href="#L235">235</a>PICKUP_ISSUE = {&quot;code&quot;: &quot;opening_order&quot;, &quot;message&quot;: &quot;outbound: first callee turn E2 is not a pickup line (&lt;= 4 words: hello / haan ji / kaun)&quot;}
+</span><span id="L236"><a class=ln href="#L236">236</a>
+</span><span id="L237"><a class=ln href="#L237">237</a>
+</span><span id="L238"><a class=ln href="#L238">238</a>def test_an_opening_failure_on_a_pickup_line_is_void_not_a_model_failure(tmp_path):
+</span><span id="L239"><a class=ln href="#L239">239</a>    assert S.classify(_call_dir(tmp_path, &quot;a&quot;, {&quot;opening&quot;: [&quot;opening_order&quot;]}, [PICKUP_ISSUE]), 0)[0] == &quot;void&quot;
+</span><span id="L240"><a class=ln href="#L240">240</a>    assert S.classify(_call_dir(tmp_path, &quot;b&quot;, {&quot;opening&quot;: [&quot;opening_order&quot;]}, [{&quot;code&quot;: &quot;opening_order&quot;, &quot;message&quot;: &quot;outbound: the agent spoke (E1) before the callee picked up&quot;}]), 0)[0] == &quot;completed&quot;
+</span><span id="L241"><a class=ln href="#L241">241</a>    assert S.classify(_call_dir(tmp_path, &quot;c&quot;, {&quot;ending&quot;: [&quot;x&quot;]}, []), 0)[0] == &quot;completed&quot;                 # a model failure stays a model failure
+</span><span id="L242"><a class=ln href="#L242">242</a>    st, res = S.classify(_call_dir(tmp_path, &quot;d&quot;, {}, []), 0); assert st == &quot;completed&quot; and res[&quot;spotless_candidate&quot;]
+</span><span id="L243"><a class=ln href="#L243">243</a>
+</span><span id="L244"><a class=ln href="#L244">244</a>
+</span><span id="L245"><a class=ln href="#L245">245</a>def test_the_report_keeps_voids_apart_from_every_setting(tmp_path):
+</span><span id="L246"><a class=ln href="#L246">246</a>    import screen_report as R
+</span><span id="L247"><a class=ln href="#L247">247</a>    d = _call_dir(tmp_path, &quot;baseline__P2602-003&quot;, {&quot;opening&quot;: [&quot;opening_order&quot;]}, [PICKUP_ISSUE])
+</span><span id="L248"><a class=ln href="#L248">248</a>    (d / &quot;api_ledger.jsonl&quot;).write_text(json.dumps({&quot;cost_usd&quot;: 0.17, &quot;stage&quot;: &quot;v3_caller&quot;, &quot;profile&quot;: &quot;engine-claude-opus&quot;}) + &quot;\n&quot;)
+</span><span id="L249"><a class=ln href="#L249">249</a>    job = {&quot;id&quot;: &quot;baseline__P2602-003&quot;, &quot;setting&quot;: &quot;baseline&quot;, &quot;factor&quot;: &quot;-&quot;, &quot;roles&quot;: {}, &quot;plan&quot;: {&quot;plan_id&quot;: &quot;P2602-003&quot;, &quot;language&quot;: &quot;ta-IN&quot;}, &quot;status&quot;: &quot;void&quot;,
+</span><span id="L250"><a class=ln href="#L250">250</a>           &quot;dir&quot;: d.name, &quot;result&quot;: {&quot;why&quot;: &quot;pipeline defect&quot;, &quot;detail&quot;: &quot;x&quot;}}
+</span><span id="L251"><a class=ln href="#L251">251</a>    drop = {&quot;id&quot;: &quot;agent-neon-minimal__P2602-003&quot;, &quot;setting&quot;: &quot;agent-neon-minimal&quot;, &quot;factor&quot;: &quot;agent&quot;, &quot;roles&quot;: {}, &quot;plan&quot;: {&quot;plan_id&quot;: &quot;P2602-003&quot;, &quot;language&quot;: &quot;ta-IN&quot;}, &quot;status&quot;: &quot;model_check_failed&quot;}
+</span><span id="L252"><a class=ln href="#L252">252</a>    (tmp_path / &quot;pool_state.json&quot;).write_text(json.dumps({&quot;cap_usd&quot;: 12, &quot;stopped&quot;: None, &quot;jobs&quot;: [job, drop], &quot;started&quot;: 0, &quot;ended&quot;: 1}))
+</span><span id="L253"><a class=ln href="#L253">253</a>    r = R.report(tmp_path)
+</span><span id="L254"><a class=ln href="#L254">254</a>    assert r[&quot;settings&quot;] == {} and r[&quot;void&quot;][0][&quot;usd&quot;] == 0.17 and r[&quot;void_usd&quot;] == 0.17 and &quot;agent-neon-minimal&quot; in r[&quot;dropped&quot;]
+</span><span id="L255"><a class=ln href="#L255">255</a>    md = R.markdown(r)
+</span><span id="L256"><a class=ln href="#L256">256</a>    assert &quot;Void calls&quot; in md and &quot;baseline__P2602-003&quot; in md and &quot;THINKING_LEVEL_MINIMAL&quot; in md
+</span><span id="L257"><a class=ln href="#L257">257</a>
+</span><span id="L258"><a class=ln href="#L258">258</a>
+</span><span id="L259"><a class=ln href="#L259">259</a>def test_unsupported_thinking_off_settings_are_dropped_and_listed():
+</span><span id="L260"><a class=ln href="#L260">260</a>    ids = {s[0] for s in S.SETTINGS}
+</span><span id="L261"><a class=ln href="#L261">261</a>    assert not ({&quot;agent-neon-minimal&quot;, &quot;caller-flash-minimal&quot;} &amp; ids) and set(S.DROPPED) == {&quot;agent-neon-minimal&quot;, &quot;caller-flash-minimal&quot;}
+</span><span id="L262"><a class=ln href="#L262">262</a>
+</span><span id="L263"><a class=ln href="#L263">263</a>
+</span><span id="L264"><a class=ln href="#L264">264</a>def test_a_void_job_is_rerun_and_stays_in_the_record(tmp_path):
+</span><span id="L265"><a class=ln href="#L265">265</a>    base = [sys.executable, str(ROOT / &quot;scripts/screen_stage1.py&quot;), &quot;--out&quot;, str(tmp_path), &quot;--mock&quot;, &quot;--settings&quot;, &quot;baseline&quot;, &quot;--concurrency&quot;, &quot;2&quot;]
+</span><span id="L266"><a class=ln href="#L266">266</a>    env = {&quot;PYTHONPATH&quot;: str(ROOT / &quot;src&quot;), &quot;PATH&quot;: &quot;/usr/bin:/bin&quot;, &quot;HOME&quot;: str(Path.home())}
+</span><span id="L267"><a class=ln href="#L267">267</a>    subprocess.run(base, check=True, capture_output=True, timeout=500, env=env)
+</span><span id="L268"><a class=ln href="#L268">268</a>    st = json.loads((tmp_path / &quot;pool_state.json&quot;).read_text()); first = st[&quot;jobs&quot;][0][&quot;id&quot;]
+</span><span id="L269"><a class=ln href="#L269">269</a>    for j in st[&quot;jobs&quot;]:
+</span><span id="L270"><a class=ln href="#L270">270</a>        if j[&quot;id&quot;] == first: j[&quot;status&quot;] = &quot;void&quot;; j[&quot;result&quot;] = {&quot;why&quot;: &quot;pipeline defect&quot;}
+</span><span id="L271"><a class=ln href="#L271">271</a>    (tmp_path / &quot;pool_state.json&quot;).write_text(json.dumps(st))
+</span><span id="L272"><a class=ln href="#L272">272</a>    subprocess.run(base, check=True, capture_output=True, timeout=500, env=env)
+</span><span id="L273"><a class=ln href="#L273">273</a>    jobs = json.loads((tmp_path / &quot;pool_state.json&quot;).read_text())[&quot;jobs&quot;]
+</span><span id="L274"><a class=ln href="#L274">274</a>    mine = [j for j in jobs if j[&quot;id&quot;] == first]
+</span><span id="L275"><a class=ln href="#L275">275</a>    assert sorted(j[&quot;status&quot;] for j in mine) == [&quot;completed&quot;, &quot;void&quot;] and len({j[&quot;dir&quot;] for j in mine}) == 2
+</span><span id="L276"><a class=ln href="#L276">276</a>    assert len([j for j in jobs if j[&quot;status&quot;] == &quot;completed&quot;]) == 2          # the other plan was not re-run
+</span><span id="L277"><a class=ln href="#L277">277</a>
+</span><span id="L278"><a class=ln href="#L278">278</a>
+</span><span id="L279"><a class=ln href="#L279">279</a>def test_combo_pairs_hydrogen_with_sonnet_and_moves_the_audit_off_the_agents_family(source):
+</span><span id="L280"><a class=ln href="#L280">280</a>    from zen.providers.canary import require
+</span><span id="L281"><a class=ln href="#L281">281</a>    combo = S.jobs_for(1, [&quot;combo-hydrogen-caller-sonnet-agent&quot;], source)
+</span><span id="L282"><a class=ln href="#L282">282</a>    assert len(combo) == 2 and combo[0][&quot;factor&quot;] == &quot;combo&quot;
+</span><span id="L283"><a class=ln href="#L283">283</a>    r = combo[0][&quot;roles&quot;]
+</span><span id="L284"><a class=ln href="#L284">284</a>    assert (r[&quot;caller&quot;], r[&quot;agent&quot;], r[&quot;audit&quot;]) == (&quot;vertex-gemini-4-hydrogen&quot;, &quot;litellm-sonnet&quot;, &quot;vertex-gemini-3.8-flash&quot;)
+</span><span id="L285"><a class=ln href="#L285">285</a>    fam = {&quot;vertex-gemini-4-hydrogen&quot;: &quot;google&quot;, &quot;litellm-sonnet&quot;: &quot;anthropic&quot;, &quot;vertex-gemini-3.8-flash&quot;: &quot;google&quot;, &quot;engine-claude-opus&quot;: &quot;anthropic&quot;, &quot;vertex-gemini-4-neon&quot;: &quot;google&quot;}
+</span><span id="L286"><a class=ln href="#L286">286</a>    res = {&quot;aliases&quot;: [{&quot;alias&quot;: a, &quot;passed&quot;: True, &quot;served_family&quot;: f, &quot;expected_family&quot;: f} for a, f in fam.items()]}
+</span><span id="L287"><a class=ln href="#L287">287</a>    require(res, {&quot;planner&quot;: &quot;litellm-sonnet&quot;, &quot;caller&quot;: r[&quot;caller&quot;], &quot;agent&quot;: r[&quot;agent&quot;], &quot;audit0&quot;: r[&quot;audit&quot;]})
+</span><span id="L288"><a class=ln href="#L288">288</a>    with pytest.raises(SystemExit, match=&quot;agent&#x27;s family&quot;):
+</span><span id="L289"><a class=ln href="#L289">289</a>        require(res, {&quot;planner&quot;: &quot;litellm-sonnet&quot;, &quot;caller&quot;: r[&quot;caller&quot;], &quot;agent&quot;: r[&quot;agent&quot;], &quot;audit0&quot;: &quot;engine-claude-opus&quot;})
+</span><span id="L290"><a class=ln href="#L290">290</a>
+</span><span id="L291"><a class=ln href="#L291">291</a>
+</span><span id="L292"><a class=ln href="#L292">292</a>def test_a_pool_inside_another_pools_folder_shares_its_budget(tmp_path):
+</span><span id="L293"><a class=ln href="#L293">293</a>    (tmp_path / &quot;jobs&quot; / &quot;a&quot;).mkdir(parents=True); (tmp_path / &quot;jobs&quot; / &quot;a&quot; / &quot;api_ledger.jsonl&quot;).write_text(json.dumps({&quot;cost_usd&quot;: 3.0}) + &quot;\n&quot;)
+</span><span id="L294"><a class=ln href="#L294">294</a>    sub = tmp_path / &quot;combo&quot;; sub.mkdir()
+</span><span id="L295"><a class=ln href="#L295">295</a>    assert S.cost(tmp_path) == 3.0 and S.cost(tmp_path) &gt;= S.cost(sub)
+</span><span id="L296"><a class=ln href="#L296">296</a>
+</span><span id="L297"><a class=ln href="#L297">297</a>
+</span><span id="L298"><a class=ln href="#L298">298</a>def _job(root, name, lang, usd, audited, cap_hit):
+</span><span id="L299"><a class=ln href="#L299">299</a>    d = root / &quot;jobs&quot; / name; (d / &quot;calls&quot;).mkdir(parents=True)
+</span><span id="L300"><a class=ln href="#L300">300</a>    rows = [{&quot;cost_usd&quot;: usd - 0.02, &quot;stage&quot;: &quot;v3_agent&quot;, &quot;ref&quot;: &quot;x&quot;}] + ([{&quot;cost_usd&quot;: 0.02, &quot;stage&quot;: &quot;audit_gate&quot;, &quot;ref&quot;: &quot;a&quot;}] if audited else [])
+</span><span id="L301"><a class=ln href="#L301">301</a>    (d / &quot;api_ledger.jsonl&quot;).write_text(&quot;&quot;.join(json.dumps(r) + &quot;\n&quot; for r in rows))
+</span><span id="L302"><a class=ln href="#L302">302</a>    ev = [{&quot;type&quot;: &quot;agent_generated&quot;}, {&quot;type&quot;: &quot;customer_speech&quot;}] * 5
+</span><span id="L303"><a class=ln href="#L303">303</a>    (d / &quot;calls&quot; / &quot;c.json&quot;).write_text(json.dumps({&quot;side&quot;: {&quot;audit_runs&quot;: [1] if audited else []}, &quot;plan&quot;: {&quot;language&quot;: lang},
+</span><span id="L304"><a class=ln href="#L304">304</a>                                                    &quot;trace&quot;: {&quot;events&quot;: ev, &quot;provenance&quot;: {&quot;notes&quot;: [&quot;ended_by turn_cap&quot;] if cap_hit else [&quot;ended_by agent&quot;]}}}))
+</span><span id="L305"><a class=ln href="#L305">305</a>
+</span><span id="L306"><a class=ln href="#L306">306</a>
+</span><span id="L307"><a class=ln href="#L307">307</a>def test_rerun_price_adds_the_missing_audit_and_the_extra_turns_and_never_drops_the_baseline(tmp_path):
+</span><span id="L308"><a class=ln href="#L308">308</a>    import screen_price as P
+</span><span id="L309"><a class=ln href="#L309">309</a>    _job(tmp_path, &quot;baseline__P2602-001&quot;, &quot;hi-IN&quot;, 0.30, audited=False, cap_hit=True); _job(tmp_path, &quot;baseline__P2602-003&quot;, &quot;ta-IN&quot;, 0.30, audited=True, cap_hit=False)
+</span><span id="L310"><a class=ln href="#L310">310</a>    for i, s in enumerate([&quot;a&quot;, &quot;b&quot;, &quot;c&quot;, &quot;d&quot;]):
+</span><span id="L311"><a class=ln href="#L311">311</a>        for lang, pid in ((&quot;hi-IN&quot;, &quot;001&quot;), (&quot;ta-IN&quot;, &quot;003&quot;)): _job(tmp_path, f&quot;{s}__P2602-{pid}&quot;, lang, 0.10 + 0.05 * i, audited=True, cap_hit=False)
+</span><span id="L312"><a class=ln href="#L312">312</a>    r = P.price(tmp_path, 12.0)
+</span><span id="L313"><a class=ln href="#L313">313</a>    assert r[&quot;assumptions&quot;][&quot;audit_mean_usd_per_audited_call&quot;] == 0.02
+</span><span id="L314"><a class=ln href="#L314">314</a>    assert round(r[&quot;per_call_usd&quot;][&quot;baseline/hi-IN&quot;], 3) == round(0.28 + 0.02 + 3 * 0.28 / 10, 3)          # the job spent 0.28 with no audit; + the mean audit + 3 extra turns at its own per-turn cost
+</span><span id="L315"><a class=ln href="#L315">315</a>    assert &quot;baseline&quot; not in r[&quot;options&quot;][1][&quot;option&quot;] and r[&quot;options&quot;][0][&quot;calls&quot;] == 10
+</span><span id="L316"><a class=ln href="#L316">316</a>    assert all(o[&quot;total_usd&quot;] &gt;= o[&quot;fixed_usd&quot;] for o in r[&quot;options&quot;]) and r[&quot;remaining_usd&quot;] == round(12.0 - r[&quot;spent_so_far_usd&quot;], 3)
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

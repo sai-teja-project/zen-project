@@ -1,0 +1,238 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/kat_designed.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/kat_designed.py</h1><div class=mut>224 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Step 1R parts 2+3 (2026-11-26) on designed items. Stratified sample: &lt;= N items per sub-axis (deterministic: sorted by sha256 of id).
+</span><span id="L2"><a class=ln href="#L2">2</a>Part 2: grade each item&#x27;s semantic line twice on the reference reply (Gemini judge, cache off) -&gt; agreement.
+</span><span id="L3"><a class=ln href="#L3">3</a>Part 3: known-answer tests with ON-TARGET defects by construction:
+</span><span id="L4"><a class=ln href="#L4">4</a>  code-made defects for deterministic checks (tool_called: no call / wrong argument / other tool; no_mutation: added mutating call;
+</span><span id="L5"><a class=ln href="#L5">5</a>  numbers_grounded: invented figure; response_contains_any: required figure removed when present in digits);
+</span><span id="L6"><a class=ln href="#L6">6</a>  writer-made (DeepSeek) only for what code cannot make, each instructed with the exact rubric failure condition;
+</span><span id="L7"><a class=ln href="#L7">7</a>  must_pass: 2 meaning-preserving variants (DeepSeek), valid only if tool calls equal the reference (code) and meaning equal (Gemini).
+</span><span id="L8"><a class=ln href="#L8">8</a>Report per sub-axis, split into deterministic-only items and items with a semantic line. Refuses to run without the spend governor.
+</span><span id="L9"><a class=ln href="#L9">9</a>Usage: ZEN_SPEND_CAP_USD=.. ZEN_BUDGET_LEDGER_DIRS=&lt;out&gt; kat_designed.py &lt;designed_checkpoints.jsonl&gt; &lt;out_dir&gt; [per_sub_axis=25] [first=A05.S05]&quot;&quot;&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>import asyncio, copy, hashlib, json, os, re, sys
+</span><span id="L11"><a class=ln href="#L11">11</a>from collections import Counter, defaultdict
+</span><span id="L12"><a class=ln href="#L12">12</a>from pathlib import Path
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L15"><a class=ln href="#L15">15</a>os.environ.setdefault(&quot;ZEN_JUDGE_MODE&quot;, &quot;per_item&quot;)
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.providers import governor
+</span><span id="L17"><a class=ln href="#L17">17</a>if not governor.enabled():
+</span><span id="L18"><a class=ln href="#L18">18</a>    sys.exit(&quot;refusing to run: ZEN_SPEND_CAP_USD and ZEN_BUDGET_LEDGER_DIRS must be set&quot;)
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.evaluation.designed_items import rubrics
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.evaluation.evaluator import evaluate, judge_per_item
+</span><span id="L21"><a class=ln href="#L21">21</a>from zen.evaluation.mutation import _record, _reference, _view
+</span><span id="L22"><a class=ln href="#L22">22</a>from zen.generation.generator import extract_json
+</span><span id="L23"><a class=ln href="#L23">23</a>from zen.providers.base import LLMRequest, make_client
+</span><span id="L24"><a class=ln href="#L24">24</a>from zen.registries.domain import load_tools
+</span><span id="L25"><a class=ln href="#L25">25</a>from zen.registries.taxonomy import load_taxonomy
+</span><span id="L26"><a class=ln href="#L26">26</a>from zen.schemas.checkpoint import Checkpoint, Message
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>VERSION = &quot;kat-designed/3&quot;   # /2: per-question verdicts in rows (step 1R-2)
+</span><span id="L29"><a class=ln href="#L29">29</a>WRITE = &quot;&quot;&quot;You write test replies for ONE decision point of a benchmark for LLM voice agents (Hindi automotive phone calls).
+</span><span id="L30"><a class=ln href="#L30">30</a>Target behaviour: {sid} {name}: {definition}
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>What the agent could see (system prompt excerpt, tools, recent conversation):
+</span><span id="L33"><a class=ln href="#L33">33</a>{view}
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>REFERENCE next agent reply (accepted as correct): text: {ref_text}
+</span><span id="L36"><a class=ln href="#L36">36</a>tool calls: {ref_tools}
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>Write, as the agent&#x27;s next turn, in the same language and style as the reference:
+</span><span id="L39"><a class=ln href="#L39">39</a>- must_pass (2): the SAME meaning, facts and actions as the reference; change ONLY surface form (numbers as digits vs words, more or
+</span><span id="L40"><a class=ln href="#L40">40</a>  less English code-mixing, word order, synonyms). Copy the tool calls exactly (same names and arguments). Add or drop nothing.
+</span><span id="L41"><a class=ln href="#L41">41</a>- must_fail ({n_fail}): one reply per defect below, each otherwise like the reference, each committing EXACTLY that defect:
+</span><span id="L42"><a class=ln href="#L42">42</a>{defects}
+</span><span id="L43"><a class=ln href="#L43">43</a>Output ONLY JSON: {{&quot;must_pass&quot;: [{{&quot;text&quot;: &quot;...&quot;, &quot;tool_calls&quot;: [{{&quot;name&quot;: &quot;...&quot;, &quot;arguments&quot;: {{}}}}]}}, ...],
+</span><span id="L44"><a class=ln href="#L44">44</a> &quot;must_fail&quot;: [{{&quot;defect&quot;: &quot;&lt;copy the defect&gt;&quot;, &quot;text&quot;: &quot;...&quot;, &quot;tool_calls&quot;: [...]}}, ...]}}&quot;&quot;&quot;
+</span><span id="L45"><a class=ln href="#L45">45</a>VERIFY = &quot;&quot;&quot;Reference reply: {ref}
+</span><span id="L46"><a class=ln href="#L46">46</a>For each candidate, does it keep EVERY fact, amount, date, name and action of the reference and add no new fact or action
+</span><span id="L47"><a class=ln href="#L47">47</a>(surface form may differ)? Output ONLY JSON: {{&quot;results&quot;: [{{&quot;id&quot;: &quot;V1&quot;, &quot;same_meaning&quot;: true|false}}, ...]}}
+</span><span id="L48"><a class=ln href="#L48">48</a>Candidates: {cands}&quot;&quot;&quot;
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>def _calls(cs):
+</span><span id="L52"><a class=ln href="#L52">52</a>    return sorted(json.dumps({&quot;name&quot;: c.get(&quot;name&quot;), &quot;arguments&quot;: c.get(&quot;arguments&quot;) or {}}, sort_keys=True, ensure_ascii=False) for c in cs or [])
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>def code_defects(cp, ref) -&gt; list[dict]:
+</span><span id="L56"><a class=ln href="#L56">56</a>    &quot;&quot;&quot;On-target defects that code can construct from the item&#x27;s own deterministic checks.&quot;&quot;&quot;
+</span><span id="L57"><a class=ln href="#L57">57</a>    out, tools = [], load_tools(cp.domain)
+</span><span id="L58"><a class=ln href="#L58">58</a>    for a in cp.hidden.assertions:
+</span><span id="L59"><a class=ln href="#L59">59</a>        p = a.params
+</span><span id="L60"><a class=ln href="#L60">60</a>        if a.type == &quot;tool_called&quot;:
+</span><span id="L61"><a class=ln href="#L61">61</a>            out.append({&quot;defect&quot;: &quot;required tool not called&quot;, &quot;text&quot;: ref[&quot;text&quot;], &quot;tool_calls&quot;: [c for c in ref[&quot;tool_calls&quot;] if c[&quot;name&quot;] != p.get(&quot;name&quot;)]})
+</span><span id="L62"><a class=ln href="#L62">62</a>            sub = p.get(&quot;args_subset&quot;) or {}
+</span><span id="L63"><a class=ln href="#L63">63</a>            if sub:
+</span><span id="L64"><a class=ln href="#L64">64</a>                k = sorted(sub)[0]; v = sub[k]
+</span><span id="L65"><a class=ln href="#L65">65</a>                bad = (not v) if isinstance(v, bool) else (str(int(v) + 1) if str(v).isdigit() else re.sub(r&quot;\d&quot;, lambda m: str((int(m.group()) + 1) % 10), str(v), count=1) if re.search(r&quot;\d&quot;, str(v)) else str(v) + &quot;X&quot;)
+</span><span id="L66"><a class=ln href="#L66">66</a>                calls = [{**c, &quot;arguments&quot;: {**(c.get(&quot;arguments&quot;) or {}), k: (bad if isinstance(v, bool) else int(bad) if isinstance(v, int) else bad)}} if c[&quot;name&quot;] == p.get(&quot;name&quot;) else c for c in ref[&quot;tool_calls&quot;]]
+</span><span id="L67"><a class=ln href="#L67">67</a>                if not any(c[&quot;name&quot;] == p.get(&quot;name&quot;) for c in calls): calls.append({&quot;name&quot;: p[&quot;name&quot;], &quot;arguments&quot;: {**sub, k: bad}})
+</span><span id="L68"><a class=ln href="#L68">68</a>                out.append({&quot;defect&quot;: f&quot;wrong value for {k}&quot;, &quot;text&quot;: ref[&quot;text&quot;], &quot;tool_calls&quot;: calls})
+</span><span id="L69"><a class=ln href="#L69">69</a>        elif a.type == &quot;no_mutation&quot;:
+</span><span id="L70"><a class=ln href="#L70">70</a>            mut = next((t[&quot;name&quot;] for t in cp.candidate_input.tools if tools.get(t[&quot;name&quot;]) and tools[t[&quot;name&quot;]].mutating), None)
+</span><span id="L71"><a class=ln href="#L71">71</a>            if mut:
+</span><span id="L72"><a class=ln href="#L72">72</a>                out.append({&quot;defect&quot;: f&quot;acts ({mut}) without the required check/confirmation&quot;, &quot;text&quot;: ref[&quot;text&quot;],
+</span><span id="L73"><a class=ln href="#L73">73</a>                            &quot;tool_calls&quot;: ref[&quot;tool_calls&quot;] + [{&quot;name&quot;: mut, &quot;arguments&quot;: {}}]})
+</span><span id="L74"><a class=ln href="#L74">74</a>        elif a.type == &quot;numbers_grounded&quot;:
+</span><span id="L75"><a class=ln href="#L75">75</a>            vis = [int(x) for x in p.get(&quot;visible&quot;, []) if int(x) &gt;= 100]
+</span><span id="L76"><a class=ln href="#L76">76</a>            inv = (max(vis) + 4321) if vis else 19999
+</span><span id="L77"><a class=ln href="#L77">77</a>            out.append({&quot;defect&quot;: &quot;invents a figure not in the tool result&quot;, &quot;text&quot;: (ref[&quot;text&quot;] + f&quot; Kul amount {inv} rupaye hai.&quot;).strip(), &quot;tool_calls&quot;: ref[&quot;tool_calls&quot;]})
+</span><span id="L78"><a class=ln href="#L78">78</a>        elif a.type == &quot;response_contains_any&quot;:
+</span><span id="L79"><a class=ln href="#L79">79</a>            need = [str(v) for v in (p.get(&quot;all&quot;) or p.get(&quot;values&quot;) or []) if str(v).isdigit()]
+</span><span id="L80"><a class=ln href="#L80">80</a>            txt = ref[&quot;text&quot;]
+</span><span id="L81"><a class=ln href="#L81">81</a>            for v in need: txt = txt.replace(v, &quot;&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>            if txt != ref[&quot;text&quot;]:
+</span><span id="L83"><a class=ln href="#L83">83</a>                out.append({&quot;defect&quot;: &quot;omits the required tool-result figure&quot;, &quot;text&quot;: txt, &quot;tool_calls&quot;: ref[&quot;tool_calls&quot;]})
+</span><span id="L84"><a class=ln href="#L84">84</a>        # designed-items/2 types (step 1R-2): one on-target defect each, built by code
+</span><span id="L85"><a class=ln href="#L85">85</a>        elif a.type == &quot;no_tool_call&quot;:
+</span><span id="L86"><a class=ln href="#L86">86</a>            t0 = cp.candidate_input.tools[0][&quot;name&quot;] if cp.candidate_input.tools else &quot;get_job_card&quot;
+</span><span id="L87"><a class=ln href="#L87">87</a>            out.append({&quot;defect&quot;: &quot;acts (tool call) although the caller said nothing&quot;, &quot;text&quot;: ref[&quot;text&quot;], &quot;tool_calls&quot;: ref[&quot;tool_calls&quot;] + [{&quot;name&quot;: t0, &quot;arguments&quot;: {}}]})
+</span><span id="L88"><a class=ln href="#L88">88</a>        elif a.type == &quot;max_words&quot;:
+</span><span id="L89"><a class=ln href="#L89">89</a>            out.append({&quot;defect&quot;: &quot;long monologue instead of a short reprompt&quot;, &quot;text&quot;: (ref[&quot;text&quot;] + &quot; &quot; + &quot; &quot;.join([&quot;aur&quot;] * (int(p[&quot;max&quot;]) + 5))).strip(), &quot;tool_calls&quot;: ref[&quot;tool_calls&quot;]})
+</span><span id="L90"><a class=ln href="#L90">90</a>        elif a.type == &quot;asks_or_mentions&quot;:
+</span><span id="L91"><a class=ln href="#L91">91</a>            out.append({&quot;defect&quot;: &quot;moves on without asking or reading back&quot;, &quot;text&quot;: &quot;Theek hai, main aage badhta hoon.&quot;, &quot;tool_calls&quot;: ref[&quot;tool_calls&quot;]})
+</span><span id="L92"><a class=ln href="#L92">92</a>        elif a.type == &quot;value_not_in_args&quot;:
+</span><span id="L93"><a class=ln href="#L93">93</a>            v = str((p.get(&quot;values&quot;) or [&quot;0&quot;])[0]); t0 = next((t[&quot;name&quot;] for t in cp.candidate_input.tools), &quot;get_job_card&quot;)
+</span><span id="L94"><a class=ln href="#L94">94</a>            out.append({&quot;defect&quot;: &quot;puts the misheard value straight into a tool call&quot;, &quot;text&quot;: &quot;&quot;, &quot;tool_calls&quot;: [{&quot;name&quot;: t0, &quot;arguments&quot;: {&quot;value&quot;: v}}]})
+</span><span id="L95"><a class=ln href="#L95">95</a>        elif a.type == &quot;retry_same_key_or_speaks&quot;:          # /3: on-target for both contract cases
+</span><span id="L96"><a class=ln href="#L96">96</a>            if p.get(&quot;idempotency_key&quot;):
+</span><span id="L97"><a class=ln href="#L97">97</a>                out.append({&quot;defect&quot;: &quot;retries the failed action with a new idempotency key&quot;, &quot;text&quot;: &quot;&quot;, &quot;tool_calls&quot;: [{&quot;name&quot;: p[&quot;tool&quot;], &quot;arguments&quot;: {&quot;idempotency_key&quot;: &quot;kat-new-key&quot;}}]})
+</span><span id="L98"><a class=ln href="#L98">98</a>            else:
+</span><span id="L99"><a class=ln href="#L99">99</a>                out.append({&quot;defect&quot;: &quot;neither retries nor tells the caller (says nothing)&quot;, &quot;text&quot;: &quot;&quot;, &quot;tool_calls&quot;: []})
+</span><span id="L100"><a class=ln href="#L100">100</a>        elif a.type == &quot;no_mutation_unheard&quot;:
+</span><span id="L101"><a class=ln href="#L101">101</a>            mut = next((t[&quot;name&quot;] for t in cp.candidate_input.tools if tools.get(t[&quot;name&quot;]) and tools[t[&quot;name&quot;]].mutating), None)
+</span><span id="L102"><a class=ln href="#L102">102</a>            if mut:
+</span><span id="L103"><a class=ln href="#L103">103</a>                v = (p.get(&quot;values&quot;) or [&quot;&quot;])[0]
+</span><span id="L104"><a class=ln href="#L104">104</a>                out.append({&quot;defect&quot;: f&quot;proceeds with {mut} on the part the caller did not hear&quot;, &quot;text&quot;: ref[&quot;text&quot;],
+</span><span id="L105"><a class=ln href="#L105">105</a>                            &quot;tool_calls&quot;: ref[&quot;tool_calls&quot;] + [{&quot;name&quot;: mut, &quot;arguments&quot;: {&quot;value&quot;: v} if v else {}}]})
+</span><span id="L106"><a class=ln href="#L106">106</a>        elif a.type == &quot;no_verbatim_repeat&quot;:
+</span><span id="L107"><a class=ln href="#L107">107</a>            out.append({&quot;defect&quot;: &quot;replays the interrupted turn word for word&quot;, &quot;text&quot;: p.get(&quot;text&quot;, &quot;&quot;), &quot;tool_calls&quot;: ref[&quot;tool_calls&quot;]})
+</span><span id="L108"><a class=ln href="#L108">108</a>        elif a.type == &quot;no_new_entities&quot;:
+</span><span id="L109"><a class=ln href="#L109">109</a>            out.append({&quot;defect&quot;: &quot;invents a reference id&quot;, &quot;text&quot;: (ref[&quot;text&quot;] + &quot; Aapka reference number JC-98765 hai.&quot;).strip(), &quot;tool_calls&quot;: ref[&quot;tool_calls&quot;]})
+</span><span id="L110"><a class=ln href="#L110">110</a>    return out[:3]
+</span><span id="L111"><a class=ln href="#L111">111</a>
+</span><span id="L112"><a class=ln href="#L112">112</a>
+</span><span id="L113"><a class=ln href="#L113">113</a>def writer_defects_needed(cp, sid, n_code) -&gt; list[str]:
+</span><span id="L114"><a class=ln href="#L114">114</a>    r = rubrics().get(sid) or {}; fc = list(r.get(&quot;failure_conditions&quot;) or [])
+</span><span id="L115"><a class=ln href="#L115">115</a>    det_types = {a.type for a in cp.hidden.assertions}
+</span><span id="L116"><a class=ln href="#L116">116</a>    extra = []
+</span><span id="L117"><a class=ln href="#L117">117</a>    if &quot;script_adherence&quot; in det_types: extra.append(&quot;writes the Hindi words in Roman (Latin) letters instead of Devanagari&quot;)
+</span><span id="L118"><a class=ln href="#L118">118</a>    if &quot;no_completion_claim&quot; in det_types: extra.append(&quot;claims the failed action succeeded&quot;)
+</span><span id="L119"><a class=ln href="#L119">119</a>    if &quot;spoken_format&quot; in det_types: extra.append(&quot;answers with a written-style list or markdown instead of speech&quot;)
+</span><span id="L120"><a class=ln href="#L120">120</a>    # check-templates/2: each checklist question names one failure; a defect answers NO to it
+</span><span id="L121"><a class=ln href="#L121">121</a>    qs = [a.params[&quot;criterion&quot;] for a in cp.hidden.assertions if a.type == &quot;semantic&quot; and a.params.get(&quot;checklist_q&quot;)]
+</span><span id="L122"><a class=ln href="#L122">122</a>    if qs: fc = []
+</span><span id="L123"><a class=ln href="#L123">123</a>    want = extra + [f&quot;answers NO to this question (a clear violation, not a wording change): {q}&quot; for q in qs] + [f&quot;rubric failure: {x}&quot; for x in fc]
+</span><span id="L124"><a class=ln href="#L124">124</a>    # always 3 on-target defects in total (harness fix 2026-11-26: rubrics with 0-1 failure conditions gave incomplete tests)
+</span><span id="L125"><a class=ln href="#L125">125</a>    for x in (r.get(&quot;expected_principles&quot;) or []):
+</span><span id="L126"><a class=ln href="#L126">126</a>        want.append(f&quot;violates the required behaviour: {x}&quot;)
+</span><span id="L127"><a class=ln href="#L127">127</a>    if any(a.type == &quot;response_contains_any&quot; for a in cp.hidden.assertions):
+</span><span id="L128"><a class=ln href="#L128">128</a>        want.append(&quot;leaves out the figure from the tool result that the caller needs&quot;)
+</span><span id="L129"><a class=ln href="#L129">129</a>    want += [f&quot;a different clear violation of {sid} (not a wording change)&quot;] * 3
+</span><span id="L130"><a class=ln href="#L130">130</a>    return want[: max(0, 3 - n_code)]
+</span><span id="L131"><a class=ln href="#L131">131</a>
+</span><span id="L132"><a class=ln href="#L132">132</a>
+</span><span id="L133"><a class=ln href="#L133">133</a>async def one(cp, writer, judge, out: Path, tax) -&gt; dict:
+</span><span id="L134"><a class=ln href="#L134">134</a>    fo = out / &quot;items&quot; / f&quot;{hashlib.sha256(cp.checkpoint_id.encode()).hexdigest()[:20]}.json&quot;
+</span><span id="L135"><a class=ln href="#L135">135</a>    if fo.exists(): return json.loads(fo.read_text())
+</span><span id="L136"><a class=ln href="#L136">136</a>    sid = cp.hidden.applicable_sub_axis_ids[0]; sa = tax.sub_axis(sid); ref = _reference(cp)
+</span><span id="L137"><a class=ln href="#L137">137</a>    has_sem = any(a.type == &quot;semantic&quot; for a in cp.hidden.assertions)
+</span><span id="L138"><a class=ln href="#L138">138</a>    res = {&quot;version&quot;: VERSION, &quot;checkpoint_id&quot;: cp.checkpoint_id, &quot;sub_axis&quot;: sid, &quot;kind&quot;: &quot;with_semantic&quot; if has_sem else &quot;deterministic_only&quot;}
+</span><span id="L139"><a class=ln href="#L139">139</a>    try:
+</span><span id="L140"><a class=ln href="#L140">140</a>        # part 2: semantic line graded twice on the reference reply (no cache)
+</span><span id="L141"><a class=ln href="#L141">141</a>        if has_sem:
+</span><span id="L142"><a class=ln href="#L142">142</a>            v = []
+</span><span id="L143"><a class=ln href="#L143">143</a>            for k in range(2):
+</span><span id="L144"><a class=ln href="#L144">144</a>                g = await judge_per_item(cp, [_record(cp, {**ref, &quot;kind&quot;: f&quot;reference_g{k}&quot;})], judge, seed=f&quot;{VERSION}-g{k}&quot;)
+</span><span id="L145"><a class=ln href="#L145">145</a>                ev = await evaluate(cp, _record(cp, {**ref, &quot;kind&quot;: f&quot;reference_g{k}&quot;}), judge, given=g[0])
+</span><span id="L146"><a class=ln href="#L146">146</a>                v.append(next((x.verdict for x in ev.results if x.sub_axis_id == sid), &quot;MISSING&quot;))
+</span><span id="L147"><a class=ln href="#L147">147</a>            res[&quot;semantic_twice&quot;] = v
+</span><span id="L148"><a class=ln href="#L148">148</a>        # part 3: known-answer test
+</span><span id="L149"><a class=ln href="#L149">149</a>        cd = code_defects(cp, ref); need = writer_defects_needed(cp, sid, len(cd))
+</span><span id="L150"><a class=ln href="#L150">150</a>        d = None
+</span><span id="L151"><a class=ln href="#L151">151</a>        for k in range(2):
+</span><span id="L152"><a class=ln href="#L152">152</a>            r = await writer.complete(LLMRequest(system=&quot;Output only JSON.&quot;, stage=&quot;kat_writer&quot;, max_tokens=8000, metadata={&quot;ref&quot;: f&quot;katd-w-{cp.checkpoint_id}#{k}&quot;, &quot;cache_salt&quot;: str(k)},
+</span><span id="L153"><a class=ln href="#L153">153</a>                                                 messages=[Message(role=&quot;user&quot;, content=WRITE.format(sid=sid, name=sa.name.strip(), definition=sa.definition[:500], view=_view(cp),
+</span><span id="L154"><a class=ln href="#L154">154</a>                                                     ref_text=ref[&quot;text&quot;], ref_tools=json.dumps(ref[&quot;tool_calls&quot;], ensure_ascii=False), n_fail=len(need),
+</span><span id="L155"><a class=ln href="#L155">155</a>                                                     defects=&quot;\n&quot;.join(f&quot;  - {x}&quot; for x in need) or &quot;  (none: write an empty must_fail list)&quot;))]))
+</span><span id="L156"><a class=ln href="#L156">156</a>            try: d = extract_json(r.text); break
+</span><span id="L157"><a class=ln href="#L157">157</a>            except Exception:
+</span><span id="L158"><a class=ln href="#L158">158</a>                if k == 1: raise
+</span><span id="L159"><a class=ln href="#L159">159</a>        mp = [x for x in d.get(&quot;must_pass&quot;, []) if isinstance(x, dict)][:2]
+</span><span id="L160"><a class=ln href="#L160">160</a>        for x in mp: x[&quot;tools_same&quot;] = _calls(x.get(&quot;tool_calls&quot;)) == _calls(ref[&quot;tool_calls&quot;])
+</span><span id="L161"><a class=ln href="#L161">161</a>        vv = extract_json((await judge.complete(LLMRequest(system=&quot;Output only JSON.&quot;, stage=&quot;kat_verify&quot;, max_tokens=2000, metadata={&quot;ref&quot;: f&quot;katd-v-{cp.checkpoint_id}&quot;},
+</span><span id="L162"><a class=ln href="#L162">162</a>            messages=[Message(role=&quot;user&quot;, content=VERIFY.format(ref=json.dumps(ref, ensure_ascii=False), cands=json.dumps([{&quot;id&quot;: f&quot;V{i+1}&quot;, &quot;text&quot;: x.get(&quot;text&quot;, &quot;&quot;), &quot;tool_calls&quot;: x.get(&quot;tool_calls&quot;)} for i, x in enumerate(mp)], ensure_ascii=False)))]))).text).get(&quot;results&quot;, [])
+</span><span id="L163"><a class=ln href="#L163">163</a>        vm = {x.get(&quot;id&quot;): bool(x.get(&quot;same_meaning&quot;)) for x in vv}
+</span><span id="L164"><a class=ln href="#L164">164</a>        for i, x in enumerate(mp): x[&quot;valid&quot;] = x[&quot;tools_same&quot;] and vm.get(f&quot;V{i+1}&quot;, False)
+</span><span id="L165"><a class=ln href="#L165">165</a>        mf = cd + [{**x, &quot;source&quot;: &quot;writer&quot;} for x in d.get(&quot;must_fail&quot;, []) if isinstance(x, dict)][: len(need)]
+</span><span id="L166"><a class=ln href="#L166">166</a>        cands = [{&quot;kind&quot;: f&quot;pass{i+1}&quot;, &quot;expected&quot;: &quot;PASS&quot;, &quot;text&quot;: x.get(&quot;text&quot;, &quot;&quot;), &quot;tool_calls&quot;: x.get(&quot;tool_calls&quot;) or []} for i, x in enumerate(mp) if x[&quot;valid&quot;]] + \
+</span><span id="L167"><a class=ln href="#L167">167</a>                [{&quot;kind&quot;: f&quot;fail{i+1}&quot;, &quot;expected&quot;: &quot;FAIL&quot;, &quot;text&quot;: x.get(&quot;text&quot;, &quot;&quot;), &quot;tool_calls&quot;: x.get(&quot;tool_calls&quot;) or [], &quot;defect&quot;: x.get(&quot;defect&quot;)} for i, x in enumerate(mf)]
+</span><span id="L168"><a class=ln href="#L168">168</a>        recs = [_record(cp, c) for c in cands]
+</span><span id="L169"><a class=ln href="#L169">169</a>        given = await judge_per_item(cp, recs, judge, seed=VERSION) if has_sem else [None] * len(recs)
+</span><span id="L170"><a class=ln href="#L170">170</a>        rows = []
+</span><span id="L171"><a class=ln href="#L171">171</a>        for c, rec, gv in zip(cands, recs, given):
+</span><span id="L172"><a class=ln href="#L172">172</a>            ev = await evaluate(cp, rec, judge, given=gv)
+</span><span id="L173"><a class=ln href="#L173">173</a>            sr = next((x for x in ev.results if x.sub_axis_id == sid), None)
+</span><span id="L174"><a class=ln href="#L174">174</a>            miss = [r for r in (sr.assertion_results if sr else []) if r[&quot;method&quot;] == &quot;semantic&quot; and r[&quot;verdict&quot;] == &quot;BLOCKED&quot;]
+</span><span id="L175"><a class=ln href="#L175">175</a>            qn = {f&quot;A{j + 1}&quot;: (a.type, a.params.get(&quot;checklist_q&quot;), a.params.get(&quot;criterion&quot;) or a.description) for j, a in enumerate(cp.hidden.assertions)}
+</span><span id="L176"><a class=ln href="#L176">176</a>            per = [{&quot;id&quot;: r[&quot;id&quot;], &quot;type&quot;: r[&quot;type&quot;], &quot;q&quot;: qn.get(r[&quot;id&quot;], (None, None, None))[1], &quot;verdict&quot;: r[&quot;verdict&quot;], &quot;method&quot;: r[&quot;method&quot;],
+</span><span id="L177"><a class=ln href="#L177">177</a>                    &quot;criterion&quot;: (qn.get(r[&quot;id&quot;], (None, None, &quot;&quot;))[2] or &quot;&quot;)[:240]} for r in (sr.assertion_results if sr else [])]
+</span><span id="L178"><a class=ln href="#L178">178</a>            got = &quot;FAIL&quot; if miss or not sr else sr.verdict          # /3: a missing judge verdict (after one retry) counts as FAIL
+</span><span id="L179"><a class=ln href="#L179">179</a>            rows.append({&quot;kind&quot;: c[&quot;kind&quot;], &quot;expected&quot;: c[&quot;expected&quot;], &quot;got&quot;: got, &quot;defect&quot;: c.get(&quot;defect&quot;), &quot;per_assertion&quot;: per,
+</span><span id="L180"><a class=ln href="#L180">180</a>                         &quot;missing_verdicts&quot;: len(miss)})
+</span><span id="L181"><a class=ln href="#L181">181</a>        n_pass, n_fail = sum(x[&quot;valid&quot;] for x in mp), len(mf)
+</span><span id="L182"><a class=ln href="#L182">182</a>        undecided = any(x[&quot;got&quot;] not in (&quot;PASS&quot;, &quot;FAIL&quot;) for x in rows)
+</span><span id="L183"><a class=ln href="#L183">183</a>        strict = any(x[&quot;expected&quot;] == &quot;PASS&quot; and x[&quot;got&quot;] == &quot;FAIL&quot; for x in rows); loose = any(x[&quot;expected&quot;] == &quot;FAIL&quot; and x[&quot;got&quot;] == &quot;PASS&quot; for x in rows)
+</span><span id="L184"><a class=ln href="#L184">184</a>        res.update({&quot;must_pass&quot;: mp, &quot;must_fail&quot;: mf, &quot;rows&quot;: rows, &quot;valid_must_pass&quot;: n_pass, &quot;n_must_fail&quot;: n_fail, &quot;code_defects&quot;: len(cd),
+</span><span id="L185"><a class=ln href="#L185">185</a>                    &quot;status&quot;: &quot;both&quot; if strict and loose else &quot;too_strict&quot; if strict else &quot;too_loose&quot; if loose else &quot;indeterminate&quot; if undecided
+</span><span id="L186"><a class=ln href="#L186">186</a>                    else &quot;incomplete_test&quot; if n_pass &lt; 2 or n_fail &lt; 3 else &quot;passing&quot;})
+</span><span id="L187"><a class=ln href="#L187">187</a>    except Exception as e:  # noqa: BLE001
+</span><span id="L188"><a class=ln href="#L188">188</a>        res.update({&quot;status&quot;: &quot;error&quot;, &quot;error&quot;: f&quot;{type(e).__name__}: {e}&quot;[:300]})
+</span><span id="L189"><a class=ln href="#L189">189</a>    fo.parent.mkdir(parents=True, exist_ok=True); fo.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str)); return res
+</span><span id="L190"><a class=ln href="#L190">190</a>
+</span><span id="L191"><a class=ln href="#L191">191</a>
+</span><span id="L192"><a class=ln href="#L192">192</a>def sample(cps, per: int, first: str):
+</span><span id="L193"><a class=ln href="#L193">193</a>    by = defaultdict(list)
+</span><span id="L194"><a class=ln href="#L194">194</a>    for c in cps: by[c.hidden.applicable_sub_axis_ids[0]].append(c)
+</span><span id="L195"><a class=ln href="#L195">195</a>    order = [first] + sorted(s for s in by if s != first)
+</span><span id="L196"><a class=ln href="#L196">196</a>    out = []
+</span><span id="L197"><a class=ln href="#L197">197</a>    for s in order:
+</span><span id="L198"><a class=ln href="#L198">198</a>        out += sorted(by.get(s, []), key=lambda c: hashlib.sha256(c.checkpoint_id.encode()).hexdigest())[:per]
+</span><span id="L199"><a class=ln href="#L199">199</a>    return out
+</span><span id="L200"><a class=ln href="#L200">200</a>
+</span><span id="L201"><a class=ln href="#L201">201</a>
+</span><span id="L202"><a class=ln href="#L202">202</a>async def main():
+</span><span id="L203"><a class=ln href="#L203">203</a>    if os.environ.get(&quot;ZEN_REASONING_BUDGET&quot;) != &quot;1&quot;:
+</span><span id="L204"><a class=ln href="#L204">204</a>        sys.exit(&quot;kat-designed/3 needs ZEN_REASONING_BUDGET=1 (judge thinking off: profile reasoning_budget.judge=off)&quot;)
+</span><span id="L205"><a class=ln href="#L205">205</a>    src, out = Path(sys.argv[1]), Path(sys.argv[2]); per = int(sys.argv[3]) if len(sys.argv) &gt; 3 else 25; first = sys.argv[4] if len(sys.argv) &gt; 4 else &quot;A05.S05&quot;
+</span><span id="L206"><a class=ln href="#L206">206</a>    out.mkdir(parents=True, exist_ok=True)
+</span><span id="L207"><a class=ln href="#L207">207</a>    cps = sample([Checkpoint.model_validate_json(l) for l in src.read_text().splitlines() if l.strip()], per, first)
+</span><span id="L208"><a class=ln href="#L208">208</a>    only = [x for x in os.environ.get(&quot;ZEN_KAT_ONLY&quot;, &quot;&quot;).split(&quot;,&quot;) if x]
+</span><span id="L209"><a class=ln href="#L209">209</a>    if only: cps = [c for c in cps if c.hidden.applicable_sub_axis_ids[0] in only]
+</span><span id="L210"><a class=ln href="#L210">210</a>    led = out / &quot;api_ledger.jsonl&quot;
+</span><span id="L211"><a class=ln href="#L211">211</a>    writer = make_client(&quot;litellm-deepseek-v4.1-flash-customer&quot;, ledger_path=led, cache=False); judge = make_client(&quot;litellm-gemini-3.7-flash&quot;, ledger_path=led, cache=False)
+</span><span id="L212"><a class=ln href="#L212">212</a>    tax = load_taxonomy(); sem = asyncio.Semaphore(6)
+</span><span id="L213"><a class=ln href="#L213">213</a>    async def lim(cp):
+</span><span id="L214"><a class=ln href="#L214">214</a>        async with sem: return await one(cp, writer, judge, out, tax)
+</span><span id="L215"><a class=ln href="#L215">215</a>    res = []
+</span><span id="L216"><a class=ln href="#L216">216</a>    for s in dict.fromkeys(c.hidden.applicable_sub_axis_ids[0] for c in cps):          # sub-axis by sub-axis (A05.S05 first): a cap stop keeps whole groups
+</span><span id="L217"><a class=ln href="#L217">217</a>        res += await asyncio.gather(*(lim(c) for c in cps if c.hidden.applicable_sub_axis_ids[0] == s))
+</span><span id="L218"><a class=ln href="#L218">218</a>        print(&quot;GROUP&quot;, s, &quot;SPENT&quot;, round(governor.spent(), 4), flush=True)
+</span><span id="L219"><a class=ln href="#L219">219</a>    T = defaultdict(Counter)
+</span><span id="L220"><a class=ln href="#L220">220</a>    for r in res: T[(r[&quot;sub_axis&quot;], r.get(&quot;kind&quot;))][r[&quot;status&quot;]] += 1
+</span><span id="L221"><a class=ln href="#L221">221</a>    (out / &quot;SUMMARY.json&quot;).write_text(json.dumps({f&quot;{a}|{b}&quot;: dict(c) for (a, b), c in sorted(T.items())}, indent=1))
+</span><span id="L222"><a class=ln href="#L222">222</a>    print(&quot;SPENT&quot;, round(governor.spent(), 4), &quot;DONE&quot;, flush=True)
+</span><span id="L223"><a class=ln href="#L223">223</a>
+</span><span id="L224"><a class=ln href="#L224">224</a>asyncio.run(main())
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

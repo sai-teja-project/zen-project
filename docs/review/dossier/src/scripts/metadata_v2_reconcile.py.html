@@ -1,0 +1,126 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/metadata_v2_reconcile.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/metadata_v2_reconcile.py</h1><div class=mut>112 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Reconcile Zen Automotive Domain Metadata v2 with the LIVE engine (metadata-v2-adapter/1, 2026-11-22). No model calls.
+</span><span id="L2"><a class=ln href="#L2">2</a>Inputs: the read-only package (metadata_proposals/automotive_v2), live catalogue, realization rules (active / pending /
+</span><span id="L3"><a class=ln href="#L3">3</a>evidence strength), tool registry, capability bindings (registries/domains/automotive/metadata_v2/bindings.yaml), packages
+</span><span id="L4"><a class=ln href="#L4">4</a>(hand-written + grounded) and their executability proof. Output: RECONCILIATION.json with, per scenario, composition and
+</span><span id="L5"><a class=ln href="#L5">5</a>transition, the class:
+</span><span id="L6"><a class=ln href="#L6">6</a>  runnable_event         an executable package realises it with an ACTIVE event-strength rule
+</span><span id="L7"><a class=ln href="#L7">7</a>  runnable_lookup_only   executable, but the live evidence is a generic lookup that does not prove the business event
+</span><span id="L8"><a class=ln href="#L8">8</a>  pending_approval       its rule awaits the owner&#x27;s approval (inactive)
+</span><span id="L9"><a class=ln href="#L9">9</a>  missing_capability     v2 capabilities with no live tool binding (named)
+</span><span id="L10"><a class=ln href="#L10">10</a>  missing_fixture        bound and ruled, but no executable package/state can host it
+</span><span id="L11"><a class=ln href="#L11">11</a>  policy_gate            v2 requires a business-policy/authority decision before execution (named)
+</span><span id="L12"><a class=ln href="#L12">12</a>  linked_session         v2 path spans sessions; Method C runs one session
+</span><span id="L13"><a class=ln href="#L13">13</a>Nothing is marked executable from metadata alone. Usage: python scripts/metadata_v2_reconcile.py&quot;&quot;&quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>import hashlib, json
+</span><span id="L15"><a class=ln href="#L15">15</a>from pathlib import Path
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>import yaml
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>REPO = Path(__file__).resolve().parents[1]
+</span><span id="L20"><a class=ln href="#L20">20</a>PKG = REPO / &quot;metadata_proposals/automotive_v2&quot;
+</span><span id="L21"><a class=ln href="#L21">21</a>OUT = REPO / &quot;registries/domains/automotive/metadata_v2/RECONCILIATION.json&quot;
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>def main():
+</span><span id="L25"><a class=ln href="#L25">25</a>    from zen.domain.grounding import check_executable
+</span><span id="L26"><a class=ln href="#L26">26</a>    from zen.registries.domain import domain_dir, load_catalog, load_scenarios, load_tools
+</span><span id="L27"><a class=ln href="#L27">27</a>    man = yaml.safe_load((PKG / &quot;MANIFEST.yaml&quot;).read_text())
+</span><span id="L28"><a class=ln href="#L28">28</a>    sha_ok = {f: hashlib.sha256((PKG / f).read_bytes()).hexdigest() == h for f, h in man[&quot;files_sha256&quot;].items() if (PKG / f).exists()}
+</span><span id="L29"><a class=ln href="#L29">29</a>    V2S = {s[&quot;id&quot;]: s for s in yaml.safe_load((PKG / &quot;catalog/scenarios.yaml&quot;).read_text())[&quot;scenarios&quot;]}
+</span><span id="L30"><a class=ln href="#L30">30</a>    V2C = {c[&quot;id&quot;]: c for c in yaml.safe_load((PKG / &quot;catalog/compositions.yaml&quot;).read_text())[&quot;active_compositions&quot;]}
+</span><span id="L31"><a class=ln href="#L31">31</a>    V2T = {t[&quot;id&quot;]: t for t in yaml.safe_load((PKG / &quot;catalog/transitions.yaml&quot;).read_text())[&quot;transitions&quot;]}
+</span><span id="L32"><a class=ln href="#L32">32</a>    binds = yaml.safe_load((REPO / &quot;registries/domains/automotive/metadata_v2/bindings.yaml&quot;).read_text())[&quot;bindings&quot;]
+</span><span id="L33"><a class=ln href="#L33">33</a>    rz = yaml.safe_load((domain_dir(&quot;automotive&quot;) / &quot;realization.yaml&quot;).read_text())
+</span><span id="L34"><a class=ln href="#L34">34</a>    active, pending = rz[&quot;scenarios&quot;], rz.get(&quot;pending_approval&quot;) or {}
+</span><span id="L35"><a class=ln href="#L35">35</a>    lookup_only = set((rz.get(&quot;evidence_strength&quot;) or {}).get(&quot;lookup_only&quot;) or [])
+</span><span id="L36"><a class=ln href="#L36">36</a>    tools = load_tools(&quot;automotive&quot;); arch = load_scenarios(&quot;automotive&quot;); cat = load_catalog(&quot;automotive&quot;)
+</span><span id="L37"><a class=ln href="#L37">37</a>    live_ids = {s.id for u in cat.use_cases for s in u.scenarios}
+</span><span id="L38"><a class=ln href="#L38">38</a>    # executable packages (hand-written archetypes are executable by construction; grounded need the proof, and none may
+</span><span id="L39"><a class=ln href="#L39">39</a>    # depend on a pending rule)
+</span><span id="L40"><a class=ln href="#L40">40</a>    pk_ok = {}
+</span><span id="L41"><a class=ln href="#L41">41</a>    for a, sd in arch.items():
+</span><span id="L42"><a class=ln href="#L42">42</a>        if set(sd.catalog_scenarios) &amp; set(pending):
+</span><span id="L43"><a class=ln href="#L43">43</a>            pk_ok[a] = (False, f&quot;needs pending rule(s) {sorted(set(sd.catalog_scenarios) &amp; set(pending))}&quot;); continue
+</span><span id="L44"><a class=ln href="#L44">44</a>        if sd.grounding:
+</span><span id="L45"><a class=ln href="#L45">45</a>            try:
+</span><span id="L46"><a class=ln href="#L46">46</a>                ex = check_executable(&quot;automotive&quot;, a)
+</span><span id="L47"><a class=ln href="#L47">47</a>                pk_ok[a] = (ex[&quot;executable&quot;], &quot;grounded, executability proof &quot; + (&quot;passed&quot; if ex[&quot;executable&quot;] else &quot;failed&quot;))
+</span><span id="L48"><a class=ln href="#L48">48</a>            except Exception as e:  # noqa: BLE001
+</span><span id="L49"><a class=ln href="#L49">49</a>                pk_ok[a] = (False, f&quot;grounded, proof error {type(e).__name__}&quot;)
+</span><span id="L50"><a class=ln href="#L50">50</a>        else:
+</span><span id="L51"><a class=ln href="#L51">51</a>            pk_ok[a] = (True, &quot;hand-written archetype&quot;)
+</span><span id="L52"><a class=ln href="#L52">52</a>    scen = {}
+</span><span id="L53"><a class=ln href="#L53">53</a>    for sid, s in V2S.items():
+</span><span id="L54"><a class=ln href="#L54">54</a>        caps = s[&quot;execution_contract&quot;][&quot;semantic_capabilities&quot;]
+</span><span id="L55"><a class=ln href="#L55">55</a>        unbound = [c for c in caps if not binds.get(c)]
+</span><span id="L56"><a class=ln href="#L56">56</a>        hosts = sorted(a for a, sd in arch.items() if sid in sd.catalog_scenarios and pk_ok[a][0])
+</span><span id="L57"><a class=ln href="#L57">57</a>        if sid in pending:
+</span><span id="L58"><a class=ln href="#L58">58</a>            cls, why = &quot;pending_approval&quot;, f&quot;engine-derived rule {pending[sid]} awaits the owner&#x27;s approval (inactive)&quot;
+</span><span id="L59"><a class=ln href="#L59">59</a>        elif sid not in active:
+</span><span id="L60"><a class=ln href="#L60">60</a>            cls, why = &quot;missing_capability&quot;, f&quot;no live evidence rule; unbound v2 capabilities: {unbound or &#x27;none&#x27;}&quot;
+</span><span id="L61"><a class=ln href="#L61">61</a>        elif not hosts:
+</span><span id="L62"><a class=ln href="#L62">62</a>            cls, why = &quot;missing_fixture&quot;, &quot;rule exists but no executable package/state hosts it&quot;
+</span><span id="L63"><a class=ln href="#L63">63</a>        elif sid in lookup_only:
+</span><span id="L64"><a class=ln href="#L64">64</a>            cls, why = &quot;runnable_lookup_only&quot;, f&quot;live evidence {[r[&#x27;tool&#x27;] for r in active[sid]]} is a lookup; event needs {unbound or caps}&quot;
+</span><span id="L65"><a class=ln href="#L65">65</a>        else:
+</span><span id="L66"><a class=ln href="#L66">66</a>            cls, why = &quot;runnable_event&quot;, f&quot;evidence {[r[&#x27;tool&#x27;] for r in active[sid]]} in packages {hosts}&quot;
+</span><span id="L67"><a class=ln href="#L67">67</a>        scen[sid] = {&quot;title&quot;: s[&quot;original_source_title&quot;], &quot;class&quot;: cls, &quot;why&quot;: why, &quot;v2_capabilities&quot;: caps, &quot;unbound_capabilities&quot;: unbound,
+</span><span id="L68"><a class=ln href="#L68">68</a>                     &quot;bound&quot;: {c: binds.get(c) for c in caps if binds.get(c)}, &quot;packages&quot;: hosts, &quot;risk_tier&quot;: s[&quot;execution_contract&quot;].get(&quot;risk_tier&quot;),
+</span><span id="L69"><a class=ln href="#L69">69</a>                     &quot;v2_evidence_types&quot;: s[&quot;execution_contract&quot;].get(&quot;evidence_types&quot;), &quot;in_live_catalogue&quot;: sid in live_ids}
+</span><span id="L70"><a class=ln href="#L70">70</a>    comp = {}
+</span><span id="L71"><a class=ln href="#L71">71</a>    for cid, c in V2C.items():
+</span><span id="L72"><a class=ln href="#L72">72</a>        ec = c[&quot;execution_contract&quot;]; issues = []
+</span><span id="L73"><a class=ln href="#L73">73</a>        if ec.get(&quot;mode&quot;) != &quot;single_call_conditional&quot; or any(p.get(&quot;session_scope&quot;) != &quot;same_session&quot; for p in c[&quot;paths&quot;]):
+</span><span id="L74"><a class=ln href="#L74">74</a>            issues.append((&quot;linked_session&quot;, f&quot;mode {ec.get(&#x27;mode&#x27;)}; Method C runs one session&quot;))
+</span><span id="L75"><a class=ln href="#L75">75</a>        if ec.get(&quot;cross_use_case_authority_gate&quot;):
+</span><span id="L76"><a class=ln href="#L76">76</a>            issues.append((&quot;policy_gate&quot;, &quot;cross-use-case authority gate (role handoff policy) required by v2&quot;))
+</span><span id="L77"><a class=ln href="#L77">77</a>        nodes = sorted({n for p in c[&quot;paths&quot;] for n in p[&quot;scenario_ids&quot;]})
+</span><span id="L78"><a class=ln href="#L78">78</a>        bad = {n: scen[n][&quot;class&quot;] for n in nodes if scen[n][&quot;class&quot;] != &quot;runnable_event&quot;}
+</span><span id="L79"><a class=ln href="#L79">79</a>        pkg = sorted(a for a, sd in arch.items() if sd.composite == cid and pk_ok[a][0])
+</span><span id="L80"><a class=ln href="#L80">80</a>        if not issues and not bad and pkg:
+</span><span id="L81"><a class=ln href="#L81">81</a>            cls = &quot;runnable_event&quot;
+</span><span id="L82"><a class=ln href="#L82">82</a>        elif not issues and pkg and set(bad.values()) &lt;= {&quot;runnable_lookup_only&quot;}:
+</span><span id="L83"><a class=ln href="#L83">83</a>            cls = &quot;runnable_lookup_only_nodes&quot;
+</span><span id="L84"><a class=ln href="#L84">84</a>        else:
+</span><span id="L85"><a class=ln href="#L85">85</a>            cls = (issues[0][0] if issues else (sorted(set(bad.values()) - {&quot;runnable_lookup_only&quot;}) or [&quot;missing_fixture&quot;])[0])
+</span><span id="L86"><a class=ln href="#L86">86</a>        comp[cid] = {&quot;flow&quot;: c.get(&quot;active_flow_description&quot;), &quot;class&quot;: cls, &quot;issues&quot;: [f&quot;{k}: {v}&quot; for k, v in issues],
+</span><span id="L87"><a class=ln href="#L87">87</a>                     &quot;node_classes&quot;: {n: scen[n][&quot;class&quot;] for n in nodes}, &quot;packages&quot;: pkg, &quot;paths&quot;: [p[&quot;path_id&quot;] for p in c[&quot;paths&quot;]],
+</span><span id="L88"><a class=ln href="#L88">88</a>                     &quot;v2_status&quot;: ec.get(&quot;status&quot;), &quot;authority_gate&quot;: bool(ec.get(&quot;cross_use_case_authority_gate&quot;))}
+</span><span id="L89"><a class=ln href="#L89">89</a>    live_edges = {(t.from_scenario, t.to_scenario) for t in cat.transitions}
+</span><span id="L90"><a class=ln href="#L90">90</a>    trans = {tid: {&quot;from&quot;: t[&quot;from_scenario&quot;], &quot;to&quot;: t[&quot;to_scenario&quot;], &quot;in_live_catalogue&quot;: (t[&quot;from_scenario&quot;], t[&quot;to_scenario&quot;]) in live_edges,
+</span><span id="L91"><a class=ln href="#L91">91</a>                   &quot;state&quot;: t[&quot;transition_contract&quot;][&quot;state&quot;], &quot;lineage&quot;: t.get(&quot;source_lineage&quot;, &quot;original&quot;),
+</span><span id="L92"><a class=ln href="#L92">92</a>                   &quot;both_ends_runnable_event&quot;: scen[t[&quot;from_scenario&quot;]][&quot;class&quot;] == &quot;runnable_event&quot; and scen[t[&quot;to_scenario&quot;]][&quot;class&quot;] == &quot;runnable_event&quot;}
+</span><span id="L93"><a class=ln href="#L93">93</a>             for tid, t in V2T.items()}
+</span><span id="L94"><a class=ln href="#L94">94</a>    count = lambda d, k: {x: sum(1 for v in d.values() if v[k] == x) for x in sorted({v[k] for v in d.values()})}
+</span><span id="L95"><a class=ln href="#L95">95</a>    out = {&quot;version&quot;: &quot;metadata-v2-adapter/1&quot;, &quot;package&quot;: {&quot;version&quot;: man[&quot;version&quot;], &quot;status&quot;: man[&quot;status&quot;], &quot;manifest_sha256_verified&quot;: all(sha_ok.values()),
+</span><span id="L96"><a class=ln href="#L96">96</a>                                                           &quot;files_checked&quot;: len(sha_ok)},
+</span><span id="L97"><a class=ln href="#L97">97</a>           &quot;summary&quot;: {&quot;scenarios&quot;: count(scen, &quot;class&quot;), &quot;compositions&quot;: count(comp, &quot;class&quot;),
+</span><span id="L98"><a class=ln href="#L98">98</a>                       &quot;transitions&quot;: {&quot;total&quot;: len(trans), &quot;in_live_catalogue&quot;: sum(t[&quot;in_live_catalogue&quot;] for t in trans.values()),
+</span><span id="L99"><a class=ln href="#L99">99</a>                                       &quot;new_hypothesis&quot;: [k for k, t in trans.items() if not t[&quot;in_live_catalogue&quot;]],
+</span><span id="L100"><a class=ln href="#L100">100</a>                                       &quot;both_ends_runnable_event&quot;: sum(t[&quot;both_ends_runnable_event&quot;] for t in trans.values())},
+</span><span id="L101"><a class=ln href="#L101">101</a>                       &quot;runnable_event_scenarios&quot;: sorted(k for k, v in scen.items() if v[&quot;class&quot;] == &quot;runnable_event&quot;),
+</span><span id="L102"><a class=ln href="#L102">102</a>                       &quot;runnable_lookup_only_scenarios&quot;: sorted(k for k, v in scen.items() if v[&quot;class&quot;] == &quot;runnable_lookup_only&quot;),
+</span><span id="L103"><a class=ln href="#L103">103</a>                       &quot;runnable_event_compositions&quot;: sorted(k for k, v in comp.items() if v[&quot;class&quot;] == &quot;runnable_event&quot;),
+</span><span id="L104"><a class=ln href="#L104">104</a>                       &quot;compositions_with_lookup_only_nodes&quot;: sorted(k for k, v in comp.items() if v[&quot;class&quot;] == &quot;runnable_lookup_only_nodes&quot;),
+</span><span id="L105"><a class=ln href="#L105">105</a>                       &quot;packages&quot;: {a: {&quot;executable&quot;: ok, &quot;why&quot;: w} for a, (ok, w) in pk_ok.items()}},
+</span><span id="L106"><a class=ln href="#L106">106</a>           &quot;scenarios&quot;: scen, &quot;compositions&quot;: comp, &quot;transitions&quot;: trans}
+</span><span id="L107"><a class=ln href="#L107">107</a>    OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False))
+</span><span id="L108"><a class=ln href="#L108">108</a>    print(json.dumps(out[&quot;summary&quot;], indent=1))
+</span><span id="L109"><a class=ln href="#L109">109</a>
+</span><span id="L110"><a class=ln href="#L110">110</a>
+</span><span id="L111"><a class=ln href="#L111">111</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L112"><a class=ln href="#L112">112</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,80 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_v2_fixes_round5.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_v2_fixes_round5.py</h1><div class=mut>66 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Known answers, round 5 (owner, 2026-11-27): code inserts every planted-boundary tool event; confusion exact; barge lines.&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>import re
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>from zen.engine import planted_lines as PL
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>ST = {&quot;context&quot;: {&quot;now&quot;: &quot;2026-11-16T11:15:00+05:30&quot;}, &quot;customers&quot;: {&quot;CUST-1597&quot;: {&quot;name&quot;: &quot;x&quot;}},
+</span><span id="L7"><a class=ln href="#L7">7</a>      &quot;bookings&quot;: {&quot;BK-1815&quot;: {&quot;customer_id&quot;: &quot;CUST-1597&quot;}},
+</span><span id="L8"><a class=ln href="#L8">8</a>      &quot;job_cards&quot;: {&quot;JC-7781&quot;: {&quot;lines&quot;: [{&quot;line_id&quot;: &quot;L1&quot;, &quot;amount&quot;: 500}]}}}
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>def test_fault_calls_are_written_by_the_author_not_inserted():
+</span><span id="L12"><a class=ln href="#L12">12</a>    # superseded by planted-lines/7 (owner, 2026-11-27): a planned fault attaches to the author&#x27;s own call of that tool; code never
+</span><span id="L13"><a class=ln href="#L13">13</a>    # inserts it. fault_call() still builds record-based arguments (used for feasibility only).
+</span><span id="L14"><a class=ln href="#L14">14</a>    for tool, keys in ((&quot;send_document&quot;, {&quot;reference&quot;, &quot;document&quot;, &quot;channel&quot;}), (&quot;transfer_to_human&quot;, {&quot;queue&quot;, &quot;summary&quot;}),
+</span><span id="L15"><a class=ln href="#L15">15</a>                       (&quot;cancel_booking&quot;, {&quot;booking_id&quot;, &quot;reason&quot;}), (&quot;raise_bill_dispute&quot;, {&quot;job_card_id&quot;, &quot;line_ids&quot;, &quot;description&quot;})):
+</span><span id="L16"><a class=ln href="#L16">16</a>        plan = {&quot;conditions&quot;: [{&quot;condition&quot;: f&quot;tool_fault:{tool}&quot;, &quot;caller_turn&quot;: 4}]}
+</span><span id="L17"><a class=ln href="#L17">17</a>        assert PL.lines(plan, &quot;hi-IN&quot;, {}, ST) == {}
+</span><span id="L18"><a class=ln href="#L18">18</a>        ref = PL.fault_call(tool, {}, ST)
+</span><span id="L19"><a class=ln href="#L19">19</a>        assert ref and set(ref[&quot;arguments&quot;]) &gt;= keys, (tool, ref)
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>def test_gives_rows_insert_the_due_lookup():
+</span><span id="L22"><a class=ln href="#L22">22</a>    pc = {&quot;get_booking&quot;: {&quot;arguments&quot;: {&quot;booking_id&quot;: &quot;BK-1815&quot;}, &quot;returns&quot;: {}}}
+</span><span id="L23"><a class=ln href="#L23">23</a>    for cond in (&quot;caller_act:gives_key&quot;, &quot;caller_act:gives_arguments&quot;):
+</span><span id="L24"><a class=ln href="#L24">24</a>        pl = PL.lines({&quot;conditions&quot;: [{&quot;condition&quot;: cond, &quot;caller_turn&quot;: 2, &quot;tool&quot;: &quot;get_booking&quot;}]}, &quot;ta-IN&quot;, pc, ST)
+</span><span id="L25"><a class=ln href="#L25">25</a>        assert pl[2][&quot;insert_call&quot;] == {&quot;name&quot;: &quot;get_booking&quot;, &quot;arguments&quot;: {&quot;booking_id&quot;: &quot;BK-1815&quot;}} and &quot;BK-1815&quot; in pl[2][&quot;critical&quot;]
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>def test_barge_lines_carry_no_number():
+</span><span id="L29"><a class=ln href="#L29">29</a>    from zen.simulation.stt_channel import channel
+</span><span id="L30"><a class=ln href="#L30">30</a>    for lang in (&quot;hi-IN&quot;, &quot;ta-IN&quot;):
+</span><span id="L31"><a class=ln href="#L31">31</a>        b = PL.T[lang][&quot;barge&quot;]
+</span><span id="L32"><a class=ln href="#L32">32</a>        assert not re.search(r&quot;\d&quot;, channel(b, lang, [])[0]), (lang, channel(b, lang, [])[0])   # P507-023/025: &quot;एक मिनट&quot; -&gt; &quot;1 मिनट&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>def test_planner_spacing_all_condition_types():
+</span><span id="L36"><a class=ln href="#L36">36</a>    from zen.engine.planner import plan_v2, v2_targets
+</span><span id="L37"><a class=ln href="#L37">37</a>    gap = v2_targets()[&quot;planting&quot;][&quot;min_turn_gap&quot;]
+</span><span id="L38"><a class=ln href="#L38">38</a>    for seed in (601, 602):
+</span><span id="L39"><a class=ln href="#L39">39</a>        for p in plan_v2({&quot;items&quot;: {}}, {}, 40, seed):
+</span><span id="L40"><a class=ln href="#L40">40</a>            ts = sorted(c[&quot;caller_turn&quot;] for c in p[&quot;conditions&quot;])
+</span><span id="L41"><a class=ln href="#L41">41</a>            assert all(b - a &gt;= gap for a, b in zip(ts, ts[1:])), p[&quot;conditions&quot;]
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>def test_prompt_rules_and_repairs():
+</span><span id="L45"><a class=ln href="#L45">45</a>    from zen.simulation import author_mode as AM
+</span><span id="L46"><a class=ln href="#L46">46</a>    assert AM.MAX_REPAIRS == 2
+</span><span id="L47"><a class=ln href="#L47">47</a>    blk = AM.precomp_block({&quot;x&quot;: {}}, &quot;hi-IN&quot;)
+</span><span id="L48"><a class=ln href="#L48">48</a>    assert &quot;median about 19 words&quot; in blk and &quot;never state a time, date or deadline&quot; in blk
+</span><span id="L49"><a class=ln href="#L49">49</a>    assert not any(re.search(r&quot;बजे|மணி&quot;, x) for x in AM.EXAMPLE_TURNS[&quot;hi-IN&quot;] + AM.EXAMPLE_TURNS[&quot;ta-IN&quot;])
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>def test_planted_turn_counts_silent_turns(monkeypatch):
+</span><span id="L53"><a class=ln href="#L53">53</a>    # P507-003: a silent caller turn (no_input event, no customer_speech) comes before the temporal plant; counting only
+</span><span id="L54"><a class=ln href="#L54">54</a>    # customer_speech shifted the planted turn and rejected a realised condition
+</span><span id="L55"><a class=ln href="#L55">55</a>    import json
+</span><span id="L56"><a class=ln href="#L56">56</a>    from pathlib import Path
+</span><span id="L57"><a class=ln href="#L57">57</a>    for k, v in {&quot;ZEN_PROFILE&quot;: &quot;zen-v2-single&quot;, &quot;ZEN_ANCHOR_MODE&quot;: &quot;persistent&quot;, &quot;ZEN_ANCHOR_FIX&quot;: &quot;1&quot;, &quot;ZEN_DOMAIN_CONTRACTS&quot;: &quot;3&quot;, &quot;ZEN_EVAL_CONTRACTS&quot;: &quot;2&quot;}.items():
+</span><span id="L58"><a class=ln href="#L58">58</a>        monkeypatch.setenv(k, v)
+</span><span id="L59"><a class=ln href="#L59">59</a>    from zen.engine.v2_gates import planted_issues
+</span><span id="L60"><a class=ln href="#L60">60</a>    from zen.evaluation import designed_items as DI
+</span><span id="L61"><a class=ln href="#L61">61</a>    from zen.evaluation.discovery import candidates
+</span><span id="L62"><a class=ln href="#L62">62</a>    from zen.schemas.trace import Trace
+</span><span id="L63"><a class=ln href="#L63">63</a>    d = json.loads((Path(__file__).resolve().parents[1] / &quot;fixtures/v2/P507-003.json&quot;).read_text()); t = Trace.model_validate(d[&quot;trace&quot;])
+</span><span id="L64"><a class=ln href="#L64">64</a>    loc = DI.locate({&quot;trace&quot;: d[&quot;trace&quot;], &quot;runtime_decisions&quot;: [], &quot;ended_by&quot;: None}, t, candidates(t))
+</span><span id="L65"><a class=ln href="#L65">65</a>    assert any(e[&quot;type&quot;] == &quot;no_input&quot; for e in d[&quot;trace&quot;][&quot;events&quot;])
+</span><span id="L66"><a class=ln href="#L66">66</a>    assert not [x for x in planted_issues(d[&quot;plan&quot;], d[&quot;trace&quot;], d[&quot;side&quot;], loc) if &quot;temporal&quot; in x]
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

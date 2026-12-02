@@ -1,0 +1,484 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/simulation/customer_single.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/simulation/customer_single.py</h1><div class=mut>470 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;customer-single/1 (2026-11-24, C+ phase 0): ONE structured customer request per turn, replacing listen + turn + realise.
+</span><span id="L2"><a class=ln href="#L2">2</a>Flag: ZEN_CUSTOMER_MODE=single (default &quot;multi&quot; = unchanged behaviour). Model: the `customer` profile in the run config (default Sonnet).
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>The customer receives its private facts, only the PLAYED agent text, and environment turn draws (length bucket from the
+</span><span id="L5"><a class=ln href="#L5">5</a>target production cohort, a disclosure budget, allowed noise acts). Code, not the model, checks the result; at most 2
+</span><span id="L6"><a class=ln href="#L6">6</a>retries. Recognition is deterministic (channel_det.DeterministicRealiser).
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>Barge-in (configs/simulation/customer_single.yaml): same clause boundaries and playback rules as the multi mode; a seeded draw
+</span><span id="L9"><a class=ln href="#L9">9</a>replaces the per-boundary listen request. A drawn interruption costs one customer request, which IS that customer turn.&quot;&quot;&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>from __future__ import annotations
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>import json
+</span><span id="L13"><a class=ln href="#L13">13</a>import random
+</span><span id="L14"><a class=ln href="#L14">14</a>import re
+</span><span id="L15"><a class=ln href="#L15">15</a>from pathlib import Path
+</span><span id="L16"><a class=ln href="#L16">16</a>from typing import Any
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>VERSION = &quot;customer-single/1&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>MAX_RETRIES = 2
+</span><span id="L20"><a class=ln href="#L20">20</a>TOLERANCE = 0.35                       # relative slack on a length bucket; at least +-1 word
+</span><span id="L21"><a class=ln href="#L21">21</a>ACTS = [&quot;answer&quot;, &quot;ask&quot;, &quot;acknowledge&quot;, &quot;refuse&quot;, &quot;correct&quot;, &quot;disclose&quot;, &quot;object&quot;, &quot;clarify&quot;, &quot;postpone&quot;, &quot;confirm&quot;, &quot;greet&quot;,
+</span><span id="L22"><a class=ln href="#L22">22</a>        &quot;close&quot;, &quot;silent&quot;, &quot;hang_up&quot;, &quot;other&quot;, &quot;hold&quot;, &quot;self_correct&quot;, &quot;ask_repeat&quot;, &quot;several_details&quot;, &quot;topic_return&quot;, &quot;side_question&quot;,
+</span><span id="L23"><a class=ln href="#L23">23</a>        &quot;haggle&quot;, &quot;irritation&quot;, &quot;abuse&quot;, &quot;fraud_suspicion&quot;, &quot;refuse_otp_or_details&quot;, &quot;ask_for_human&quot;, &quot;call_me_later&quot;, &quot;not_interested&quot;]
+</span><span id="L24"><a class=ln href="#L24">24</a>NOISE = [&quot;none&quot;, &quot;filler&quot;, &quot;false_start&quot;, &quot;repetition&quot;]
+</span><span id="L25"><a class=ln href="#L25">25</a>SCHEMA = {&quot;type&quot;: &quot;object&quot;, &quot;additionalProperties&quot;: False,
+</span><span id="L26"><a class=ln href="#L26">26</a>          &quot;required&quot;: [&quot;perceived_agent_act&quot;, &quot;chosen_act&quot;, &quot;disclosed_slots&quot;, &quot;clean_speech&quot;, &quot;spoken_latin&quot;, &quot;intention&quot;],
+</span><span id="L27"><a class=ln href="#L27">27</a>          &quot;properties&quot;: {&quot;perceived_agent_act&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;chosen_act&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: ACTS},
+</span><span id="L28"><a class=ln href="#L28">28</a>                         &quot;disclosed_slots&quot;: {&quot;type&quot;: &quot;array&quot;, &quot;items&quot;: {&quot;type&quot;: &quot;string&quot;}},
+</span><span id="L29"><a class=ln href="#L29">29</a>                         &quot;clean_speech&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;spoken_latin&quot;: {&quot;type&quot;: &quot;string&quot;},
+</span><span id="L30"><a class=ln href="#L30">30</a>                         # needed by the opportunity ledger (realised()): the id of the intention this turn acts on
+</span><span id="L31"><a class=ln href="#L31">31</a>                         &quot;intention&quot;: {&quot;type&quot;: &quot;string&quot;}}}
+</span><span id="L32"><a class=ln href="#L32">32</a>BUCKETS = Path(__file__).resolve().parents[3] / &quot;registries/empirical/customer_turn_buckets_automotive_v1.json&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a># what the agent asks for -&gt; slot name (coarse; Hindi Devanagari, romanised Hindi, English)
+</span><span id="L35"><a class=ln href="#L35">35</a>SLOTS = {&quot;name&quot;: r&quot;नाम|\bnaam\b|\bname\b|किससे बात|kis ?se baat&quot;, &quot;registration&quot;: r&quot;रजिस्ट्रेशन|गाड़ी (का )?नंबर|gaadi (ka )?number|registration|vehicle number&quot;,
+</span><span id="L36"><a class=ln href="#L36">36</a>         &quot;booking_ref&quot;: r&quot;बुकिंग (नंबर|आईडी|id)|booking (number|id|reference)|reference|रेफ़?रेंस&quot;, &quot;date&quot;: r&quot;तारीख|किस दिन|कब\b|\bkab\b|which day|date&quot;,
+</span><span id="L37"><a class=ln href="#L37">37</a>         &quot;time&quot;: r&quot;समय|कितने बजे|टाइम|\btime\b|slot|स्लॉट|kitne baje&quot;, &quot;phone&quot;: r&quot;मोबाइल|फोन नंबर|फ़ोन नंबर|phone|mobile|contact number&quot;,
+</span><span id="L38"><a class=ln href="#L38">38</a>         &quot;amount&quot;: r&quot;कितना|कितने रुप|बजट|budget|amount|kitna&quot;, &quot;vehicle&quot;: r&quot;कौन ?सी (गाड़ी|कार)|मॉडल|model|variant|वेरिएंट&quot;,
+</span><span id="L39"><a class=ln href="#L39">39</a>         &quot;location&quot;: r&quot;कहाँ|कहां|लोकेशन|location|address|पता बता|kahan&quot;, &quot;problem&quot;: r&quot;क्या (समस्या|दिक्कत|परेशानी|हुआ)|problem|issue|दिक्कत|शिकायत&quot;,
+</span><span id="L40"><a class=ln href="#L40">40</a>         &quot;confirmation&quot;: r&quot;ठीक है|कन्फर्म|confirm|सही है|theek hai|करूँ|करूं|kar doon&quot;, &quot;preference&quot;: r&quot;पसंद|चाहेंगे|चाहते|prefer|chahenge&quot;,
+</span><span id="L41"><a class=ln href="#L41">41</a>         &quot;authorisation&quot;: r&quot;(अकाउंट|account) होल्डर|account holder|authori[sz]ed&quot;, &quot;reason&quot;: r&quot;कैसे मदद|किस सिलसिले|how (can|may) i help|kaise madad|वजह|कारण|reason&quot;}
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>def guard() -&gt; str:
+</span><span id="L45"><a class=ln href="#L45">45</a>    &quot;&quot;&quot;ZEN_CUSTOMER_GUARD. &quot;full&quot; (default): unchanged, style findings force rewrites. &quot;integrity&quot; (customer-guard/1): only integrity
+</span><span id="L46"><a class=ln href="#L46">46</a>    failures force a rewrite; length, disclosure-keyword and budget findings are recorded. Cause (cplus-batch2 investigation): 37 of 115
+</span><span id="L47"><a class=ln href="#L47">47</a>    turns were rewritten, and the keyword list rejected callers answering what the agent had just asked (RSA call: the caller
+</span><span id="L48"><a class=ln href="#L48">48</a>    offered the registration and was made to withhold it).&quot;&quot;&quot;
+</span><span id="L49"><a class=ln href="#L49">49</a>    import os
+</span><span id="L50"><a class=ln href="#L50">50</a>    g = os.environ.get(&quot;ZEN_CUSTOMER_GUARD&quot;, &quot;full&quot;)
+</span><span id="L51"><a class=ln href="#L51">51</a>    if g not in (&quot;full&quot;, &quot;integrity&quot;):
+</span><span id="L52"><a class=ln href="#L52">52</a>        raise ValueError(f&quot;unknown ZEN_CUSTOMER_GUARD {g!r}&quot;)
+</span><span id="L53"><a class=ln href="#L53">53</a>    return g
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>
+</span><span id="L56"><a class=ln href="#L56">56</a>def length_mode() -&gt; str:
+</span><span id="L57"><a class=ln href="#L57">57</a>    &quot;&quot;&quot;ZEN_CUSTOMER_LENGTH. &quot;legacy&quot; (default). &quot;heldout&quot; (caller-length/2): the length draw follows the held-out automotive distribution and is
+</span><span id="L58"><a class=ln href="#L58">58</a>    shown as a hint; a miss is recorded, never rewritten (guard=integrity).&quot;&quot;&quot;
+</span><span id="L59"><a class=ln href="#L59">59</a>    import os
+</span><span id="L60"><a class=ln href="#L60">60</a>    m = os.environ.get(&quot;ZEN_CUSTOMER_LENGTH&quot;, &quot;legacy&quot;)
+</span><span id="L61"><a class=ln href="#L61">61</a>    if m not in (&quot;legacy&quot;, &quot;heldout&quot;):
+</span><span id="L62"><a class=ln href="#L62">62</a>        raise ValueError(f&quot;unknown ZEN_CUSTOMER_LENGTH {m!r}&quot;)
+</span><span id="L63"><a class=ln href="#L63">63</a>    return m
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>def grounding() -&gt; str:
+</span><span id="L67"><a class=ln href="#L67">67</a>    &quot;&quot;&quot;ZEN_GROUNDING. &quot;off&quot; (default). &quot;cards&quot;: caller length and behaviour tendencies follow the abstract card for the call phase (grounding-cards/1).
+</span><span id="L68"><a class=ln href="#L68">68</a>    &quot;draws&quot;: the card&#x27;s phase rates are drawn per turn (short acknowledgement, length) and shown as this turn&#x27;s reply size; never a rewrite.&quot;&quot;&quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>    import os
+</span><span id="L70"><a class=ln href="#L70">70</a>    m = os.environ.get(&quot;ZEN_GROUNDING&quot;, &quot;off&quot;)
+</span><span id="L71"><a class=ln href="#L71">71</a>    if m not in (&quot;off&quot;, &quot;cards&quot;, &quot;draws&quot;, &quot;enforced&quot;):
+</span><span id="L72"><a class=ln href="#L72">72</a>        raise ValueError(f&quot;unknown ZEN_GROUNDING {m!r}&quot;)
+</span><span id="L73"><a class=ln href="#L73">73</a>    return m
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>CLOSING = re.compile(r&quot;धन्यवाद|शुक्रिया|दिन शुभ|और कुछ|कुछ और|thank&quot;, re.I)
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a>def phase_of(turn: int, agent_played: str) -&gt; str:
+</span><span id="L80"><a class=ln href="#L80">80</a>    return &quot;opening&quot; if turn &lt; 2 else &quot;closing&quot; if CLOSING.search(agent_played or &quot;&quot;) else &quot;middle&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>def phase_card(phase: str) -&gt; dict:
+</span><span id="L84"><a class=ln href="#L84">84</a>    import yaml
+</span><span id="L85"><a class=ln href="#L85">85</a>    c = yaml.safe_load((BUCKETS.parents[1] / &quot;grounding/behaviour_pooled_v2.yaml&quot;).read_text())
+</span><span id="L86"><a class=ln href="#L86">86</a>    return c[&quot;phases&quot;][phase]
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a>def card_text(phase: str) -&gt; str:
+</span><span id="L90"><a class=ln href="#L90">90</a>    c = phase_card(phase); pc = lambda k: round(100 * c[k])
+</span><span id="L91"><a class=ln href="#L91">91</a>    return (f&quot;At this point of such calls, of real callers: {pc(&#x27;ack_only&#x27;)}% only acknowledge, {pc(&#x27;contains_number&#x27;)}% give a number. &quot;
+</span><span id="L92"><a class=ln href="#L92">92</a>            &quot;Real callers rarely ask questions (about 5% of their turns): usually answer, state or acknowledge instead. &quot;
+</span><span id="L93"><a class=ln href="#L93">93</a>            &quot;Do what fits you and this moment. &quot;)
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a>TARGET = Path(__file__).resolve().parents[3] / &quot;configs/simulation/caller_length_target.yaml&quot;
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>def ES_length_on() -&gt; bool:
+</span><span id="L100"><a class=ln href="#L100">100</a>    import os
+</span><span id="L101"><a class=ln href="#L101">101</a>    return os.environ.get(&quot;ZEN_CALL_LENGTH&quot;, &quot;0&quot;) in (&quot;1&quot;, &quot;soft&quot;)      # soft (owner 2026-11-24): brevity wins; no forced stay, second needs keep the drawn length
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>
+</span><span id="L104"><a class=ln href="#L104">104</a>def early_end(draw: dict, act: str, agent_played: str) -&gt; list[str]:
+</span><span id="L105"><a class=ln href="#L105">105</a>    &quot;&quot;&quot;The caller may not end before the drawn target; an agent that closes ends the call anyway.&quot;&quot;&quot;
+</span><span id="L106"><a class=ln href="#L106">106</a>    return ([&quot;it is too early for you to end the call: stay on the line and raise what is still open for you, or a small related need&quot;]
+</span><span id="L107"><a class=ln href="#L107">107</a>            if draw.get(&quot;short&quot;) and __import__(&quot;os&quot;).environ.get(&quot;ZEN_CALL_LENGTH&quot;) != &quot;soft&quot; and act in (&quot;hang_up&quot;, &quot;close&quot;) else [])
+</span><span id="L108"><a class=ln href="#L108">108</a>
+</span><span id="L109"><a class=ln href="#L109">109</a>
+</span><span id="L110"><a class=ln href="#L110">110</a>def length_miss(say: str, draw: dict, act: str) -&gt; list[str]:
+</span><span id="L111"><a class=ln href="#L111">111</a>    &quot;&quot;&quot;Why this turn missed its drawn size (enforced mode). silent/hang_up have no size; one word over or under is not a miss.&quot;&quot;&quot;
+</span><span id="L112"><a class=ln href="#L112">112</a>    if not draw.get(&quot;enforced&quot;) or act in (&quot;silent&quot;, &quot;hang_up&quot;):
+</span><span id="L113"><a class=ln href="#L113">113</a>        return []
+</span><span id="L114"><a class=ln href="#L114">114</a>    n, lo, hi = len(say.split()), draw[&quot;length&quot;][&quot;lo&quot;], draw[&quot;length&quot;][&quot;hi&quot;]
+</span><span id="L115"><a class=ln href="#L115">115</a>    out = [f&quot;{n} words; this turn is {lo}-{hi} words&quot;] if n &gt; hi + (0 if hi &lt;= 3 else 1) or n &lt; lo - 1 else []
+</span><span id="L116"><a class=ln href="#L116">116</a>    from zen.qa.production_grounding import QUESTION
+</span><span id="L117"><a class=ln href="#L117">117</a>    return out + ([&quot;you asked a question; this turn states or answers&quot;] if QUESTION.search(say) and not draw[&quot;asks&quot;] and not draw.get(&quot;move&quot;) and act not in (&quot;ask_repeat&quot;, &quot;clarify&quot;) else [])
+</span><span id="L118"><a class=ln href="#L118">118</a>
+</span><span id="L119"><a class=ln href="#L119">119</a>
+</span><span id="L120"><a class=ln href="#L120">120</a>def draw_text(draw: dict) -&gt; str:
+</span><span id="L121"><a class=ln href="#L121">121</a>    &quot;&quot;&quot;The drawn reply size as an instruction the caller may still override when the moment needs it (recorded, never rewritten).&quot;&quot;&quot;
+</span><span id="L122"><a class=ln href="#L122">122</a>    hi = draw[&quot;length&quot;][&quot;hi&quot;]
+</span><span id="L123"><a class=ln href="#L123">123</a>    out = (&quot;This turn, only acknowledge (&#x27;haan&#x27;, &#x27;ji&#x27;, &#x27;theek hai&#x27;, &#x27;achha&#x27;), unless they asked for something an acknowledgement cannot answer; then give just that, in a word or two. &quot;
+</span><span id="L124"><a class=ln href="#L124">124</a>           if draw[&quot;ack&quot;] else f&quot;This turn is short: at most {hi} words. Give just the answer, no full sentence, no reason, no pleasantry. &quot; if hi &lt;= 3 else &quot;&quot;)
+</span><span id="L125"><a class=ln href="#L125">125</a>    if draw.get(&quot;move&quot;) == &quot;reask&quot;:
+</span><span id="L126"><a class=ln href="#L126">126</a>        out = &quot;You did not catch what they just said: ask them to say it again, in a few words. &quot;
+</span><span id="L127"><a class=ln href="#L127">127</a>    elif draw.get(&quot;move&quot;) == &quot;hello&quot;:
+</span><span id="L128"><a class=ln href="#L128">128</a>        out = &quot;You are not sure they can hear you: check the line (&#x27;हैलो?&#x27;, &#x27;आवाज़ आ रही है?&#x27;). &quot;
+</span><span id="L129"><a class=ln href="#L129">129</a>    elif draw.get(&quot;move&quot;) == &quot;lang_now&quot;:
+</span><span id="L130"><a class=ln href="#L130">130</a>        out = &quot;Now ask them to continue in English (your own reason), and say this turn in English only. &quot;
+</span><span id="L131"><a class=ln href="#L131">131</a>    elif draw.get(&quot;move&quot;) == &quot;lang_on&quot;:
+</span><span id="L132"><a class=ln href="#L132">132</a>        out = &quot;You are speaking English now: say this turn in English only, about what they just said. &quot;
+</span><span id="L133"><a class=ln href="#L133">133</a>    elif draw.get(&quot;move&quot;) == &quot;second_need&quot;:
+</span><span id="L134"><a class=ln href="#L134">134</a>        out = (&quot;Before the call ends, bring up one more small thing of your own&quot; + (f&quot;: {draw[&#x27;second&#x27;]}. &quot; if draw.get(&quot;second&quot;) else &quot;, related to your vehicle or this business, or drift briefly to something on your mind. &quot;))
+</span><span id="L135"><a class=ln href="#L135">135</a>    elif draw.get(&quot;back&quot;):
+</span><span id="L136"><a class=ln href="#L136">136</a>        out = &quot;You were silent for a few seconds (your own ordinary reason); you come back briefly (&#x27;हाँ, बोलिए&#x27;). &quot;
+</span><span id="L137"><a class=ln href="#L137">137</a>    if draw.get(&quot;used_turns&quot;, 0) &gt;= draw.get(&quot;turn_target&quot;, 99):
+</span><span id="L138"><a class=ln href="#L138">138</a>        out += &quot;You have talked long enough: once your matter is settled or going nowhere, close. &quot;
+</span><span id="L139"><a class=ln href="#L139">139</a>    return out + (&quot;&quot; if draw[&quot;asks&quot;] or draw.get(&quot;move&quot;) else &quot;Do not ask anything this turn unless you really cannot go on without it. &quot;)
+</span><span id="L140"><a class=ln href="#L140">140</a>
+</span><span id="L141"><a class=ln href="#L141">141</a>
+</span><span id="L142"><a class=ln href="#L142">142</a>def load_buckets() -&gt; list[dict]:
+</span><span id="L143"><a class=ln href="#L143">143</a>    f = BUCKETS.with_name(&quot;customer_turn_buckets_heldout_v1.json&quot;) if length_mode() == &quot;heldout&quot; else BUCKETS
+</span><span id="L144"><a class=ln href="#L144">144</a>    return json.loads(f.read_text())[&quot;buckets&quot;]
+</span><span id="L145"><a class=ln href="#L145">145</a>
+</span><span id="L146"><a class=ln href="#L146">146</a>
+</span><span id="L147"><a class=ln href="#L147">147</a>def may_switch_language(sit) -&gt; bool:
+</span><span id="L148"><a class=ln href="#L148">148</a>    &quot;&quot;&quot;The situation contains a language-switch intention, so whole English turns are legitimate.&quot;&quot;&quot;
+</span><span id="L149"><a class=ln href="#L149">149</a>    return any(i.get(&quot;id&quot;) == &quot;OD-PX.LANG_SWITCH&quot; for i in sit.customer.intentions)
+</span><span id="L150"><a class=ln href="#L150">150</a>
+</span><span id="L151"><a class=ln href="#L151">151</a>
+</span><span id="L152"><a class=ln href="#L152">152</a>def speech_form(say: str, lat: str, english_ok: bool = False) -&gt; list[str]:
+</span><span id="L153"><a class=ln href="#L153">153</a>    &quot;&quot;&quot;speech-form/1: clean speech is native or mixed script, and an identifier is the same number in both forms. One-word English
+</span><span id="L154"><a class=ln href="#L154">154</a>    acknowledgements are fine.&quot;&quot;&quot;
+</span><span id="L155"><a class=ln href="#L155">155</a>    from zen.validation.spoken_numbers import heard_values
+</span><span id="L156"><a class=ln href="#L156">156</a>    out = []
+</span><span id="L157"><a class=ln href="#L157">157</a>    if not english_ok and len(say.split()) &gt; 1 and not re.search(r&quot;[\u0900-\u0dff]&quot;, say):
+</span><span id="L158"><a class=ln href="#L158">158</a>        out.append(&quot;clean_speech must write Hindi words in Devanagari (English words may stay in Latin)&quot;)
+</span><span id="L159"><a class=ln href="#L159">159</a>    ids = [re.sub(r&quot;\D&quot;, &quot;&quot;, x) for x in re.findall(r&quot;\d(?:[\d -]*\d)&quot;, lat)]
+</span><span id="L160"><a class=ln href="#L160">160</a>    ids = [x for x in ids if len(x) &gt;= 4]
+</span><span id="L161"><a class=ln href="#L161">161</a>    spoken = &quot;&quot;.join(str(int(v)) for v, _ in heard_values(say) if v == int(v)); word_digits = _digit_words(say)
+</span><span id="L162"><a class=ln href="#L162">162</a>    for x in ids:
+</span><span id="L163"><a class=ln href="#L163">163</a>        if spoken and len(spoken) &gt;= 4 and x not in (spoken, word_digits) and x not in spoken and x not in word_digits and str(int(x)) not in spoken:
+</span><span id="L164"><a class=ln href="#L164">164</a>            out.append(&quot;the number you say and the number in spoken_latin are different&quot;)
+</span><span id="L165"><a class=ln href="#L165">165</a>    return out
+</span><span id="L166"><a class=ln href="#L166">166</a>
+</span><span id="L167"><a class=ln href="#L167">167</a>
+</span><span id="L168"><a class=ln href="#L168">168</a>_DW = {w: d for d, ws in {&quot;0&quot;: &quot;शून्य ज़ीरो जीरो zero&quot;, &quot;1&quot;: &quot;एक one&quot;, &quot;2&quot;: &quot;दो two&quot;, &quot;3&quot;: &quot;तीन three&quot;, &quot;4&quot;: &quot;चार four&quot;, &quot;5&quot;: &quot;पाँच पांच five&quot;, &quot;6&quot;: &quot;छह छः छे six&quot;, &quot;7&quot;: &quot;सात seven&quot;, &quot;8&quot;: &quot;आठ eight&quot;, &quot;9&quot;: &quot;नौ nine&quot;}.items() for w in ws.split()}
+</span><span id="L169"><a class=ln href="#L169">169</a>
+</span><span id="L170"><a class=ln href="#L170">170</a>
+</span><span id="L171"><a class=ln href="#L171">171</a>def _digit_words(t: str) -&gt; str:
+</span><span id="L172"><a class=ln href="#L172">172</a>    return &quot;&quot;.join(_DW.get(w.strip(&quot;,.…!?&quot;), &quot;&quot;) for w in t.split())
+</span><span id="L173"><a class=ln href="#L173">173</a>
+</span><span id="L174"><a class=ln href="#L174">174</a>
+</span><span id="L175"><a class=ln href="#L175">175</a>ACT_CONFIG = Path(__file__).resolve().parents[3] / &quot;configs/simulation/caller_acts.yaml&quot;
+</span><span id="L176"><a class=ln href="#L176">176</a>
+</span><span id="L177"><a class=ln href="#L177">177</a>
+</span><span id="L178"><a class=ln href="#L178">178</a>def caller_acts() -&gt; dict[str, dict]:
+</span><span id="L179"><a class=ln href="#L179">179</a>    import yaml
+</span><span id="L180"><a class=ln href="#L180">180</a>    return yaml.safe_load(ACT_CONFIG.read_text())[&quot;acts&quot;]
+</span><span id="L181"><a class=ln href="#L181">181</a>
+</span><span id="L182"><a class=ln href="#L182">182</a>
+</span><span id="L183"><a class=ln href="#L183">183</a>def offer(sit, turn: int, agent_played: str = &quot;&quot;) -&gt; str | None:
+</span><span id="L184"><a class=ln href="#L184">184</a>    &quot;&quot;&quot;At most one extra act OFFERED this turn (seeded, designed rates). Hard-to-read played tokens raise ask_repeat (F10 proxy:
+</span><span id="L185"><a class=ln href="#L185">185</a>    without agent audio the caller cannot really mishear them).&quot;&quot;&quot;
+</span><span id="L186"><a class=ln href="#L186">186</a>    rng = random.Random(f&quot;{sit.id}|{sit.seed}|{VERSION}|act|{turn}&quot;); u = rng.random(); acc = 0.0
+</span><span id="L187"><a class=ln href="#L187">187</a>    hard = bool(re.search(r&quot;[A-Za-z]{2,}[- ]?\d{2,}|\d{6,}&quot;, agent_played or &quot;&quot;))
+</span><span id="L188"><a class=ln href="#L188">188</a>    for a, c in caller_acts().items():
+</span><span id="L189"><a class=ln href="#L189">189</a>        acc += c[&quot;rate&quot;] * (3 if hard and a == &quot;ask_repeat&quot; else 1)
+</span><span id="L190"><a class=ln href="#L190">190</a>        if u &lt; acc:
+</span><span id="L191"><a class=ln href="#L191">191</a>            return a
+</span><span id="L192"><a class=ln href="#L192">192</a>    return None
+</span><span id="L193"><a class=ln href="#L193">193</a>
+</span><span id="L194"><a class=ln href="#L194">194</a>
+</span><span id="L195"><a class=ln href="#L195">195</a>def draws(sit, turn: int, agent_played: str = &quot;&quot;) -&gt; dict[str, Any]:
+</span><span id="L196"><a class=ln href="#L196">196</a>    &quot;&quot;&quot;Seeded environment draws for one turn; no model, no access to agent-private information.&quot;&quot;&quot;
+</span><span id="L197"><a class=ln href="#L197">197</a>    rng = random.Random(f&quot;{sit.id}|{sit.seed}|{VERSION}|{turn}&quot;)
+</span><span id="L198"><a class=ln href="#L198">198</a>    if grounding() == &quot;enforced&quot;:
+</span><span id="L199"><a class=ln href="#L199">199</a>        import yaml
+</span><span id="L200"><a class=ln href="#L200">200</a>        c = yaml.safe_load(TARGET.read_text()); bk = c[&quot;buckets&quot;]; b = rng.choices(bk, [x[&quot;p&quot;] for x in bk])[0]
+</span><span id="L201"><a class=ln href="#L201">201</a>        a = random.Random(f&quot;{sit.id}|{sit.seed}|{VERSION}|ack|{turn}&quot;).random() &lt; c[&quot;ack_given_short&quot;] and b[&quot;hi&quot;] &lt;= 3
+</span><span id="L202"><a class=ln href="#L202">202</a>        from zen.simulation import event_schedule as ES
+</span><span id="L203"><a class=ln href="#L203">203</a>        mv = random.Random(f&quot;{sit.id}|{sit.seed}|{VERSION}|mv|{turn}&quot;).random(); m = ES.cfg()[&quot;moves&quot;] if ES.on() else {&quot;reask&quot;: 0, &quot;hello&quot;: 0}
+</span><span id="L204"><a class=ln href="#L204">204</a>        extra = {&quot;move&quot;: &quot;reask&quot; if mv &lt; m[&quot;reask&quot;] else &quot;hello&quot; if mv &lt; m[&quot;reask&quot;] + m[&quot;hello&quot;] else None, &quot;turn_target&quot;: ES.turn_target(f&quot;{sit.id}|{sit.seed}&quot;)} if ES.on() and turn &gt; 1 else {}
+</span><span id="L205"><a class=ln href="#L205">205</a>        return {**extra, &quot;phase&quot;: phase_of(turn, agent_played), &quot;enforced&quot;: c[&quot;version&quot;], &quot;ack&quot;: a, &quot;asks&quot;: random.Random(f&quot;{sit.id}|{sit.seed}|{VERSION}|q|{turn}&quot;).random() &lt; c[&quot;question_rate&quot;],
+</span><span id="L206"><a class=ln href="#L206">206</a>                &quot;length&quot;: {&quot;lo&quot;: b[&quot;lo&quot;], &quot;hi&quot;: b[&quot;hi&quot;]}, &quot;disclosure_budget&quot;: rng.choices([0, 1, 2], [0.6, 0.3, 0.1])[0], &quot;noise_allowed&quot;: [&quot;none&quot;] if b[&quot;hi&quot;] &lt;= 3 else rng.choices([[&quot;none&quot;], [&quot;none&quot;, &quot;filler&quot;], [&quot;none&quot;, &quot;false_start&quot;, &quot;repetition&quot;]], [0.7, 0.2, 0.1])[0]}
+</span><span id="L207"><a class=ln href="#L207">207</a>    bk = phase_card(phase_of(turn, agent_played))[&quot;length_buckets&quot;] if grounding() != &quot;off&quot; else load_buckets()
+</span><span id="L208"><a class=ln href="#L208">208</a>    b = rng.choices(bk, [x[&quot;p&quot;] for x in bk])[0]
+</span><span id="L209"><a class=ln href="#L209">209</a>    if grounding() == &quot;draws&quot;:
+</span><span id="L210"><a class=ln href="#L210">210</a>        a = random.Random(f&quot;{sit.id}|{sit.seed}|{VERSION}|ack|{turn}&quot;).random() &lt; phase_card(phase_of(turn, agent_played))[&quot;ack_only&quot;]
+</span><span id="L211"><a class=ln href="#L211">211</a>        extra = {&quot;ack&quot;: a, &quot;asks&quot;: random.Random(f&quot;{sit.id}|{sit.seed}|{VERSION}|q|{turn}&quot;).random() &lt; phase_card(phase_of(turn, agent_played))[&quot;question&quot;]}
+</span><span id="L212"><a class=ln href="#L212">212</a>        if a:
+</span><span id="L213"><a class=ln href="#L213">213</a>            b = {&quot;lo&quot;: 1, &quot;hi&quot;: 3}
+</span><span id="L214"><a class=ln href="#L214">214</a>    else:
+</span><span id="L215"><a class=ln href="#L215">215</a>        extra = {}
+</span><span id="L216"><a class=ln href="#L216">216</a>    return {**extra, **({&quot;phase&quot;: phase_of(turn, agent_played)} if grounding() != &quot;off&quot; else {}), &quot;length&quot;: {&quot;lo&quot;: b[&quot;lo&quot;], &quot;hi&quot;: b[&quot;hi&quot;]}, &quot;disclosure_budget&quot;: rng.choices([0, 1, 2], [0.6, 0.3, 0.1])[0],
+</span><span id="L217"><a class=ln href="#L217">217</a>            &quot;noise_allowed&quot;: rng.choices([[&quot;none&quot;], [&quot;none&quot;, &quot;filler&quot;], [&quot;none&quot;, &quot;false_start&quot;, &quot;repetition&quot;]], [0.7, 0.2, 0.1])[0]}
+</span><span id="L218"><a class=ln href="#L218">218</a>
+</span><span id="L219"><a class=ln href="#L219">219</a>
+</span><span id="L220"><a class=ln href="#L220">220</a>CONFIG = Path(__file__).resolve().parents[3] / &quot;configs/simulation/customer_single.yaml&quot;
+</span><span id="L221"><a class=ln href="#L221">221</a>OLD_MODE = {&quot;decisions&quot;: 551, &quot;interrupt&quot;: 20, &quot;backchannel&quot;: 47}      # measured on stored multi-mode calls (see the config)
+</span><span id="L222"><a class=ln href="#L222">222</a>CALIBRATION = Path(__file__).resolve().parents[3] / &quot;registries/empirical/interruption_calibration_2026-11.json&quot;
+</span><span id="L223"><a class=ln href="#L223">223</a>
+</span><span id="L224"><a class=ln href="#L224">224</a>
+</span><span id="L225"><a class=ln href="#L225">225</a>def barge_in_rates(cfg: dict | None = None) -&gt; dict[str, Any]:
+</span><span id="L226"><a class=ln href="#L226">226</a>    &quot;&quot;&quot;Per decision point: {interrupt, backchannel, source}.&quot;&quot;&quot;
+</span><span id="L227"><a class=ln href="#L227">227</a>    import yaml
+</span><span id="L228"><a class=ln href="#L228">228</a>    c = cfg if cfg is not None else yaml.safe_load(CONFIG.read_text())[&quot;barge_in&quot;]
+</span><span id="L229"><a class=ln href="#L229">229</a>    old = {k: OLD_MODE[k] / OLD_MODE[&quot;decisions&quot;] for k in (&quot;interrupt&quot;, &quot;backchannel&quot;)}
+</span><span id="L230"><a class=ln href="#L230">230</a>    src = c.get(&quot;source&quot;, &quot;old_mode&quot;)
+</span><span id="L231"><a class=ln href="#L231">231</a>    if src == &quot;old_mode&quot;:
+</span><span id="L232"><a class=ln href="#L232">232</a>        return {**old, &quot;source&quot;: src}
+</span><span id="L233"><a class=ln href="#L233">233</a>    if src == &quot;fixed&quot;:
+</span><span id="L234"><a class=ln href="#L234">234</a>        r = {&quot;interrupt&quot;: c.get(&quot;interrupt_rate&quot;), &quot;backchannel&quot;: c.get(&quot;backchannel_rate&quot;)}
+</span><span id="L235"><a class=ln href="#L235">235</a>        if any(not isinstance(v, (int, float)) or not 0 &lt;= v &lt;= 1 for v in r.values()) or sum(r.values()) &gt; 1:
+</span><span id="L236"><a class=ln href="#L236">236</a>            raise ValueError(&quot;barge_in.source fixed needs interrupt_rate and backchannel_rate in [0, 1]&quot;)
+</span><span id="L237"><a class=ln href="#L237">237</a>        return {**r, &quot;source&quot;: src}
+</span><span id="L238"><a class=ln href="#L238">238</a>    if src == &quot;calibration&quot;:
+</span><span id="L239"><a class=ln href="#L239">239</a>        n = c.get(&quot;assistant_messages&quot;)
+</span><span id="L240"><a class=ln href="#L240">240</a>        if not n:
+</span><span id="L241"><a class=ln href="#L241">241</a>            raise ValueError(&quot;barge_in.source calibration needs assistant_messages: the calibration file has no denominator&quot;)
+</span><span id="L242"><a class=ln href="#L242">242</a>        k = json.loads(CALIBRATION.read_text())[&quot;classification&quot;][&quot;substantive_speech (genuine barge-in candidate)&quot;][&quot;messages&quot;]
+</span><span id="L243"><a class=ln href="#L243">243</a>        return {&quot;interrupt&quot;: min(1.0, k / n), &quot;backchannel&quot;: old[&quot;backchannel&quot;], &quot;source&quot;: f&quot;calibration {k}/{n} per assistant message&quot;}
+</span><span id="L244"><a class=ln href="#L244">244</a>    raise ValueError(f&quot;unknown barge_in.source {src!r}&quot;)
+</span><span id="L245"><a class=ln href="#L245">245</a>
+</span><span id="L246"><a class=ln href="#L246">246</a>
+</span><span id="L247"><a class=ln href="#L247">247</a>async def listen(cust, line: str, turn: int) -&gt; dict:
+</span><span id="L248"><a class=ln href="#L248">248</a>    &quot;&quot;&quot;Seeded reaction at the multi mode&#x27;s clause boundaries. Only the played prefix ever reaches a customer request.&quot;&quot;&quot;
+</span><span id="L249"><a class=ln href="#L249">249</a>    from zen.simulation.engine import decision_points, segments
+</span><span id="L250"><a class=ln href="#L250">250</a>    rates = barge_in_rates(); segs = segments(line)
+</span><span id="L251"><a class=ln href="#L251">251</a>    for i in decision_points(segs):
+</span><span id="L252"><a class=ln href="#L252">252</a>        u = random.Random(f&quot;{cust.sit.id}|{cust.sit.seed}|{VERSION}|bargein|{turn}|{i}&quot;).random()
+</span><span id="L253"><a class=ln href="#L253">253</a>        prefix = &quot; &quot;.join(segs[:i + 1])
+</span><span id="L254"><a class=ln href="#L254">254</a>        if getattr(cust, &quot;force_cut&quot;, None) and cust.force_cut(turn):      # event-schedule/1
+</span><span id="L255"><a class=ln href="#L255">255</a>            u = -1.0
+</span><span id="L256"><a class=ln href="#L256">256</a>        if u &lt; rates[&quot;interrupt&quot;]:
+</span><span id="L257"><a class=ln href="#L257">257</a>            d = await react(cust, turn, cut_prefix=prefix)
+</span><span id="L258"><a class=ln href="#L258">258</a>            if d[&quot;mode&quot;] != &quot;reply&quot; or not d[&quot;utterance&quot;]:
+</span><span id="L259"><a class=ln href="#L259">259</a>                continue                                   # the customer chose not to speak: playback goes on
+</span><span id="L260"><a class=ln href="#L260">260</a>            rest = &quot; &quot;.join(segs[i + 1:])
+</span><span id="L261"><a class=ln href="#L261">261</a>            return {**d, &quot;mode&quot;: &quot;interrupt&quot;, &quot;interrupt_after_words&quot;: len(prefix.split()), &quot;at_words&quot;: len(prefix.split()),
+</span><span id="L262"><a class=ln href="#L262">262</a>                    &quot;reason&quot;: f&quot;environment draw ({rates[&#x27;source&#x27;]})&quot;, &quot;consequential&quot;: bool(re.search(r&quot;\d|\?&quot;, rest))}
+</span><span id="L263"><a class=ln href="#L263">263</a>        if u &lt; rates[&quot;interrupt&quot;] + rates[&quot;backchannel&quot;]:
+</span><span id="L264"><a class=ln href="#L264">264</a>            return {&quot;mode&quot;: &quot;backchannel&quot;, &quot;utterance&quot;: &quot;हाँ&quot;, &quot;at_words&quot;: len(prefix.split()), &quot;reason&quot;: f&quot;environment draw ({rates[&#x27;source&#x27;]})&quot;}
+</span><span id="L265"><a class=ln href="#L265">265</a>    return {&quot;mode&quot;: &quot;listen&quot;}
+</span><span id="L266"><a class=ln href="#L266">266</a>
+</span><span id="L267"><a class=ln href="#L267">267</a>
+</span><span id="L268"><a class=ln href="#L268">268</a>def asked_slots(agent_played: str) -&gt; set[str]:
+</span><span id="L269"><a class=ln href="#L269">269</a>    return {s for s, rx in SLOTS.items() if re.search(rx, agent_played or &quot;&quot;, re.I)}
+</span><span id="L270"><a class=ln href="#L270">270</a>
+</span><span id="L271"><a class=ln href="#L271">271</a>
+</span><span id="L272"><a class=ln href="#L272">272</a>def motivated_slots(sit, acted: set[str]) -&gt; set[str]:
+</span><span id="L273"><a class=ln href="#L273">273</a>    &quot;&quot;&quot;Slots an open intention or the caller&#x27;s own reason gives them cause to raise unprompted.&quot;&quot;&quot;
+</span><span id="L274"><a class=ln href="#L274">274</a>    txt = sit.customer_reason_for_call + &quot; &quot; + &quot; &quot;.join(f&quot;{i.get(&#x27;what&#x27;)} {i.get(&#x27;when&#x27;)}&quot; for i in sit.customer.intentions if i.get(&quot;id&quot;) not in acted)
+</span><span id="L275"><a class=ln href="#L275">275</a>    return asked_slots(txt) | {&quot;problem&quot;, &quot;reason&quot;}
+</span><span id="L276"><a class=ln href="#L276">276</a>
+</span><span id="L277"><a class=ln href="#L277">277</a>
+</span><span id="L278"><a class=ln href="#L278">278</a>def _values(text: str) -&gt; set[str]:
+</span><span id="L279"><a class=ln href="#L279">279</a>    from zen.validation.validators import entities
+</span><span id="L280"><a class=ln href="#L280">280</a>    return {x.lower() for x in entities(text, heard=True)}
+</span><span id="L281"><a class=ln href="#L281">281</a>
+</span><span id="L282"><a class=ln href="#L282">282</a>
+</span><span id="L283"><a class=ln href="#L283">283</a>def allowed_values(private: dict, heard: list[str]) -&gt; set[str]:
+</span><span id="L284"><a class=ln href="#L284">284</a>    return _values(json.dumps(private, ensure_ascii=False)) | _values(&quot;\n&quot;.join(heard))
+</span><span id="L285"><a class=ln href="#L285">285</a>
+</span><span id="L286"><a class=ln href="#L286">286</a>
+</span><span id="L287"><a class=ln href="#L287">287</a>def _has_number_words(text: str) -&gt; bool:
+</span><span id="L288"><a class=ln href="#L288">288</a>    from zen.validation.spoken_numbers import spoken_values
+</span><span id="L289"><a class=ln href="#L289">289</a>    return bool(spoken_values(text)) or bool(re.search(r&quot;\b(zero|double|triple|[REDACTED]|[REDACTED]|[REDACTED]|[REDACTED]|[REDACTED]|[REDACTED]|[REDACTED]|[REDACTED]|nine)\b|शून्य|डबल&quot;, text, re.I))
+</span><span id="L290"><a class=ln href="#L290">290</a>
+</span><span id="L291"><a class=ln href="#L291">291</a>
+</span><span id="L292"><a class=ln href="#L292">292</a>def check(d: dict, *, private: dict, heard: list[str], agent_played: str, draw: dict, motivated: set[str], first_turn: bool = False) -&gt; dict[str, list[str]]:
+</span><span id="L293"><a class=ln href="#L293">293</a>    &quot;&quot;&quot;Deterministic checks. `hard` problems are integrity failures; `soft` problems (length) are kept, recorded, after retries.&quot;&quot;&quot;
+</span><span id="L294"><a class=ln href="#L294">294</a>    hard, soft = [], []
+</span><span id="L295"><a class=ln href="#L295">295</a>    miss = [k for k in SCHEMA[&quot;required&quot;] if k not in d]
+</span><span id="L296"><a class=ln href="#L296">296</a>    if miss:
+</span><span id="L297"><a class=ln href="#L297">297</a>        return {&quot;hard&quot;: [f&quot;missing fields {miss}&quot;], &quot;soft&quot;: []}
+</span><span id="L298"><a class=ln href="#L298">298</a>    if first_turn:                                       # opening-gate/1: nothing may presuppose agent speech before the agent spoke
+</span><span id="L299"><a class=ln href="#L299">299</a>        from zen.simulation.opening import check_first_turn
+</span><span id="L300"><a class=ln href="#L300">300</a>        hard += check_first_turn([str(d.get(&quot;clean_speech&quot;) or &quot;&quot;), str(d.get(&quot;spoken_latin&quot;) or &quot;&quot;)], heard)
+</span><span id="L301"><a class=ln href="#L301">301</a>    if d[&quot;chosen_act&quot;] not in ACTS:
+</span><span id="L302"><a class=ln href="#L302">302</a>        hard.append(f&quot;bad chosen_act {d[&#x27;chosen_act&#x27;]!r}&quot;)
+</span><span id="L303"><a class=ln href="#L303">303</a>    for k in (&quot;clean_speech&quot;, &quot;spoken_latin&quot;):
+</span><span id="L304"><a class=ln href="#L304">304</a>        if not isinstance(d[k], str):
+</span><span id="L305"><a class=ln href="#L305">305</a>            hard.append(f&quot;{k} must be a string&quot;)
+</span><span id="L306"><a class=ln href="#L306">306</a>    if not isinstance(d[&quot;disclosed_slots&quot;], list) or any(x not in SLOTS for x in d[&quot;disclosed_slots&quot;]):
+</span><span id="L307"><a class=ln href="#L307">307</a>        hard.append(f&quot;disclosed_slots must use only: {sorted(SLOTS)}&quot;)
+</span><span id="L308"><a class=ln href="#L308">308</a>    if hard:
+</span><span id="L309"><a class=ln href="#L309">309</a>        return {&quot;hard&quot;: hard, &quot;soft&quot;: soft}
+</span><span id="L310"><a class=ln href="#L310">310</a>    say, lat = d[&quot;clean_speech&quot;].strip(), d[&quot;spoken_latin&quot;].strip()
+</span><span id="L311"><a class=ln href="#L311">311</a>    quiet = d[&quot;chosen_act&quot;] in (&quot;silent&quot;, &quot;hang_up&quot;)
+</span><span id="L312"><a class=ln href="#L312">312</a>    if not say and not quiet:
+</span><span id="L313"><a class=ln href="#L313">313</a>        hard.append(&quot;empty clean_speech&quot;)
+</span><span id="L314"><a class=ln href="#L314">314</a>    if bool(say) != bool(lat):
+</span><span id="L315"><a class=ln href="#L315">315</a>        hard.append(&quot;clean_speech and spoken_latin must both be present or both empty&quot;)
+</span><span id="L316"><a class=ln href="#L316">316</a>    if d[&quot;chosen_act&quot;] == &quot;silent&quot; and say:
+</span><span id="L317"><a class=ln href="#L317">317</a>        hard.append(&quot;silent turn must not speak&quot;)
+</span><span id="L318"><a class=ln href="#L318">318</a>    if any(m in say + lat for m in (&#x27;{&quot;&#x27;, &quot;&lt;invoke&quot;, &quot;chosen_act&quot;, &quot;state_update&quot;)):
+</span><span id="L319"><a class=ln href="#L319">319</a>        hard.append(&quot;internal markup in speech&quot;)
+</span><span id="L320"><a class=ln href="#L320">320</a>    if re.search(r&quot;[ऀ-෿]&quot;, lat):
+</span><span id="L321"><a class=ln href="#L321">321</a>        hard.append(&quot;spoken_latin must be in Latin script&quot;)
+</span><span id="L322"><a class=ln href="#L322">322</a>    if re.search(r&quot;\d&quot;, say):
+</span><span id="L323"><a class=ln href="#L323">323</a>        hard.append(&quot;clean_speech must have NO digits: write numbers the way people say them (words; IDs one digit or a pair at a time)&quot;)
+</span><span id="L324"><a class=ln href="#L324">324</a>    known = allowed_values(private, heard)
+</span><span id="L325"><a class=ln href="#L325">325</a>    known_digits = [re.sub(r&quot;\D&quot;, &quot;&quot;, x) for x in known]
+</span><span id="L326"><a class=ln href="#L326">326</a>    new = [n for n in (re.sub(r&quot;\D&quot;, &quot;&quot;, x) for x in re.findall(r&quot;\d[\d,]*(?:[ -]\d{1,2}(?!\d))*&quot;, lat)) if len(n) &gt;= 2 and n.lstrip(&quot;0&quot;)
+</span><span id="L327"><a class=ln href="#L327">327</a>           and not any(n in k for k in known_digits) and str(int(n)) not in known]
+</span><span id="L328"><a class=ln href="#L328">328</a>    if new:
+</span><span id="L329"><a class=ln href="#L329">329</a>        hard.append(f&quot;{len(new)} number(s)/identifier(s) not in your own facts and not heard on the call&quot;)
+</span><span id="L330"><a class=ln href="#L330">330</a>    # SLOTS is a coarse keyword list, so a miss is a style signal, not an integrity failure (2026-11-24 smoke: it killed a call):
+</span><span id="L331"><a class=ln href="#L331">331</a>    # it triggers retries, then is recorded (soft_off_target). A question by the agent covers one slot.
+</span><span id="L332"><a class=ln href="#L332">332</a>    over = set(d[&quot;disclosed_slots&quot;]) - asked_slots(agent_played)
+</span><span id="L333"><a class=ln href="#L333">333</a>    if over and re.search(r&quot;[?？]&quot;, agent_played or &quot;&quot;):
+</span><span id="L334"><a class=ln href="#L334">334</a>        over = set(sorted(over)[1:])
+</span><span id="L335"><a class=ln href="#L335">335</a>    unmot = over - motivated
+</span><span id="L336"><a class=ln href="#L336">336</a>    if unmot:
+</span><span id="L337"><a class=ln href="#L337">337</a>        soft.append(f&quot;disclosed {sorted(unmot)}: neither asked nor motivated&quot;)
+</span><span id="L338"><a class=ln href="#L338">338</a>    if len(over) &gt; draw[&quot;disclosure_budget&quot;] and not first_turn:
+</span><span id="L339"><a class=ln href="#L339">339</a>        soft.append(f&quot;volunteered {len(over)} slots; budget is {draw[&#x27;disclosure_budget&#x27;]}&quot;)
+</span><span id="L340"><a class=ln href="#L340">340</a>    n = len(say.split()); lo, hi = draw[&quot;length&quot;][&quot;lo&quot;], draw[&quot;length&quot;][&quot;hi&quot;]
+</span><span id="L341"><a class=ln href="#L341">341</a>    if re.search(r&quot;\d{3,}&quot;, lat) and not _has_number_words(say):
+</span><span id="L342"><a class=ln href="#L342">342</a>        soft.append(&quot;the number in spoken_latin is not spoken in clean_speech&quot;)
+</span><span id="L343"><a class=ln href="#L343">343</a>    if say and not (lo - max(1, TOLERANCE * lo) &lt;= n &lt;= hi + max(1, TOLERANCE * hi)):
+</span><span id="L344"><a class=ln href="#L344">344</a>        soft.append(f&quot;{n} words; target {lo}-{hi}&quot;)
+</span><span id="L345"><a class=ln href="#L345">345</a>    return {&quot;hard&quot;: hard, &quot;soft&quot;: soft}
+</span><span id="L346"><a class=ln href="#L346">346</a>
+</span><span id="L347"><a class=ln href="#L347">347</a>
+</span><span id="L348"><a class=ln href="#L348">348</a>RULES = &quot;&quot;&quot;
+</span><span id="L349"><a class=ln href="#L349">349</a>You speak once per turn. Reply with ONLY a JSON object:
+</span><span id="L350"><a class=ln href="#L350">350</a>{&quot;perceived_agent_act&quot;: &quot;&lt;what the agent just did, in a few words&gt;&quot;, &quot;chosen_act&quot;: one of %s,
+</span><span id="L351"><a class=ln href="#L351">351</a> &quot;disclosed_slots&quot;: [which of these your words give away now: %s], &quot;clean_speech&quot;: &quot;&lt;exactly what you say aloud: Hindi in Devanagari, English words in Latin; NO digits&gt;&quot;,
+</span><span id="L352"><a class=ln href="#L352">352</a> &quot;spoken_latin&quot;: &quot;&lt;the same words as a phone speech recogniser writes them: ONLY a-z letters, never Devanagari; numbers as digits. Example: clean_speech &quot;हाँ, तीन बजे ठीक है&quot; -&gt; spoken_latin &quot;haan 3 baje theek hai&quot;&gt;&quot;,
+</span><span id="L353"><a class=ln href="#L353">353</a> &quot;intention&quot;: &quot;&lt;id of one of your own intentions this turn acts on, or empty string&gt;&quot;}
+</span><span id="L354"><a class=ln href="#L354">354</a>HOW CALLERS SAY NUMBERS: in words, never digits. Reference and vehicle numbers one digit or a pair at a time (&quot;चार पाँच शून्य सात&quot;,
+</span><span id="L355"><a class=ln href="#L355">355</a>&quot;पैंतालीस zero सात&quot;, &quot;double five&quot;), sometimes with a pause &quot;…&quot; in the middle; amounts as &quot;डेढ़ लाख&quot;, &quot;ढाई हज़ार&quot;, &quot;साढ़े नौ हज़ार&quot;; dates and
+</span><span id="L356"><a class=ln href="#L356">356</a>times loosely (&quot;कल&quot;, &quot;परसों शाम&quot;, &quot;तीन बजे के बाद&quot;). Small fillers and restarts (&quot;अम्म&quot;, &quot;मतलब&quot;, &quot;वो… वो&quot;) only when noise is allowed.
+</span><span id="L357"><a class=ln href="#L357">357</a>Use silent or hang_up with empty speech to say nothing. Say only what the agent asked for or what you have your own reason
+</span><span id="L358"><a class=ln href="#L358">358</a>to raise. Never state a number, date, name or reference that is not in your situation or was not said on this call.&quot;&quot;&quot; % (ACTS, sorted(SLOTS))
+</span><span id="L359"><a class=ln href="#L359">359</a>
+</span><span id="L360"><a class=ln href="#L360">360</a>
+</span><span id="L361"><a class=ln href="#L361">361</a>def system_prompt(customer_system: str, exemplars: str) -&gt; str:
+</span><span id="L362"><a class=ln href="#L362">362</a>    &quot;&quot;&quot;Stable for the whole call (cacheable): persona, guidance, exemplars, output contract.&quot;&quot;&quot;
+</span><span id="L363"><a class=ln href="#L363">363</a>    i = customer_system.find(&quot;On each turn you receive&quot;)
+</span><span id="L364"><a class=ln href="#L364">364</a>    j = customer_system.find(&quot;Output ONLY one JSON object&quot;)
+</span><span id="L365"><a class=ln href="#L365">365</a>    head, how = (customer_system[:i], customer_system[i:j]) if 0 &lt;= i &lt; j else (customer_system, &quot;&quot;)
+</span><span id="L366"><a class=ln href="#L366">366</a>    return head + (&quot;\n&quot; + exemplars if exemplars else &quot;&quot;) + &quot;\n&quot; + how + RULES
+</span><span id="L367"><a class=ln href="#L367">367</a>
+</span><span id="L368"><a class=ln href="#L368">368</a>
+</span><span id="L369"><a class=ln href="#L369">369</a>def messages(heard: list[str], intentions: list[dict], acted: set[str], draw: dict, cutting_in: bool = False, layers: str = &quot;&quot;, offered: str | None = None) -&gt; list:
+</span><span id="L370"><a class=ln href="#L370">370</a>    from zen.schemas.checkpoint import Message
+</span><span id="L371"><a class=ln href="#L371">371</a>    open_ = [f&quot;- {i.get(&#x27;id&#x27;)}: {i.get(&#x27;what&#x27;)} (why: {i.get(&#x27;why&#x27;)}; when: {i.get(&#x27;when&#x27;)})&quot; for i in intentions if i.get(&quot;id&quot;) not in acted]
+</span><span id="L372"><a class=ln href="#L372">372</a>    tail = (&quot;Heard so far (agent = what actually reached you):\n&quot; + (&quot;\n&quot;.join(heard[-40:]) or &quot;(call connected)&quot;) +
+</span><span id="L373"><a class=ln href="#L373">373</a>            (&quot;&quot; if any(h.startswith(&quot;agent: &quot;) for h in heard) else &quot;\n\n&quot; + __import__(&quot;zen.simulation.opening&quot;, fromlist=[&quot;x&quot;]).FIRST_TURN_NOTE) +
+</span><span id="L374"><a class=ln href="#L374">374</a>            (&quot;\n\nThings you mean to do, if their moment comes (you may also decide not to):\n&quot; + &quot;\n&quot;.join(open_) if open_ else &quot;&quot;) +
+</span><span id="L375"><a class=ln href="#L375">375</a>            (f&quot;\n\n{layers}&quot; if layers else &quot;&quot;) +
+</span><span id="L376"><a class=ln href="#L376">376</a>            (f&quot;\n\nYou might this time {caller_acts()[offered][&#x27;text&#x27;]} (chosen_act \&quot;{offered}\&quot;), but ONLY if it fits your situation and what you just heard; otherwise ignore this.&quot; if offered else &quot;&quot;) +
+</span><span id="L377"><a class=ln href="#L377">377</a>            (&quot;\n\nSay as much or as little as this moment calls for; real callers are usually brief, sometimes one word, occasionally long. &quot;
+</span><span id="L378"><a class=ln href="#L378">378</a>             + (&quot;Answer what you are asked if you can. &quot; if any(h.startswith(&quot;agent: &quot;) for h in heard) else &quot;&quot;) + &quot;If something is going nowhere, react as you would. &quot;
+</span><span id="L379"><a class=ln href="#L379">379</a>             + (f&quot;This time roughly {draw[&#x27;length&#x27;][&#x27;lo&#x27;]}-{draw[&#x27;length&#x27;][&#x27;hi&#x27;]} words, if that fits; a bare &#x27;haan&#x27;, &#x27;ji&#x27; or &#x27;theek hai&#x27; is normal, and a goodbye is a few words. &quot;
+</span><span id="L380"><a class=ln href="#L380">380</a>                if length_mode() == &quot;heldout&quot; or grounding() != &quot;off&quot; else &quot;&quot;) + (draw_text(draw) if &quot;ack&quot; in draw else card_text(draw[&quot;phase&quot;]) if draw.get(&quot;phase&quot;) else &quot;&quot;) if guard() == &quot;integrity&quot; else
+</span><span id="L381"><a class=ln href="#L381">381</a>            f&quot;\n\nThis turn: about {draw[&#x27;length&#x27;][&#x27;lo&#x27;]}-{draw[&#x27;length&#x27;][&#x27;hi&#x27;]} words; you may volunteer at most {draw[&#x27;disclosure_budget&#x27;]} &quot;
+</span><span id="L382"><a class=ln href="#L382">382</a>            f&quot;thing(s) not asked for; speech noise allowed: {&#x27;, &#x27;.join(draw[&#x27;noise_allowed&#x27;])}. &quot;) + (&quot;You cut in now, while the agent is still speaking (the line above is all you have heard of it).&quot; if cutting_in else &quot;Your turn now.&quot;))
+</span><span id="L383"><a class=ln href="#L383">383</a>    return [Message(role=&quot;user&quot;, content=tail)]
+</span><span id="L384"><a class=ln href="#L384">384</a>
+</span><span id="L385"><a class=ln href="#L385">385</a>
+</span><span id="L386"><a class=ln href="#L386">386</a>def layer_text(cust, heard: list[str]) -&gt; str:
+</span><span id="L387"><a class=ln href="#L387">387</a>    &quot;&quot;&quot;The existing conversational layers, switched by the SAME settings as the multi mode: the production dialogue-act
+</span><span id="L388"><a class=ln href="#L388">388</a>    planner (ZEN_ACT_MODEL) and the production-call skill library (ZEN_REALIZE). Colloquial guidance (guidance/1) is already
+</span><span id="L389"><a class=ln href="#L389">389</a>    in the stable system prompt, and production exemplars (ZEN_CUSTOMER_EXEMPLARS) follow it.&quot;&quot;&quot;
+</span><span id="L390"><a class=ln href="#L390">390</a>    from zen.simulation import engine as E
+</span><span id="L391"><a class=ln href="#L391">391</a>    out, act = [], &quot;information&quot;
+</span><span id="L392"><a class=ln href="#L392">392</a>    if E.ACT_MODEL:
+</span><span id="L393"><a class=ln href="#L393">393</a>        from zen.simulation.dialogue_acts import render
+</span><span id="L394"><a class=ln href="#L394">394</a>        last = next((h[7:] for h in reversed(heard) if h.startswith(&quot;agent: &quot;)), &quot;&quot;)
+</span><span id="L395"><a class=ln href="#L395">395</a>        plan = cust.planner.plan(last, max(0, sum(h.startswith(&quot;agent: &quot;) for h in heard) - 1))
+</span><span id="L396"><a class=ln href="#L396">396</a>        act = plan[&quot;agent_act&quot;]; out.append(re.sub(r&quot;; if you go beyond this, add .*?to your JSON\.&quot;, &quot;.&quot;, render(plan)))     # no such field in this schema
+</span><span id="L397"><a class=ln href="#L397">397</a>    if E.REALIZE:
+</span><span id="L398"><a class=ln href="#L398">398</a>        from zen.simulation.realization import menu_text
+</span><span id="L399"><a class=ln href="#L399">399</a>        out.append(menu_text(cust.skills, act))
+</span><span id="L400"><a class=ln href="#L400">400</a>    return &quot;\n\n&quot;.join(out)
+</span><span id="L401"><a class=ln href="#L401">401</a>
+</span><span id="L402"><a class=ln href="#L402">402</a>
+</span><span id="L403"><a class=ln href="#L403">403</a>async def react(cust, turn: int, cut_prefix: str | None = None) -&gt; dict:
+</span><span id="L404"><a class=ln href="#L404">404</a>    &quot;&quot;&quot;Drop-in for Customer.react: returns {mode, utterance, spoken_latin, ...}.&quot;&quot;&quot;
+</span><span id="L405"><a class=ln href="#L405">405</a>    from zen.providers.base import LLMRequest
+</span><span id="L406"><a class=ln href="#L406">406</a>    from zen.schemas.checkpoint import Message
+</span><span id="L407"><a class=ln href="#L407">407</a>    from zen.simulation.engine import MalformedParticipantOutput, _json, _sha
+</span><span id="L408"><a class=ln href="#L408">408</a>    sit, rec = cust.sit, cust.rec
+</span><span id="L409"><a class=ln href="#L409">409</a>    system = system_prompt(cust.system, cust.exemplars)
+</span><span id="L410"><a class=ln href="#L410">410</a>    heard = cust.heard + ([f&quot;agent: {cut_prefix} —&quot;] if cut_prefix else [])
+</span><span id="L411"><a class=ln href="#L411">411</a>    agent_played = cut_prefix or next((h[7:] for h in reversed(cust.heard) if h.startswith(&quot;agent: &quot;)), &quot;&quot;)
+</span><span id="L412"><a class=ln href="#L412">412</a>    draw = draws(sit, turn, agent_played)
+</span><span id="L413"><a class=ln href="#L413">413</a>    off = offer(sit, turn, agent_played) if guard() == &quot;full&quot; else None; draw = {**draw, &quot;offer&quot;: off}
+</span><span id="L414"><a class=ln href="#L414">414</a>    if draw.get(&quot;enforced&quot;):
+</span><span id="L415"><a class=ln href="#L415">415</a>        draw[&quot;used_turns&quot;] = sum(h.startswith(&quot;you: &quot;) for h in cust.heard)
+</span><span id="L416"><a class=ln href="#L416">416</a>        import os
+</span><span id="L417"><a class=ln href="#L417">417</a>        if ES_length_on() and may_switch_language(sit) and not cut_prefix and draw[&quot;used_turns&quot;] &gt;= 2:      # scheduled language switch (the caller ignored it as a mere intention)
+</span><span id="L418"><a class=ln href="#L418">418</a>            draw.update({&quot;move&quot;: &quot;lang_now&quot; if not getattr(cust, &quot;switched&quot;, False) else &quot;lang_on&quot;, &quot;ack&quot;: False}); cust.switched = True
+</span><span id="L419"><a class=ln href="#L419">419</a>            if draw[&quot;length&quot;][&quot;hi&quot;] &lt; 5: draw[&quot;length&quot;] = {&quot;lo&quot;: 4, &quot;hi&quot;: 10}
+</span><span id="L420"><a class=ln href="#L420">420</a>        if ES_length_on() and draw.get(&quot;turn_target&quot;) and not draw.get(&quot;move&quot;) and draw[&quot;used_turns&quot;] &lt; draw[&quot;turn_target&quot;] - 1:
+</span><span id="L421"><a class=ln href="#L421">421</a>            draw[&quot;short&quot;] = True
+</span><span id="L422"><a class=ln href="#L422">422</a>            if (draw.get(&quot;phase&quot;) == &quot;closing&quot; or draw[&quot;used_turns&quot;] in (3, 6, 9)) and getattr(cust, &quot;replans&quot;, 0) &lt; 3:       # call-length/1: re-plan instead of ending short
+</span><span id="L423"><a class=ln href="#L423">423</a>                cust.replans = getattr(cust, &quot;replans&quot;, 0) + 1
+</span><span id="L424"><a class=ln href="#L424">424</a>                todo = [i for i in sit.customer.intentions if i.get(&quot;id&quot;) not in cust.acted]
+</span><span id="L425"><a class=ln href="#L425">425</a>                draw.update({&quot;move&quot;: &quot;second_need&quot;, **({} if os.environ.get(&quot;ZEN_CALL_LENGTH&quot;) == &quot;soft&quot; else {&quot;length&quot;: {&quot;lo&quot;: 5, &quot;hi&quot;: 12}}), &quot;ack&quot;: False, &quot;second&quot;: (todo[0].get(&quot;what&quot;) if todo else &quot;&quot;)})
+</span><span id="L426"><a class=ln href="#L426">426</a>        if getattr(cust, &quot;was_away&quot;, False):
+</span><span id="L427"><a class=ln href="#L427">427</a>            draw[&quot;back&quot;] = True; cust.was_away = False
+</span><span id="L428"><a class=ln href="#L428">428</a>    msgs = messages(heard, sit.customer.intentions, cust.acted, draw, cutting_in=bool(cut_prefix), layers=layer_text(cust, heard), offered=off)
+</span><span id="L429"><a class=ln href="#L429">429</a>    mot = motivated_slots(sit, cust.acted)
+</span><span id="L430"><a class=ln href="#L430">430</a>    first = not any(h.startswith(&quot;you: &quot;) for h in cust.heard)
+</span><span id="L431"><a class=ln href="#L431">431</a>    for k in range(MAX_RETRIES + 1 + (int(__import__(&quot;os&quot;).environ.get(&quot;ZEN_LENGTH_RETRIES&quot;, &quot;1&quot;)) if grounding() == &quot;enforced&quot; else 0)):
+</span><span id="L432"><a class=ln href="#L432">432</a>        req = LLMRequest(system=system, stage=&quot;customer_single&quot;, max_tokens=4000, messages=msgs, json_schema=SCHEMA, stable_prefix=len(system),
+</span><span id="L433"><a class=ln href="#L433">433</a>                         metadata={&quot;ref&quot;: f&quot;{sit.id}-{rec.method}-cust-{turn}&quot; + (&quot;-cut&quot; if cut_prefix else &quot;&quot;) + (f&quot;-r{k}&quot; if k else &quot;&quot;)})
+</span><span id="L434"><a class=ln href="#L434">434</a>        r = await cust.client.complete(req)
+</span><span id="L435"><a class=ln href="#L435">435</a>        d = _json(r.text)
+</span><span id="L436"><a class=ln href="#L436">436</a>        if guard() == &quot;integrity&quot; and isinstance(d.get(&quot;chosen_act&quot;), str) and d[&quot;chosen_act&quot;] not in ACTS:
+</span><span id="L437"><a class=ln href="#L437">437</a>            d[&quot;chosen_act&quot;] = &quot;other&quot;                    # the act menu offers names (affirm, deny) this schema never listed
+</span><span id="L438"><a class=ln href="#L438">438</a>        c = check(d, private=cust.state[&quot;private&quot;], heard=heard, agent_played=agent_played, draw=draw, motivated=mot, first_turn=first)
+</span><span id="L439"><a class=ln href="#L439">439</a>        rec.responses.append({&quot;role&quot;: &quot;customer&quot;, &quot;turn&quot;: turn, &quot;text&quot;: r.text, &quot;model&quot;: r.model, **({&quot;rejected&quot;: c[&quot;hard&quot;] + c[&quot;soft&quot;]} if c[&quot;hard&quot;] or c[&quot;soft&quot;] else {})})
+</span><span id="L440"><a class=ln href="#L440">440</a>        form = speech_form(d[&quot;clean_speech&quot;], d[&quot;spoken_latin&quot;], may_switch_language(sit)) if (length_mode() == &quot;heldout&quot; or grounding() != &quot;off&quot;) and not c[&quot;hard&quot;] else []
+</span><span id="L441"><a class=ln href="#L441">441</a>        if form and k &lt; MAX_RETRIES:                         # representation only: asked again, then kept and recorded
+</span><span id="L442"><a class=ln href="#L442">442</a>            rec.responses[-1][&quot;rejected&quot;] = form
+</span><span id="L443"><a class=ln href="#L443">443</a>            c = {&quot;hard&quot;: form, &quot;soft&quot;: c[&quot;soft&quot;]}
+</span><span id="L444"><a class=ln href="#L444">444</a>        elif form:
+</span><span id="L445"><a class=ln href="#L445">445</a>            c[&quot;soft&quot;] = c[&quot;soft&quot;] + form
+</span><span id="L446"><a class=ln href="#L446">446</a>        miss = early_end(draw, d[&quot;chosen_act&quot;], agent_played) or length_miss(d[&quot;clean_speech&quot;], draw, d[&quot;chosen_act&quot;])
+</span><span id="L447"><a class=ln href="#L447">447</a>        import os
+</span><span id="L448"><a class=ln href="#L448">448</a>        limit = int(os.environ.get(&quot;ZEN_LENGTH_RETRIES&quot;, &quot;1&quot;))
+</span><span id="L449"><a class=ln href="#L449">449</a>        if miss and not c[&quot;hard&quot;] and draw.get(&quot;retried&quot;, 0) &lt; limit:          # one retry, then kept and logged
+</span><span id="L450"><a class=ln href="#L450">450</a>            draw[&quot;retried&quot;] = int(draw.get(&quot;retried&quot;, 0)) + 1; draw.setdefault(&quot;first_miss&quot;, miss)
+</span><span id="L451"><a class=ln href="#L451">451</a>            rec.responses[-1][&quot;rejected&quot;] = miss
+</span><span id="L452"><a class=ln href="#L452">452</a>            msgs = msgs + [Message(role=&quot;assistant&quot;, content=r.text or &quot;{}&quot;), Message(role=&quot;user&quot;, content=&quot;Say the same thing again but: &quot; + &quot;; &quot;.join(miss) + &quot;. Keep any value you were asked for. &quot; + (f&quot;Count them: clean_speech has at most {draw[&#x27;length&#x27;][&#x27;hi&#x27;]} words, and spoken_latin says the same words. &quot; if limit &gt; 1 else &quot;&quot;) + &quot;Reply again with ONLY the JSON object.&quot;)]
+</span><span id="L453"><a class=ln href="#L453">453</a>            continue
+</span><span id="L454"><a class=ln href="#L454">454</a>        if draw.get(&quot;enforced&quot;):
+</span><span id="L455"><a class=ln href="#L455">455</a>            draw[&quot;miss&quot;] = miss
+</span><span id="L456"><a class=ln href="#L456">456</a>        if not c[&quot;hard&quot;] and (not c[&quot;soft&quot;] or k == MAX_RETRIES or guard() == &quot;integrity&quot;):
+</span><span id="L457"><a class=ln href="#L457">457</a>            break
+</span><span id="L458"><a class=ln href="#L458">458</a>        if k &gt;= MAX_RETRIES:
+</span><span id="L459"><a class=ln href="#L459">459</a>            raise MalformedParticipantOutput(f&quot;customer turn {turn}: {c[&#x27;hard&#x27;]}&quot;)
+</span><span id="L460"><a class=ln href="#L460">460</a>        msgs = msgs + [Message(role=&quot;assistant&quot;, content=r.text or &quot;{}&quot;), Message(role=&quot;user&quot;, content=&quot;Not acceptable: &quot; + &quot;; &quot;.join(c[&quot;hard&quot;] + c[&quot;soft&quot;]) + &quot;. Reply again with ONLY the corrected JSON object.&quot;)]
+</span><span id="L461"><a class=ln href="#L461">461</a>    known = {i.get(&quot;id&quot;) for i in sit.customer.intentions}
+</span><span id="L462"><a class=ln href="#L462">462</a>    act = d[&quot;intention&quot;] if d.get(&quot;intention&quot;) in known and d[&quot;chosen_act&quot;] != &quot;silent&quot; else None
+</span><span id="L463"><a class=ln href="#L463">463</a>    rec.requests.append({&quot;role&quot;: &quot;customer&quot;, &quot;turn&quot;: turn, &quot;stage&quot;: &quot;customer_single&quot;, &quot;system_sha256&quot;: _sha(system), &quot;guidance&quot;: cust.guidance,
+</span><span id="L464"><a class=ln href="#L464">464</a>                         &quot;framing&quot;: VERSION, &quot;exemplar_sources&quot;: cust.exemplar_sources, &quot;draws&quot;: draw, &quot;retries&quot;: k, &quot;cut_in&quot;: bool(cut_prefix), &quot;soft_off_target&quot;: c[&quot;soft&quot;] or None,
+</span><span id="L465"><a class=ln href="#L465">465</a>                         &quot;spoken&quot;: d[&quot;clean_speech&quot;].strip(), &quot;chosen_act&quot;: d[&quot;chosen_act&quot;], &quot;disclosed_slots&quot;: d[&quot;disclosed_slots&quot;], &quot;intention_acted&quot;: act})
+</span><span id="L466"><a class=ln href="#L466">466</a>    if act:
+</span><span id="L467"><a class=ln href="#L467">467</a>        cust.acted.add(act)
+</span><span id="L468"><a class=ln href="#L468">468</a>    rec.customer_state.append({&quot;turn&quot;: turn, **{k2: v for k2, v in cust.state.items() if k2 != &quot;private&quot;}})
+</span><span id="L469"><a class=ln href="#L469">469</a>    mode = {&quot;silent&quot;: &quot;silent&quot;, &quot;hang_up&quot;: &quot;hang_up&quot;}.get(d[&quot;chosen_act&quot;], &quot;reply&quot;)
+</span><span id="L470"><a class=ln href="#L470">470</a>    return {&quot;mode&quot;: mode, &quot;utterance&quot;: d[&quot;clean_speech&quot;].strip(), &quot;spoken_latin&quot;: d[&quot;spoken_latin&quot;].strip(), &quot;chosen_act&quot;: d[&quot;chosen_act&quot;], &quot;draws&quot;: draw}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

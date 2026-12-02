@@ -1,0 +1,190 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/final_batch.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/final_batch.py</h1><div class=mut>176 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Final Hindi qualification batch (fresh-batch/2, 2026-11-22). Bounded: one situation per slot (at most 2 proposals per
+</span><span id="L2"><a class=ln href="#L2">2</a>slot, every proposal kept), one call per situation, no regeneration until calls look good.
+</span><span id="L3"><a class=ln href="#L3">3</a>Per slot: a catalogue PACKAGE (hand-written archetype or grounded composition / single workflow; independent families),
+</span><span id="L4"><a class=ln href="#L4">4</a>two target sub-axes from the current deficit that have a FEASIBLE causal design in that package
+</span><span id="L5"><a class=ln href="#L5">5</a>(zen.simulation.opportunity_design), a per-run seed, the near-duplicate gate, then Method C with realization/4 and
+</span><span id="L6"><a class=ln href="#L6">6</a>self-check/1, then gated downstream qualification. Afterwards, per call: authoritative eligibility (eligibility/1),
+</span><span id="L7"><a class=ln href="#L7">7</a>opportunity realisation (intended vs realised, deterministic), and catalogue provenance.
+</span><span id="L8"><a class=ln href="#L8">8</a>Usage: final_batch.py &lt;out_dir&gt;&quot;&quot;&quot;
+</span><span id="L9"><a class=ln href="#L9">9</a>import asyncio, glob, hashlib, json, os, subprocess, sys
+</span><span id="L10"><a class=ln href="#L10">10</a>from collections import Counter
+</span><span id="L11"><a class=ln href="#L11">11</a>from pathlib import Path
+</span><span id="L12"><a class=ln href="#L12">12</a>import yaml
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
+</span><span id="L15"><a class=ln href="#L15">15</a>REPO = Path(__file__).resolve().parents[1]; PY = str(REPO / &quot;.venv/bin/python&quot;); EXP = Path.home() / &quot;zen_experiments&quot;
+</span><span id="L16"><a class=ln href="#L16">16</a>PRIV = Path.home() / &quot;zen_private_prod/interaction_resources&quot;
+</span><span id="L17"><a class=ln href="#L17">17</a>ENV = {&quot;ZEN_CUSTOMER_FRAMING&quot;: &quot;conversational&quot;, &quot;ZEN_CUSTOMER_EXEMPLARS&quot;: str(PRIV / &quot;exemplars_customer_prod_v1.json&quot;),
+</span><span id="L18"><a class=ln href="#L18">18</a>       &quot;ZEN_AGENT_EXEMPLARS&quot;: str(PRIV / &quot;exemplars_agent_prod_v1.json&quot;), &quot;ZEN_DEPLOYER_PROMPT&quot;: &quot;2&quot;,
+</span><span id="L19"><a class=ln href="#L19">19</a>       &quot;ZEN_ACT_MODEL&quot;: str(REPO / &quot;registries/behaviour/dialogue_act_model_v1.json&quot;), &quot;ZEN_AGENT_PLAN&quot;: &quot;1&quot;,
+</span><span id="L20"><a class=ln href="#L20">20</a>       &quot;ZEN_REALIZE&quot;: &quot;4&quot;, &quot;ZEN_SELF_CHECK&quot;: &quot;1&quot;,
+</span><span id="L21"><a class=ln href="#L21">21</a>       # transcript-format/2 (2026-11-23): digits kept, as production recognisers write them; &quot;1&quot; replays older batches
+</span><span id="L22"><a class=ln href="#L22">22</a>       &quot;ZEN_TRANSCRIPT_FORMAT&quot;: os.environ.get(&quot;ZEN_TRANSCRIPT_FORMAT&quot;, &quot;2&quot;),
+</span><span id="L23"><a class=ln href="#L23">23</a>       # realism-control/1 is OFF unless the launch explicitly sets ZEN_REALISM_CONTROL=1 (owner approval required)
+</span><span id="L24"><a class=ln href="#L24">24</a>       &quot;ZEN_REALISM_CONTROL&quot;: os.environ.get(&quot;ZEN_REALISM_CONTROL&quot;, &quot;0&quot;)}
+</span><span id="L25"><a class=ln href="#L25">25</a># Independent situation families: one package each; multi-compositional and single-workflow; inbound and outbound.
+</span><span id="L26"><a class=ln href="#L26">26</a>SLOTS = [&quot;AUT-ARCH-RSA-EXPIRED&quot;, &quot;AUT-GRD-C17&quot;, &quot;AUT-GRD-C16&quot;, &quot;AUT-GRD-C22&quot;, &quot;AUT-GRD-AUT-04-S8&quot;, &quot;AUT-ARCH-SALES-EMI&quot;,
+</span><span id="L27"><a class=ln href="#L27">27</a>         &quot;AUT-ARCH-RESCHEDULE&quot;, &quot;AUT-ARCH-BILL-DISPUTE&quot;, &quot;AUT-ARCH-COMPLAINT-REOPEN&quot;, &quot;AUT-GRD-AUT-04-S11&quot;]
+</span><span id="L28"><a class=ln href="#L28">28</a>if os.environ.get(&quot;ZEN_SLOTS&quot;):          # smoke test only: restrict to the listed slot indices
+</span><span id="L29"><a class=ln href="#L29">29</a>    SLOTS = [SLOTS[int(i)] for i in os.environ[&quot;ZEN_SLOTS&quot;].split(&quot;,&quot;)]
+</span><span id="L30"><a class=ln href="#L30">30</a>RUN_SEED = int(hashlib.sha256(OUT.name.encode()).hexdigest()[:8], 16)
+</span><span id="L31"><a class=ln href="#L31">31</a>MAXJ = 0.45
+</span><span id="L32"><a class=ln href="#L32">32</a>SUPPORTED = (&quot;A02.S01 A02.S02 A02.S03 A04.S01 A04.S02 A04.S03 A06.S01 A06.S02 A07.S03 A07.S04 A07.S05 A07.S06 A08.S02 &quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>             &quot;A09.S01 A01.S02 A01.S01 A08.S01 A07.S02 A03.S01 A03.S02 A03.S04 A03.S05 A05.S01 A05.S02 A05.S03 A05.S04 &quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>             &quot;A05.S05 A05.S06 A05.S07&quot;).split()
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>def git_sha():
+</span><span id="L38"><a class=ln href="#L38">38</a>    return subprocess.run([&quot;git&quot;, &quot;rev-parse&quot;, &quot;--short&quot;, &quot;HEAD&quot;], cwd=REPO, capture_output=True, text=True).stdout.strip()
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>def qualified_counts():
+</span><span id="L42"><a class=ln href="#L42">42</a>    c = Counter()
+</span><span id="L43"><a class=ln href="#L43">43</a>    for f in glob.glob(str(EXP / &quot;**/qualified_checkpoints.jsonl&quot;), recursive=True):
+</span><span id="L44"><a class=ln href="#L44">44</a>        if &quot;multiturn&quot; in f or &quot;fresh-hi-r3-20261122/downstream/&quot; in f:      # superseded by downstream-A1
+</span><span id="L45"><a class=ln href="#L45">45</a>            continue
+</span><span id="L46"><a class=ln href="#L46">46</a>        for l in open(f):
+</span><span id="L47"><a class=ln href="#L47">47</a>            if l.strip():
+</span><span id="L48"><a class=ln href="#L48">48</a>                c[json.loads(l)[&quot;hidden&quot;][&quot;qualification&quot;][&quot;sub_axis_id&quot;]] += 1
+</span><span id="L49"><a class=ln href="#L49">49</a>    return c
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>def bag(s):
+</span><span id="L53"><a class=ln href="#L53">53</a>    c = s[&quot;customer&quot;]
+</span><span id="L54"><a class=ln href="#L54">54</a>    txt = &quot; &quot;.join([o[&quot;text&quot;] for o in c.get(&quot;objectives&quot;, [])] + [b[&quot;text&quot;] for b in c.get(&quot;beliefs&quot;, [])] + list(c.get(&quot;constraints&quot;, [])))
+</span><span id="L55"><a class=ln href="#L55">55</a>    return {w for w in txt.lower().split() if len(w) &gt; 3}
+</span><span id="L56"><a class=ln href="#L56">56</a>
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>def jac(a, b):
+</span><span id="L59"><a class=ln href="#L59">59</a>    u = a | b
+</span><span id="L60"><a class=ln href="#L60">60</a>    return len(a &amp; b) / len(u) if u else 0.0
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>def plan(q):
+</span><span id="L64"><a class=ln href="#L64">64</a>    &quot;&quot;&quot;Two feasible deficit targets per slot; zero-coverage first, spread across slots (no target twice until needed).&quot;&quot;&quot;
+</span><span id="L65"><a class=ln href="#L65">65</a>    from zen.registries.domain import load_scenarios
+</span><span id="L66"><a class=ln href="#L66">66</a>    from zen.simulation.opportunity_design import designs_for
+</span><span id="L67"><a class=ln href="#L67">67</a>    arch = load_scenarios(&quot;automotive&quot;)
+</span><span id="L68"><a class=ln href="#L68">68</a>    deficit = sorted([s for s in SUPPORTED if q[s] &lt;= 2], key=lambda s: (q[s], s))
+</span><span id="L69"><a class=ln href="#L69">69</a>    if os.environ.get(&quot;ZEN_PLAN&quot;):              # fixed verification plan: [{&quot;package&quot;: ..., &quot;targets&quot;: [...], &quot;purpose&quot;: ...}]
+</span><span id="L70"><a class=ln href="#L70">70</a>        plan_ = json.loads(os.environ[&quot;ZEN_PLAN&quot;])
+</span><span id="L71"><a class=ln href="#L71">71</a>        return deficit, [{&quot;slot&quot;: i, &quot;package&quot;: p[&quot;package&quot;], &quot;targets&quot;: p[&quot;targets&quot;], &quot;purpose&quot;: p.get(&quot;purpose&quot;, &quot;&quot;),
+</span><span id="L72"><a class=ln href="#L72">72</a>                          &quot;feasible&quot;: [d[&quot;sub_axis&quot;] for d in designs_for(p[&quot;targets&quot;], arch[p[&quot;package&quot;]], arch[p[&quot;package&quot;]].direction)[0]]}
+</span><span id="L73"><a class=ln href="#L73">73</a>                         for i, p in enumerate(plan_)]
+</span><span id="L74"><a class=ln href="#L74">74</a>    used, out = Counter(), []
+</span><span id="L75"><a class=ln href="#L75">75</a>    for i, a in enumerate(SLOTS):
+</span><span id="L76"><a class=ln href="#L76">76</a>        sd = arch[a]
+</span><span id="L77"><a class=ln href="#L77">77</a>        feas = [d[&quot;sub_axis&quot;] for d in designs_for(deficit, sd, sd.direction)[0]]
+</span><span id="L78"><a class=ln href="#L78">78</a>        feas.sort(key=lambda s: (used[s], q[s], hashlib.sha256(f&quot;{s}|{RUN_SEED}|{i}&quot;.encode()).hexdigest()))
+</span><span id="L79"><a class=ln href="#L79">79</a>        tg = feas[:2]
+</span><span id="L80"><a class=ln href="#L80">80</a>        used.update(tg)
+</span><span id="L81"><a class=ln href="#L81">81</a>        out.append({&quot;slot&quot;: i, &quot;package&quot;: a, &quot;targets&quot;: tg, &quot;feasible&quot;: feas})
+</span><span id="L82"><a class=ln href="#L82">82</a>    return deficit, out
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>
+</span><span id="L85"><a class=ln href="#L85">85</a>async def synth(q):
+</span><span id="L86"><a class=ln href="#L86">86</a>    from zen.providers.base import make_client
+</span><span id="L87"><a class=ln href="#L87">87</a>    from zen.simulation.privacy import PrivacyGuardClient
+</span><span id="L88"><a class=ln href="#L88">88</a>    from zen.simulation.situation import situations_dir
+</span><span id="L89"><a class=ln href="#L89">89</a>    from zen.simulation.synthesis import synthesize
+</span><span id="L90"><a class=ln href="#L90">90</a>    cl = PrivacyGuardClient(make_client(&quot;litellm-sonnet&quot;, ledger_path=OUT / &quot;api_ledger.jsonl&quot;, cache=False), set(), [])
+</span><span id="L91"><a class=ln href="#L91">91</a>    deficit, slots = plan(q)
+</span><span id="L92"><a class=ln href="#L92">92</a>    existing = []
+</span><span id="L93"><a class=ln href="#L93">93</a>    for f in situations_dir().glob(&quot;*.yaml&quot;):
+</span><span id="L94"><a class=ln href="#L94">94</a>        try:
+</span><span id="L95"><a class=ln href="#L95">95</a>            existing.append(bag(yaml.safe_load(f.read_text())))
+</span><span id="L96"><a class=ln href="#L96">96</a>        except Exception:  # noqa: BLE001
+</span><span id="L97"><a class=ln href="#L97">97</a>            pass
+</span><span id="L98"><a class=ln href="#L98">98</a>    chosen, allp, rejected = [], [], []
+</span><span id="L99"><a class=ln href="#L99">99</a>    for s in slots:
+</span><span id="L100"><a class=ln href="#L100">100</a>        seed = RUN_SEED + 101 * s[&quot;slot&quot;]
+</span><span id="L101"><a class=ln href="#L101">101</a>        res = await synthesize(s[&quot;package&quot;], &quot;hi-IN&quot;, 2, cl, seed=seed, target_sub_axes=s[&quot;targets&quot;]); allp += res
+</span><span id="L102"><a class=ln href="#L102">102</a>        pick = None
+</span><span id="L103"><a class=ln href="#L103">103</a>        for r in res:
+</span><span id="L104"><a class=ln href="#L104">104</a>            if not r.get(&quot;situation&quot;) or r[&quot;problems&quot;]:
+</span><span id="L105"><a class=ln href="#L105">105</a>                rejected.append({&quot;slot&quot;: s[&quot;slot&quot;], &quot;package&quot;: s[&quot;package&quot;], &quot;id&quot;: (r.get(&quot;situation&quot;) or {}).get(&quot;id&quot;), &quot;problems&quot;: r[&quot;problems&quot;]})
+</span><span id="L106"><a class=ln href="#L106">106</a>                continue
+</span><span id="L107"><a class=ln href="#L107">107</a>            b = bag(r[&quot;situation&quot;]); mj = max([jac(b, e) for e in existing] or [0])
+</span><span id="L108"><a class=ln href="#L108">108</a>            if mj &gt; MAXJ:
+</span><span id="L109"><a class=ln href="#L109">109</a>                rejected.append({&quot;slot&quot;: s[&quot;slot&quot;], &quot;package&quot;: s[&quot;package&quot;], &quot;id&quot;: r[&quot;situation&quot;][&quot;id&quot;], &quot;problems&quot;: [f&quot;near-duplicate (Jaccard {mj:.2f})&quot;]}); continue
+</span><span id="L110"><a class=ln href="#L110">110</a>            pick = r; existing.append(b); break
+</span><span id="L111"><a class=ln href="#L111">111</a>        if pick:
+</span><span id="L112"><a class=ln href="#L112">112</a>            st = dict(pick[&quot;situation&quot;]); st[&quot;status&quot;] = &quot;approved&quot;
+</span><span id="L113"><a class=ln href="#L113">113</a>            st[&quot;assumptions&quot;] = list(st.get(&quot;assumptions&quot;) or []) + [&quot;fresh-batch/2: auto-approved after validator, design and near-duplicate checks; NOT domain-team reviewed&quot;]
+</span><span id="L114"><a class=ln href="#L114">114</a>            (situations_dir() / f&quot;{st[&#x27;id&#x27;]}.yaml&quot;).write_text(yaml.safe_dump(st, allow_unicode=True, sort_keys=False))
+</span><span id="L115"><a class=ln href="#L115">115</a>            chosen.append({**s, &quot;id&quot;: st[&quot;id&quot;], &quot;seed&quot;: seed})
+</span><span id="L116"><a class=ln href="#L116">116</a>        print(&quot;slot&quot;, s[&quot;slot&quot;], s[&quot;package&quot;], s[&quot;targets&quot;], &quot;-&gt;&quot;, chosen[-1][&quot;id&quot;] if pick else &quot;FAILED (proposals kept)&quot;, flush=True)
+</span><span id="L117"><a class=ln href="#L117">117</a>    (OUT / &quot;synth.json&quot;).write_text(json.dumps({&quot;run_seed&quot;: RUN_SEED, &quot;engine_commit&quot;: git_sha(), &quot;deficit_at_start&quot;: deficit,
+</span><span id="L118"><a class=ln href="#L118">118</a>                                                &quot;qualified_at_start&quot;: dict(q), &quot;slots&quot;: slots, &quot;chosen&quot;: chosen, &quot;rejected&quot;: rejected,
+</span><span id="L119"><a class=ln href="#L119">119</a>                                                &quot;proposals&quot;: allp}, ensure_ascii=False, indent=1, default=str))
+</span><span id="L120"><a class=ln href="#L120">120</a>    return chosen
+</span><span id="L121"><a class=ln href="#L121">121</a>
+</span><span id="L122"><a class=ln href="#L122">122</a>
+</span><span id="L123"><a class=ln href="#L123">123</a>if (OUT / &quot;synth.json&quot;).exists():
+</span><span id="L124"><a class=ln href="#L124">124</a>    chosen = json.loads((OUT / &quot;synth.json&quot;).read_text())[&quot;chosen&quot;]
+</span><span id="L125"><a class=ln href="#L125">125</a>else:
+</span><span id="L126"><a class=ln href="#L126">126</a>    chosen = asyncio.run(synth(qualified_counts()))
+</span><span id="L127"><a class=ln href="#L127">127</a>print(&quot;chosen&quot;, [(c[&quot;id&quot;], c[&quot;package&quot;]) for c in chosen], flush=True)
+</span><span id="L128"><a class=ln href="#L128">128</a>base = yaml.safe_load((REPO / &quot;experiments/screening_q6_structural.yaml&quot;).read_text())
+</span><span id="L129"><a class=ln href="#L129">129</a>d = EXP / f&quot;screening-{OUT.name}&quot;
+</span><span id="L130"><a class=ln href="#L130">130</a>cfg = {**base, &quot;name&quot;: f&quot;screening-{OUT.name}&quot;, &quot;situations&quot;: [c[&quot;id&quot;] for c in chosen], &quot;methods&quot;: [&quot;C&quot;],
+</span><span id="L131"><a class=ln href="#L131">131</a>       &quot;profiles&quot;: {**base[&quot;profiles&quot;], &quot;agent_view_verifier&quot;: &quot;litellm-gemini-3.7-flash&quot;},
+</span><span id="L132"><a class=ln href="#L132">132</a>       &quot;persistence&quot;: {&quot;local_dir&quot;: str(d), &quot;sync_command&quot;: f&quot;mkdir -p {EXP}_backup/{d.name} &amp;&amp; cp -p {{path}} {EXP}_backup/{d.name}/&quot;,
+</span><span id="L133"><a class=ln href="#L133">133</a>                       &quot;verify_command&quot;: f&quot;cmp {{path}} {EXP}_backup/{d.name}/$(basename {{path}})&quot;}}
+</span><span id="L134"><a class=ln href="#L134">134</a>p = REPO / f&quot;experiments/{OUT.name}.yaml&quot;; p.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+</span><span id="L135"><a class=ln href="#L135">135</a>for c in chosen:
+</span><span id="L136"><a class=ln href="#L136">136</a>    if not list(d.glob(f&quot;{c[&#x27;id&#x27;]}__C__a*.json&quot;)):
+</span><span id="L137"><a class=ln href="#L137">137</a>        subprocess.run([PY, str(REPO / &quot;scripts/run_screening.py&quot;), str(p), &quot;--only&quot;, f&quot;{c[&#x27;id&#x27;]},C&quot;], env={**os.environ, **ENV}, cwd=REPO)
+</span><span id="L138"><a class=ln href="#L138">138</a>print(&quot;== GENERATION DONE&quot;, flush=True)
+</span><span id="L139"><a class=ln href="#L139">139</a>recs = [str(f) for f in sorted(d.glob(&quot;S*__C__a*.json&quot;)) if (json.loads(f.read_text()).get(&quot;trace&quot;) or {}).get(&quot;events&quot;)]
+</span><span id="L140"><a class=ln href="#L140">140</a>if not (OUT / &quot;downstream&quot; / &quot;DOWNSTREAM_SUMMARY.json&quot;).exists():
+</span><span id="L141"><a class=ln href="#L141">141</a>    subprocess.run([PY, str(REPO / &quot;scripts/measure_downstream.py&quot;), str(OUT / &quot;downstream&quot;)] + recs, env={**os.environ, **ENV}, cwd=REPO)
+</span><span id="L142"><a class=ln href="#L142">142</a>print(&quot;== DOWNSTREAM DONE&quot;, flush=True)
+</span><span id="L143"><a class=ln href="#L143">143</a>
+</span><span id="L144"><a class=ln href="#L144">144</a># authoritative eligibility + realisation + provenance (no model calls)
+</span><span id="L145"><a class=ln href="#L145">145</a>from zen.schemas.trace import Trace
+</span><span id="L146"><a class=ln href="#L146">146</a>from zen.simulation.audit import eligibility_record
+</span><span id="L147"><a class=ln href="#L147">147</a>from zen.simulation.opportunity_design import realised
+</span><span id="L148"><a class=ln href="#L148">148</a>from zen.simulation.situation import load, situations_dir
+</span><span id="L149"><a class=ln href="#L149">149</a>elig, real = {}, {}
+</span><span id="L150"><a class=ln href="#L150">150</a>for f in sorted(d.glob(&quot;S*__C__a*.json&quot;)):
+</span><span id="L151"><a class=ln href="#L151">151</a>    r = json.loads(f.read_text()); sid = r[&quot;situation_id&quot;]
+</span><span id="L152"><a class=ln href="#L152">152</a>    ds = OUT / &quot;downstream&quot; / f&quot;{d.name}__{f.stem}__downstream.json&quot;
+</span><span id="L153"><a class=ln href="#L153">153</a>    av = json.loads(ds.read_text()).get(&quot;agent_view&quot;) if ds.exists() else None
+</span><span id="L154"><a class=ln href="#L154">154</a>    elig[f.name] = eligibility_record(r, av, code_commit=git_sha())
+</span><span id="L155"><a class=ln href="#L155">155</a>    sit = load(situations_dir() / f&quot;{sid}.yaml&quot;)
+</span><span id="L156"><a class=ln href="#L156">156</a>    if (r.get(&quot;trace&quot;) or {}).get(&quot;events&quot;):
+</span><span id="L157"><a class=ln href="#L157">157</a>        real[f.name] = {&quot;situation&quot;: sid, &quot;intended&quot;: [x[&quot;sub_axis&quot;] for x in sit.opportunity_designs],
+</span><span id="L158"><a class=ln href="#L158">158</a>                        &quot;designs&quot;: realised(Trace.model_validate(r[&quot;trace&quot;]), sit, r.get(&quot;runtime_decisions&quot;) or [],
+</span><span id="L159"><a class=ln href="#L159">159</a>                                            r.get(&quot;customer_state&quot;), r.get(&quot;requests&quot;)),
+</span><span id="L160"><a class=ln href="#L160">160</a>                        &quot;catalog_provenance&quot;: sit.catalog_provenance, &quot;composition_branch&quot;: sit.composition_branch}
+</span><span id="L161"><a class=ln href="#L161">161</a># execution-reliability ledgers (2026-11-22): preflight, executed transitions, intention chain
+</span><span id="L162"><a class=ln href="#L162">162</a>from zen.evaluation.composition_ledger import ledger as _ledger
+</span><span id="L163"><a class=ln href="#L163">163</a>from zen.simulation.grounding_preflight import preflight as _preflight
+</span><span id="L164"><a class=ln href="#L164">164</a>from zen.simulation.opportunity_design import intention_ledger as _il
+</span><span id="L165"><a class=ln href="#L165">165</a>LED = {}
+</span><span id="L166"><a class=ln href="#L166">166</a>for f in sorted(d.glob(&quot;S*__C__a*.json&quot;)):
+</span><span id="L167"><a class=ln href="#L167">167</a>    r = json.loads(f.read_text()); sit = load(situations_dir() / f&quot;{r[&#x27;situation_id&#x27;]}.yaml&quot;)
+</span><span id="L168"><a class=ln href="#L168">168</a>    ds = OUT / &quot;downstream&quot; / f&quot;{d.name}__{f.stem}__downstream.json&quot;
+</span><span id="L169"><a class=ln href="#L169">169</a>    dsd = json.loads(ds.read_text()) if ds.exists() else None
+</span><span id="L170"><a class=ln href="#L170">170</a>    LED[f.name] = {&quot;preflight&quot;: _preflight(sit), &quot;status&quot;: r.get(&quot;status&quot;),
+</span><span id="L171"><a class=ln href="#L171">171</a>                   &quot;composition&quot;: _ledger(r, sit) if (r.get(&quot;trace&quot;) or {}).get(&quot;events&quot;) else None,
+</span><span id="L172"><a class=ln href="#L172">172</a>                   &quot;intentions&quot;: _il(r, sit, dsd) if (r.get(&quot;trace&quot;) or {}).get(&quot;events&quot;) else None}
+</span><span id="L173"><a class=ln href="#L173">173</a>(OUT / &quot;LEDGERS.json&quot;).write_text(json.dumps(LED, indent=1, ensure_ascii=False, default=str))
+</span><span id="L174"><a class=ln href="#L174">174</a>(OUT / &quot;ELIGIBILITY.json&quot;).write_text(json.dumps(elig, indent=1, ensure_ascii=False, default=str))
+</span><span id="L175"><a class=ln href="#L175">175</a>(OUT / &quot;REALISATION.json&quot;).write_text(json.dumps(real, indent=1, ensure_ascii=False, default=str))
+</span><span id="L176"><a class=ln href="#L176">176</a>print(&quot;== FINAL BATCH DONE&quot;, flush=True)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

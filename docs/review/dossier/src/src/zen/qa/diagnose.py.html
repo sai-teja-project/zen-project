@@ -1,0 +1,189 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/qa/diagnose.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/qa/diagnose.py</h1><div class=mut>175 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;diagnose/1 (owner self-improvement step 1, 2026-11-28): runs after every batch and writes DIAGNOSIS_REPORT.md in the run folder.
+</span><span id="L2"><a class=ln href="#L2">2</a>Detectors (code, free unless stated):
+</span><span id="L3"><a class=ln href="#L3">3</a>  1. repeated 3-5-grams that appear in more than 25% of calls (parroted phrases, formula openings);
+</span><span id="L4"><a class=ln href="#L4">4</a>  2. unplanned STT changes: what the caller SAID vs what the agent HEARD, outside the planted confusions (e.g. saath -&gt; 60);
+</span><span id="L5"><a class=ln href="#L5">5</a>  3. plants realised in under 30% of the calls that planned them, by use case and plant (dead plants);
+</span><span id="L6"><a class=ln href="#L6">6</a>  4. calls that end without a closing agent turn (truncation) and the batch stutter rate (target &lt; 20% of calls);
+</span><span id="L7"><a class=ln href="#L7">7</a>  5. a summary of the blind-check reasons;
+</span><span id="L8"><a class=ln href="#L8">8</a>  6. gate false-positive check (paid, cross-family, &lt;= $0.10 per batch): a model outside the author&#x27;s family labels each rejection
+</span><span id="L9"><a class=ln href="#L9">9</a>     reason, as stored at generation time, as a real defect or a false positive.
+</span><span id="L10"><a class=ln href="#L10">10</a>No fixes are proposed or applied here (owner: not now). Usage: python -m zen.qa.diagnose &lt;run_dir&gt; [--fp-model &lt;profile&gt;] [--fp-cap 0.10]&quot;&quot;&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>from __future__ import annotations
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>import argparse
+</span><span id="L14"><a class=ln href="#L14">14</a>import asyncio
+</span><span id="L15"><a class=ln href="#L15">15</a>import collections
+</span><span id="L16"><a class=ln href="#L16">16</a>import json
+</span><span id="L17"><a class=ln href="#L17">17</a>import os
+</span><span id="L18"><a class=ln href="#L18">18</a>import re
+</span><span id="L19"><a class=ln href="#L19">19</a>from pathlib import Path
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>VERSION = &quot;diagnose/1&quot;
+</span><span id="L22"><a class=ln href="#L22">22</a>NGRAM_SHARE = 0.25
+</span><span id="L23"><a class=ln href="#L23">23</a>PLANT_MIN = 0.30
+</span><span id="L24"><a class=ln href="#L24">24</a>MARK = r&quot;(?:nahi nahi|नहीं नहीं|nahi|नहीं|illa illa|இல்ல இல்ல|illa|இல்ல|no no|sorry|matlab|मतलब|athaavathu|அதாவது|arre nahi|अरे नहीं)&quot;
+</span><span id="L25"><a class=ln href="#L25">25</a>STUTTER = re.compile(r&quot;(?:\d|\.\.\.)\s*,?\s*&quot; + MARK + r&quot;\s*,?\s*(?:\d|[^\s.,!?]{2,})|&quot;      # a value, a correction marker, a new value
+</span><span id="L26"><a class=ln href="#L26">26</a>                     r&quot;\b(\w{2,5})-\s+\1\w*&quot;, re.I)                                                # a cut-off word restarted (&quot;boo- booking&quot;)
+</span><span id="L27"><a class=ln href="#L27">27</a>NUM_WORD = re.compile(r&quot;[A-Za-zऀ-ॿ஀-௿]+&quot;)
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>def _calls(run: Path) -&gt; list[dict]:
+</span><span id="L31"><a class=ln href="#L31">31</a>    return [json.loads(f.read_text()) for f in sorted((run / &quot;calls&quot;).glob(&quot;*.json&quot;))]
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def _turn_texts(d: dict) -&gt; list[tuple[str, str]]:
+</span><span id="L35"><a class=ln href="#L35">35</a>    out = []
+</span><span id="L36"><a class=ln href="#L36">36</a>    for t in d[&quot;side&quot;].get(&quot;final_turns&quot;) or []:
+</span><span id="L37"><a class=ln href="#L37">37</a>        if t.get(&quot;speaker&quot;) == &quot;agent&quot;: out.append((&quot;agent&quot;, re.sub(r&quot;&lt;end_call\s*/&gt;&quot;, &quot;&quot;, t.get(&quot;text&quot;) or &quot;&quot;)))
+</span><span id="L38"><a class=ln href="#L38">38</a>        elif t.get(&quot;speaker&quot;) == &quot;customer&quot;: out.append((&quot;customer&quot;, t.get(&quot;said&quot;) or &quot;&quot;))
+</span><span id="L39"><a class=ln href="#L39">39</a>    return out
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>def ngrams(calls: list[dict]) -&gt; list[dict]:
+</span><span id="L43"><a class=ln href="#L43">43</a>    seen = collections.defaultdict(set)
+</span><span id="L44"><a class=ln href="#L44">44</a>    for d in calls:
+</span><span id="L45"><a class=ln href="#L45">45</a>        for sp, txt in _turn_texts(d):
+</span><span id="L46"><a class=ln href="#L46">46</a>            w = [x for x in re.split(r&quot;[\s.,!?।;:()\&quot;&#x27;«»\-]+&quot;, txt.lower()) if x]   # whitespace tokens (Indic matras stay in their word)
+</span><span id="L47"><a class=ln href="#L47">47</a>            for n in (3, 4, 5):
+</span><span id="L48"><a class=ln href="#L48">48</a>                for i in range(len(w) - n + 1):
+</span><span id="L49"><a class=ln href="#L49">49</a>                    seen[(sp, &quot; &quot;.join(w[i:i + n]))].add(d[&quot;plan&quot;][&quot;plan_id&quot;])
+</span><span id="L50"><a class=ln href="#L50">50</a>    N = max(len(calls), 1); rows = [{&quot;speaker&quot;: sp, &quot;ngram&quot;: g, &quot;calls&quot;: len(v), &quot;share&quot;: round(len(v) / N, 2)} for (sp, g), v in seen.items()
+</span><span id="L51"><a class=ln href="#L51">51</a>                                    if len(v) / N &gt; NGRAM_SHARE and len(v) &gt;= 2]
+</span><span id="L52"><a class=ln href="#L52">52</a>    rows.sort(key=lambda r: (-r[&quot;share&quot;], -len(r[&quot;ngram&quot;])))
+</span><span id="L53"><a class=ln href="#L53">53</a>    keep = []
+</span><span id="L54"><a class=ln href="#L54">54</a>    for r in rows:                                                       # drop n-grams contained in a longer reported one
+</span><span id="L55"><a class=ln href="#L55">55</a>        if not any(r[&quot;ngram&quot;] in k[&quot;ngram&quot;] and r[&quot;ngram&quot;] != k[&quot;ngram&quot;] and k[&quot;calls&quot;] &gt;= r[&quot;calls&quot;] for k in keep): keep.append(r)
+</span><span id="L56"><a class=ln href="#L56">56</a>    return keep[:25]
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>def stt_changes(calls: list[dict]) -&gt; list[dict]:
+</span><span id="L60"><a class=ln href="#L60">60</a>    from zen.simulation.romanise import romanise
+</span><span id="L61"><a class=ln href="#L61">61</a>    out = []
+</span><span id="L62"><a class=ln href="#L62">62</a>    for d in calls:
+</span><span id="L63"><a class=ln href="#L63">63</a>        ev = d[&quot;trace&quot;][&quot;events&quot;]; by = {e[&quot;id&quot;]: e for e in ev}
+</span><span id="L64"><a class=ln href="#L64">64</a>        planned = {c.get(&quot;customer_turn&quot;) for c in d[&quot;side&quot;].get(&quot;planted_applied&quot;) or []}; ct = 0
+</span><span id="L65"><a class=ln href="#L65">65</a>        for e in ev:
+</span><span id="L66"><a class=ln href="#L66">66</a>            if e[&quot;type&quot;] == &quot;customer_speech&quot;: ct += 1
+</span><span id="L67"><a class=ln href="#L67">67</a>            if e[&quot;type&quot;] != &quot;stt_final&quot; or not e.get(&quot;source_event_id&quot;): continue
+</span><span id="L68"><a class=ln href="#L68">68</a>            src = by.get(e[&quot;source_event_id&quot;]) or {}; said = romanise(src.get(&quot;reference_text&quot;) or src.get(&quot;text&quot;) or &quot;&quot;, d[&quot;plan&quot;][&quot;language&quot;])
+</span><span id="L69"><a class=ln href="#L69">69</a>            heard = e.get(&quot;text&quot;) or &quot;&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>            sw = [w.lower() for w in NUM_WORD.findall(said)]; hw = set(w.lower() for w in NUM_WORD.findall(heard))
+</span><span id="L71"><a class=ln href="#L71">71</a>            from zen.simulation.stt_channel import NUM_HOMOGRAPHS, _is_num_word
+</span><span id="L72"><a class=ln href="#L72">72</a>            lost = [w for w in sw if w not in hw]
+</span><span id="L73"><a class=ln href="#L73">73</a>            bad = [w for w in lost if w in NUM_HOMOGRAPHS or w in (&quot;do&quot;, &quot;ek&quot;, &quot;sat&quot;) or not _is_num_word(w)]   # a non-number word read as a number
+</span><span id="L74"><a class=ln href="#L74">74</a>            new_digits = [x for x in re.findall(r&quot;\d+&quot;, heard) if x not in re.findall(r&quot;\d+&quot;, said)]
+</span><span id="L75"><a class=ln href="#L75">75</a>            lost = bad
+</span><span id="L76"><a class=ln href="#L76">76</a>            if new_digits and lost and ct not in planned:
+</span><span id="L77"><a class=ln href="#L77">77</a>                out.append({&quot;call&quot;: d[&quot;plan&quot;][&quot;plan_id&quot;], &quot;event&quot;: e[&quot;id&quot;], &quot;lost_words&quot;: lost[:4], &quot;new_digits&quot;: new_digits[:4]})
+</span><span id="L78"><a class=ln href="#L78">78</a>    return out
+</span><span id="L79"><a class=ln href="#L79">79</a>
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>def plants(run: Path, calls: list[dict]) -&gt; list[dict]:
+</span><span id="L82"><a class=ln href="#L82">82</a>    plans = {p[&quot;plan_id&quot;]: p for p in json.loads((run / &quot;plans.json&quot;).read_text())} if (run / &quot;plans.json&quot;).exists() else {}
+</span><span id="L83"><a class=ln href="#L83">83</a>    tot, ok = collections.Counter(), collections.Counter()
+</span><span id="L84"><a class=ln href="#L84">84</a>    for d in calls:
+</span><span id="L85"><a class=ln href="#L85">85</a>        p = plans.get(d[&quot;plan&quot;][&quot;plan_id&quot;]) or d[&quot;plan&quot;]; uc = (p.get(&quot;frame_unit&quot;) or {}).get(&quot;use_case&quot;) or p.get(&quot;archetype&quot;)
+</span><span id="L86"><a class=ln href="#L86">86</a>        dropped = set(d[&quot;plan&quot;].get(&quot;dropped_unrealised&quot;) or []) | set(d[&quot;plan&quot;].get(&quot;dropped_infeasible&quot;) or []) | \
+</span><span id="L87"><a class=ln href="#L87">87</a>                  {x.get(&quot;condition&quot;) for x in d[&quot;side&quot;].get(&quot;dropped_unfit&quot;) or []}
+</span><span id="L88"><a class=ln href="#L88">88</a>        for c in p.get(&quot;conditions&quot;) or []:
+</span><span id="L89"><a class=ln href="#L89">89</a>            k = (uc, c[&quot;condition&quot;]); tot[k] += 1
+</span><span id="L90"><a class=ln href="#L90">90</a>            if c[&quot;condition&quot;] not in dropped: ok[k] += 1
+</span><span id="L91"><a class=ln href="#L91">91</a>    return sorted(({&quot;use_case&quot;: k[0], &quot;plant&quot;: k[1], &quot;planned&quot;: n, &quot;realised&quot;: ok[k], &quot;rate&quot;: round(ok[k] / n, 2)}
+</span><span id="L92"><a class=ln href="#L92">92</a>                   for k, n in tot.items() if ok[k] / n &lt; PLANT_MIN), key=lambda r: (r[&quot;rate&quot;], r[&quot;plant&quot;]))
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>def endings_and_stutter(calls: list[dict]) -&gt; dict:
+</span><span id="L96"><a class=ln href="#L96">96</a>    from zen.engine.tool_integrity import completeness_issues
+</span><span id="L97"><a class=ln href="#L97">97</a>    from zen.engine import call_ending as CE                                   # amendment 14: completeness/3 + call-ending/1
+</span><span id="L98"><a class=ln href="#L98">98</a>    trunc = [d[&quot;plan&quot;][&quot;plan_id&quot;] for d in calls if completeness_issues(d[&quot;trace&quot;][&quot;events&quot;], d[&quot;plan&quot;], ended_by=CE.ended_by(d[&quot;trace&quot;]))
+</span><span id="L99"><a class=ln href="#L99">99</a>             or CE.ending_issues(d[&quot;trace&quot;], d.get(&quot;side&quot;), d[&quot;plan&quot;].get(&quot;archetype&quot;))]
+</span><span id="L100"><a class=ln href="#L100">100</a>    st = [d[&quot;plan&quot;][&quot;plan_id&quot;] for d in calls if any(STUTTER.search(t) for sp, t in _turn_texts(d) if sp == &quot;customer&quot;)]
+</span><span id="L101"><a class=ln href="#L101">101</a>    return {&quot;truncated&quot;: trunc, &quot;stutter_calls&quot;: st, &quot;stutter_rate&quot;: round(len(st) / max(len(calls), 1), 2), &quot;stutter_target&quot;: &quot;&lt; 0.20&quot;}
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>
+</span><span id="L104"><a class=ln href="#L104">104</a>def blind(run: Path) -&gt; list[dict]:
+</span><span id="L105"><a class=ln href="#L105">105</a>    f = run / &quot;blind/rows.json&quot;
+</span><span id="L106"><a class=ln href="#L106">106</a>    return json.loads(f.read_text()) if f.exists() else []
+</span><span id="L107"><a class=ln href="#L107">107</a>
+</span><span id="L108"><a class=ln href="#L108">108</a>
+</span><span id="L109"><a class=ln href="#L109">109</a>FP_SYS = (&quot;You check automatic quality gates on synthetic phone calls between an Indian car dealer&#x27;s voice agent and a customer &quot;
+</span><span id="L110"><a class=ln href="#L110">110</a>          &quot;(Hindi or Tamil, code-mixed). For EACH listed gate rejection decide whether the call really has that defect &quot;
+</span><span id="L111"><a class=ln href="#L111">111</a>          &quot;(real_defect) or the gate misread the call (false_positive): e.g. a negated promise counted as a promise, a time the caller &quot;
+</span><span id="L112"><a class=ln href="#L112">112</a>          &quot;did say counted as ungrounded, the wrong bill line picked, a unit word counted as a claim. Return ONLY JSON: &quot;
+</span><span id="L113"><a class=ln href="#L113">113</a>          &quot;{\&quot;labels\&quot;: [{\&quot;i\&quot;: &lt;index&gt;, \&quot;verdict\&quot;: \&quot;real_defect\&quot; | \&quot;false_positive\&quot;, \&quot;why\&quot;: \&quot;&lt;under 20 words&gt;\&quot;}]}&quot;)
+</span><span id="L114"><a class=ln href="#L114">114</a>
+</span><span id="L115"><a class=ln href="#L115">115</a>
+</span><span id="L116"><a class=ln href="#L116">116</a>async def fp_check(calls: list[dict], out: Path, model: str, cap: float) -&gt; list[dict]:
+</span><span id="L117"><a class=ln href="#L117">117</a>    from zen.engine.audit_gate import mark_tool_outcomes, transcript
+</span><span id="L118"><a class=ln href="#L118">118</a>    from zen.providers.base import LLMRequest, Message, make_client
+</span><span id="L119"><a class=ln href="#L119">119</a>    os.environ.update({&quot;ZEN_SPEND_CAP_USD&quot;: str(cap), &quot;ZEN_BUDGET_LEDGER_DIRS&quot;: str(out), &quot;ZEN_REASONING_BUDGET&quot;: &quot;1&quot;})
+</span><span id="L120"><a class=ln href="#L120">120</a>    cl = make_client(model, ledger_path=out / &quot;api_ledger.jsonl&quot;, cache=False); rows = []
+</span><span id="L121"><a class=ln href="#L121">121</a>    for d in calls:
+</span><span id="L122"><a class=ln href="#L122">122</a>        reasons = [(g, str(r)) for g, rs in (d.get(&quot;gates&quot;) or {}).items() for r in rs][:8]
+</span><span id="L123"><a class=ln href="#L123">123</a>        if not reasons: continue
+</span><span id="L124"><a class=ln href="#L124">124</a>        msg = (&quot;GATE REJECTIONS:\n&quot; + &quot;\n&quot;.join(f&quot;[{i}] {g}: {r[:300]}&quot; for i, (g, r) in enumerate(reasons)) + &quot;\n\nVALIDATOR DETAIL: &quot; +
+</span><span id="L125"><a class=ln href="#L125">125</a>               &quot;; &quot;.join(f&quot;{x.get(&#x27;code&#x27;)}: {x.get(&#x27;message&#x27;, &#x27;&#x27;)[:160]}&quot; for x in (d.get(&quot;validation&quot;) or {}).get(&quot;issues&quot;) or [])[:1500] +
+</span><span id="L126"><a class=ln href="#L126">126</a>               &quot;\n\nTRANSCRIPT\n&quot; + transcript(mark_tool_outcomes(d[&quot;side&quot;].get(&quot;final_turns&quot;) or [], d[&quot;trace&quot;][&quot;events&quot;])))
+</span><span id="L127"><a class=ln href="#L127">127</a>        try:
+</span><span id="L128"><a class=ln href="#L128">128</a>            r = await cl.complete(LLMRequest(system=FP_SYS, messages=[Message(role=&quot;user&quot;, content=msg)], stage=&quot;gate_fp_check&quot;, max_tokens=3000,
+</span><span id="L129"><a class=ln href="#L129">129</a>                                             metadata={&quot;ref&quot;: f&quot;fp-{d[&#x27;plan&#x27;][&#x27;plan_id&#x27;]}&quot;}))
+</span><span id="L130"><a class=ln href="#L130">130</a>            t = r.text or &quot;&quot;; v = json.JSONDecoder().raw_decode(t[t.find(&quot;{&quot;):])[0]
+</span><span id="L131"><a class=ln href="#L131">131</a>            for x in v.get(&quot;labels&quot;) or []:
+</span><span id="L132"><a class=ln href="#L132">132</a>                i = x.get(&quot;i&quot;)
+</span><span id="L133"><a class=ln href="#L133">133</a>                if isinstance(i, int) and i &lt; len(reasons):
+</span><span id="L134"><a class=ln href="#L134">134</a>                    rows.append({&quot;call&quot;: d[&quot;plan&quot;][&quot;plan_id&quot;], &quot;gate&quot;: reasons[i][0], &quot;reason&quot;: reasons[i][1][:160], &quot;verdict&quot;: x.get(&quot;verdict&quot;), &quot;why&quot;: x.get(&quot;why&quot;)})
+</span><span id="L135"><a class=ln href="#L135">135</a>        except Exception as e:  # noqa: BLE001
+</span><span id="L136"><a class=ln href="#L136">136</a>            rows.append({&quot;call&quot;: d[&quot;plan&quot;][&quot;plan_id&quot;], &quot;gate&quot;: &quot;?&quot;, &quot;reason&quot;: &quot;&quot;, &quot;verdict&quot;: &quot;error&quot;, &quot;why&quot;: str(e)[:120]})
+</span><span id="L137"><a class=ln href="#L137">137</a>    return rows
+</span><span id="L138"><a class=ln href="#L138">138</a>
+</span><span id="L139"><a class=ln href="#L139">139</a>
+</span><span id="L140"><a class=ln href="#L140">140</a>def _run_async(coro):
+</span><span id="L141"><a class=ln href="#L141">141</a>    &quot;&quot;&quot;asyncio.run, also from inside a running event loop (v2_run&#x27;s async main calls report): runs on a worker thread.&quot;&quot;&quot;
+</span><span id="L142"><a class=ln href="#L142">142</a>    try:
+</span><span id="L143"><a class=ln href="#L143">143</a>        asyncio.get_running_loop()
+</span><span id="L144"><a class=ln href="#L144">144</a>    except RuntimeError:
+</span><span id="L145"><a class=ln href="#L145">145</a>        return asyncio.run(coro)
+</span><span id="L146"><a class=ln href="#L146">146</a>    import concurrent.futures
+</span><span id="L147"><a class=ln href="#L147">147</a>    with concurrent.futures.ThreadPoolExecutor(1) as ex:
+</span><span id="L148"><a class=ln href="#L148">148</a>        return ex.submit(asyncio.run, coro).result()
+</span><span id="L149"><a class=ln href="#L149">149</a>
+</span><span id="L150"><a class=ln href="#L150">150</a>
+</span><span id="L151"><a class=ln href="#L151">151</a>def report(run: Path, fp_model: str | None = None, fp_cap: float = 0.10) -&gt; Path:
+</span><span id="L152"><a class=ln href="#L152">152</a>    calls = _calls(run); out = run / &quot;diagnosis&quot;; out.mkdir(exist_ok=True)
+</span><span id="L153"><a class=ln href="#L153">153</a>    ng, stt, pl, es, bl = ngrams(calls), stt_changes(calls), plants(run, calls), endings_and_stutter(calls), blind(run)
+</span><span id="L154"><a class=ln href="#L154">154</a>    fp = _run_async(fp_check(calls, out, fp_model, fp_cap)) if fp_model else []
+</span><span id="L155"><a class=ln href="#L155">155</a>    spend = sum((json.loads(l).get(&quot;cost_usd&quot;) or 0) for l in (out / &quot;api_ledger.jsonl&quot;).read_text().splitlines() if l.strip()) if (out / &quot;api_ledger.jsonl&quot;).exists() else 0.0
+</span><span id="L156"><a class=ln href="#L156">156</a>    L = [f&quot;# Diagnosis report — {run.name}&quot;, &quot;&quot;, f&quot;{VERSION} · {len(calls)} calls · false-positive check: {fp_model or &#x27;not run&#x27;} (spend ${spend:.4f}, cap ${fp_cap})&quot;, &quot;&quot;,
+</span><span id="L157"><a class=ln href="#L157">157</a>         &quot;## 1. Repeated phrases (3-5-grams in &gt; 25% of calls)&quot;, &quot;&quot;, &quot;| Speaker | Phrase | Calls | Share |&quot;, &quot;|---|---|---|---|&quot;]
+</span><span id="L158"><a class=ln href="#L158">158</a>    L += [f&quot;| {r[&#x27;speaker&#x27;]} | {r[&#x27;ngram&#x27;]} | {r[&#x27;calls&#x27;]} | {r[&#x27;share&#x27;]} |&quot; for r in ng] or [&quot;| — | none | | |&quot;]
+</span><span id="L159"><a class=ln href="#L159">159</a>    L += [&quot;&quot;, &quot;## 2. Unplanned STT changes (said vs heard, outside planted confusions)&quot;, &quot;&quot;]
+</span><span id="L160"><a class=ln href="#L160">160</a>    L += [f&quot;- {r[&#x27;call&#x27;]} {r[&#x27;event&#x27;]}: words {r[&#x27;lost_words&#x27;]} became digits {r[&#x27;new_digits&#x27;]}&quot; for r in stt] or [&quot;- none&quot;]
+</span><span id="L161"><a class=ln href="#L161">161</a>    L += [&quot;&quot;, &quot;## 3. Plants realised in &lt; 30% of the calls that planned them&quot;, &quot;&quot;, &quot;| Use case | Plant | Planned | Realised | Rate |&quot;, &quot;|---|---|---|---|---|&quot;]
+</span><span id="L162"><a class=ln href="#L162">162</a>    L += [f&quot;| {r[&#x27;use_case&#x27;]} | {r[&#x27;plant&#x27;]} | {r[&#x27;planned&#x27;]} | {r[&#x27;realised&#x27;]} | {r[&#x27;rate&#x27;]} |&quot; for r in pl] or [&quot;| — | none | | | |&quot;]
+</span><span id="L163"><a class=ln href="#L163">163</a>    L += [&quot;&quot;, &quot;## 4. Endings and stutter&quot;, &quot;&quot;, f&quot;- Calls without a closing agent turn: {len(es[&#x27;truncated&#x27;])} {es[&#x27;truncated&#x27;]}&quot;,
+</span><span id="L164"><a class=ln href="#L164">164</a>          f&quot;- Stutter rate: {es[&#x27;stutter_rate&#x27;]} ({len(es[&#x27;stutter_calls&#x27;])} of {len(calls)} calls; target {es[&#x27;stutter_target&#x27;]}) {es[&#x27;stutter_calls&#x27;]}&quot;]
+</span><span id="L165"><a class=ln href="#L165">165</a>    L += [&quot;&quot;, &quot;## 5. Blind-check reasons&quot;, &quot;&quot;]
+</span><span id="L166"><a class=ln href="#L166">166</a>    L += [f&quot;- {r[&#x27;new&#x27;]} vs {r[&#x27;old&#x27;]}: {r[&#x27;verdict_1&#x27;]}/{r[&#x27;verdict_2&#x27;]} -&gt; {r[&#x27;winner&#x27;]}: {r[&#x27;reason&#x27;]}&quot; for r in bl] or [&quot;- no blind check in this run&quot;]
+</span><span id="L167"><a class=ln href="#L167">167</a>    L += [&quot;&quot;, &quot;## 6. Gate false-positive check (rejections as stored at generation time)&quot;, &quot;&quot;, &quot;| Call | Gate | Verdict | Why |&quot;, &quot;|---|---|---|---|&quot;]
+</span><span id="L168"><a class=ln href="#L168">168</a>    L += [f&quot;| {r[&#x27;call&#x27;]} | {r[&#x27;gate&#x27;]} | {r[&#x27;verdict&#x27;]} | {r[&#x27;why&#x27;]} |&quot; for r in fp] or [&quot;| — | not run | | |&quot;]
+</span><span id="L169"><a class=ln href="#L169">169</a>    (out / &quot;diagnosis.json&quot;).write_text(json.dumps({&quot;ngrams&quot;: ng, &quot;stt&quot;: stt, &quot;plants&quot;: pl, &quot;endings&quot;: es, &quot;fp&quot;: fp, &quot;spend_usd&quot;: spend}, ensure_ascii=False, indent=1))
+</span><span id="L170"><a class=ln href="#L170">170</a>    p = run / &quot;DIAGNOSIS_REPORT.md&quot;; p.write_text(&quot;\n&quot;.join(L) + &quot;\n&quot;); return p
+</span><span id="L171"><a class=ln href="#L171">171</a>
+</span><span id="L172"><a class=ln href="#L172">172</a>
+</span><span id="L173"><a class=ln href="#L173">173</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L174"><a class=ln href="#L174">174</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;run&quot;); ap.add_argument(&quot;--fp-model&quot;); ap.add_argument(&quot;--fp-cap&quot;, type=float, default=0.10)
+</span><span id="L175"><a class=ln href="#L175">175</a>    a = ap.parse_args(); print(report(Path(os.path.expanduser(a.run)), a.fp_model, a.fp_cap))
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

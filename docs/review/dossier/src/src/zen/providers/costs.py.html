@@ -1,0 +1,102 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/providers/costs.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/providers/costs.py</h1><div class=mut>88 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Cost ledger v2 (ledger/2, 2026-11-24): role mapping and aggregation. Reads v1 rows unchanged (missing fields derived).&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>from __future__ import annotations
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>import collections
+</span><span id="L5"><a class=ln href="#L5">5</a>import json
+</span><span id="L6"><a class=ln href="#L6">6</a>import os
+</span><span id="L7"><a class=ln href="#L7">7</a>import re
+</span><span id="L8"><a class=ln href="#L8">8</a>from pathlib import Path
+</span><span id="L9"><a class=ln href="#L9">9</a>from typing import Any, Iterable
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>LEDGER_VERSION = &quot;ledger/2&quot;
+</span><span id="L12"><a class=ln href="#L12">12</a>INR_PER_USD = 100.0            # planning rate (owner decision 2026-11-24)
+</span><span id="L13"><a class=ln href="#L13">13</a>INR_PER_USD_ALT = 93.51        # experiments/economics/assumptions.yaml, 2026-11-19
+</span><span id="L14"><a class=ln href="#L14">14</a>ROLE = {&quot;situation_synthesis&quot;: &quot;situation&quot;, &quot;whole_call_author&quot;: &quot;author&quot;, &quot;single_author&quot;: &quot;author&quot;,
+</span><span id="L15"><a class=ln href="#L15">15</a>        &quot;agent_turn&quot;: &quot;agent&quot;, &quot;customer_turn&quot;: &quot;customer&quot;, &quot;customer_listen&quot;: &quot;customer&quot;, &quot;customer_realize&quot;: &quot;customer&quot;,
+</span><span id="L16"><a class=ln href="#L16">16</a>        &quot;customer_single&quot;: &quot;customer&quot;, &quot;recognition_realisation&quot;: &quot;channel&quot;, &quot;director&quot;: &quot;director&quot;,
+</span><span id="L17"><a class=ln href="#L17">17</a>        &quot;agent_view_verification&quot;: &quot;agent_view&quot;, &quot;logic_review&quot;: &quot;logic_review&quot;, &quot;discovery&quot;: &quot;discovery&quot;,
+</span><span id="L18"><a class=ln href="#L18">18</a>        &quot;discovery_completion&quot;: &quot;completion&quot;, &quot;mutation_generation&quot;: &quot;mutation&quot;, &quot;mutation_distractors&quot;: &quot;mutation&quot;, &quot;mutation_valid&quot;: &quot;valid_variants&quot;, &quot;judge&quot;: &quot;judge&quot;, &quot;kat_verify&quot;: &quot;judge&quot;, &quot;turn_repair&quot;: &quot;repair&quot;,
+</span><span id="L19"><a class=ln href="#L19">19</a>        &quot;assertion_repair&quot;: &quot;repair&quot;, &quot;golden_annotation&quot;: &quot;golden&quot;, &quot;golden_review&quot;: &quot;golden_review&quot;, &quot;candidate&quot;: &quot;candidate&quot;}
+</span><span id="L20"><a class=ln href="#L20">20</a>TOK = (&quot;input_tokens&quot;, &quot;cached_tokens&quot;, &quot;cache_write_tokens&quot;, &quot;output_tokens&quot;, &quot;reasoning_tokens&quot;)
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>def role_of(stage: str) -&gt; str:
+</span><span id="L24"><a class=ln href="#L24">24</a>    return ROLE.get(stage, stage or &quot;unspecified&quot;)
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>def served_model(row: dict[str, Any]) -&gt; str | None:
+</span><span id="L28"><a class=ln href="#L28">28</a>    &quot;&quot;&quot;What actually served the request, as far as the route exposes it.&quot;&quot;&quot;
+</span><span id="L29"><a class=ln href="#L29">29</a>    i = row.get(&quot;identity&quot;) or {}
+</span><span id="L30"><a class=ln href="#L30">30</a>    return row.get(&quot;served_model&quot;) or i.get(&quot;api_model_path&quot;) or (f&quot;deployment:{i[&#x27;deployment_id&#x27;]}&quot; if i.get(&quot;deployment_id&quot;) else None)
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>def inr_rate() -&gt; float:
+</span><span id="L34"><a class=ln href="#L34">34</a>    return float(os.environ.get(&quot;ZEN_INR_PER_USD&quot;, INR_PER_USD))
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>def rows(*paths: str | Path) -&gt; list[dict[str, Any]]:
+</span><span id="L38"><a class=ln href="#L38">38</a>    &quot;&quot;&quot;Ledger rows from files or run folders (every api_ledger.jsonl below a folder).&quot;&quot;&quot;
+</span><span id="L39"><a class=ln href="#L39">39</a>    out = []
+</span><span id="L40"><a class=ln href="#L40">40</a>    for p in map(Path, paths):
+</span><span id="L41"><a class=ln href="#L41">41</a>        for f in ([p] if p.is_file() else sorted(p.rglob(&quot;api_ledger.jsonl&quot;))):
+</span><span id="L42"><a class=ln href="#L42">42</a>            for l in f.read_text(encoding=&quot;utf-8&quot;).splitlines():
+</span><span id="L43"><a class=ln href="#L43">43</a>                if l.strip():
+</span><span id="L44"><a class=ln href="#L44">44</a>                    out.append(json.loads(l))
+</span><span id="L45"><a class=ln href="#L45">45</a>    return out
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>_TRACE = re.compile(r&quot;(S(?:YN|IT)-[A-Z0-9]+(?:-\d+)?(?:-[A-Z]+)?(?=__|-[ABCW]\b|-[ABCW]-|\||$)|SYN-[0-9A-F]{8}|SIM-[0-9a-f]{16})&quot;)
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>def trace_of(row: dict[str, Any]) -&gt; str | None:
+</span><span id="L52"><a class=ln href="#L52">52</a>    if row.get(&quot;trace&quot;):
+</span><span id="L53"><a class=ln href="#L53">53</a>        return row[&quot;trace&quot;]
+</span><span id="L54"><a class=ln href="#L54">54</a>    ref = row.get(&quot;ref&quot;) or &quot;&quot;
+</span><span id="L55"><a class=ln href="#L55">55</a>    m = re.search(r&quot;/(S[A-Z]+-[A-Z0-9-]+?)__[A-Z]__a\d+&quot;, ref) or re.search(r&quot;(SYN-[0-9A-F]{8}(?:-L)?)&quot;, ref) or _TRACE.search(ref)
+</span><span id="L56"><a class=ln href="#L56">56</a>    return m.group(1) if m else None
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>def item_of(row: dict[str, Any]) -&gt; str | None:
+</span><span id="L60"><a class=ln href="#L60">60</a>    if row.get(&quot;item&quot;):
+</span><span id="L61"><a class=ln href="#L61">61</a>        return row[&quot;item&quot;]
+</span><span id="L62"><a class=ln href="#L62">62</a>    m = re.search(r&quot;(SIM-[0-9a-f]{16}-(?:OPP-[0-9a-f]+|CP\d+))&quot;, row.get(&quot;ref&quot;) or &quot;&quot;)
+</span><span id="L63"><a class=ln href="#L63">63</a>    return m.group(1) if m else None
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>def _add(c: collections.Counter, r: dict[str, Any]) -&gt; None:
+</span><span id="L67"><a class=ln href="#L67">67</a>    c[&quot;requests&quot;] += 1
+</span><span id="L68"><a class=ln href="#L68">68</a>    for k in TOK:
+</span><span id="L69"><a class=ln href="#L69">69</a>        c[k] += r.get(k) or 0
+</span><span id="L70"><a class=ln href="#L70">70</a>    c[&quot;retries&quot;] += (r.get(&quot;attempt&quot;) or 0) &gt; 0
+</span><span id="L71"><a class=ln href="#L71">71</a>    c[&quot;errors&quot;] += bool(r.get(&quot;error&quot;)); c[&quot;batch&quot;] += bool(r.get(&quot;batch&quot;)); c[&quot;cost_unknown&quot;] += bool(r.get(&quot;cost_unknown&quot;))
+</span><span id="L72"><a class=ln href="#L72">72</a>    c[&quot;usd&quot;] += r.get(&quot;cost_usd&quot;) or 0.0
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>def aggregate(rs: Iterable[dict[str, Any]], *keys: str) -&gt; dict[tuple, dict[str, Any]]:
+</span><span id="L76"><a class=ln href="#L76">76</a>    &quot;&quot;&quot;Group by any of: stage, role, profile, model, served, trace, item. Requests without a trace ref (recognition,
+</span><span id="L77"><a class=ln href="#L77">77</a>    logic review) inherit the trace of the preceding request in the same ledger (calls run sequentially).&quot;&quot;&quot;
+</span><span id="L78"><a class=ln href="#L78">78</a>    out: dict[tuple, collections.Counter] = {}
+</span><span id="L79"><a class=ln href="#L79">79</a>    last = None
+</span><span id="L80"><a class=ln href="#L80">80</a>    for r in rs:
+</span><span id="L81"><a class=ln href="#L81">81</a>        t = trace_of(r)
+</span><span id="L82"><a class=ln href="#L82">82</a>        if t:
+</span><span id="L83"><a class=ln href="#L83">83</a>            last = t
+</span><span id="L84"><a class=ln href="#L84">84</a>        v = {&quot;stage&quot;: r.get(&quot;stage&quot;), &quot;role&quot;: role_of(r.get(&quot;stage&quot;, &quot;&quot;)), &quot;profile&quot;: r.get(&quot;profile&quot;), &quot;model&quot;: r.get(&quot;model&quot;),
+</span><span id="L85"><a class=ln href="#L85">85</a>             &quot;served&quot;: served_model(r), &quot;trace&quot;: t or last, &quot;item&quot;: item_of(r)}
+</span><span id="L86"><a class=ln href="#L86">86</a>        _add(out.setdefault(tuple(v[k] for k in keys), collections.Counter()), r)
+</span><span id="L87"><a class=ln href="#L87">87</a>    return {k: {**{x: c[x] for x in (&quot;requests&quot;, *TOK, &quot;retries&quot;, &quot;errors&quot;, &quot;batch&quot;, &quot;cost_unknown&quot;)}, &quot;usd&quot;: round(c[&quot;usd&quot;], 6),
+</span><span id="L88"><a class=ln href="#L88">88</a>                &quot;inr&quot;: round(c[&quot;usd&quot;] * inr_rate(), 4)} for k, c in out.items()}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

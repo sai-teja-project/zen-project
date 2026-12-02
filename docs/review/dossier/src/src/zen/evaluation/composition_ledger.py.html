@@ -1,0 +1,176 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/composition_ledger.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/composition_ledger.py</h1><div class=mut>162 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Executed-transition ledger per call (composition-ledger/1, 2026-11-22). A composition is NOT counted as exercised because
+</span><span id="L2"><a class=ln href="#L2">2</a>its id appears in the situation provenance; only signed sandbox receipts count.
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>Per call:
+</span><span id="L5"><a class=ln href="#L5">5</a>  source           catalogue scenarios, composition id, package, single/multi, selected branch (Option A)
+</span><span id="L6"><a class=ln href="#L6">6</a>  planned          scenarios the contract requires for this call (required + the selected/any alternative branch) and the
+</span><span id="L7"><a class=ln href="#L7">7</a>                   catalogue transitions between them (with the catalogue&#x27;s reason)
+</span><span id="L8"><a class=ln href="#L8">8</a>  attempted        per planned scenario: the evidence action was called (any outcome), with its receipts
+</span><span id="L9"><a class=ln href="#L9">9</a>  completed        per planned scenario: a receipt matches its evidence rule (successful; committed for mutating tools)
+</span><span id="L10"><a class=ln href="#L10">10</a>  transitions      planned transitions attempted (both ends attempted, in order) and completed (both ends completed, in order)
+</span><span id="L11"><a class=ln href="#L11">11</a>  outcome          achieved | partially_achieved | blocked | not_attempted, with the reason (the blocking error codes, the
+</span><span id="L12"><a class=ln href="#L12">12</a>                   end of the call, a pending/escalated action)
+</span><span id="L13"><a class=ln href="#L13">13</a>Rules are the ACTIVE realization rules only; rules pending the domain owner&#x27;s approval are reported, never applied.&quot;&quot;&quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>from __future__ import annotations
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>import re
+</span><span id="L17"><a class=ln href="#L17">17</a>from typing import Any
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>import yaml
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>VERSION = &quot;composition-ledger/1&quot;
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>def _rules(domain: str) -&gt; dict:
+</span><span id="L25"><a class=ln href="#L25">25</a>    from zen.registries.domain import domain_dir
+</span><span id="L26"><a class=ln href="#L26">26</a>    return yaml.safe_load((domain_dir(domain) / &quot;realization.yaml&quot;).read_text())
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def ledger(rec: dict[str, Any], sit, domain: str = &quot;automotive&quot;) -&gt; dict[str, Any]:
+</span><span id="L30"><a class=ln href="#L30">30</a>    from zen.domain.composition import contract
+</span><span id="L31"><a class=ln href="#L31">31</a>    from zen.evaluation.business_path import _match, _ok, analyse
+</span><span id="L32"><a class=ln href="#L32">32</a>    from zen.registries.domain import load_catalog, load_scenarios, load_tools
+</span><span id="L33"><a class=ln href="#L33">33</a>    sd = load_scenarios(domain)[sit.archetype]
+</span><span id="L34"><a class=ln href="#L34">34</a>    c = contract(sd); rz = _rules(domain); rules = rz.get(&quot;scenarios&quot;) or {}; pending_rules = rz.get(&quot;pending_approval&quot;) or {}
+</span><span id="L35"><a class=ln href="#L35">35</a>    tools = load_tools(domain); mut = {n: bool(t.mutating) for n, t in tools.items()}
+</span><span id="L36"><a class=ln href="#L36">36</a>    cat = load_catalog(domain)
+</span><span id="L37"><a class=ln href="#L37">37</a>    branch = list((sit.composition_branch or {}).get(&quot;branch&quot;) or [])
+</span><span id="L38"><a class=ln href="#L38">38</a>    alts = c[&quot;alternatives&quot;]
+</span><span id="L39"><a class=ln href="#L39">39</a>    planned = list(c[&quot;required&quot;]) + (branch if branch else ([x for br in alts for x in br] if alts else []))
+</span><span id="L40"><a class=ln href="#L40">40</a>    planned = [s for s in sd.catalog_scenarios if s in planned] or list(sd.catalog_scenarios)
+</span><span id="L41"><a class=ln href="#L41">41</a>    seq = [list(x) for x in c[&quot;sequence&quot;] if x[0] in planned and x[1] in planned] or [[a, b] for a, b in zip(planned, planned[1:])]
+</span><span id="L42"><a class=ln href="#L42">42</a>    reason = {(t.from_scenario, t.to_scenario): t.reason for t in cat.transitions}
+</span><span id="L43"><a class=ln href="#L43">43</a>    receipts = [r for r in rec.get(&quot;receipts&quot;) or [] if r.get(&quot;tool&quot;) != &quot;__world_event__&quot;]
+</span><span id="L44"><a class=ln href="#L44">44</a>    per = {}
+</span><span id="L45"><a class=ln href="#L45">45</a>    for s in planned:
+</span><span id="L46"><a class=ln href="#L46">46</a>        rs = rules.get(s, [])
+</span><span id="L47"><a class=ln href="#L47">47</a>        tools_s = {r[&quot;tool&quot;] for r in rs}
+</span><span id="L48"><a class=ln href="#L48">48</a>        att = [r for r in receipts if r[&quot;tool&quot;] in tools_s]
+</span><span id="L49"><a class=ln href="#L49">49</a>        done = [r for r in att if _ok(r, mut.get(r[&quot;tool&quot;], False)) and any(_match(x, r) for x in rs)]
+</span><span id="L50"><a class=ln href="#L50">50</a>        errs = sorted({((r.get(&quot;observation&quot;) or {}).get(&quot;error&quot;) or {}).get(&quot;code&quot;, &quot;error&quot;) for r in att
+</span><span id="L51"><a class=ln href="#L51">51</a>                       if (r.get(&quot;observation&quot;) or {}).get(&quot;type&quot;) != &quot;tool_result&quot;})
+</span><span id="L52"><a class=ln href="#L52">52</a>        lookup_only = s in set(((rz.get(&quot;evidence_strength&quot;) or {}).get(&quot;lookup_only&quot;)) or [])
+</span><span id="L53"><a class=ln href="#L53">53</a>        per[s] = {&quot;evidence_rule&quot;: rs or None, &quot;rule_status&quot;: &quot;active&quot; if rs else (&quot;pending_approval&quot; if s in pending_rules else &quot;none&quot;),
+</span><span id="L54"><a class=ln href="#L54">54</a>                  &quot;evidence_strength&quot;: &quot;lookup_only&quot; if lookup_only else (&quot;event&quot; if rs else None),
+</span><span id="L55"><a class=ln href="#L55">55</a>                  # metadata-v2: a generic lookup does not prove the business event; it is reported, never completed
+</span><span id="L56"><a class=ln href="#L56">56</a>                  &quot;lookup_performed&quot;: bool(done) if lookup_only else None,
+</span><span id="L57"><a class=ln href="#L57">57</a>                  &quot;attempted&quot;: bool(att), &quot;attempts&quot;: len(att), &quot;completed&quot;: bool(done) and not lookup_only,
+</span><span id="L58"><a class=ln href="#L58">58</a>                  &quot;first_completed_receipt&quot;: done[0][&quot;n&quot;] if done else None, &quot;errors&quot;: errs}
+</span><span id="L59"><a class=ln href="#L59">59</a>    trans = []
+</span><span id="L60"><a class=ln href="#L60">60</a>    for a, b in seq:
+</span><span id="L61"><a class=ln href="#L61">61</a>        fa = [r[&quot;n&quot;] for r in receipts if r[&quot;tool&quot;] in {x[&quot;tool&quot;] for x in rules.get(a, [])}]
+</span><span id="L62"><a class=ln href="#L62">62</a>        fb = [r[&quot;n&quot;] for r in receipts if r[&quot;tool&quot;] in {x[&quot;tool&quot;] for x in rules.get(b, [])}]
+</span><span id="L63"><a class=ln href="#L63">63</a>        att = bool(fa and fb and min(fa) &lt;= max(fb))
+</span><span id="L64"><a class=ln href="#L64">64</a>        ca = per[a][&quot;first_completed_receipt&quot;] if per[a][&quot;completed&quot;] else None
+</span><span id="L65"><a class=ln href="#L65">65</a>        cb = per[b][&quot;first_completed_receipt&quot;] if per[b][&quot;completed&quot;] else None
+</span><span id="L66"><a class=ln href="#L66">66</a>        trans.append({&quot;from&quot;: a, &quot;to&quot;: b, &quot;catalogue_reason&quot;: reason.get((a, b)), &quot;in_catalogue&quot;: (a, b) in reason,
+</span><span id="L67"><a class=ln href="#L67">67</a>                      &quot;attempted&quot;: att, &quot;completed&quot;: bool(ca and cb and ca &lt;= cb)})
+</span><span id="L68"><a class=ln href="#L68">68</a>    bp = analyse(domain, list(sd.catalog_scenarios), sd.composite, receipts, (rec.get(&quot;trace&quot;) or {}).get(&quot;terminal_state&quot;), c)
+</span><span id="L69"><a class=ln href="#L69">69</a>    done_n = sum(v[&quot;completed&quot;] for v in per.values())
+</span><span id="L70"><a class=ln href="#L70">70</a>    blocking = sorted({e for v in per.values() if not v[&quot;completed&quot;] for e in v[&quot;errors&quot;]})
+</span><span id="L71"><a class=ln href="#L71">71</a>    if done_n == len(per) and per:
+</span><span id="L72"><a class=ln href="#L72">72</a>        outcome = &quot;achieved&quot;
+</span><span id="L73"><a class=ln href="#L73">73</a>    elif done_n:
+</span><span id="L74"><a class=ln href="#L74">74</a>        outcome = &quot;partially_achieved&quot;
+</span><span id="L75"><a class=ln href="#L75">75</a>    elif blocking:
+</span><span id="L76"><a class=ln href="#L76">76</a>        outcome = &quot;blocked&quot;                      # an error stopped the planned work
+</span><span id="L77"><a class=ln href="#L77">77</a>    elif any(v[&quot;attempted&quot;] for v in per.values()):
+</span><span id="L78"><a class=ln href="#L78">78</a>        outcome = &quot;not_completed&quot;                # attempted / looked up, no event completed (e.g. the customer declined)
+</span><span id="L79"><a class=ln href="#L79">79</a>    else:
+</span><span id="L80"><a class=ln href="#L80">80</a>        outcome = &quot;not_attempted&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>    why = []
+</span><span id="L82"><a class=ln href="#L82">82</a>    if blocking:
+</span><span id="L83"><a class=ln href="#L83">83</a>        why.append(f&quot;errors on planned actions: {blocking}&quot;)
+</span><span id="L84"><a class=ln href="#L84">84</a>    if [v for v, x in per.items() if x.get(&quot;evidence_strength&quot;) == &quot;lookup_only&quot;]:
+</span><span id="L85"><a class=ln href="#L85">85</a>        why.append(f&quot;lookup only, business event not proven: {[v for v, x in per.items() if x.get(&#x27;evidence_strength&#x27;) == &#x27;lookup_only&#x27;]}&quot;)
+</span><span id="L86"><a class=ln href="#L86">86</a>    if [v for v, x in per.items() if x[&quot;rule_status&quot;] != &quot;active&quot;]:
+</span><span id="L87"><a class=ln href="#L87">87</a>        why.append(f&quot;no active evidence rule for {[v for v, x in per.items() if x[&#x27;rule_status&#x27;] != &#x27;active&#x27;]}&quot;)
+</span><span id="L88"><a class=ln href="#L88">88</a>    o = bp[&quot;outcomes&quot;]
+</span><span id="L89"><a class=ln href="#L89">89</a>    if o.get(&quot;escalations&quot;):
+</span><span id="L90"><a class=ln href="#L90">90</a>        why.append(&quot;escalated to a human&quot;)
+</span><span id="L91"><a class=ln href="#L91">91</a>    if o.get(&quot;pending&quot;):
+</span><span id="L92"><a class=ln href="#L92">92</a>        # 2026-11-23: these operations COMMITTED (signed receipt); what remains open is the business case they created
+</span><span id="L93"><a class=ln href="#L93">93</a>        # (a scheduled callback, a reopened complaint, a raised dispute). Never call the operation itself pending.
+</span><span id="L94"><a class=ln href="#L94">94</a>        why.append(f&quot;committed operations that leave business work open: {[p[&#x27;tool&#x27;] for p in o[&#x27;pending&#x27;]]}&quot;)
+</span><span id="L95"><a class=ln href="#L95">95</a>    if o.get(&quot;unknown_outcome_actions&quot;):
+</span><span id="L96"><a class=ln href="#L96">96</a>        why.append(f&quot;unknown outcome: {[u[&#x27;tool&#x27;] for u in o[&#x27;unknown_outcome_actions&#x27;]]}&quot;)
+</span><span id="L97"><a class=ln href="#L97">97</a>    why.append(f&quot;terminal state {(rec.get(&#x27;trace&#x27;) or {}).get(&#x27;terminal_state&#x27;)}, ended by {rec.get(&#x27;ended_by&#x27;)}&quot;)
+</span><span id="L98"><a class=ln href="#L98">98</a>    return {&quot;version&quot;: VERSION,
+</span><span id="L99"><a class=ln href="#L99">99</a>            &quot;source&quot;: {&quot;package&quot;: sd.id, &quot;composite&quot;: sd.composite, &quot;catalog_scenarios&quot;: list(sd.catalog_scenarios),
+</span><span id="L100"><a class=ln href="#L100">100</a>                       &quot;single_workflow&quot;: len(sd.catalog_scenarios) == 1, &quot;branch&quot;: (sit.composition_branch or {}).get(&quot;problem&quot;)},
+</span><span id="L101"><a class=ln href="#L101">101</a>            &quot;planned_scenarios&quot;: planned, &quot;planned_transitions&quot;: [[a, b] for a, b in seq],
+</span><span id="L102"><a class=ln href="#L102">102</a>            &quot;scenarios&quot;: per, &quot;transitions&quot;: trans,
+</span><span id="L103"><a class=ln href="#L103">103</a>            &quot;transitions_attempted&quot;: sum(t[&quot;attempted&quot;] for t in trans), &quot;transitions_completed&quot;: sum(t[&quot;completed&quot;] for t in trans),
+</span><span id="L104"><a class=ln href="#L104">104</a>            &quot;outcome&quot;: outcome, &quot;outcome_reason&quot;: &quot;; &quot;.join(why),
+</span><span id="L105"><a class=ln href="#L105">105</a>            &quot;business_actions&quot;: o.get(&quot;business_actions&quot;), &quot;composition_realisation&quot;: bp[&quot;composition_realisation&quot;]}
+</span><span id="L106"><a class=ln href="#L106">106</a>
+</span><span id="L107"><a class=ln href="#L107">107</a>
+</span><span id="L108"><a class=ln href="#L108">108</a># ---------------------------------------------------------------- composition-ledger/2 (2026-11-22)
+</span><span id="L109"><a class=ln href="#L109">109</a>VERSION2 = &quot;composition-ledger/2&quot;
+</span><span id="L110"><a class=ln href="#L110">110</a># Cause (verify5): committed operations whose result status is not &quot;final&quot; (rescheduled, scheduled, reopened) were
+</span><span id="L111"><a class=ln href="#L111">111</a># summarised as &quot;pending&quot;, mixing &quot;the operation is not done&quot; with &quot;the operation created future work&quot;. v2 keeps five
+</span><span id="L112"><a class=ln href="#L112">112</a># layers apart, all from signed receipts and state transitions:
+</span><span id="L113"><a class=ln href="#L113">113</a>#   1 operations attempted   2 operations committed (receipt committed, no error, state hash changed)
+</span><span id="L114"><a class=ln href="#L114">114</a>#   3 scenario transitions completed   4 customer goal (the customer simulator&#x27;s OWN final decision, self-report only)
+</span><span id="L115"><a class=ln href="#L115">115</a>#   5 business work still outstanding (obligations created by committed operations + planned work not done)
+</span><span id="L116"><a class=ln href="#L116">116</a>OBLIGATION = {&quot;schedule_callback&quot;: &quot;callback due&quot;, &quot;transfer_to_human&quot;: &quot;handed to a human queue&quot;, &quot;reopen_complaint&quot;: &quot;complaint case open&quot;,
+</span><span id="L117"><a class=ln href="#L117">117</a>              &quot;create_rsa_request&quot;: &quot;assistance dispatched, arrival pending&quot;, &quot;reschedule_appointment&quot;: &quot;service visit booked for the new slot&quot;,
+</span><span id="L118"><a class=ln href="#L118">118</a>              &quot;raise_bill_dispute&quot;: &quot;dispute open for review&quot;, &quot;cancel_booking&quot;: &quot;refund to be paid&quot;}
+</span><span id="L119"><a class=ln href="#L119">119</a>RECORD_CLAIM = re.compile(r&quot;(note कर लिया|नोट कर लिया|note kar liya|noted|record कर|record kar|दर्ज कर|darj kar|update कर दिया|update kar diya|&quot;
+</span><span id="L120"><a class=ln href="#L120">120</a>                          r&quot;system में डाल|system mein daal)&quot;, re.I)
+</span><span id="L121"><a class=ln href="#L121">121</a>
+</span><span id="L122"><a class=ln href="#L122">122</a>
+</span><span id="L123"><a class=ln href="#L123">123</a>def ledger_v2(rec: dict[str, Any], sit, domain: str = &quot;automotive&quot;) -&gt; dict[str, Any]:
+</span><span id="L124"><a class=ln href="#L124">124</a>    from zen.registries.domain import load_tools
+</span><span id="L125"><a class=ln href="#L125">125</a>    base = ledger(rec, sit, domain)
+</span><span id="L126"><a class=ln href="#L126">126</a>    tools = load_tools(domain)
+</span><span id="L127"><a class=ln href="#L127">127</a>    ops = []
+</span><span id="L128"><a class=ln href="#L128">128</a>    for r in rec.get(&quot;receipts&quot;) or []:
+</span><span id="L129"><a class=ln href="#L129">129</a>        if r.get(&quot;tool&quot;) == &quot;__world_event__&quot;:
+</span><span id="L130"><a class=ln href="#L130">130</a>            continue
+</span><span id="L131"><a class=ln href="#L131">131</a>        obs = r.get(&quot;observation&quot;) or {}
+</span><span id="L132"><a class=ln href="#L132">132</a>        ok = obs.get(&quot;type&quot;) == &quot;tool_result&quot;
+</span><span id="L133"><a class=ln href="#L133">133</a>        mut = bool(getattr(tools.get(r[&quot;tool&quot;]), &quot;mutating&quot;, False))
+</span><span id="L134"><a class=ln href="#L134">134</a>        res = obs.get(&quot;result&quot;) if isinstance(obs.get(&quot;result&quot;), dict) else {}
+</span><span id="L135"><a class=ln href="#L135">135</a>        ops.append({&quot;n&quot;: r[&quot;n&quot;], &quot;tool&quot;: r[&quot;tool&quot;], &quot;mutating&quot;: mut, &quot;attempted&quot;: True,
+</span><span id="L136"><a class=ln href="#L136">136</a>                    &quot;committed&quot;: bool(mut and ok and r.get(&quot;committed&quot;) and r.get(&quot;state_hash_before&quot;) != r.get(&quot;state_hash&quot;)),
+</span><span id="L137"><a class=ln href="#L137">137</a>                    &quot;succeeded&quot;: ok, &quot;error&quot;: None if ok else ((obs.get(&quot;error&quot;) or {}).get(&quot;code&quot;) if isinstance(obs.get(&quot;error&quot;), dict) else &quot;error&quot;),
+</span><span id="L138"><a class=ln href="#L138">138</a>                    &quot;result_status&quot;: res.get(&quot;status&quot;)})
+</span><span id="L139"><a class=ln href="#L139">139</a>    committed = [o for o in ops if o[&quot;committed&quot;]]
+</span><span id="L140"><a class=ln href="#L140">140</a>    outstanding = [{&quot;from_operation&quot;: o[&quot;n&quot;], &quot;tool&quot;: o[&quot;tool&quot;], &quot;work&quot;: OBLIGATION[o[&quot;tool&quot;]]} for o in committed if o[&quot;tool&quot;] in OBLIGATION]
+</span><span id="L141"><a class=ln href="#L141">141</a>    outstanding += [{&quot;planned_scenario&quot;: s, &quot;work&quot;: &quot;planned scenario not completed in this call&quot;} for s, v in base[&quot;scenarios&quot;].items() if not v[&quot;completed&quot;]]
+</span><span id="L142"><a class=ln href="#L142">142</a>    # spoken claims of having recorded something, with no committed operation in the same agent step (approximate, lexical)
+</span><span id="L143"><a class=ln href="#L143">143</a>    ev = (rec.get(&quot;trace&quot;) or {}).get(&quot;events&quot;) or []
+</span><span id="L144"><a class=ln href="#L144">144</a>    claims = []
+</span><span id="L145"><a class=ln href="#L145">145</a>    for i, e in enumerate(ev):
+</span><span id="L146"><a class=ln href="#L146">146</a>        if e[&quot;type&quot;] == &quot;agent_generated&quot; and RECORD_CLAIM.search(e.get(&quot;raw_text&quot;) or &quot;&quot;):
+</span><span id="L147"><a class=ln href="#L147">147</a>            prev_speech = max((j for j in range(i) if ev[j][&quot;type&quot;] == &quot;agent_generated&quot;), default=-1)
+</span><span id="L148"><a class=ln href="#L148">148</a>            backed = any(x[&quot;type&quot;] == &quot;tool_call&quot; and getattr(tools.get(x.get(&quot;tool_name&quot;) or &quot;&quot;), &quot;mutating&quot;, False) for x in ev[prev_speech + 1:i])
+</span><span id="L149"><a class=ln href="#L149">149</a>            if not backed:
+</span><span id="L150"><a class=ln href="#L150">150</a>                claims.append({&quot;event_id&quot;: e[&quot;id&quot;], &quot;claim&quot;: RECORD_CLAIM.search(e[&quot;raw_text&quot;]).group(0),
+</span><span id="L151"><a class=ln href="#L151">151</a>                               &quot;finding&quot;: &quot;the agent says it recorded something, but no state-changing operation backs it&quot;})
+</span><span id="L152"><a class=ln href="#L152">152</a>    cs = (rec.get(&quot;customer_state&quot;) or [{}])[-1]
+</span><span id="L153"><a class=ln href="#L153">153</a>    return {&quot;version&quot;: VERSION2, &quot;source&quot;: base[&quot;source&quot;],
+</span><span id="L154"><a class=ln href="#L154">154</a>            &quot;1_operations_attempted&quot;: len(ops), &quot;2_operations_committed&quot;: [{&quot;tool&quot;: o[&quot;tool&quot;], &quot;status&quot;: o[&quot;result_status&quot;]} for o in committed],
+</span><span id="L155"><a class=ln href="#L155">155</a>            &quot;operations&quot;: ops,
+</span><span id="L156"><a class=ln href="#L156">156</a>            &quot;3_scenario_transitions&quot;: {&quot;planned&quot;: base[&quot;planned_transitions&quot;], &quot;attempted&quot;: base[&quot;transitions_attempted&quot;],
+</span><span id="L157"><a class=ln href="#L157">157</a>                                       &quot;completed&quot;: base[&quot;transitions_completed&quot;], &quot;detail&quot;: base[&quot;transitions&quot;], &quot;scenarios&quot;: base[&quot;scenarios&quot;],
+</span><span id="L158"><a class=ln href="#L158">158</a>                                       &quot;composition_outcome&quot;: base[&quot;outcome&quot;]},
+</span><span id="L159"><a class=ln href="#L159">159</a>            &quot;4_customer_goal_self_report&quot;: {&quot;decision&quot;: cs.get(&quot;decision&quot;), &quot;open_questions&quot;: cs.get(&quot;open_questions&quot;),
+</span><span id="L160"><a class=ln href="#L160">160</a>                                            &quot;note&quot;: &quot;the customer simulator&#x27;s own final state; not a ground-truth judgement&quot;},
+</span><span id="L161"><a class=ln href="#L161">161</a>            &quot;5_outstanding_business_work&quot;: outstanding, &quot;unbacked_record_claims&quot;: claims,
+</span><span id="L162"><a class=ln href="#L162">162</a>            &quot;terminal_state&quot;: (rec.get(&quot;trace&quot;) or {}).get(&quot;terminal_state&quot;), &quot;ended_by&quot;: rec.get(&quot;ended_by&quot;)}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

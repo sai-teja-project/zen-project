@@ -1,0 +1,207 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/v2_input_checks.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/v2_input_checks.py</h1><div class=mut>193 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;v2 input checks (docs/CALL_SPEC.md section 4). Free: ZEN_NO_SPEND=1, no provider call. Prints PASS/FAIL per check with the rule
+</span><span id="L2"><a class=ln href="#L2">2</a>IDs it enforces. Exit code 1 if any check fails (a batch must not start).
+</span><span id="L3"><a class=ln href="#L3">3</a>Usage: v2_input_checks.py [--calls 40] [--seed S] [--prompts 10] [--out FILE.json]&quot;&quot;&quot;
+</span><span id="L4"><a class=ln href="#L4">4</a>import os
+</span><span id="L5"><a class=ln href="#L5">5</a>os.environ[&quot;ZEN_NO_SPEND&quot;] = &quot;1&quot;
+</span><span id="L6"><a class=ln href="#L6">6</a>import argparse
+</span><span id="L7"><a class=ln href="#L7">7</a>import asyncio
+</span><span id="L8"><a class=ln href="#L8">8</a>import collections
+</span><span id="L9"><a class=ln href="#L9">9</a>import json
+</span><span id="L10"><a class=ln href="#L10">10</a>import re
+</span><span id="L11"><a class=ln href="#L11">11</a>import subprocess
+</span><span id="L12"><a class=ln href="#L12">12</a>import sys
+</span><span id="L13"><a class=ln href="#L13">13</a>from pathlib import Path
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>REPO = Path(__file__).resolve().parents[1]
+</span><span id="L16"><a class=ln href="#L16">16</a>sys.argv_saved = list(sys.argv); sys.argv = [sys.argv[0], &quot;--profile&quot;, &quot;zen-v2-single&quot;]
+</span><span id="L17"><a class=ln href="#L17">17</a>sys.path.insert(0, str(REPO / &quot;scripts&quot;)); sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L18"><a class=ln href="#L18">18</a>import v2_run as R  # noqa: E402  (sets the zen-v2-single profile env)
+</span><span id="L19"><a class=ln href="#L19">19</a>sys.argv = sys.argv_saved
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>import yaml  # noqa: E402
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>SIT = REPO / &quot;registries/domains/automotive/situations&quot;
+</span><span id="L24"><a class=ln href="#L24">24</a>RESULTS: list[dict] = []
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>def check(cid: str, rules: str, ok: bool, detail: str, n=None):
+</span><span id="L28"><a class=ln href="#L28">28</a>    RESULTS.append({&quot;check&quot;: cid, &quot;rules&quot;: rules, &quot;pass&quot;: bool(ok), &quot;detail&quot;: detail, **({&quot;n&quot;: n} if n is not None else {})})
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>def c1_situations():
+</span><span id="L32"><a class=ln href="#L32">32</a>    import neutralise_situations as N
+</span><span id="L33"><a class=ln href="#L33">33</a>    import slot_names as S
+</span><span id="L34"><a class=ln href="#L34">34</a>    from zen.simulation.author_mode import remap_ids, vary_records
+</span><span id="L35"><a class=ln href="#L35">35</a>    from zen.simulation.situation import build, load
+</span><span id="L36"><a class=ln href="#L36">36</a>    from zen.simulation.world_check import issues
+</span><span id="L37"><a class=ln href="#L37">37</a>    files = sorted(SIT.glob(&quot;*.yaml&quot;)); lang, names, circ, world = [], [], [], []
+</span><span id="L38"><a class=ln href="#L38">38</a>    for f in files:
+</span><span id="L39"><a class=ln href="#L39">39</a>        d = yaml.safe_load(f.read_text())
+</span><span id="L40"><a class=ln href="#L40">40</a>        if list(N.flagged(d)): lang.append(f.name)
+</span><span id="L41"><a class=ln href="#L41">41</a>        if S.NAME_RX.findall(json.dumps({k: v for k, v in d.items() if k != &quot;name_slots&quot;}, ensure_ascii=False)): names.append(f.name)
+</span><span id="L42"><a class=ln href="#L42">42</a>        if N.circ_flagged_file(d): circ.append(f.name)
+</span><span id="L43"><a class=ln href="#L43">43</a>        try:
+</span><span id="L44"><a class=ln href="#L44">44</a>            s = load(f); w = build(s); remap_ids(w, s); vary_records(w, s, s.language)
+</span><span id="L45"><a class=ln href="#L45">45</a>            if issues(w.initial_state): world.append(f.name)
+</span><span id="L46"><a class=ln href="#L46">46</a>        except Exception as e:  # noqa: BLE001
+</span><span id="L47"><a class=ln href="#L47">47</a>            world.append(f&quot;{f.name}: {type(e).__name__}&quot;)
+</span><span id="L48"><a class=ln href="#L48">48</a>    check(&quot;4.1a no Indic / romanised-Hindi prose / language names&quot;, &quot;L1&quot;, not lang, f&quot;{len(lang)} of {len(files)} situations flagged {lang[:3]}&quot;)
+</span><span id="L49"><a class=ln href="#L49">49</a>    check(&quot;4.1b no literal person names (slots only)&quot;, &quot;L4&quot;, not names, f&quot;{len(names)} of {len(files)} situations name a person {names[:3]}&quot;)
+</span><span id="L50"><a class=ln href="#L50">50</a>    check(&quot;4.1c no caller circumstance in a situation&quot;, &quot;L4 / section 3&quot;, not circ, f&quot;{len(circ)} flagged {circ[:3]} (core-fact allowlist applied)&quot;)
+</span><span id="L51"><a class=ln href="#L51">51</a>    check(&quot;4.1d every situation builds a consistent world&quot;, &quot;W1&quot;, not world, f&quot;{len(world)} of {len(files)} fail {world[:3]}&quot;)
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>def c2_profiles():
+</span><span id="L55"><a class=ln href="#L55">55</a>    from zen.engine import planted_lines as PL
+</span><span id="L56"><a class=ln href="#L56">56</a>    from zen.engine.v2_gates import PROMISE, translit_words
+</span><span id="L57"><a class=ln href="#L57">57</a>    from zen.simulation import author_mode as AM
+</span><span id="L58"><a class=ln href="#L58">58</a>    from zen.simulation.name_slots import FIRST_NAMES, _pool
+</span><span id="L59"><a class=ln href="#L59">59</a>    from zen.simulation.stt_channel import channel
+</span><span id="L60"><a class=ln href="#L60">60</a>    TIME = re.compile(r&quot;\d|बजे|मिनट|घंटे|कल|परसों|மணி|நிமிஷ|நாளைக்கு|tomorrow|minute&quot;, re.I)
+</span><span id="L61"><a class=ln href="#L61">61</a>    bad = []
+</span><span id="L62"><a class=ln href="#L62">62</a>    for lang in (&quot;hi-IN&quot;, &quot;ta-IN&quot;):
+</span><span id="L63"><a class=ln href="#L63">63</a>        ex = list(AM.EXAMPLE_TURNS[lang]) + [AM.SCRIPT_EX[lang], AM.NO_TIME[lang][1]] + list(PL.BARGE[lang])
+</span><span id="L64"><a class=ln href="#L64">64</a>        for x in ex:
+</span><span id="L65"><a class=ln href="#L65">65</a>            if translit_words(x, lang): bad.append(f&quot;{lang} script: {x[:30]}&quot;)
+</span><span id="L66"><a class=ln href="#L66">66</a>            if any(rx.search(x) for rx in PROMISE.values()): bad.append(f&quot;{lang} promise: {x[:30]}&quot;)
+</span><span id="L67"><a class=ln href="#L67">67</a>            if x not in PL.BARGE[lang] and TIME.search(x): bad.append(f&quot;{lang} time: {x[:30]}&quot;)
+</span><span id="L68"><a class=ln href="#L68">68</a>            if x in PL.BARGE[lang] and re.search(r&quot;\d&quot;, channel(x, lang, [])[0]): bad.append(f&quot;{lang} barge number: {x[:30]}&quot;)
+</span><span id="L69"><a class=ln href="#L69">69</a>    check(&quot;4.2a profile examples and barge lines pass the script, promise and time checks&quot;, &quot;L2, A1, G1&quot;, not bad, f&quot;{len(bad)} failures {bad[:3]}&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>    hi_first = {f for g in (&quot;male&quot;, &quot;female&quot;) for f, _ in _pool(&quot;hi-IN&quot;)[g]}
+</span><span id="L71"><a class=ln href="#L71">71</a>    ta_first = {f for g in (&quot;male&quot;, &quot;female&quot;) for f, _ in _pool(&quot;ta-IN&quot;)[g]}
+</span><span id="L72"><a class=ln href="#L72">72</a>    mix = sorted(ta_first &amp; hi_first)
+</span><span id="L73"><a class=ln href="#L73">73</a>    check(&quot;4.2b name pools are regional (no name in both pools)&quot;, &quot;L4&quot;, not mix, f&quot;overlap {mix}&quot;)
+</span><span id="L74"><a class=ln href="#L74">74</a>    rto = {l: {r[:2] for _, _, r in AM.CITIES[l]} for l in AM.CITIES}
+</span><span id="L75"><a class=ln href="#L75">75</a>    check(&quot;4.2c dealer cities carry their own RTO (ta: TN; hi: UP/DL)&quot;, &quot;L4&quot;, rto[&quot;ta-IN&quot;] == {&quot;TN&quot;} and rto[&quot;hi-IN&quot;] &lt;= {&quot;UP&quot;, &quot;DL&quot;}, f&quot;{rto}&quot;)
+</span><span id="L76"><a class=ln href="#L76">76</a>    ta_addr = AM.ADDRESS[&quot;male&quot;][&quot;ta-IN&quot;] + AM.ADDRESS[&quot;female&quot;][&quot;ta-IN&quot;]
+</span><span id="L77"><a class=ln href="#L77">77</a>    check(&quot;4.2d honorifics fit the language (no &#x27;ji&#x27; in ta-IN)&quot;, &quot;L3&quot;, not re.search(r&quot;\bji\b|जी&quot;, ta_addr), f&quot;ta-IN forms: {ta_addr}&quot;)
+</span><span id="L78"><a class=ln href="#L78">78</a>    an = {l: len(v) for l, v in AM.AGENTS.items()}
+</span><span id="L79"><a class=ln href="#L79">79</a>    check(&quot;4.2e agent names &gt;= 6 per language, both genders&quot;, &quot;section 3 persona&quot;, all(v &gt;= 6 for v in an.values()) and all({g for _, g in v} == {&quot;male&quot;, &quot;female&quot;} for v in AM.AGENTS.values()), f&quot;{an}&quot;)
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>def c3_plan(n, seed):
+</span><span id="L83"><a class=ln href="#L83">83</a>    from zen.engine.exposure import build as xbuild
+</span><span id="L84"><a class=ln href="#L84">84</a>    from zen.engine.planner import plan_v2
+</span><span id="L85"><a class=ln href="#L85">85</a>    ps = plan_v2({&quot;items&quot;: {}}, {}, n, seed, exclude=[&quot;AUT-ARCH-SALES-EMI&quot;])
+</span><span id="L86"><a class=ln href="#L86">86</a>    lang = collections.Counter(p[&quot;language&quot;] for p in ps); arch = collections.Counter(p[&quot;archetype&quot;] for p in ps)
+</span><span id="L87"><a class=ln href="#L87">87</a>    nat = sum(p[&quot;mode&quot;] == &quot;naturalistic&quot; for p in ps) / len(ps)
+</span><span id="L88"><a class=ln href="#L88">88</a>    circ = collections.Counter(p[&quot;circumstance&quot;][&quot;id&quot;] for p in ps)
+</span><span id="L89"><a class=ln href="#L89">89</a>    first = collections.Counter(((p.get(&quot;persona&quot;) or {}).get(&quot;name&quot;) or &quot;&quot;).split(&quot; &quot;)[0] for p in ps if p.get(&quot;persona&quot;))
+</span><span id="L90"><a class=ln href="#L90">90</a>    execs = set(xbuild()[&quot;archetypes&quot;]) - {&quot;AUT-ARCH-SALES-EMI&quot;}
+</span><span id="L91"><a class=ln href="#L91">91</a>    check(&quot;4.3a language each &gt;= 45%&quot;, &quot;section 3&quot;, all(lang[l] / len(ps) &gt;= 0.45 for l in (&quot;hi-IN&quot;, &quot;ta-IN&quot;)), f&quot;{dict(lang)}&quot;)
+</span><span id="L92"><a class=ln href="#L92">92</a>    low = sorted(a for a in execs if arch.get(a, 0) &lt; 2); hi = sorted(a for a, c in arch.items() if c / len(ps) &gt; 0.20)
+</span><span id="L93"><a class=ln href="#L93">93</a>    check(&quot;4.3b every executable archetype &gt;= 2 per 40, none &gt; 20%&quot;, &quot;section 3&quot;, not low and not hi, f&quot;below 2: {low}; above 20%: {hi}; mix {dict(arch)}&quot;)
+</span><span id="L94"><a class=ln href="#L94">94</a>    check(&quot;4.3c naturalistic 25-35%&quot;, &quot;section 3&quot;, 0.25 &lt;= nat &lt;= 0.35, f&quot;{nat:.0%}&quot;)
+</span><span id="L95"><a class=ln href="#L95">95</a>    caps = {&quot;driving&quot;: .10, &quot;competitor_offer&quot;: .10, &quot;event_deadline&quot;: .10}
+</span><span id="L96"><a class=ln href="#L96">96</a>    over = {k: v for k, v in circ.items() if k != &quot;none&quot; and (v / len(ps) &gt; caps.get(k, .15))}
+</span><span id="L97"><a class=ln href="#L97">97</a>    check(&quot;4.3d circumstance caps (driving, competitor, event &lt;= 10%; any one &lt;= 15%)&quot;, &quot;section 3&quot;, not over, f&quot;{dict(circ)}&quot;)
+</span><span id="L98"><a class=ln href="#L98">98</a>    check(&quot;4.3e no first name twice in the batch&quot;, &quot;section 3 persona&quot;, (not first) or max(first.values()) &lt;= 1,
+</span><span id="L99"><a class=ln href="#L99">99</a>          f&quot;{len(first)} personas drawn&quot; if first else &quot;personas are drawn at run time (v2_run); checked in 4.4&quot;)
+</span><span id="L100"><a class=ln href="#L100">100</a>    return ps
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>def c4_worlds(ps):
+</span><span id="L104"><a class=ln href="#L104">104</a>    from zen.engine import planted_lines as PL
+</span><span id="L105"><a class=ln href="#L105">105</a>    from zen.registries.domain import load_tools
+</span><span id="L106"><a class=ln href="#L106">106</a>    from zen.simulation.author_mode import precompute, remap_ids, vary_records
+</span><span id="L107"><a class=ln href="#L107">107</a>    from zen.simulation.persona import draw
+</span><span id="L108"><a class=ln href="#L108">108</a>    from zen.simulation.situation import build
+</span><span id="L109"><a class=ln href="#L109">109</a>    from zen.simulation.world_check import issues
+</span><span id="L110"><a class=ln href="#L110">110</a>    tl = load_tools(&quot;automotive&quot;); world_bad, infeasible, ids = [], [], collections.defaultdict(set); models = collections.Counter(); firsts = collections.Counter()
+</span><span id="L111"><a class=ln href="#L111">111</a>    for lang in (&quot;hi-IN&quot;, &quot;ta-IN&quot;):
+</span><span id="L112"><a class=ln href="#L112">112</a>        pl_ = [p for p in ps if p[&quot;language&quot;] == lang]
+</span><span id="L113"><a class=ln href="#L113">113</a>        for p, per in zip(pl_, draw(f&quot;v2|seed-check|b0&quot;, len(pl_), language=lang)): p[&quot;persona&quot;] = per
+</span><span id="L114"><a class=ln href="#L114">114</a>    R.MODEL_COUNT.clear(); R.BATCH_N[0] = len(ps)
+</span><span id="L115"><a class=ln href="#L115">115</a>    for p in ps:
+</span><span id="L116"><a class=ln href="#L116">116</a>        firsts[(p[&quot;persona&quot;][&quot;name&quot;] or &quot;&quot;).split(&quot; &quot;)[0]] += 1
+</span><span id="L117"><a class=ln href="#L117">117</a>        s = R.feasible_situation(p)
+</span><span id="L118"><a class=ln href="#L118">118</a>        if s is None: infeasible.append(f&quot;{p[&#x27;plan_id&#x27;]}: no situation&quot;); continue
+</span><span id="L119"><a class=ln href="#L119">119</a>        w = build(s); remap_ids(w, s); vary_records(w, s, s.language)
+</span><span id="L120"><a class=ln href="#L120">120</a>        if issues(w.initial_state): world_bad.append(p[&quot;plan_id&quot;])
+</span><span id="L121"><a class=ln href="#L121">121</a>        js = json.dumps(w.initial_state, ensure_ascii=False)
+</span><span id="L122"><a class=ln href="#L122">122</a>        models.update(set(re.findall(r&#x27;&quot;model&quot;: &quot;([^&quot;]+)&quot;&#x27;, js)))
+</span><span id="L123"><a class=ln href="#L123">123</a>        for i in set(re.findall(r&quot;\b[A-Z]{2,4}-\d{3,6}\b&quot;, js)): ids[i].add(p[&quot;plan_id&quot;])
+</span><span id="L124"><a class=ln href="#L124">124</a>        pc = precompute(w); tools = set(w.scenario.tools)
+</span><span id="L125"><a class=ln href="#L125">125</a>        for c in p[&quot;conditions&quot;]:
+</span><span id="L126"><a class=ln href="#L126">126</a>            k = c[&quot;condition&quot;]
+</span><span id="L127"><a class=ln href="#L127">127</a>            if k.startswith(&quot;tool_fault:&quot;) and k[11:] not in tools: infeasible.append(f&quot;{p[&#x27;plan_id&#x27;]}: fault on {k[11:]} not in scenario&quot;)
+</span><span id="L128"><a class=ln href="#L128">128</a>            if k in (&quot;caller_act:gives_key&quot;, &quot;caller_act:gives_arguments&quot;) and c.get(&quot;tool&quot;) not in pc: infeasible.append(f&quot;{p[&#x27;plan_id&#x27;]}: lookup {c.get(&#x27;tool&#x27;)} not due&quot;)
+</span><span id="L129"><a class=ln href="#L129">129</a>            if k == &quot;caller_act:temporal_expression&quot; and not any(any(x in pp for pp in (tl[t].parameters or {}) for x in (&quot;date&quot;, &quot;when&quot;)) for t in tools if t in tl):
+</span><span id="L130"><a class=ln href="#L130">130</a>                infeasible.append(f&quot;{p[&#x27;plan_id&#x27;]}: no dated tool&quot;)
+</span><span id="L131"><a class=ln href="#L131">131</a>    reused = {i: sorted(v) for i, v in ids.items() if len(v) &gt; 1}
+</span><span id="L132"><a class=ln href="#L132">132</a>    check(&quot;4.4a per-call worlds consistent&quot;, &quot;W1&quot;, not world_bad, f&quot;{len(world_bad)} of {len(ps)} {world_bad[:3]}&quot;)
+</span><span id="L133"><a class=ln href="#L133">133</a>    check(&quot;4.4b record IDs unique across the batch&quot;, &quot;W2&quot;, not reused, f&quot;{len(reused)} IDs in &gt;1 call {list(reused.items())[:2]}&quot;)
+</span><span id="L134"><a class=ln href="#L134">134</a>    dropped = [(p[&quot;plan_id&quot;], p[&quot;dropped_infeasible&quot;]) for p in ps if p.get(&quot;dropped_infeasible&quot;)]
+</span><span id="L135"><a class=ln href="#L135">135</a>    check(&quot;4.4c every planted condition feasible in its world&quot;, &quot;P1&quot;, not infeasible, f&quot;{len(infeasible)} {infeasible[:3]}; plants dropped before spend: {dropped}&quot;)
+</span><span id="L136"><a class=ln href="#L136">136</a>    top = models.most_common(1)[0] if models else (&quot;-&quot;, 0)
+</span><span id="L137"><a class=ln href="#L137">137</a>    check(&quot;4.4d no car model &gt; 45% of calls (Group 1 cap, owner 2026-11-27; P1 deferred)&quot;, &quot;section 3&quot;, top[1] / len(ps) &lt;= 0.45, f&quot;top {top[0]} {top[1]}/{len(ps)}&quot;)
+</span><span id="L138"><a class=ln href="#L138">138</a>    dup = {k: v for k, v in firsts.items() if v &gt; 1}
+</span><span id="L139"><a class=ln href="#L139">139</a>    check(&quot;4.4e no persona first name twice&quot;, &quot;section 3 persona&quot;, not dup, f&quot;{dup}&quot; if dup else f&quot;{len(firsts)} distinct&quot;)
+</span><span id="L140"><a class=ln href="#L140">140</a>
+</span><span id="L141"><a class=ln href="#L141">141</a>
+</span><span id="L142"><a class=ln href="#L142">142</a>def c5_prompts(ps, k):
+</span><span id="L143"><a class=ln href="#L143">143</a>    from zen.engine.planted_lines import lines
+</span><span id="L144"><a class=ln href="#L144">144</a>    from zen.simulation.author_mode import run_author
+</span><span id="L145"><a class=ln href="#L145">145</a>    from zen.simulation.name_slots import _pool
+</span><span id="L146"><a class=ln href="#L146">146</a>    class Cap(Exception): pass
+</span><span id="L147"><a class=ln href="#L147">147</a>    got = {}
+</span><span id="L148"><a class=ln href="#L148">148</a>    class Fake:
+</span><span id="L149"><a class=ln href="#L149">149</a>        p = type(&quot;P&quot;, (), {&quot;profile&quot;: &quot;capture&quot;})()
+</span><span id="L150"><a class=ln href="#L150">150</a>        def __init__(self, pid): self.pid = pid
+</span><span id="L151"><a class=ln href="#L151">151</a>        async def complete(self, req):
+</span><span id="L152"><a class=ln href="#L152">152</a>            got[self.pid] = req.system; raise Cap()
+</span><span id="L153"><a class=ln href="#L153">153</a>    other_names = {l: {f for g in (&quot;male&quot;, &quot;female&quot;) for f, _ in _pool(o)[g]} - {f for g in (&quot;male&quot;, &quot;female&quot;) for f, _ in _pool(l)[g]}
+</span><span id="L154"><a class=ln href="#L154">154</a>                   for l, o in ((&quot;hi-IN&quot;, &quot;ta-IN&quot;), (&quot;ta-IN&quot;, &quot;hi-IN&quot;))}
+</span><span id="L155"><a class=ln href="#L155">155</a>    bad_lang, bad_parts, bad_conf, errs = [], [], [], []
+</span><span id="L156"><a class=ln href="#L156">156</a>    R.MODEL_COUNT.clear()
+</span><span id="L157"><a class=ln href="#L157">157</a>    for p in ps[:k]:
+</span><span id="L158"><a class=ln href="#L158">158</a>        s = R.feasible_situation(p)
+</span><span id="L159"><a class=ln href="#L159">159</a>        try:
+</span><span id="L160"><a class=ln href="#L160">160</a>            asyncio.run(run_author(s, Fake(p[&quot;plan_id&quot;]), [], p))
+</span><span id="L161"><a class=ln href="#L161">161</a>        except Exception as e:  # noqa: BLE001
+</span><span id="L162"><a class=ln href="#L162">162</a>            if p[&quot;plan_id&quot;] not in got: errs.append(f&quot;{p[&#x27;plan_id&#x27;]}: {type(e).__name__}: {str(e)[:80]}&quot;)
+</span><span id="L163"><a class=ln href="#L163">163</a>        sysm = got.get(p[&quot;plan_id&quot;])
+</span><span id="L164"><a class=ln href="#L164">164</a>        if not sysm: continue
+</span><span id="L165"><a class=ln href="#L165">165</a>        prof = sysm.split(&quot;PLANNED CIRCUMSTANCES&quot;)[1] if &quot;PLANNED CIRCUMSTANCES&quot; in sysm else sysm
+</span><span id="L166"><a class=ln href="#L166">166</a>        other_script = r&quot;[஀-௿]&quot; if p[&quot;language&quot;] == &quot;hi-IN&quot; else r&quot;[ऀ-ॣ०-ॿ]&quot;
+</span><span id="L167"><a class=ln href="#L167">167</a>        on = [n for n in other_names[p[&quot;language&quot;]] if re.search(rf&quot;\b{n}\b&quot;, prof)]
+</span><span id="L168"><a class=ln href="#L168">168</a>        if re.search(other_script, prof) or on: bad_lang.append(f&quot;{p[&#x27;plan_id&#x27;]} {on[:2]}&quot;)
+</span><span id="L169"><a class=ln href="#L169">169</a>        if &quot;THE AGENT&#x27;S TOOLS&quot; not in sysm or &quot;WHAT THE LOOKUPS RETURN&quot; not in sysm: bad_parts.append(p[&quot;plan_id&quot;])
+</span><span id="L170"><a class=ln href="#L170">170</a>        for c in p[&quot;conditions&quot;]:
+</span><span id="L171"><a class=ln href="#L171">171</a>            if c[&quot;condition&quot;].startswith(&quot;stt_confusion:&quot;) and &quot;HEARS «&quot; not in sysm: bad_conf.append(p[&quot;plan_id&quot;])
+</span><span id="L172"><a class=ln href="#L172">172</a>    check(&quot;4.5a author prompt holds only the call language&#x27;s profile&quot;, &quot;L1, L4&quot;, not bad_lang, f&quot;{len(bad_lang)} of {len(got)} prompts {bad_lang[:3]}&quot;)
+</span><span id="L173"><a class=ln href="#L173">173</a>    check(&quot;4.5b tool schemas and precomputed results whole (no truncation)&quot;, &quot;A2, G1&quot;, not bad_parts and not errs, f&quot;missing parts {bad_parts[:3]}; build errors {errs[:2]}&quot;)
+</span><span id="L174"><a class=ln href="#L174">174</a>    check(&quot;4.5c planted confusions shown in their recognised form&quot;, &quot;G2&quot;, not bad_conf, f&quot;{len(bad_conf)} prompts without the heard form&quot;)
+</span><span id="L175"><a class=ln href="#L175">175</a>
+</span><span id="L176"><a class=ln href="#L176">176</a>
+</span><span id="L177"><a class=ln href="#L177">177</a>def c6_spend():
+</span><span id="L178"><a class=ln href="#L178">178</a>    p = subprocess.run([sys.executable, str(REPO / &quot;scripts/v2_run.py&quot;), &quot;/tmp/zen_input_check_refusal&quot;, &quot;--calls&quot;, &quot;1&quot;, &quot;--profile&quot;, &quot;zen-v2-single&quot;],
+</span><span id="L179"><a class=ln href="#L179">179</a>                       capture_output=True, text=True, timeout=120, env={**os.environ, &quot;ZEN_NO_SPEND&quot;: &quot;&quot;})
+</span><span id="L180"><a class=ln href="#L180">180</a>    refused = p.returncode != 0 and &quot;--run-id and --budget-usd&quot; in (p.stdout + p.stderr)
+</span><span id="L181"><a class=ln href="#L181">181</a>    src = (REPO / &quot;scripts/v2_rescore.py&quot;).read_text()
+</span><span id="L182"><a class=ln href="#L182">182</a>    ns = src.index(&#x27;os.environ[&quot;ZEN_NO_SPEND&quot;] = &quot;1&quot;&#x27;) &lt; src.index(&quot;import v2_run&quot;)
+</span><span id="L183"><a class=ln href="#L183">183</a>    check(&quot;4.6 spend guard (run id + cap required; rescore no-spend)&quot;, &quot;section 4.6&quot;, refused and ns, f&quot;real run refused: {refused}; rescore no-spend: {ns}&quot;)
+</span><span id="L184"><a class=ln href="#L184">184</a>
+</span><span id="L185"><a class=ln href="#L185">185</a>
+</span><span id="L186"><a class=ln href="#L186">186</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L187"><a class=ln href="#L187">187</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;--calls&quot;, type=int, default=40); ap.add_argument(&quot;--seed&quot;, type=int, default=1001)
+</span><span id="L188"><a class=ln href="#L188">188</a>    ap.add_argument(&quot;--prompts&quot;, type=int, default=10); ap.add_argument(&quot;--out&quot;, default=None); a = ap.parse_args()
+</span><span id="L189"><a class=ln href="#L189">189</a>    c1_situations(); c2_profiles(); ps = c3_plan(a.calls, a.seed); c4_worlds(ps); c5_prompts(ps, a.prompts); c6_spend()
+</span><span id="L190"><a class=ln href="#L190">190</a>    for r in RESULTS: print((&quot;PASS &quot; if r[&quot;pass&quot;] else &quot;FAIL &quot;) + f&quot;{r[&#x27;check&#x27;]} [{r[&#x27;rules&#x27;]}] — {r[&#x27;detail&#x27;]}&quot;)
+</span><span id="L191"><a class=ln href="#L191">191</a>    print(f&quot;{sum(r[&#x27;pass&#x27;] for r in RESULTS)}/{len(RESULTS)} checks pass&quot;)
+</span><span id="L192"><a class=ln href="#L192">192</a>    if a.out: Path(a.out).write_text(json.dumps(RESULTS, ensure_ascii=False, indent=1))
+</span><span id="L193"><a class=ln href="#L193">193</a>    sys.exit(0 if all(r[&quot;pass&quot;] for r in RESULTS) else 1)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

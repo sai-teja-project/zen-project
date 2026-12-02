@@ -1,0 +1,110 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/simulation/romanise.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/simulation/romanise.py</h1><div class=mut>96 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;romanise/1 (owner item 1, 2026-11-28): the STT channel, not the author, sets the script of recognised caller text. Native-script words
+</span><span id="L2"><a class=ln href="#L2">2</a>(Devanagari, Tamil) are written the way production ASR romanises them (informal, no diacritics: &quot;haan ji meri gaadi ki service kab
+</span><span id="L3"><a class=ln href="#L3">3</a>hogi&quot;). English words already in Latin, digits and IDs are untouched. Pure code, deterministic, no model call.
+</span><span id="L4"><a class=ln href="#L4">4</a>Rules: Hindi inherent &#x27;a&#x27; is dropped word-finally and before a final consonant cluster (schwa deletion, simplified); long vowels are
+</span><span id="L5"><a class=ln href="#L5">5</a>doubled (aa, ee, oo); anusvara/chandrabindu -&gt; &#x27;n&#x27;; nukta forms map to their usual spelling (z, f, d). Tamil: pulli kills the vowel;
+</span><span id="L6"><a class=ln href="#L6">6</a>the common ASR spellings (zh -&gt; l, ṇ/ṉ -&gt; n, ṟ -&gt; r) are used.&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>from __future__ import annotations
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>import re
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>VERSION = &quot;romanise/1&quot;
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a># ---- Devanagari
+</span><span id="L14"><a class=ln href="#L14">14</a>HI_V = {&quot;अ&quot;: &quot;a&quot;, &quot;आ&quot;: &quot;aa&quot;, &quot;इ&quot;: &quot;i&quot;, &quot;ई&quot;: &quot;ee&quot;, &quot;उ&quot;: &quot;u&quot;, &quot;ऊ&quot;: &quot;oo&quot;, &quot;ऋ&quot;: &quot;ri&quot;, &quot;ए&quot;: &quot;e&quot;, &quot;ऐ&quot;: &quot;ai&quot;, &quot;ओ&quot;: &quot;o&quot;, &quot;औ&quot;: &quot;au&quot;, &quot;ऑ&quot;: &quot;o&quot;, &quot;ऍ&quot;: &quot;e&quot;}
+</span><span id="L15"><a class=ln href="#L15">15</a>HI_M = {&quot;ा&quot;: &quot;aa&quot;, &quot;ि&quot;: &quot;i&quot;, &quot;ी&quot;: &quot;ee&quot;, &quot;ु&quot;: &quot;u&quot;, &quot;ू&quot;: &quot;oo&quot;, &quot;ृ&quot;: &quot;ri&quot;, &quot;े&quot;: &quot;e&quot;, &quot;ै&quot;: &quot;ai&quot;, &quot;ो&quot;: &quot;o&quot;, &quot;ौ&quot;: &quot;au&quot;, &quot;ॉ&quot;: &quot;o&quot;, &quot;ॅ&quot;: &quot;e&quot;}
+</span><span id="L16"><a class=ln href="#L16">16</a>HI_C = {&quot;क&quot;: &quot;k&quot;, &quot;ख&quot;: &quot;kh&quot;, &quot;ग&quot;: &quot;g&quot;, &quot;घ&quot;: &quot;gh&quot;, &quot;ङ&quot;: &quot;n&quot;, &quot;च&quot;: &quot;ch&quot;, &quot;छ&quot;: &quot;chh&quot;, &quot;ज&quot;: &quot;j&quot;, &quot;झ&quot;: &quot;jh&quot;, &quot;ञ&quot;: &quot;n&quot;, &quot;ट&quot;: &quot;t&quot;, &quot;ठ&quot;: &quot;th&quot;,
+</span><span id="L17"><a class=ln href="#L17">17</a>        &quot;ड&quot;: &quot;d&quot;, &quot;ढ&quot;: &quot;dh&quot;, &quot;ण&quot;: &quot;n&quot;, &quot;त&quot;: &quot;t&quot;, &quot;थ&quot;: &quot;th&quot;, &quot;द&quot;: &quot;d&quot;, &quot;ध&quot;: &quot;dh&quot;, &quot;न&quot;: &quot;n&quot;, &quot;प&quot;: &quot;p&quot;, &quot;फ&quot;: &quot;ph&quot;, &quot;ब&quot;: &quot;b&quot;, &quot;भ&quot;: &quot;bh&quot;,
+</span><span id="L18"><a class=ln href="#L18">18</a>        &quot;म&quot;: &quot;m&quot;, &quot;य&quot;: &quot;y&quot;, &quot;र&quot;: &quot;r&quot;, &quot;ल&quot;: &quot;l&quot;, &quot;व&quot;: &quot;v&quot;, &quot;श&quot;: &quot;sh&quot;, &quot;ष&quot;: &quot;sh&quot;, &quot;स&quot;: &quot;s&quot;, &quot;ह&quot;: &quot;h&quot;, &quot;क़&quot;: &quot;q&quot;, &quot;ख़&quot;: &quot;kh&quot;, &quot;ग़&quot;: &quot;g&quot;,
+</span><span id="L19"><a class=ln href="#L19">19</a>        &quot;ज़&quot;: &quot;z&quot;, &quot;ड़&quot;: &quot;d&quot;, &quot;ढ़&quot;: &quot;dh&quot;, &quot;फ़&quot;: &quot;f&quot;, &quot;य़&quot;: &quot;y&quot;}
+</span><span id="L20"><a class=ln href="#L20">20</a>NUKTA = {&quot;क&quot;: &quot;क़&quot;, &quot;ख&quot;: &quot;ख़&quot;, &quot;ग&quot;: &quot;ग़&quot;, &quot;ज&quot;: &quot;ज़&quot;, &quot;ड&quot;: &quot;ड़&quot;, &quot;ढ&quot;: &quot;ढ़&quot;, &quot;फ&quot;: &quot;फ़&quot;}
+</span><span id="L21"><a class=ln href="#L21">21</a>HI_X = {&quot;ं&quot;: &quot;n&quot;, &quot;ँ&quot;: &quot;n&quot;, &quot;ः&quot;: &quot;h&quot;, &quot;्&quot;: &quot;&quot;, &quot;।&quot;: &quot;.&quot;, &quot;॥&quot;: &quot;.&quot;}
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a># ---- Tamil
+</span><span id="L24"><a class=ln href="#L24">24</a>TA_V = {&quot;அ&quot;: &quot;a&quot;, &quot;ஆ&quot;: &quot;aa&quot;, &quot;இ&quot;: &quot;i&quot;, &quot;ஈ&quot;: &quot;ee&quot;, &quot;உ&quot;: &quot;u&quot;, &quot;ஊ&quot;: &quot;oo&quot;, &quot;எ&quot;: &quot;e&quot;, &quot;ஏ&quot;: &quot;e&quot;, &quot;ஐ&quot;: &quot;ai&quot;, &quot;ஒ&quot;: &quot;o&quot;, &quot;ஓ&quot;: &quot;o&quot;, &quot;ஔ&quot;: &quot;au&quot;}
+</span><span id="L25"><a class=ln href="#L25">25</a>TA_M = {&quot;ா&quot;: &quot;aa&quot;, &quot;ி&quot;: &quot;i&quot;, &quot;ீ&quot;: &quot;ee&quot;, &quot;ு&quot;: &quot;u&quot;, &quot;ூ&quot;: &quot;oo&quot;, &quot;ெ&quot;: &quot;e&quot;, &quot;ே&quot;: &quot;e&quot;, &quot;ை&quot;: &quot;ai&quot;, &quot;ொ&quot;: &quot;o&quot;, &quot;ோ&quot;: &quot;o&quot;, &quot;ௌ&quot;: &quot;au&quot;}
+</span><span id="L26"><a class=ln href="#L26">26</a>TA_C = {&quot;க&quot;: &quot;k&quot;, &quot;ங&quot;: &quot;ng&quot;, &quot;ச&quot;: &quot;s&quot;, &quot;ஞ&quot;: &quot;nj&quot;, &quot;ட&quot;: &quot;d&quot;, &quot;ண&quot;: &quot;n&quot;, &quot;த&quot;: &quot;th&quot;, &quot;ந&quot;: &quot;n&quot;, &quot;ப&quot;: &quot;p&quot;, &quot;ம&quot;: &quot;m&quot;, &quot;ய&quot;: &quot;y&quot;, &quot;ர&quot;: &quot;r&quot;,
+</span><span id="L27"><a class=ln href="#L27">27</a>        &quot;ல&quot;: &quot;l&quot;, &quot;வ&quot;: &quot;v&quot;, &quot;ழ&quot;: &quot;l&quot;, &quot;ள&quot;: &quot;l&quot;, &quot;ற&quot;: &quot;r&quot;, &quot;ன&quot;: &quot;n&quot;, &quot;ஜ&quot;: &quot;j&quot;, &quot;ஷ&quot;: &quot;sh&quot;, &quot;ஸ&quot;: &quot;s&quot;, &quot;ஹ&quot;: &quot;h&quot;}
+</span><span id="L28"><a class=ln href="#L28">28</a>TA_PULLI = &quot;்&quot;
+</span><span id="L29"><a class=ln href="#L29">29</a>DEV = re.compile(r&quot;[ऀ-ॿ]+&quot;); TAM = re.compile(r&quot;[஀-௿]+&quot;)
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>def _hindi_word(w: str) -&gt; str:
+</span><span id="L33"><a class=ln href="#L33">33</a>    syl: list[list[str]] = []                                            # [consonant(s), vowel, inherent?]
+</span><span id="L34"><a class=ln href="#L34">34</a>    i = 0; n = len(w); lead = &quot;&quot;
+</span><span id="L35"><a class=ln href="#L35">35</a>    while i &lt; n:
+</span><span id="L36"><a class=ln href="#L36">36</a>        ch = w[i]
+</span><span id="L37"><a class=ln href="#L37">37</a>        if i + 1 &lt; n and w[i + 1] == &quot;़&quot; and ch in NUKTA:
+</span><span id="L38"><a class=ln href="#L38">38</a>            ch = NUKTA[ch]; i += 1
+</span><span id="L39"><a class=ln href="#L39">39</a>        if ch in HI_C:
+</span><span id="L40"><a class=ln href="#L40">40</a>            nxt = w[i + 1] if i + 1 &lt; n else &quot;&quot;
+</span><span id="L41"><a class=ln href="#L41">41</a>            c = HI_C[ch]
+</span><span id="L42"><a class=ln href="#L42">42</a>            if nxt == &quot;्&quot;: lead += c; i += 2; continue
+</span><span id="L43"><a class=ln href="#L43">43</a>            if nxt in HI_M: syl.append([lead + c, HI_M[nxt], False]); lead = &quot;&quot;; i += 2; continue
+</span><span id="L44"><a class=ln href="#L44">44</a>            syl.append([lead + c, &quot;a&quot;, True]); lead = &quot;&quot;; i += 1; continue
+</span><span id="L45"><a class=ln href="#L45">45</a>        if ch in HI_V: syl.append([lead, HI_V[ch], False]); lead = &quot;&quot;
+</span><span id="L46"><a class=ln href="#L46">46</a>        elif ch in (&quot;ं&quot;, &quot;ँ&quot;):
+</span><span id="L47"><a class=ln href="#L47">47</a>            if syl: syl[-1][1] += &quot;n&quot;
+</span><span id="L48"><a class=ln href="#L48">48</a>        elif ch == &quot;ः&quot;:
+</span><span id="L49"><a class=ln href="#L49">49</a>            if syl: syl[-1][1] += &quot;h&quot;
+</span><span id="L50"><a class=ln href="#L50">50</a>        i += 1
+</span><span id="L51"><a class=ln href="#L51">51</a>    if lead: syl.append([lead, &quot;&quot;, False])
+</span><span id="L52"><a class=ln href="#L52">52</a>    # schwa deletion (simplified Hindi rule): an inherent &#x27;a&#x27; goes word-finally, and medially when the next syllable has a full vowel
+</span><span id="L53"><a class=ln href="#L53">53</a>    for k, x in enumerate(syl):
+</span><span id="L54"><a class=ln href="#L54">54</a>        if not x[2]: continue
+</span><span id="L55"><a class=ln href="#L55">55</a>        if k == len(syl) - 1 and len(syl) &gt; 1: x[1] = &quot;&quot;
+</span><span id="L56"><a class=ln href="#L56">56</a>        elif 0 &lt; k &lt; len(syl) - 1 and syl[k + 1][0] and syl[k + 1][1] and not syl[k - 1][2]: x[1] = &quot;&quot;
+</span><span id="L57"><a class=ln href="#L57">57</a>    out = &quot;&quot;.join(c + v for c, v, _ in syl)
+</span><span id="L58"><a class=ln href="#L58">58</a>    out = re.sub(r&quot;ee$&quot;, &quot;i&quot;, out); out = re.sub(r&quot;(?&lt;=\w)aa$&quot;, &quot;a&quot;, out) if len(out) &gt; 3 else out   # ASR: meri, gaadi, kya, aapka
+</span><span id="L59"><a class=ln href="#L59">59</a>    out = out.replace(&quot;nb&quot;, &quot;mb&quot;).replace(&quot;np&quot;, &quot;mp&quot;)
+</span><span id="L60"><a class=ln href="#L60">60</a>    out = re.sub(r&quot;een$&quot;, &quot;in&quot;, out); out = out.replace(&quot;oong&quot;, &quot;ung&quot;)                               # nahin, aaunga
+</span><span id="L61"><a class=ln href="#L61">61</a>    return out
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>def _tamil_word(w: str) -&gt; str:
+</span><span id="L65"><a class=ln href="#L65">65</a>    out: list[str] = []; i = 0; n = len(w)
+</span><span id="L66"><a class=ln href="#L66">66</a>    while i &lt; n:
+</span><span id="L67"><a class=ln href="#L67">67</a>        ch = w[i]
+</span><span id="L68"><a class=ln href="#L68">68</a>        if ch in TA_C:
+</span><span id="L69"><a class=ln href="#L69">69</a>            nxt = w[i + 1] if i + 1 &lt; n else &quot;&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>            out.append(TA_C[ch])
+</span><span id="L71"><a class=ln href="#L71">71</a>            if nxt in TA_M: out.append(TA_M[nxt]); i += 2; continue
+</span><span id="L72"><a class=ln href="#L72">72</a>            if nxt == TA_PULLI: i += 2; continue
+</span><span id="L73"><a class=ln href="#L73">73</a>            out.append(&quot;a&quot;); i += 1; continue
+</span><span id="L74"><a class=ln href="#L74">74</a>        if ch in TA_V: out.append(TA_V[ch])
+</span><span id="L75"><a class=ln href="#L75">75</a>        elif ch in TA_M: out.append(TA_M[ch])
+</span><span id="L76"><a class=ln href="#L76">76</a>        i += 1
+</span><span id="L77"><a class=ln href="#L77">77</a>    s = &quot;&quot;.join(out)
+</span><span id="L78"><a class=ln href="#L78">78</a>    s = s.replace(&quot;dd&quot;, &quot;tt&quot;).replace(&quot;ngk&quot;, &quot;ng&quot;).replace(&quot;njs&quot;, &quot;nj&quot;)            # ASR: veettula, sollunga
+</span><span id="L79"><a class=ln href="#L79">79</a>    return s
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>def romanise(text: str, language: str) -&gt; str:
+</span><span id="L83"><a class=ln href="#L83">83</a>    &quot;&quot;&quot;Native-script words -&gt; informal Latin; everything else unchanged.&quot;&quot;&quot;
+</span><span id="L84"><a class=ln href="#L84">84</a>    if not text:
+</span><span id="L85"><a class=ln href="#L85">85</a>        return text
+</span><span id="L86"><a class=ln href="#L86">86</a>    if language == &quot;hi-IN&quot;:
+</span><span id="L87"><a class=ln href="#L87">87</a>        return DEV.sub(lambda m: _hindi_word(m.group(0)), text)
+</span><span id="L88"><a class=ln href="#L88">88</a>    if language == &quot;ta-IN&quot;:
+</span><span id="L89"><a class=ln href="#L89">89</a>        return TAM.sub(lambda m: _tamil_word(m.group(0)), text)
+</span><span id="L90"><a class=ln href="#L90">90</a>    return text
+</span><span id="L91"><a class=ln href="#L91">91</a>
+</span><span id="L92"><a class=ln href="#L92">92</a>
+</span><span id="L93"><a class=ln href="#L93">93</a>def to_script(text: str, language: str, target: str) -&gt; str:
+</span><span id="L94"><a class=ln href="#L94">94</a>    &quot;&quot;&quot;Recognised text in the drawn script: &#x27;latin&#x27; romanises native words; &#x27;native&#x27; and &#x27;mixed&#x27; keep the author&#x27;s native-script words
+</span><span id="L95"><a class=ln href="#L95">95</a>    (English words stay Latin in every case, as in production).&quot;&quot;&quot;
+</span><span id="L96"><a class=ln href="#L96">96</a>    return romanise(text, language) if target == &quot;latin&quot; else text
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

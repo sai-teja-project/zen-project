@@ -1,0 +1,50 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/trace_quality_metrics.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/trace_quality_metrics.py</h1><div class=mut>36 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Deterministic conversational metrics for canonical traces (no model calls, no text printed). Beyond word count:
+</span><span id="L2"><a class=ln href="#L2">2</a>rhythm, information density, incremental disclosure, repetition, customer agency, business progression, runtime events.
+</span><span id="L3"><a class=ln href="#L3">3</a>Usage: python scripts/trace_quality_metrics.py &lt;out.json&gt; &lt;label&gt;=&lt;glob&gt; [...]&quot;&quot;&quot;
+</span><span id="L4"><a class=ln href="#L4">4</a>import glob, json, re, statistics as st, sys
+</span><span id="L5"><a class=ln href="#L5">5</a>NUM = re.compile(r&quot;\d[\d,]*|हज़ार|हजार|लाख|सौ&quot;)
+</span><span id="L6"><a class=ln href="#L6">6</a>AGENCY = re.compile(r&quot;\?|लेकिन|पर |अगर|क्यों|नहीं चाहिए|ज़्यादा|महंगा|सोच|बाद में|पत्नी|wife|मना&quot;)
+</span><span id="L7"><a class=ln href="#L7">7</a>def toks(t): return set(re.findall(r&quot;\w+&quot;, t.lower()))
+</span><span id="L8"><a class=ln href="#L8">8</a>def metrics(files):
+</span><span id="L9"><a class=ln href="#L9">9</a>    cw, aw, aq, anum, cnum_bundle, rep, agency, tools, terr, barge, stt_diff, stt_n, ended, n = [], [], [], [], [], [], [], [], [], [], 0, 0, [], 0
+</span><span id="L10"><a class=ln href="#L10">10</a>    for f in files:
+</span><span id="L11"><a class=ln href="#L11">11</a>        r = json.load(open(f)); ev = (r.get(&quot;trace&quot;) or {}).get(&quot;events&quot;, [])
+</span><span id="L12"><a class=ln href="#L12">12</a>        if not ev or not any(e[&quot;type&quot;] == &quot;customer_speech&quot; for e in ev): continue
+</span><span id="L13"><a class=ln href="#L13">13</a>        n += 1; prev = []; ref = {e[&quot;id&quot;]: e.get(&quot;reference_text&quot;) or &quot;&quot; for e in ev if e[&quot;type&quot;] == &quot;customer_speech&quot;}
+</span><span id="L14"><a class=ln href="#L14">14</a>        for e in ev:
+</span><span id="L15"><a class=ln href="#L15">15</a>            if e[&quot;type&quot;] == &quot;customer_speech&quot; and e.get(&quot;reference_text&quot;):
+</span><span id="L16"><a class=ln href="#L16">16</a>                t = e[&quot;reference_text&quot;]; cw.append(len(t.split())); cnum_bundle.append(len(NUM.findall(t)) &gt;= 2); agency.append(bool(AGENCY.search(t)))
+</span><span id="L17"><a class=ln href="#L17">17</a>            elif e[&quot;type&quot;] == &quot;agent_generated&quot; and e.get(&quot;raw_text&quot;):
+</span><span id="L18"><a class=ln href="#L18">18</a>                t = e[&quot;raw_text&quot;]; aw.append(len(t.split())); aq.append(t.count(&quot;?&quot;) &gt; 1); anum.append(len(NUM.findall(t)))
+</span><span id="L19"><a class=ln href="#L19">19</a>                tk = toks(t); rep.append(max((len(tk &amp; p) / max(1, len(tk)) for p in prev[-3:]), default=0)); prev.append(tk)
+</span><span id="L20"><a class=ln href="#L20">20</a>            elif e[&quot;type&quot;] == &quot;stt_final&quot;:
+</span><span id="L21"><a class=ln href="#L21">21</a>                stt_n += 1; stt_diff += int(bool(e.get(&quot;stt_errors&quot;)) or re.sub(r&quot;[^\w]&quot;, &quot;&quot;, e.get(&quot;text&quot;) or &quot;&quot;) != re.sub(r&quot;[^\w]&quot;, &quot;&quot;, ref.get(e.get(&quot;source_event_id&quot;), e.get(&quot;text&quot;) or &quot;&quot;)))
+</span><span id="L22"><a class=ln href="#L22">22</a>        tools.append(sum(e[&quot;type&quot;] == &quot;tool_call&quot; for e in ev)); terr.append(sum(e[&quot;type&quot;] == &quot;tool_error&quot; for e in ev)); barge.append(sum(e[&quot;type&quot;] == &quot;barge_in&quot; for e in ev))
+</span><span id="L23"><a class=ln href="#L23">23</a>        ended.append(r.get(&quot;ended_by&quot;))
+</span><span id="L24"><a class=ln href="#L24">24</a>    if not n: return None
+</span><span id="L25"><a class=ln href="#L25">25</a>    m = lambda x: round(st.mean(x), 3) if x else None
+</span><span id="L26"><a class=ln href="#L26">26</a>    return {&quot;calls&quot;: n, &quot;cust_turns&quot;: len(cw), &quot;cust_median_words&quot;: st.median(cw), &quot;cust_share_le3&quot;: m([w &lt;= 3 for w in cw]),
+</span><span id="L27"><a class=ln href="#L27">27</a>            &quot;agent_median_words&quot;: st.median(aw), &quot;agent_p90_words&quot;: sorted(aw)[int(.9 * (len(aw) - 1))], &quot;agent_multi_question_rate&quot;: m(aq),
+</span><span id="L28"><a class=ln href="#L28">28</a>            &quot;agent_numbers_per_turn&quot;: m(anum), &quot;cust_bundled_disclosure_rate&quot;: m(cnum_bundle), &quot;agent_restatement_overlap&quot;: m(rep),
+</span><span id="L29"><a class=ln href="#L29">29</a>            &quot;cust_agency_rate&quot;: m(agency), &quot;tool_calls_per_call&quot;: m(tools), &quot;tool_errors_per_call&quot;: m(terr), &quot;barge_ins_per_call&quot;: m(barge),
+</span><span id="L30"><a class=ln href="#L30">30</a>            &quot;stt_changed_share&quot;: round(stt_diff / stt_n, 3) if stt_n else None, &quot;turns_per_call&quot;: round(len(cw) / n, 1),
+</span><span id="L31"><a class=ln href="#L31">31</a>            &quot;ended_by&quot;: {k: ended.count(k) for k in set(ended)}}
+</span><span id="L32"><a class=ln href="#L32">32</a>out = {}
+</span><span id="L33"><a class=ln href="#L33">33</a>for a in sys.argv[2:]:
+</span><span id="L34"><a class=ln href="#L34">34</a>    k, g = a.split(&quot;=&quot;, 1); out[k] = metrics(sorted({f for x in g.split(&quot;,&quot;) for f in glob.glob(x)}))
+</span><span id="L35"><a class=ln href="#L35">35</a>json.dump(out, open(sys.argv[1], &quot;w&quot;), indent=1, ensure_ascii=False)
+</span><span id="L36"><a class=ln href="#L36">36</a>for k, v in out.items(): print(k, v)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

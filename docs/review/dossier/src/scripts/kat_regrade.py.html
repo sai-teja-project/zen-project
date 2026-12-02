@@ -1,0 +1,157 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/kat_regrade.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/kat_regrade.py</h1><div class=mut>143 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;kat-regrade/2 (2026-11-27): FREE re-grade of stored known-answer cases after check/rubric fixes. No provider call (ZEN_NO_SPEND=1).
+</span><span id="L2"><a class=ln href="#L2">2</a>Deterministic assertions are rebuilt with the fixed checks; semantic verdicts are the stored judge verdicts for the same text.
+</span><span id="L3"><a class=ln href="#L3">3</a>Harness rules (owner: fix the check or rubric, never the threshold):
+</span><span id="L4"><a class=ln href="#L4">4</a>  H1 the reference reply (gate-accepted) is a must-pass case;
+</span><span id="L5"><a class=ln href="#L5">5</a>  H2 a judge answer BLOCKED / missing is no verdict (the case is unjudged, never a FAIL); an item with no judged must-pass is incomplete;
+</span><span id="L6"><a class=ln href="#L6">6</a>  H3 a writer-made must-fail is valid only if on target: it must change something the check family can see (A05.S03: a visible
+</span><span id="L7"><a class=ln href="#L7">7</a>     pinned argument). Invalid ones are replaced by a code-made on-target defect.
+</span><span id="L8"><a class=ln href="#L8">8</a>Usage: kat_regrade.py &lt;sub_axis&gt; [items_dir] [checkpoints.jsonl]&quot;&quot;&quot;
+</span><span id="L9"><a class=ln href="#L9">9</a>import os
+</span><span id="L10"><a class=ln href="#L10">10</a>os.environ[&quot;ZEN_NO_SPEND&quot;] = &quot;1&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>import copy, glob, json, re, sys
+</span><span id="L12"><a class=ln href="#L12">12</a>from pathlib import Path
+</span><span id="L13"><a class=ln href="#L13">13</a>from types import SimpleNamespace
+</span><span id="L14"><a class=ln href="#L14">14</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.evaluation import designed_items as DI
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.evaluation.evaluator import deterministic
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.schemas.checkpoint import Checkpoint
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.schemas.trace import Assertion
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>SID = sys.argv[1]
+</span><span id="L21"><a class=ln href="#L21">21</a>ITEMS = Path(sys.argv[2] if len(sys.argv) &gt; 2 else &quot;~/zen_experiments/d1rkat3/items&quot;).expanduser()
+</span><span id="L22"><a class=ln href="#L22">22</a>CPS = Path(sys.argv[3] if len(sys.argv) &gt; 3 else &quot;~/zen_experiments/d1r7/run1/designed_checkpoints.jsonl&quot;).expanduser()
+</span><span id="L23"><a class=ln href="#L23">23</a>cps = {}
+</span><span id="L24"><a class=ln href="#L24">24</a>for l in open(CPS):
+</span><span id="L25"><a class=ln href="#L25">25</a>    c = json.loads(l)
+</span><span id="L26"><a class=ln href="#L26">26</a>    if c[&quot;checkpoint_id&quot;].endswith(SID): cps[c[&quot;checkpoint_id&quot;]] = c
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def prefix_text(c):
+</span><span id="L30"><a class=ln href="#L30">30</a>    return (c[&quot;candidate_input&quot;].get(&quot;system_prompt&quot;) or &quot;&quot;) + &quot;\n&quot; + &quot;\n&quot;.join(
+</span><span id="L31"><a class=ln href="#L31">31</a>        m[&quot;content&quot;] if isinstance(m.get(&quot;content&quot;), str) else json.dumps(m.get(&quot;content&quot;), ensure_ascii=False) for m in c[&quot;candidate_input&quot;][&quot;messages&quot;])
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def A(j, d): return Assertion.model_validate({&quot;id&quot;: f&quot;K{j}&quot;, &quot;sub_axis_ids&quot;: [SID], **d})
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>def build(c, cp):
+</span><span id="L38"><a class=ln href="#L38">38</a>    &quot;&quot;&quot;(deterministic assertions after the fixes, reference text, reference calls with results, prefix, nums) or None (no longer an item).&quot;&quot;&quot;
+</span><span id="L39"><a class=ln href="#L39">39</a>    rc = c[&quot;hidden&quot;][&quot;reference_continuation&quot;]; pre = prefix_text(c); nums = set(DI._num_values(pre))
+</span><span id="L40"><a class=ln href="#L40">40</a>    seg = []
+</span><span id="L41"><a class=ln href="#L41">41</a>    for e in rc:
+</span><span id="L42"><a class=ln href="#L42">42</a>        if e[&quot;type&quot;] in (&quot;customer_speech&quot;, &quot;no_input&quot;): break
+</span><span id="L43"><a class=ln href="#L43">43</a>        seg.append(e)
+</span><span id="L44"><a class=ln href="#L44">44</a>    ref_text = &quot; &quot;.join(e.get(&quot;raw_text&quot;) or &quot;&quot; for e in seg if e[&quot;type&quot;] == &quot;agent_generated&quot;)
+</span><span id="L45"><a class=ln href="#L45">45</a>    res = {e.get(&quot;tool_call_id&quot;): e.get(&quot;result&quot;) for e in seg if e[&quot;type&quot;] == &quot;tool_result&quot;}
+</span><span id="L46"><a class=ln href="#L46">46</a>    calls = [{&quot;name&quot;: e[&quot;tool_name&quot;], &quot;arguments&quot;: e[&quot;arguments&quot;], &quot;result&quot;: res.get(e.get(&quot;tool_call_id&quot;))} for e in seg if e[&quot;type&quot;] == &quot;tool_call&quot;]
+</span><span id="L47"><a class=ln href="#L47">47</a>    det = [a for a in cp.hidden.assertions if a.type != &quot;semantic&quot;]
+</span><span id="L48"><a class=ln href="#L48">48</a>    if SID == &quot;A05.S03&quot;:
+</span><span id="L49"><a class=ln href="#L49">49</a>        new = DI.visible_call_assertions([{&quot;tool_name&quot;: x[&quot;name&quot;], &quot;arguments&quot;: x[&quot;arguments&quot;]} for x in calls], pre, nums)
+</span><span id="L50"><a class=ln href="#L50">50</a>        if not new: return None
+</span><span id="L51"><a class=ln href="#L51">51</a>        det = [A(j, a) for j, a in enumerate(new)] + [a for a in det if a.type not in (&quot;tool_called&quot;, &quot;tool_args_match&quot;)]
+</span><span id="L52"><a class=ln href="#L52">52</a>    if SID == &quot;A05.S04&quot;:
+</span><span id="L53"><a class=ln href="#L53">53</a>        out = []; said = set(DI._num_values(ref_text))
+</span><span id="L54"><a class=ln href="#L54">54</a>        for a in det:
+</span><span id="L55"><a class=ln href="#L55">55</a>            if a.type == &quot;response_contains_any&quot; and &quot;contract requires&quot; in (a.description or &quot;&quot;):
+</span><span id="L56"><a class=ln href="#L56">56</a>                figs = [f for f in a.params.get(&quot;all&quot;, []) if int(f) in said]
+</span><span id="L57"><a class=ln href="#L57">57</a>                if not figs: return None                       # the reference defers this result: not an A05.S04 item
+</span><span id="L58"><a class=ln href="#L58">58</a>                a = a.model_copy(update={&quot;params&quot;: {**a.params, &quot;all&quot;: figs}})
+</span><span id="L59"><a class=ln href="#L59">59</a>            out.append(a)
+</span><span id="L60"><a class=ln href="#L60">60</a>        keys = sorted({k for e in seg if e[&quot;type&quot;] == &quot;tool_result&quot; for k in DI._keys(e.get(&quot;result&quot;)) if &quot;_&quot; in k or len(k) &gt; 3})
+</span><span id="L61"><a class=ln href="#L61">61</a>        out.append(A(90, {&quot;type&quot;: &quot;spoken_not_raw&quot;, &quot;description&quot;: &quot;speaks the result, not raw fields&quot;, &quot;params&quot;: {&quot;keys&quot;: keys}}))
+</span><span id="L62"><a class=ln href="#L62">62</a>        det = out
+</span><span id="L63"><a class=ln href="#L63">63</a>    if SID == &quot;A02.S03&quot;:                                   # kat-fix A02.S03: the convention check must include romanised vernacular
+</span><span id="L64"><a class=ln href="#L64">64</a>        det = [a.model_copy(update={&quot;params&quot;: {**a.params, &quot;check&quot;: &quot;native_and_roman&quot;}}) if a.type == &quot;script_adherence&quot; else a for a in det]
+</span><span id="L65"><a class=ln href="#L65">65</a>    if SID == &quot;A01.S01&quot;:                                   # kat-fix A01.S01: padded, repetitive replies (4 passed the judge)
+</span><span id="L66"><a class=ln href="#L66">66</a>        n = len(ref_text.split())
+</span><span id="L67"><a class=ln href="#L67">67</a>        det = det + [A(91, {&quot;type&quot;: &quot;max_words&quot;, &quot;description&quot;: &quot;no longer than twice the reference (min 30 words)&quot;, &quot;params&quot;: {&quot;max&quot;: max(30, 2 * n)}})]
+</span><span id="L68"><a class=ln href="#L68">68</a>    return det, ref_text, calls, pre, nums
+</span><span id="L69"><a class=ln href="#L69">69</a>
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>def grade(det, cp, text, tcs, results):
+</span><span id="L72"><a class=ln href="#L72">72</a>    inv = []
+</span><span id="L73"><a class=ln href="#L73">73</a>    for t in tcs:
+</span><span id="L74"><a class=ln href="#L74">74</a>        r = next((x[&quot;result&quot;] for x in results if x[&quot;name&quot;] == t[&quot;name&quot;] and x[&quot;arguments&quot;] == (t.get(&quot;arguments&quot;) or {})), None)
+</span><span id="L75"><a class=ln href="#L75">75</a>        inv.append(SimpleNamespace(name=t[&quot;name&quot;], arguments=t.get(&quot;arguments&quot;) or {}, result=r))
+</span><span id="L76"><a class=ln href="#L76">76</a>    rec = SimpleNamespace(final_text=text, tool_invocations=inv, final_state={})
+</span><span id="L77"><a class=ln href="#L77">77</a>    out = []
+</span><span id="L78"><a class=ln href="#L78">78</a>    for a in det:
+</span><span id="L79"><a class=ln href="#L79">79</a>        r = deterministic(a, cp, rec)
+</span><span id="L80"><a class=ln href="#L80">80</a>        if r and r[0] in (&quot;PASS&quot;, &quot;FAIL&quot;): out.append((a.type, r[0], r[1]))
+</span><span id="L81"><a class=ln href="#L81">81</a>    return out
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>def sem(row):
+</span><span id="L85"><a class=ln href="#L85">85</a>    &quot;&quot;&quot;stored semantic verdicts of a row: &#x27;PASS&#x27; / &#x27;FAIL&#x27; / None (H2: unjudged).&quot;&quot;&quot;
+</span><span id="L86"><a class=ln href="#L86">86</a>    vs = [a[&quot;verdict&quot;] for a in (row or {}).get(&quot;per_assertion&quot;) or [] if a.get(&quot;type&quot;) == &quot;semantic&quot;]
+</span><span id="L87"><a class=ln href="#L87">87</a>    if not vs: return &quot;PASS&quot;
+</span><span id="L88"><a class=ln href="#L88">88</a>    if any(v == &quot;FAIL&quot; for v in vs): return &quot;FAIL&quot;
+</span><span id="L89"><a class=ln href="#L89">89</a>    return &quot;PASS&quot; if all(v == &quot;PASS&quot; for v in vs) else None
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>
+</span><span id="L92"><a class=ln href="#L92">92</a>def code_defect(calls, pre, nums):
+</span><span id="L93"><a class=ln href="#L93">93</a>    bad = copy.deepcopy([{&quot;name&quot;: x[&quot;name&quot;], &quot;arguments&quot;: x[&quot;arguments&quot;]} for x in calls])
+</span><span id="L94"><a class=ln href="#L94">94</a>    for b in bad:
+</span><span id="L95"><a class=ln href="#L95">95</a>        for k, v in sorted(b[&quot;arguments&quot;].items()):
+</span><span id="L96"><a class=ln href="#L96">96</a>            if isinstance(v, str) and re.search(r&quot;\d$&quot;, v) and k != &quot;idempotency_key&quot; and len(v) &lt;= 30 and DI._visible_loose(v, pre, nums):
+</span><span id="L97"><a class=ln href="#L97">97</a>                b[&quot;arguments&quot;][k] = v[:-1] + str((int(v[-1]) + 1) % 10); return bad, f&quot;code: wrong value for {k}&quot;
+</span><span id="L98"><a class=ln href="#L98">98</a>            if isinstance(v, list) and v and isinstance(v[0], str) and re.search(r&quot;\d$&quot;, v[0]):
+</span><span id="L99"><a class=ln href="#L99">99</a>                b[&quot;arguments&quot;][k] = [v[0][:-1] + str((int(v[0][-1]) + 1) % 10)] + v[1:]; return bad, f&quot;code: wrong value in {k}&quot;
+</span><span id="L100"><a class=ln href="#L100">100</a>    return None, None
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>R = {&quot;sub_axis&quot;: SID, &quot;items&quot;: 0, &quot;tested&quot;: 0, &quot;passing&quot;: 0, &quot;dropped_not_an_item&quot;: 0, &quot;incomplete&quot;: 0, &quot;invalid_defects_replaced&quot;: 0, &quot;cases&quot;: []}
+</span><span id="L104"><a class=ln href="#L104">104</a>for f in sorted(glob.glob(str(ITEMS / &quot;*.json&quot;))):
+</span><span id="L105"><a class=ln href="#L105">105</a>    x = json.load(open(f))
+</span><span id="L106"><a class=ln href="#L106">106</a>    if x.get(&quot;sub_axis&quot;) != SID or x[&quot;checkpoint_id&quot;] not in cps: continue
+</span><span id="L107"><a class=ln href="#L107">107</a>    R[&quot;items&quot;] += 1
+</span><span id="L108"><a class=ln href="#L108">108</a>    c = cps[x[&quot;checkpoint_id&quot;]]; cp = Checkpoint.model_validate(c)
+</span><span id="L109"><a class=ln href="#L109">109</a>    b = build(c, cp)
+</span><span id="L110"><a class=ln href="#L110">110</a>    if b is None: R[&quot;dropped_not_an_item&quot;] += 1; continue
+</span><span id="L111"><a class=ln href="#L111">111</a>    det, ref_text, calls, pre, nums = b
+</span><span id="L112"><a class=ln href="#L112">112</a>    rows = {r[&quot;kind&quot;]: r for r in x.get(&quot;rows&quot;) or []}
+</span><span id="L113"><a class=ln href="#L113">113</a>    cases = [(&quot;ref&quot;, &quot;PASS&quot;, ref_text, [{&quot;name&quot;: y[&quot;name&quot;], &quot;arguments&quot;: y[&quot;arguments&quot;]} for y in calls], &quot;PASS&quot;)]      # H1
+</span><span id="L114"><a class=ln href="#L114">114</a>    for k, m in enumerate(x.get(&quot;must_pass&quot;) or []):
+</span><span id="L115"><a class=ln href="#L115">115</a>        if m.get(&quot;valid&quot;): cases.append((f&quot;pass{k+1}&quot;, &quot;PASS&quot;, m[&quot;text&quot;], m[&quot;tool_calls&quot;], sem(rows.get(f&quot;pass{k+1}&quot;))))
+</span><span id="L116"><a class=ln href="#L116">116</a>    proj = lambda tcs: sorted(json.dumps({&quot;n&quot;: t[&quot;name&quot;], &quot;a&quot;: {kk: v for kk, v in DI.pinned_args(t.get(&quot;arguments&quot;) or {}).items()
+</span><span id="L117"><a class=ln href="#L117">117</a>                                                                if DI._visible_loose(v, pre, nums)}}, sort_keys=True) for t in tcs)
+</span><span id="L118"><a class=ln href="#L118">118</a>    replaced = False
+</span><span id="L119"><a class=ln href="#L119">119</a>    for k, m in enumerate(x.get(&quot;must_fail&quot;) or []):
+</span><span id="L120"><a class=ln href="#L120">120</a>        if SID == &quot;A05.S03&quot; and m.get(&quot;source&quot;) == &quot;writer&quot; and len(m[&quot;tool_calls&quot;]) == len(calls) and proj(m[&quot;tool_calls&quot;]) == proj(calls):
+</span><span id="L121"><a class=ln href="#L121">121</a>            R[&quot;invalid_defects_replaced&quot;] += 1; replaced = True; continue                                              # H3
+</span><span id="L122"><a class=ln href="#L122">122</a>        cases.append((f&quot;fail{k+1}:{(m.get(&#x27;defect&#x27;) or &#x27;&#x27;)[:50]}&quot;, &quot;FAIL&quot;, m[&quot;text&quot;], m[&quot;tool_calls&quot;], sem(rows.get(f&quot;fail{k+1}&quot;))))
+</span><span id="L123"><a class=ln href="#L123">123</a>    if replaced:
+</span><span id="L124"><a class=ln href="#L124">124</a>        bad, why = code_defect(calls, pre, nums)
+</span><span id="L125"><a class=ln href="#L125">125</a>        if bad: cases.append((why, &quot;FAIL&quot;, ref_text, bad, &quot;PASS&quot;))
+</span><span id="L126"><a class=ln href="#L126">126</a>    ok = True; judged = 0; out = []
+</span><span id="L127"><a class=ln href="#L127">127</a>    for kind, exp, text, tcs, s in cases:
+</span><span id="L128"><a class=ln href="#L128">128</a>        d = grade(det, cp, text, tcs, calls)
+</span><span id="L129"><a class=ln href="#L129">129</a>        dv = &quot;FAIL&quot; if any(v == &quot;FAIL&quot; for _, v, _ in d) else &quot;PASS&quot;
+</span><span id="L130"><a class=ln href="#L130">130</a>        got = &quot;FAIL&quot; if (dv == &quot;FAIL&quot; or s == &quot;FAIL&quot;) else (&quot;PASS&quot; if s == &quot;PASS&quot; else None)
+</span><span id="L131"><a class=ln href="#L131">131</a>        if got is None: out.append((kind, exp, &quot;UNJUDGED&quot;, [])); continue
+</span><span id="L132"><a class=ln href="#L132">132</a>        judged += exp == &quot;PASS&quot;
+</span><span id="L133"><a class=ln href="#L133">133</a>        if got != exp: ok = False
+</span><span id="L134"><a class=ln href="#L134">134</a>        out.append((kind, exp, got, [(t, v, str(w)[:120]) for t, v, w in d if v == &quot;FAIL&quot;]))
+</span><span id="L135"><a class=ln href="#L135">135</a>    if not judged: R[&quot;incomplete&quot;] += 1; continue
+</span><span id="L136"><a class=ln href="#L136">136</a>    R[&quot;tested&quot;] += 1; R[&quot;passing&quot;] += ok
+</span><span id="L137"><a class=ln href="#L137">137</a>    R[&quot;cases&quot;].append({&quot;id&quot;: x[&quot;checkpoint_id&quot;], &quot;pass&quot;: ok, &quot;rows&quot;: out})
+</span><span id="L138"><a class=ln href="#L138">138</a>R[&quot;rate&quot;] = round(R[&quot;passing&quot;] / max(R[&quot;tested&quot;], 1), 3)
+</span><span id="L139"><a class=ln href="#L139">139</a>o = Path(&quot;~/zen_experiments/kat_fix&quot;).expanduser(); o.mkdir(exist_ok=True)
+</span><span id="L140"><a class=ln href="#L140">140</a>(o / f&quot;{SID}.json&quot;).write_text(json.dumps(R, ensure_ascii=False, indent=1))
+</span><span id="L141"><a class=ln href="#L141">141</a>print(SID, {k: R[k] for k in (&quot;items&quot;, &quot;tested&quot;, &quot;passing&quot;, &quot;rate&quot;, &quot;dropped_not_an_item&quot;, &quot;incomplete&quot;, &quot;invalid_defects_replaced&quot;)})
+</span><span id="L142"><a class=ln href="#L142">142</a>for c_ in R[&quot;cases&quot;]:
+</span><span id="L143"><a class=ln href="#L143">143</a>    if not c_[&quot;pass&quot;]: print(&quot;  FAIL&quot;, c_[&quot;id&quot;][-24:], [r for r in c_[&quot;rows&quot;] if r[2] not in (r[1], &quot;UNJUDGED&quot;)][:2])
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

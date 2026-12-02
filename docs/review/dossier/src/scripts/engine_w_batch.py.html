@@ -1,0 +1,156 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/engine_w_batch.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/engine_w_batch.py</h1><div class=mut>142 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Engine W batch runner (engine-w-batch/1, 2026-11-23). Generalises the ten-call runner (scripts/engine_w_mc10.py, kept
+</span><span id="L2"><a class=ln href="#L2">2</a>frozen for that record) with the fixes from that run:
+</span><span id="L3"><a class=ln href="#L3">3</a>- package-readiness/1 BEFORE synthesis: a package with pending catalogue rules or a v2 gate is skipped with no spend;
+</span><span id="L4"><a class=ln href="#L4">4</a>- validator pre-gate BEFORE qualification: a trace with validator errors (conclusively ineligible) is not qualified;
+</span><span id="L5"><a class=ln href="#L5">5</a>- transcript-format/2 by default (digits kept, as production recognisers write them);
+</span><span id="L6"><a class=ln href="#L6">6</a>- author-register/2 (production-calibrated register, agent-integrity/1, recognition-convention/1);
+</span><span id="L7"><a class=ln href="#L7">7</a>- a per-stage cost profile (COSTS.json): per attempted call, eligible trace and qualified item, failures included.
+</span><span id="L8"><a class=ln href="#L8">8</a>Plan: a YAML with &quot;calls&quot; [{slot, package, primary, secondary}] and an optional sibling amendments.yaml (drop-only).
+</span><span id="L9"><a class=ln href="#L9">9</a>ONE attempt per call; every attempt kept; no regeneration. Refuses to start without ZEN_SPEND_CAP_USD.
+</span><span id="L10"><a class=ln href="#L10">10</a>Usage: ZEN_SPEND_CAP_USD=&lt;cap&gt; engine_w_batch.py &lt;plan.yaml&gt; &lt;out_dir&gt;&quot;&quot;&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>import asyncio, hashlib, json, os, subprocess, sys, traceback
+</span><span id="L12"><a class=ln href="#L12">12</a>from dataclasses import asdict
+</span><span id="L13"><a class=ln href="#L13">13</a>from pathlib import Path
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>os.environ.setdefault(&quot;ZEN_TRANSCRIPT_FORMAT&quot;, &quot;2&quot;)      # transcript-format/2: digits kept (production-measured)
+</span><span id="L16"><a class=ln href="#L16">16</a>os.environ.setdefault(&quot;ZEN_DEPLOYER_PROMPT&quot;, &quot;2&quot;)
+</span><span id="L17"><a class=ln href="#L17">17</a>import yaml
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>PLANF = Path(sys.argv[1]).resolve(); OUT = Path(sys.argv[2]); OUT.mkdir(parents=True, exist_ok=True); CALLS = OUT / &quot;calls&quot;; CALLS.mkdir(exist_ok=True)
+</span><span id="L20"><a class=ln href="#L20">20</a>REPO = Path(__file__).resolve().parents[1]; PY = str(REPO / &quot;.venv/bin/python&quot;)
+</span><span id="L21"><a class=ln href="#L21">21</a>RUN_SEED = int(hashlib.sha256(OUT.name.encode()).hexdigest()[:8], 16)
+</span><span id="L22"><a class=ln href="#L22">22</a>PLAN = [(c[&quot;package&quot;], [c[&quot;primary&quot;], c[&quot;secondary&quot;]]) for c in yaml.safe_load(PLANF.read_text())[&quot;calls&quot;]]
+</span><span id="L23"><a class=ln href="#L23">23</a>AMD = yaml.safe_load((PLANF.parent / &quot;amendments.yaml&quot;).read_text())[&quot;amendments&quot;] if (PLANF.parent / &quot;amendments.yaml&quot;).exists() else []
+</span><span id="L24"><a class=ln href="#L24">24</a>for a in AMD:                     # versioned amendments: only drop a target (never add or replace)
+</span><span id="L25"><a class=ln href="#L25">25</a>    pkg, tg = PLAN[a[&quot;slot&quot;]]; assert pkg == a[&quot;package&quot;]
+</span><span id="L26"><a class=ln href="#L26">26</a>    PLAN[a[&quot;slot&quot;]] = (pkg, [t for t in tg if t != a[&quot;drop_target&quot;]])
+</span><span id="L27"><a class=ln href="#L27">27</a>if &quot;ZEN_SPEND_CAP_USD&quot; not in os.environ:
+</span><span id="L28"><a class=ln href="#L28">28</a>    sys.exit(&quot;refusing to run: set ZEN_SPEND_CAP_USD to the owner-approved ceiling&quot;)
+</span><span id="L29"><a class=ln href="#L29">29</a>CAP = float(os.environ[&quot;ZEN_SPEND_CAP_USD&quot;])
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>def spent():
+</span><span id="L33"><a class=ln href="#L33">33</a>    t = 0.0
+</span><span id="L34"><a class=ln href="#L34">34</a>    for f in OUT.rglob(&quot;api_ledger.jsonl&quot;):
+</span><span id="L35"><a class=ln href="#L35">35</a>        t += sum((json.loads(l).get(&quot;cost_usd&quot;) or 0) for l in f.read_text().splitlines() if l.strip())
+</span><span id="L36"><a class=ln href="#L36">36</a>    return t
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>def guard(step):
+</span><span id="L40"><a class=ln href="#L40">40</a>    if spent() &gt;= CAP:
+</span><span id="L41"><a class=ln href="#L41">41</a>        (OUT / &quot;BUDGET_STOP.json&quot;).write_text(json.dumps({&quot;stopped_before&quot;: step, &quot;spent_usd&quot;: round(spent(), 3), &quot;cap_usd&quot;: CAP}))
+</span><span id="L42"><a class=ln href="#L42">42</a>        print(&quot;BUDGET STOP before&quot;, step, flush=True); sys.exit(3)
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>def git_sha():
+</span><span id="L46"><a class=ln href="#L46">46</a>    return subprocess.run([&quot;git&quot;, &quot;rev-parse&quot;, &quot;--short&quot;, &quot;HEAD&quot;], cwd=REPO, capture_output=True, text=True).stdout.strip()
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>async def situations():
+</span><span id="L50"><a class=ln href="#L50">50</a>    from zen.providers.base import make_client
+</span><span id="L51"><a class=ln href="#L51">51</a>    from zen.simulation.privacy import PrivacyGuardClient
+</span><span id="L52"><a class=ln href="#L52">52</a>    from zen.simulation.situation import situations_dir
+</span><span id="L53"><a class=ln href="#L53">53</a>    from zen.simulation.synthesis import synthesize
+</span><span id="L54"><a class=ln href="#L54">54</a>    cl = PrivacyGuardClient(make_client(&quot;litellm-sonnet&quot;, ledger_path=OUT / &quot;api_ledger.jsonl&quot;, cache=False), set(), [])
+</span><span id="L55"><a class=ln href="#L55">55</a>    chosen, allp = [], []
+</span><span id="L56"><a class=ln href="#L56">56</a>    from zen.simulation.grounding_preflight import package_ready
+</span><span id="L57"><a class=ln href="#L57">57</a>    skipped = []
+</span><span id="L58"><a class=ln href="#L58">58</a>    for i, (pkg, tgt) in enumerate(PLAN):
+</span><span id="L59"><a class=ln href="#L59">59</a>        ready = package_ready(pkg)
+</span><span id="L60"><a class=ln href="#L60">60</a>        if not ready[&quot;ready&quot;]:                     # package-readiness/1: no spend on a package that cannot run
+</span><span id="L61"><a class=ln href="#L61">61</a>            skipped.append({&quot;slot&quot;: i, &quot;package&quot;: pkg, &quot;targets&quot;: tgt, &quot;not_ready&quot;: ready[&quot;errors&quot;]})
+</span><span id="L62"><a class=ln href="#L62">62</a>            print(&quot;slot&quot;, i, pkg, &quot;-&gt; NOT READY (no spend):&quot;, [e[&quot;code&quot;] for e in ready[&quot;errors&quot;]], flush=True); continue
+</span><span id="L63"><a class=ln href="#L63">63</a>        guard(f&quot;synthesis slot {i}&quot;)
+</span><span id="L64"><a class=ln href="#L64">64</a>        seed = RUN_SEED + 101 * i
+</span><span id="L65"><a class=ln href="#L65">65</a>        res = await synthesize(pkg, &quot;hi-IN&quot;, 2, cl, seed=seed, target_sub_axes=tgt); allp += res
+</span><span id="L66"><a class=ln href="#L66">66</a>        pick = next((r for r in res if r.get(&quot;situation&quot;) and not r[&quot;problems&quot;]), None)
+</span><span id="L67"><a class=ln href="#L67">67</a>        if pick:
+</span><span id="L68"><a class=ln href="#L68">68</a>            st = dict(pick[&quot;situation&quot;]); st[&quot;status&quot;] = &quot;approved&quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>            st[&quot;assumptions&quot;] = list(st.get(&quot;assumptions&quot;) or []) + [&quot;engine-w-mc10/1: auto-approved after validator and design checks; NOT domain-team reviewed&quot;]
+</span><span id="L70"><a class=ln href="#L70">70</a>            (situations_dir() / f&quot;{st[&#x27;id&#x27;]}.yaml&quot;).write_text(yaml.safe_dump(st, allow_unicode=True, sort_keys=False))
+</span><span id="L71"><a class=ln href="#L71">71</a>            chosen.append({&quot;slot&quot;: i, &quot;package&quot;: pkg, &quot;targets&quot;: tgt, &quot;id&quot;: st[&quot;id&quot;], &quot;seed&quot;: seed})
+</span><span id="L72"><a class=ln href="#L72">72</a>        print(&quot;slot&quot;, i, pkg, tgt, &quot;-&gt;&quot;, chosen[-1][&quot;id&quot;] if pick else &quot;FAILED&quot;, flush=True)
+</span><span id="L73"><a class=ln href="#L73">73</a>    (OUT / &quot;situations.json&quot;).write_text(json.dumps({&quot;run_seed&quot;: RUN_SEED, &quot;engine_commit&quot;: git_sha(), &quot;plan&quot;: PLAN, &quot;amendments&quot;: AMD, &quot;skipped_not_ready&quot;: skipped, &quot;chosen&quot;: chosen,
+</span><span id="L74"><a class=ln href="#L74">74</a>                                                    &quot;proposals&quot;: allp}, ensure_ascii=False, indent=1, default=str))
+</span><span id="L75"><a class=ln href="#L75">75</a>    return chosen
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>async def generate(chosen):
+</span><span id="L79"><a class=ln href="#L79">79</a>    from zen.providers.base import make_client
+</span><span id="L80"><a class=ln href="#L80">80</a>    from zen.simulation.author_mode import run_author
+</span><span id="L81"><a class=ln href="#L81">81</a>    from zen.simulation.engine import RealisationFailed
+</span><span id="L82"><a class=ln href="#L82">82</a>    from zen.simulation.situation import load, situations_dir
+</span><span id="L83"><a class=ln href="#L83">83</a>    for c in chosen:
+</span><span id="L84"><a class=ln href="#L84">84</a>        f = CALLS / f&quot;{c[&#x27;id&#x27;]}__W__a1.json&quot;
+</span><span id="L85"><a class=ln href="#L85">85</a>        if f.exists():
+</span><span id="L86"><a class=ln href="#L86">86</a>            continue
+</span><span id="L87"><a class=ln href="#L87">87</a>        guard(f&quot;authoring {c[&#x27;id&#x27;]}&quot;)
+</span><span id="L88"><a class=ln href="#L88">88</a>        os.environ[&quot;ZEN_SIM_RUN_ID&quot;] = f&quot;{OUT.name}|{c[&#x27;id&#x27;]}|W|a1|live&quot;
+</span><span id="L89"><a class=ln href="#L89">89</a>        sit = load(situations_dir() / f&quot;{c[&#x27;id&#x27;]}.yaml&quot;)
+</span><span id="L90"><a class=ln href="#L90">90</a>        client = make_client(&quot;litellm-sonnet&quot;, ledger_path=OUT / &quot;api_ledger.jsonl&quot;, cache=False)
+</span><span id="L91"><a class=ln href="#L91">91</a>        try:
+</span><span id="L92"><a class=ln href="#L92">92</a>            rec, side = await run_author(sit, client, c[&quot;targets&quot;])
+</span><span id="L93"><a class=ln href="#L93">93</a>        except RealisationFailed as e:
+</span><span id="L94"><a class=ln href="#L94">94</a>            rec, side = e.rec, {&quot;error&quot;: f&quot;{type(e.__cause__).__name__}: {e.__cause__}&quot;[:800], &quot;traceback&quot;: traceback.format_exc()[-3000:]}
+</span><span id="L95"><a class=ln href="#L95">95</a>            rec.status = &quot;failed&quot;
+</span><span id="L96"><a class=ln href="#L96">96</a>        side.update({&quot;slot&quot;: c[&quot;slot&quot;], &quot;package&quot;: c[&quot;package&quot;], &quot;engine_commit&quot;: git_sha()})
+</span><span id="L97"><a class=ln href="#L97">97</a>        f.write_text(json.dumps(asdict(rec), ensure_ascii=False, indent=1, default=str))
+</span><span id="L98"><a class=ln href="#L98">98</a>        f.with_suffix(&quot;.author.json&quot;).write_text(json.dumps(side, ensure_ascii=False, indent=1, default=str))
+</span><span id="L99"><a class=ln href="#L99">99</a>        print(c[&quot;id&quot;], rec.status, rec.ended_by, (rec.validation or {}).get(&quot;errors&quot;),
+</span><span id="L100"><a class=ln href="#L100">100</a>              [(d[&quot;sub_axis&quot;], d[&quot;realised&quot;]) for d in side.get(&quot;decision_checks&quot;, [])], flush=True)
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>chosen = json.loads((OUT / &quot;situations.json&quot;).read_text())[&quot;chosen&quot;] if (OUT / &quot;situations.json&quot;).exists() else asyncio.run(situations())
+</span><span id="L104"><a class=ln href="#L104">104</a>asyncio.run(generate(chosen))
+</span><span id="L105"><a class=ln href="#L105">105</a>print(&quot;== GENERATION DONE&quot;, flush=True)
+</span><span id="L106"><a class=ln href="#L106">106</a>from zen.simulation.audit import trace_gate
+</span><span id="L107"><a class=ln href="#L107">107</a>recs, pre = [], {}
+</span><span id="L108"><a class=ln href="#L108">108</a>for f in sorted(CALLS.glob(&quot;*__W__a1.json&quot;)):            # validator pre-gate: never qualify a conclusively ineligible trace
+</span><span id="L109"><a class=ln href="#L109">109</a>    r = json.loads(f.read_text())
+</span><span id="L110"><a class=ln href="#L110">110</a>    if not (r.get(&quot;trace&quot;) or {}).get(&quot;events&quot;):
+</span><span id="L111"><a class=ln href="#L111">111</a>        pre[f.name] = {&quot;status&quot;: r.get(&quot;status&quot;), &quot;qualify&quot;: False}; continue
+</span><span id="L112"><a class=ln href="#L112">112</a>    g = trace_gate(r, None); bad = [x for x in g[&quot;reasons&quot;] if x.startswith(&quot;validator:&quot;)]
+</span><span id="L113"><a class=ln href="#L113">113</a>    pre[f.name] = {&quot;gate&quot;: g, &quot;conclusively_ineligible&quot;: bool(bad), &quot;qualify&quot;: not bad}
+</span><span id="L114"><a class=ln href="#L114">114</a>    if not bad:
+</span><span id="L115"><a class=ln href="#L115">115</a>        recs.append(str(f))
+</span><span id="L116"><a class=ln href="#L116">116</a>(OUT / &quot;PRE_GATE.json&quot;).write_text(json.dumps(pre, indent=1, ensure_ascii=False, default=str))
+</span><span id="L117"><a class=ln href="#L117">117</a>guard(&quot;qualification&quot;)
+</span><span id="L118"><a class=ln href="#L118">118</a>if recs and not (OUT / &quot;downstream&quot; / &quot;DOWNSTREAM_SUMMARY.json&quot;).exists():
+</span><span id="L119"><a class=ln href="#L119">119</a>    subprocess.run([PY, str(REPO / &quot;scripts/measure_downstream.py&quot;), str(OUT / &quot;downstream&quot;)] + recs, cwd=REPO, env=os.environ)
+</span><span id="L120"><a class=ln href="#L120">120</a>print(&quot;== DOWNSTREAM DONE&quot;, flush=True)
+</span><span id="L121"><a class=ln href="#L121">121</a>from zen.simulation.audit import eligibility_record
+</span><span id="L122"><a class=ln href="#L122">122</a>elig = {}
+</span><span id="L123"><a class=ln href="#L123">123</a>for f in sorted(CALLS.glob(&quot;*__W__a1.json&quot;)):
+</span><span id="L124"><a class=ln href="#L124">124</a>    r = json.loads(f.read_text())
+</span><span id="L125"><a class=ln href="#L125">125</a>    ds = OUT / &quot;downstream&quot; / f&quot;calls__{f.stem}__downstream.json&quot;
+</span><span id="L126"><a class=ln href="#L126">126</a>    av = json.loads(ds.read_text()).get(&quot;agent_view&quot;) if ds.exists() else None
+</span><span id="L127"><a class=ln href="#L127">127</a>    elig[f.name] = eligibility_record(r, av, code_commit=git_sha())
+</span><span id="L128"><a class=ln href="#L128">128</a>(OUT / &quot;ELIGIBILITY.json&quot;).write_text(json.dumps(elig, indent=1, ensure_ascii=False, default=str))
+</span><span id="L129"><a class=ln href="#L129">129</a>from collections import Counter
+</span><span id="L130"><a class=ln href="#L130">130</a>st, n = Counter(), Counter()
+</span><span id="L131"><a class=ln href="#L131">131</a>for f in OUT.rglob(&quot;api_ledger.jsonl&quot;):
+</span><span id="L132"><a class=ln href="#L132">132</a>    for l in f.read_text().splitlines():
+</span><span id="L133"><a class=ln href="#L133">133</a>        if l.strip():
+</span><span id="L134"><a class=ln href="#L134">134</a>            j = json.loads(l); st[j.get(&quot;stage&quot;)] += j.get(&quot;cost_usd&quot;) or 0; n[j.get(&quot;stage&quot;)] += 1
+</span><span id="L135"><a class=ln href="#L135">135</a>items = sum(1 for l in (OUT / &quot;downstream&quot; / &quot;qualified_checkpoints.jsonl&quot;).read_text().splitlines() if l.strip()) \
+</span><span id="L136"><a class=ln href="#L136">136</a>    if (OUT / &quot;downstream&quot; / &quot;qualified_checkpoints.jsonl&quot;).exists() else 0
+</span><span id="L137"><a class=ln href="#L137">137</a>tot = sum(st.values()); att = len(PLAN); elig = sum(1 for v in elig.values() if v.get(&quot;eligible&quot;))
+</span><span id="L138"><a class=ln href="#L138">138</a>(OUT / &quot;COSTS.json&quot;).write_text(json.dumps({&quot;total_usd&quot;: round(tot, 4), &quot;by_stage&quot;: {k: {&quot;requests&quot;: n[k], &quot;usd&quot;: round(v, 4)} for k, v in st.items()},
+</span><span id="L139"><a class=ln href="#L139">139</a>    &quot;attempted&quot;: att, &quot;eligible&quot;: elig, &quot;qualified_items&quot;: items,
+</span><span id="L140"><a class=ln href="#L140">140</a>    &quot;per_attempted_usd&quot;: round(tot / att, 4) if att else None, &quot;per_eligible_usd&quot;: round(tot / elig, 4) if elig else None,
+</span><span id="L141"><a class=ln href="#L141">141</a>    &quot;per_item_usd&quot;: round(tot / items, 4) if items else None}, indent=1))
+</span><span id="L142"><a class=ln href="#L142">142</a>print(&quot;== ENGINE W BATCH DONE&quot;, round(tot, 3), flush=True)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

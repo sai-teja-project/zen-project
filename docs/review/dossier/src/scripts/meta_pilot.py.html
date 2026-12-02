@@ -1,0 +1,225 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/meta_pilot.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/meta_pilot.py</h1><div class=mut>211 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;M-META authoring pilot (owner approval 2026-12-01: PILOT ONLY, hard cap $12, projection stop on).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>5 items per layer from each candidate author (Opus, Sonnet, DeepSeek); the reviewer is always from a different family than the
+</span><span id="L4"><a class=ln href="#L4">4</a>author (DeepSeek reviews the Anthropic authors, Sonnet reviews DeepSeek). Every request goes through zen.providers Client
+</span><span id="L5"><a class=ln href="#L5">5</a>(api_ledger.jsonl per cell, live events). Inputs are references from the existing repo catalog and the owner-approved deployment
+</span><span id="L6"><a class=ln href="#L6">6</a>list; no production text is sent (privacy guard on every request).
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>Alarm handling in the pilot:
+</span><span id="L9"><a class=ln href="#L9">9</a>- projection over the $12 cap (pilot-wide) or production text in a request: STOP the whole pilot and report;
+</span><span id="L10"><a class=ln href="#L10">10</a>- schema failure &gt; 20% or reviewer rejection &gt; 30% in one (author, layer) cell: stop THAT cell and record it. Those rates are what
+</span><span id="L11"><a class=ln href="#L11">11</a>  the pilot measures; full authoring keeps the strict stop-the-run rule.
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>Usage: meta_pilot.py --out ~/zen_experiments/m-meta-pilot [--mock] [--cap-usd 12]
+</span><span id="L14"><a class=ln href="#L14">14</a>&quot;&quot;&quot;
+</span><span id="L15"><a class=ln href="#L15">15</a>from __future__ import annotations
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>import argparse
+</span><span id="L18"><a class=ln href="#L18">18</a>import json
+</span><span id="L19"><a class=ln href="#L19">19</a>import re
+</span><span id="L20"><a class=ln href="#L20">20</a>import sys
+</span><span id="L21"><a class=ln href="#L21">21</a>from pathlib import Path
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>import yaml
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L26"><a class=ln href="#L26">26</a>from zen.meta import authoring as A  # noqa: E402
+</span><span id="L27"><a class=ln href="#L27">27</a>from zen.meta import validators as V  # noqa: E402
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>AUTHORS = {&quot;engine-claude-opus&quot;: &quot;litellm-deepseek-v4.1-flash&quot;, &quot;litellm-sonnet&quot;: &quot;litellm-deepseek-v4.1-flash&quot;,
+</span><span id="L30"><a class=ln href="#L30">30</a>           &quot;litellm-deepseek-v4.1-flash&quot;: &quot;litellm-sonnet&quot;}
+</span><span id="L31"><a class=ln href="#L31">31</a>MOCK_AUTHORS = {&quot;mock-meta-author&quot;: &quot;mock-meta-reviewer&quot;}
+</span><span id="L32"><a class=ln href="#L32">32</a># owner option 2 (2026-12-01, after the DeepSeek canary was inconclusive): Opus and Sonnet author, Gemini reviews (advisory), and the
+</span><span id="L33"><a class=ln href="#L33">33</a># OTHER Anthropic model must also accept for an item to pass on realism. Gemini is the agent family, so its verdict never decides alone.
+</span><span id="L34"><a class=ln href="#L34">34</a>OPTION2 = {&quot;engine-claude-opus&quot;: (&quot;litellm-gemini-3.7-flash&quot;, &quot;litellm-sonnet&quot;), &quot;litellm-sonnet&quot;: (&quot;litellm-gemini-3.7-flash&quot;, &quot;engine-claude-opus&quot;)}
+</span><span id="L35"><a class=ln href="#L35">35</a>MOCK_OPTION2 = {&quot;mock-meta-author&quot;: (&quot;mock-meta-reviewer&quot;, &quot;mock-meta-reviewer-reject&quot;)}
+</span><span id="L36"><a class=ln href="#L36">36</a># owner decision 2026-12-01: per-layer authors (revisit after the re-pilot); reviewers per A5 (Gemini + the non-authoring Anthropic model)
+</span><span id="L37"><a class=ln href="#L37">37</a>LAYER_AUTHOR = {&quot;use_cases&quot;: &quot;engine-claude-opus&quot;, &quot;prompts&quot;: &quot;engine-claude-opus&quot;, &quot;deployments&quot;: &quot;engine-claude-opus&quot;,
+</span><span id="L38"><a class=ln href="#L38">38</a>                &quot;situation_templates&quot;: &quot;litellm-sonnet&quot;, &quot;locale_phrasing&quot;: &quot;litellm-sonnet&quot;, &quot;unobserved_transitions&quot;: &quot;litellm-sonnet&quot;,
+</span><span id="L39"><a class=ln href="#L39">39</a>                &quot;tools&quot;: &quot;litellm-sonnet&quot;, &quot;scenarios&quot;: &quot;litellm-sonnet&quot;}
+</span><span id="L40"><a class=ln href="#L40">40</a># re-pilot (owner 2026-12-01): the layers hit by LES-038..041 + locale phrasing; plus prompts-003 regenerated (discarded after LES-042)
+</span><span id="L41"><a class=ln href="#L41">41</a>REPILOT = [(&quot;tools&quot;, 5, None), (&quot;scenarios&quot;, 5, None), (&quot;situation_templates&quot;, 5, None), (&quot;unobserved_transitions&quot;, 5, None),
+</span><span id="L42"><a class=ln href="#L42">42</a>           (&quot;locale_phrasing&quot;, 5, None), (&quot;prompts&quot;, 1, [2])]
+</span><span id="L43"><a class=ln href="#L43">43</a>LAYERS = [&quot;coverage_map&quot;, &quot;domain&quot;, &quot;use_cases&quot;, &quot;tools&quot;, &quot;scenarios&quot;, &quot;situation_templates&quot;, &quot;unobserved_transitions&quot;, &quot;deployments&quot;, &quot;prompts&quot;, &quot;locale_phrasing&quot;]
+</span><span id="L44"><a class=ln href="#L44">44</a>N = 5
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>def refs() -&gt; dict[str, list[str]]:
+</span><span id="L48"><a class=ln href="#L48">48</a>    cat = yaml.safe_load((REPO / &quot;registries/domains/automotive/catalog.yaml&quot;).read_text())
+</span><span id="L49"><a class=ln href="#L49">49</a>    scen = [f&quot;{s[&#x27;id&#x27;]} {s[&#x27;name&#x27;]} ({s[&#x27;direction&#x27;]}; use case {u[&#x27;name&#x27;]})&quot; for u in cat[&quot;use_cases&quot;] for s in u[&quot;scenarios&quot;]]
+</span><span id="L50"><a class=ln href="#L50">50</a>    byid = {s[&#x27;id&#x27;]: f&quot;{s[&#x27;id&#x27;]} &#x27;{s[&#x27;name&#x27;]}&#x27; ({s[&#x27;direction&#x27;]}, use case {u[&#x27;name&#x27;]})&quot; for u in cat[&quot;use_cases&quot;] for s in u[&quot;scenarios&quot;]}   # LES-041
+</span><span id="L51"><a class=ln href="#L51">51</a>    tools = [t[&quot;name&quot;] for t in yaml.safe_load((REPO / &quot;registries/domains/automotive/tools.yaml&quot;).read_text())[&quot;tools&quot;]]
+</span><span id="L52"><a class=ln href="#L52">52</a>    tr = [f&quot;{t[&#x27;from_scenario&#x27;]} -&gt; {t[&#x27;to_scenario&#x27;]}&quot; for t in cat[&quot;transitions&quot;]]
+</span><span id="L53"><a class=ln href="#L53">53</a>    deps = [&quot;DEP-SERVICE dealer service line (AUT-04, AUT-06)&quot;, &quot;DEP-SALES dealer sales line (AUT-01, AUT-02)&quot;, &quot;DEP-RSA RSA helpline (AUT-05)&quot;,
+</span><span id="L54"><a class=ln href="#L54">54</a>            &quot;DEP-FINANCE finance/collections (AUT-02)&quot;, &quot;DEP-INSURANCE insurance/renewal (AUT-03)&quot;, &quot;DEP-OEM-CARE OEM customer care (AUT-06)&quot;]
+</span><span id="L55"><a class=ln href="#L55">55</a>    cm = json.loads((REPO / &quot;registries/meta/domain_coverage_map_draft.json&quot;).read_text())[&quot;rows&quot;]
+</span><span id="L56"><a class=ln href="#L56">56</a>    pick = [r for r in cm if r[&quot;required_by_owner&quot;]]
+</span><span id="L57"><a class=ln href="#L57">57</a>    pick = [pick[i] for i in (0, 4, 6, 8, 11)] if len(pick) &gt; 11 else pick[:N]
+</span><span id="L58"><a class=ln href="#L58">58</a>    return {&quot;coverage_map&quot;: [json.dumps({k: r[k] for k in (&quot;segment&quot;, &quot;function&quot;, &quot;status&quot;, &quot;scenarios&quot;, &quot;tool_classes&quot;, &quot;family_production_calls&quot;, &quot;evidence&quot;)}) for r in pick],
+</span><span id="L59"><a class=ln href="#L59">59</a>            &quot;domain&quot;: [&quot;automotive domain for Indian dealers, OEMs, lenders, insurers and RSA providers; use fictional brands&quot;] * N,
+</span><span id="L60"><a class=ln href="#L60">60</a>            &quot;use_cases&quot;: [&quot;dealer sales&quot;, &quot;dealer service&quot;, &quot;OEM customer care&quot;, &quot;finance/loans&quot;, &quot;insurance/renewal&quot;],
+</span><span id="L61"><a class=ln href="#L61">61</a>            &quot;tools&quot;: [f&quot;{x}. Existing tools (do not duplicate a capability): {&#x27;, &#x27;.join(tools)}&quot; for x in
+</span><span id="L62"><a class=ln href="#L62">62</a>                      [&quot;loan account statement lookup&quot;, &quot;insurance policy lookup&quot;, &quot;insurance claim status&quot;, &quot;warranty lookup&quot;, &quot;search_kb (knowledge base search)&quot;]],
+</span><span id="L63"><a class=ln href="#L63">63</a>            &quot;scenarios&quot;: [scen[i] for i in (0, 20, 40, 50, 60)],
+</span><span id="L64"><a class=ln href="#L64">64</a>            &quot;situation_templates&quot;: [scen[i] for i in (1, 21, 41, 51, 61)],
+</span><span id="L65"><a class=ln href="#L65">65</a>            &quot;unobserved_transitions&quot;: [f&quot;from {byid[t[&#x27;from_scenario&#x27;]]} to {byid[t[&#x27;to_scenario&#x27;]]}&quot; for t in (cat[&quot;transitions&quot;][i] for i in (0, 25, 50, 75, 100))],
+</span><span id="L66"><a class=ln href="#L66">66</a>            &quot;deployments&quot;: deps[:5],
+</span><span id="L67"><a class=ln href="#L67">67</a>            &quot;prompts&quot;: [f&quot;{k} for {d}&quot; for d, k in zip(deps, [&quot;production_prompt&quot;, &quot;zen_prompt&quot;, &quot;production_prompt&quot;, &quot;zen_prompt&quot;, &quot;production_prompt&quot;])],
+</span><span id="L68"><a class=ln href="#L68">68</a>            &quot;locale_phrasing&quot;: [&quot;hi-IN&quot;, &quot;ta-IN&quot;, &quot;hi-IN&quot;, &quot;ta-IN&quot;, &quot;hi-IN&quot;]}
+</span><span id="L69"><a class=ln href="#L69">69</a>
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>def preflight(profiles: list[str]) -&gt; list[str]:
+</span><span id="L72"><a class=ln href="#L72">72</a>    &quot;&quot;&quot;LES-031: build every client before any paid request; a config refusal (hold, pinning, allowlist) stops the pilot at $0.&quot;&quot;&quot;
+</span><span id="L73"><a class=ln href="#L73">73</a>    from zen.providers.base import make_client
+</span><span id="L74"><a class=ln href="#L74">74</a>    out = []
+</span><span id="L75"><a class=ln href="#L75">75</a>    for p in dict.fromkeys(profiles):
+</span><span id="L76"><a class=ln href="#L76">76</a>        try: make_client(p, cache=False)
+</span><span id="L77"><a class=ln href="#L77">77</a>        except Exception as e:  # noqa: BLE001
+</span><span id="L78"><a class=ln href="#L78">78</a>            out.append(f&quot;{p}: {type(e).__name__}: {e}&quot;)
+</span><span id="L79"><a class=ln href="#L79">79</a>    return out
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>def ledger_rows(out: Path) -&gt; list[dict]:
+</span><span id="L83"><a class=ln href="#L83">83</a>    rows = []
+</span><span id="L84"><a class=ln href="#L84">84</a>    for f in out.rglob(&quot;api_ledger.jsonl&quot;):
+</span><span id="L85"><a class=ln href="#L85">85</a>        rows += [json.loads(l) for l in f.read_text().splitlines() if l.strip()]
+</span><span id="L86"><a class=ln href="#L86">86</a>    return rows
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a>def main() -&gt; None:
+</span><span id="L90"><a class=ln href="#L90">90</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;--out&quot;, required=True); ap.add_argument(&quot;--mock&quot;, action=&quot;store_true&quot;)
+</span><span id="L91"><a class=ln href="#L91">91</a>    ap.add_argument(&quot;--cap-usd&quot;, type=float, default=12.0); ap.add_argument(&quot;--items&quot;, type=int, default=N)
+</span><span id="L92"><a class=ln href="#L92">92</a>    ap.add_argument(&quot;--option2&quot;, action=&quot;store_true&quot;, help=&quot;owner option 2 (A5): Gemini AND the non-authoring Anthropic model must accept&quot;)
+</span><span id="L93"><a class=ln href="#L93">93</a>    ap.add_argument(&quot;--repilot&quot;, action=&quot;store_true&quot;, help=&quot;owner 2026-12-01: REPILOT layers with LAYER_AUTHOR&quot;); a = ap.parse_args()
+</span><span id="L94"><a class=ln href="#L94">94</a>    if a.repilot: return repilot(a)
+</span><span id="L95"><a class=ln href="#L95">95</a>    out = Path(a.out).expanduser(); out.mkdir(parents=True, exist_ok=True)
+</span><span id="L96"><a class=ln href="#L96">96</a>    if a.option2:
+</span><span id="L97"><a class=ln href="#L97">97</a>        plan = MOCK_OPTION2 if a.mock else OPTION2
+</span><span id="L98"><a class=ln href="#L98">98</a>        authors = {au: r[0] for au, r in plan.items()}; second = {au: r[1] for au, r in plan.items()}
+</span><span id="L99"><a class=ln href="#L99">99</a>    else:
+</span><span id="L100"><a class=ln href="#L100">100</a>        authors = MOCK_AUTHORS if a.mock else AUTHORS; second = {}
+</span><span id="L101"><a class=ln href="#L101">101</a>    for au, rv in authors.items():
+</span><span id="L102"><a class=ln href="#L102">102</a>        f = A.check_families(au, rv)
+</span><span id="L103"><a class=ln href="#L103">103</a>        if f: sys.exit(&quot;; &quot;.join(f))
+</span><span id="L104"><a class=ln href="#L104">104</a>    bad = preflight(list(authors) + list(authors.values()) + list(second.values()))
+</span><span id="L105"><a class=ln href="#L105">105</a>    if bad: sys.exit(&quot;preflight refused (no request sent): &quot; + &quot;; &quot;.join(bad))
+</span><span id="L106"><a class=ln href="#L106">106</a>    R = refs(); total = len(authors) * len(LAYERS) * a.items; done = [0]
+</span><span id="L107"><a class=ln href="#L107">107</a>
+</span><span id="L108"><a class=ln href="#L108">108</a>    def projector():
+</span><span id="L109"><a class=ln href="#L109">109</a>        sp = sum(float(r.get(&quot;cost_usd&quot;) or 0) for r in ledger_rows(out))
+</span><span id="L110"><a class=ln href="#L110">110</a>        proj = sp + (sp / done[0] * (total - done[0]) if done[0] else 0)
+</span><span id="L111"><a class=ln href="#L111">111</a>        return sp, proj, a.cap_usd
+</span><span id="L112"><a class=ln href="#L112">112</a>
+</span><span id="L113"><a class=ln href="#L113">113</a>    status: dict = {}
+</span><span id="L114"><a class=ln href="#L114">114</a>    for layer in LAYERS:                                  # layer-major so a stop leaves every author compared on the same layers
+</span><span id="L115"><a class=ln href="#L115">115</a>        for au, rv in authors.items():
+</span><span id="L116"><a class=ln href="#L116">116</a>            cell = out / au / layer
+</span><span id="L117"><a class=ln href="#L117">117</a>            run = A.Run(layer=layer, author=au, reviewer=rv, run_dir=cell, cap_usd=a.cap_usd, n_items=a.items, refs=R[layer], projector=projector,
+</span><span id="L118"><a class=ln href="#L118">118</a>                        second_reviewer=second.get(au))
+</span><span id="L119"><a class=ln href="#L119">119</a>            try:
+</span><span id="L120"><a class=ln href="#L120">120</a>                res = A.run_sync(run); status[f&quot;{au}/{layer}&quot;] = {&quot;status&quot;: &quot;done&quot;, &quot;items&quot;: [r[&quot;status&quot;] for r in res]}
+</span><span id="L121"><a class=ln href="#L121">121</a>            except A.AlarmStop as e:
+</span><span id="L122"><a class=ln href="#L122">122</a>                status[f&quot;{au}/{layer}&quot;] = {&quot;status&quot;: &quot;alarm&quot;, &quot;alarm&quot;: e.alarm}
+</span><span id="L123"><a class=ln href="#L123">123</a>                if e.alarm[&quot;kind&quot;] in (&quot;projection_over_cap&quot;, &quot;production_text_in_request&quot;):
+</span><span id="L124"><a class=ln href="#L124">124</a>                    (out / &quot;pilot_status.json&quot;).write_text(json.dumps(status, indent=1, default=str)); print(&quot;PILOT STOPPED:&quot;, e); report(out, authors, a.cap_usd); return
+</span><span id="L125"><a class=ln href="#L125">125</a>            except Exception as e:  # noqa: BLE001  transport errors are recorded, not hidden
+</span><span id="L126"><a class=ln href="#L126">126</a>                status[f&quot;{au}/{layer}&quot;] = {&quot;status&quot;: &quot;error&quot;, &quot;error&quot;: f&quot;{type(e).__name__}: {e}&quot;[:400]}
+</span><span id="L127"><a class=ln href="#L127">127</a>            done[0] += a.items
+</span><span id="L128"><a class=ln href="#L128">128</a>            (out / &quot;pilot_status.json&quot;).write_text(json.dumps(status, indent=1, default=str))
+</span><span id="L129"><a class=ln href="#L129">129</a>            sp, proj, cap = projector(); print(f&quot;{layer:24s} {au:30s} {status[f&#x27;{au}/{layer}&#x27;][&#x27;status&#x27;]:6s} spent ${sp:.3f} proj ${proj:.3f}&quot;, flush=True)
+</span><span id="L130"><a class=ln href="#L130">130</a>    report(out, authors, a.cap_usd)
+</span><span id="L131"><a class=ln href="#L131">131</a>
+</span><span id="L132"><a class=ln href="#L132">132</a>
+</span><span id="L133"><a class=ln href="#L133">133</a>def repilot(a) -&gt; None:
+</span><span id="L134"><a class=ln href="#L134">134</a>    out = Path(a.out).expanduser(); out.mkdir(parents=True, exist_ok=True)
+</span><span id="L135"><a class=ln href="#L135">135</a>    other = {&quot;engine-claude-opus&quot;: &quot;litellm-sonnet&quot;, &quot;litellm-sonnet&quot;: &quot;engine-claude-opus&quot;, &quot;mock-meta-author&quot;: &quot;mock-meta-reviewer&quot;}
+</span><span id="L136"><a class=ln href="#L136">136</a>    plan = [(layer, (&quot;mock-meta-author&quot; if a.mock else LAYER_AUTHOR[layer]), n, idx) for layer, n, idx in REPILOT]
+</span><span id="L137"><a class=ln href="#L137">137</a>    first = &quot;mock-meta-reviewer&quot; if a.mock else &quot;litellm-gemini-3.7-flash&quot;
+</span><span id="L138"><a class=ln href="#L138">138</a>    bad = preflight(sorted({p for _, au, _, _ in plan for p in (au, first, other[au])}))
+</span><span id="L139"><a class=ln href="#L139">139</a>    if bad: sys.exit(&quot;preflight refused (no request sent): &quot; + &quot;; &quot;.join(bad))
+</span><span id="L140"><a class=ln href="#L140">140</a>    R = refs(); total = sum(n for _, _, n, _ in plan); done = [0]
+</span><span id="L141"><a class=ln href="#L141">141</a>
+</span><span id="L142"><a class=ln href="#L142">142</a>    def projector():
+</span><span id="L143"><a class=ln href="#L143">143</a>        sp = sum(float(r.get(&quot;cost_usd&quot;) or 0) for r in ledger_rows(out))
+</span><span id="L144"><a class=ln href="#L144">144</a>        return sp, sp + (sp / done[0] * (total - done[0]) if done[0] else 0), a.cap_usd
+</span><span id="L145"><a class=ln href="#L145">145</a>    status = {}
+</span><span id="L146"><a class=ln href="#L146">146</a>    for layer, au, n, idx in plan:
+</span><span id="L147"><a class=ln href="#L147">147</a>        refs_ = [R[layer][i] for i in idx] if idx else R[layer]
+</span><span id="L148"><a class=ln href="#L148">148</a>        run = A.Run(layer=layer, author=au, reviewer=first, run_dir=out / au / layer, cap_usd=a.cap_usd, n_items=n, refs=refs_, projector=projector,
+</span><span id="L149"><a class=ln href="#L149">149</a>                    second_reviewer=other[au])
+</span><span id="L150"><a class=ln href="#L150">150</a>        try:
+</span><span id="L151"><a class=ln href="#L151">151</a>            res = A.run_sync(run); status[f&quot;{au}/{layer}&quot;] = {&quot;status&quot;: &quot;done&quot;, &quot;items&quot;: [r[&quot;status&quot;] for r in res]}
+</span><span id="L152"><a class=ln href="#L152">152</a>        except A.AlarmStop as e:
+</span><span id="L153"><a class=ln href="#L153">153</a>            status[f&quot;{au}/{layer}&quot;] = {&quot;status&quot;: &quot;alarm&quot;, &quot;alarm&quot;: e.alarm}
+</span><span id="L154"><a class=ln href="#L154">154</a>            if e.alarm[&quot;kind&quot;] in (&quot;projection_over_cap&quot;, &quot;production_text_in_request&quot;):
+</span><span id="L155"><a class=ln href="#L155">155</a>                (out / &quot;pilot_status.json&quot;).write_text(json.dumps(status, indent=1, default=str)); print(&quot;PILOT STOPPED:&quot;, e); return
+</span><span id="L156"><a class=ln href="#L156">156</a>        except Exception as e:  # noqa: BLE001
+</span><span id="L157"><a class=ln href="#L157">157</a>            status[f&quot;{au}/{layer}&quot;] = {&quot;status&quot;: &quot;error&quot;, &quot;error&quot;: f&quot;{type(e).__name__}: {e}&quot;[:400]}
+</span><span id="L158"><a class=ln href="#L158">158</a>        done[0] += n
+</span><span id="L159"><a class=ln href="#L159">159</a>        (out / &quot;pilot_status.json&quot;).write_text(json.dumps(status, indent=1, default=str))
+</span><span id="L160"><a class=ln href="#L160">160</a>        sp, proj, cap = projector(); print(f&quot;{layer:24s} {au:30s} {status[f&#x27;{au}/{layer}&#x27;][&#x27;status&#x27;]:6s} spent ${sp:.3f} proj ${proj:.3f}&quot;, flush=True)
+</span><span id="L161"><a class=ln href="#L161">161</a>
+</span><span id="L162"><a class=ln href="#L162">162</a>
+</span><span id="L163"><a class=ln href="#L163">163</a>def _tokens(x) -&gt; set:
+</span><span id="L164"><a class=ln href="#L164">164</a>    return set(re.findall(r&quot;[a-z]{3,}&quot;, json.dumps(x, ensure_ascii=False).lower()))
+</span><span id="L165"><a class=ln href="#L165">165</a>
+</span><span id="L166"><a class=ln href="#L166">166</a>
+</span><span id="L167"><a class=ln href="#L167">167</a>def report(out: Path, authors: dict, cap: float) -&gt; dict:
+</span><span id="L168"><a class=ln href="#L168">168</a>    rows = []
+</span><span id="L169"><a class=ln href="#L169">169</a>    for au in authors:
+</span><span id="L170"><a class=ln href="#L170">170</a>        for layer in LAYERS:
+</span><span id="L171"><a class=ln href="#L171">171</a>            d = out / au / layer
+</span><span id="L172"><a class=ln href="#L172">172</a>            recs = [json.loads(l) for l in (d / &quot;authoring.jsonl&quot;).read_text().splitlines()] if (d / &quot;authoring.jsonl&quot;).exists() else []
+</span><span id="L173"><a class=ln href="#L173">173</a>            reg = [json.loads(l)[&quot;item&quot;] for l in (d / &quot;registry.jsonl&quot;).read_text().splitlines()] if (d / &quot;registry.jsonl&quot;).exists() else []
+</span><span id="L174"><a class=ln href="#L174">174</a>            led = [json.loads(l) for l in (d / &quot;api_ledger.jsonl&quot;).read_text().splitlines()] if (d / &quot;api_ledger.jsonl&quot;).exists() else []
+</span><span id="L175"><a class=ln href="#L175">175</a>            auth = [r for r in recs if r[&quot;role&quot;] == &quot;author&quot;]
+</span><span id="L176"><a class=ln href="#L176">176</a>            revs = [r for r in recs if r[&quot;role&quot;] == &quot;reviewer&quot; and r.get(&quot;verdict&quot;) in (&quot;accept&quot;, &quot;reject&quot;)]       # parsed verdicts only
+</span><span id="L177"><a class=ln href="#L177">177</a>            rev2 = [r for r in recs if r[&quot;role&quot;] == &quot;reviewer2&quot; and r.get(&quot;verdict&quot;) in (&quot;accept&quot;, &quot;reject&quot;)]
+</span><span id="L178"><a class=ln href="#L178">178</a>            parse_fail = sum(1 for r in recs if r[&quot;role&quot;] in (&quot;reviewer&quot;, &quot;reviewer2&quot;) and r.get(&quot;parse_ok&quot;) is False)
+</span><span id="L179"><a class=ln href="#L179">179</a>            first_by = {r[&quot;item_id&quot;]: r for r in revs}
+</span><span id="L180"><a class=ln href="#L180">180</a>            for r in rev2: r[&quot;disagrees_with_first&quot;] = r[&quot;item_id&quot;] in first_by and first_by[r[&quot;item_id&quot;]].get(&quot;verdict&quot;) != r.get(&quot;verdict&quot;)
+</span><span id="L181"><a class=ln href="#L181">181</a>            items = sorted({r[&quot;item_id&quot;] for r in auth})
+</span><span id="L182"><a class=ln href="#L182">182</a>            first = [r for r in auth if r[&quot;attempt&quot;] == 1]
+</span><span id="L183"><a class=ln href="#L183">183</a>            final_ok = [i for i in items if any(r[&quot;item_id&quot;] == i and r[&quot;schema_ok&quot;] for r in auth)]
+</span><span id="L184"><a class=ln href="#L184">184</a>            texts = [(str(k), json.dumps({kk: vv for kk, vv in it.items() if kk not in (&quot;prov&quot;, &quot;_prov&quot;)}, ensure_ascii=False)) for k, it in enumerate(reg)]
+</span><span id="L185"><a class=ln href="#L185">185</a>            dups = V.near_duplicates(texts, 0.6)
+</span><span id="L186"><a class=ln href="#L186">186</a>            toks = [_tokens(t) for _, t in texts]
+</span><span id="L187"><a class=ln href="#L187">187</a>            uniq = round(len(set().union(*toks)) / max(1, sum(len(t) for t in toks)), 3) if toks else None
+</span><span id="L188"><a class=ln href="#L188">188</a>            real = [r.get(&quot;realism&quot;) for r in revs if isinstance(r.get(&quot;realism&quot;), (int, float))]
+</span><span id="L189"><a class=ln href="#L189">189</a>            served = sorted({str(r.get(&quot;served_model&quot;) or r.get(&quot;model&quot;)) for r in led})
+</span><span id="L190"><a class=ln href="#L190">190</a>            rows.append({&quot;author&quot;: au, &quot;reviewer&quot;: authors[au], &quot;layer&quot;: layer, &quot;items&quot;: len(items), &quot;attempts&quot;: len(auth),
+</span><span id="L191"><a class=ln href="#L191">191</a>                         &quot;schema_pass_first&quot;: round(sum(r[&quot;schema_ok&quot;] for r in first) / len(first), 3) if first else None,
+</span><span id="L192"><a class=ln href="#L192">192</a>                         &quot;schema_pass_final&quot;: round(len(final_ok) / len(items), 3) if items else None,
+</span><span id="L193"><a class=ln href="#L193">193</a>                         &quot;reviewed&quot;: len(revs), &quot;reviewer_reject&quot;: round(sum(r.get(&quot;verdict&quot;) == &quot;reject&quot; for r in revs) / len(revs), 3) if revs else None,
+</span><span id="L194"><a class=ln href="#L194">194</a>                         &quot;realism_mean&quot;: round(sum(real) / len(real), 2) if real else None, &quot;near_dup_pairs&quot;: len(dups), &quot;unique_token_ratio&quot;: uniq,
+</span><span id="L195"><a class=ln href="#L195">195</a>                         &quot;cost_usd&quot;: round(sum(float(r.get(&quot;cost_usd&quot;) or 0) for r in led), 4),
+</span><span id="L196"><a class=ln href="#L196">196</a>                         &quot;tokens_in&quot;: sum(int(r.get(&quot;input_tokens&quot;) or 0) for r in led), &quot;tokens_out&quot;: sum(int(r.get(&quot;output_tokens&quot;) or 0) for r in led),
+</span><span id="L197"><a class=ln href="#L197">197</a>                         &quot;served_models&quot;: served, &quot;review_parse_failures&quot;: parse_fail,
+</span><span id="L198"><a class=ln href="#L198">198</a>                         &quot;review_failed_items&quot;: sum(1 for it in reg if (it.get(&quot;prov&quot;) or it.get(&quot;_prov&quot;) or {}).get(&quot;status&quot;) == &quot;review_failed&quot;), &quot;second_reviewer_reject&quot;: round(sum(r.get(&quot;verdict&quot;) == &quot;reject&quot; for r in rev2) / len(rev2), 3) if rev2 else None,
+</span><span id="L199"><a class=ln href="#L199">199</a>                         &quot;accepted_by_both&quot;: sum(1 for it in reg if (it.get(&quot;prov&quot;) or it.get(&quot;_prov&quot;) or {}).get(&quot;status&quot;) in (&quot;reviewed&quot;, &quot;mock&quot;)) if rev2 else None,
+</span><span id="L200"><a class=ln href="#L200">200</a>                         &quot;disagreements&quot;: [{&quot;item&quot;: r[&quot;item_id&quot;], &quot;first&quot;: next((x.get(&quot;verdict&quot;) for x in revs if x[&quot;item_id&quot;] == r[&quot;item_id&quot;]), None), &quot;second&quot;: r.get(&quot;verdict&quot;),
+</span><span id="L201"><a class=ln href="#L201">201</a>                                            &quot;first_realism&quot;: next((x.get(&quot;realism&quot;) for x in revs if x[&quot;item_id&quot;] == r[&quot;item_id&quot;]), None), &quot;second_realism&quot;: r.get(&quot;realism&quot;),
+</span><span id="L202"><a class=ln href="#L202">202</a>                                            &quot;second_reasons&quot;: r.get(&quot;reasons&quot;, [])[:2]} for r in rev2 if r.get(&quot;disagrees_with_first&quot;)], &quot;top_reject_reasons&quot;: [x for r in revs if r.get(&quot;verdict&quot;) == &quot;reject&quot; for x in r.get(&quot;reasons&quot;, [])][:3],
+</span><span id="L203"><a class=ln href="#L203">203</a>                         &quot;problems&quot;: sorted({p for r in auth for p in (r.get(&quot;problems&quot;) or [])})[:3]})
+</span><span id="L204"><a class=ln href="#L204">204</a>    spent = sum(r[&quot;cost_usd&quot;] for r in rows)
+</span><span id="L205"><a class=ln href="#L205">205</a>    rep = {&quot;cap_usd&quot;: cap, &quot;spent_usd&quot;: round(spent, 4), &quot;rows&quot;: rows}
+</span><span id="L206"><a class=ln href="#L206">206</a>    (out / &quot;pilot_report.json&quot;).write_text(json.dumps(rep, indent=1, ensure_ascii=False))
+</span><span id="L207"><a class=ln href="#L207">207</a>    return rep
+</span><span id="L208"><a class=ln href="#L208">208</a>
+</span><span id="L209"><a class=ln href="#L209">209</a>
+</span><span id="L210"><a class=ln href="#L210">210</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L211"><a class=ln href="#L211">211</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

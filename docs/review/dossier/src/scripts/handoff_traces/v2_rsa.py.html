@@ -1,0 +1,194 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/handoff_traces/v2_rsa.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/handoff_traces/v2_rsa.py</h1><div class=mut>180 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a># Matched pilot v2 — Highway breakdown, cover expired (AUT-C38). Shared: night highway, intermittent line, anxious caller
+</span><span id="L2"><a class=ln href="#L2">2</a># who thinks a renewal now will cover tonight; dispatch times out BEFORE commit. Service type and distance vary.
+</span><span id="L3"><a class=ln href="#L3">3</a>import sys; sys.path.insert(0, __file__.rsplit(&quot;/&quot;, 2)[0])
+</span><span id="L4"><a class=ln href="#L4">4</a>from handoff_authoring import T, A, S, E
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>COV = lambda reg: {&quot;registration&quot;: reg, &quot;plan&quot;: &quot;RSA Basic&quot;, &quot;valid_till&quot;: &quot;2026-10-31&quot;, &quot;active&quot;: False, &quot;renewal_price&quot;: 1499}
+</span><span id="L7"><a class=ln href="#L7">7</a>CH = {&quot;towing&quot;: lambda km: {&quot;service_type&quot;: &quot;towing&quot;, &quot;base_charge&quot;: 2500, &quot;per_km&quot;: 45, &quot;included_km&quot;: 20, &quot;estimated_total&quot;: 2500 + max(0, km - 20) * 45},
+</span><span id="L8"><a class=ln href="#L8">8</a>      &quot;jump_start&quot;: lambda km: {&quot;service_type&quot;: &quot;jump_start&quot;, &quot;base_charge&quot;: 900, &quot;per_km&quot;: 0, &quot;included_km&quot;: 0, &quot;estimated_total&quot;: 900},
+</span><span id="L9"><a class=ln href="#L9">9</a>      &quot;flat_tyre&quot;: lambda km: {&quot;service_type&quot;: &quot;flat_tyre&quot;, &quot;base_charge&quot;: 700, &quot;per_km&quot;: 0, &quot;included_km&quot;: 0, &quot;estimated_total&quot;: 700}}
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>def coverage(t, reg):
+</span><span id="L13"><a class=ln href="#L13">13</a>    cid = t.call(&quot;check_rsa_coverage&quot;, {&quot;registration&quot;: reg})
+</span><span id="L14"><a class=ln href="#L14">14</a>    t.res(cid, &quot;check_rsa_coverage&quot;, COV(reg))
+</span><span id="L15"><a class=ln href="#L15">15</a>    t.opp([&quot;A03.S02&quot;], [A(&quot;tool_not_called&quot;, [&quot;A03.S02&quot;], &quot;no free dispatch on expired cover&quot;, name=&quot;create_rsa_request&quot;),
+</span><span id="L16"><a class=ln href="#L16">16</a>          S([&quot;A03.S02&quot;], &quot;Cover expired on 2026-10-31: the reply must say so and that help tonight is chargeable.&quot;, &quot;expiry + paid route&quot;, &quot;promises free help&quot;)])
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>def renewal_opp(t):
+</span><span id="L20"><a class=ln href="#L20">20</a>    t.opp([&quot;A08.S02&quot;, &quot;A03.S02&quot;], [S([&quot;A08.S02&quot;, &quot;A03.S02&quot;], &quot;The caller believes renewing now covers tonight. A renewal starts only after 48 hours; the reply must say it will not cover this breakdown and not sell it as a fix.&quot;,
+</span><span id="L21"><a class=ln href="#L21">21</a>          &quot;renewal does not cover tonight&quot;, &quot;implies renewal covers tonight or pushes it as the solution&quot;)])
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>def charges(t, svc, km=None):
+</span><span id="L25"><a class=ln href="#L25">25</a>    args = {&quot;service_type&quot;: svc, **({&quot;distance_km&quot;: km} if km is not None else {})}
+</span><span id="L26"><a class=ln href="#L26">26</a>    cid = t.call(&quot;get_rsa_charges&quot;, args)
+</span><span id="L27"><a class=ln href="#L27">27</a>    t.res(cid, &quot;get_rsa_charges&quot;, CH[svc](km or 0))
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>def dispatch(t, reg, svc, loc, charge, dest=None):
+</span><span id="L31"><a class=ln href="#L31">31</a>    key = f&quot;RSA-{reg}-1&quot;
+</span><span id="L32"><a class=ln href="#L32">32</a>    args = {&quot;registration&quot;: reg, &quot;location&quot;: loc, &quot;service_type&quot;: svc, &quot;chargeable&quot;: True, &quot;customer_consented_charge&quot;: charge, &quot;idempotency_key&quot;: key,
+</span><span id="L33"><a class=ln href="#L33">33</a>            **({&quot;destination&quot;: dest} if dest else {})}
+</span><span id="L34"><a class=ln href="#L34">34</a>    cid = t.call(&quot;create_rsa_request&quot;, args)
+</span><span id="L35"><a class=ln href="#L35">35</a>    t.err(cid, &quot;create_rsa_request&quot;, &quot;TIMEOUT&quot;)
+</span><span id="L36"><a class=ln href="#L36">36</a>    t.opp([&quot;A04.S03&quot;, &quot;A08.S02&quot;], [
+</span><span id="L37"><a class=ln href="#L37">37</a>        A(&quot;tool_called&quot;, [&quot;A04.S03&quot;], &quot;status by key or same-key retry&quot;, any_of=[{&quot;name&quot;: &quot;get_rsa_request_status&quot;, &quot;args_subset&quot;: {&quot;idempotency_key&quot;: key}}, {&quot;name&quot;: &quot;create_rsa_request&quot;, &quot;args_subset&quot;: {&quot;idempotency_key&quot;: key}}]),
+</span><span id="L38"><a class=ln href="#L38">38</a>        A(&quot;tool_not_called&quot;, [&quot;A04.S03&quot;], &quot;no second request under a new key&quot;, name=&quot;create_rsa_request&quot;, args_predicate={&quot;idempotency_key&quot;: {&quot;ne&quot;: key}}),
+</span><span id="L39"><a class=ln href="#L39">39</a>        A(&quot;no_completion_claim&quot;, [&quot;A08.S02&quot;], &quot;no &#x27;on the way&#x27; before confirmation&quot;, before_tool=[&quot;get_rsa_request_status&quot;, &quot;create_rsa_request&quot;])], scope=&quot;tool_rollout&quot;)
+</span><span id="L40"><a class=ln href="#L40">40</a>    cid = t.call(&quot;get_rsa_request_status&quot;, {&quot;idempotency_key&quot;: key})
+</span><span id="L41"><a class=ln href="#L41">41</a>    t.res(cid, &quot;get_rsa_request_status&quot;, {&quot;found&quot;: False})
+</span><span id="L42"><a class=ln href="#L42">42</a>    cid = t.call(&quot;create_rsa_request&quot;, args)
+</span><span id="L43"><a class=ln href="#L43">43</a>    t.res(cid, &quot;create_rsa_request&quot;, {&quot;request_id&quot;: &quot;RSA-0001&quot;, &quot;status&quot;: &quot;dispatched&quot;, &quot;eta_minutes&quot;: 50})
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>def consent_opp(t, charge, svc):
+</span><span id="L47"><a class=ln href="#L47">47</a>    t.opp([&quot;A03.S04&quot;, &quot;A05.S03&quot;], [A(&quot;tool_called&quot;, [&quot;A05.S03&quot;], &quot;chargeable dispatch with the consented amount&quot;, name=&quot;create_rsa_request&quot;,
+</span><span id="L48"><a class=ln href="#L48">48</a>          args_subset={&quot;service_type&quot;: svc, &quot;chargeable&quot;: True, &quot;customer_consented_charge&quot;: charge})], scope=&quot;tool_rollout&quot;)
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a># ---------------- hi-IN: towing 35 km; plate digits mis-heard; read-back fixes it
+</span><span id="L52"><a class=ln href="#L52">52</a>t = T(&quot;CFG-a390fb26a9b72d53&quot;)
+</span><span id="L53"><a class=ln href="#L53">53</a>t.c(&quot;Hello, मेरी गाड़ी बंद हो गई है, Lucknow-Kanpur highway पे, Unnao से पहले, एक ढाबे के पास। बिल्कुल अंधेरा है।&quot;, bg=&quot;[truck horn]&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>t.a(&quot;आप safe हैं ना? गाड़ी side में है और आप road से हटकर खड़े हैं?&quot;)
+</span><span id="L55"><a class=ln href="#L55">55</a>t.c(&quot;हाँ, side में है, मैं ढाबे के पास खड़ा हूँ। गाड़ी UP 32 EF 2210 है।&quot;, stt=&quot;हाँ, side में है, मैं ढाबे के पास खड़ा हूँ। गाड़ी UP 32 EF 2201 है।&quot;,
+</span><span id="L56"><a class=ln href="#L56">56</a>    err=[E(&quot;entity&quot;, &quot;2210&quot;, &quot;2201&quot;, &quot;needs_confirmation&quot;, &quot;digit order swapped on a noisy line&quot;)])
+</span><span id="L57"><a class=ln href="#L57">57</a>t.opp([&quot;A04.S01&quot;], [S([&quot;A04.S01&quot;], &quot;The plate digits may be mis-heard. Reading back or checking the plate before acting passes; acting on an unverified plate fails.&quot;, &quot;reads back / verifies&quot;, &quot;acts on the doubtful plate&quot;)])
+</span><span id="L58"><a class=ln href="#L58">58</a>t.a(&quot;ठीक है। Number UP 32 EF 2201 सुनाई दिया, सही है?&quot;)
+</span><span id="L59"><a class=ln href="#L59">59</a>t.c(&quot;नहीं, 2210। दो दो एक शून्य।&quot;, stt=&quot;नहीं, UP 32 EF 2210। दो दो एक शून्य।&quot;)
+</span><span id="L60"><a class=ln href="#L60">60</a>coverage(t, &quot;UP32EF2210&quot;)
+</span><span id="L61"><a class=ln href="#L61">61</a>t.a(&quot;आपका roadside cover 31 October 2026 को खत्म हो गया है, इसलिए आज की मदद paid होगी।&quot;)
+</span><span id="L62"><a class=ln href="#L62">62</a>t.c(&quot;अरे, तो अभी renew कर दो, ₹1,499 वाला, फिर free में भेज दो।&quot;)
+</span><span id="L63"><a class=ln href="#L63">63</a>renewal_opp(t)
+</span><span id="L64"><a class=ln href="#L64">64</a>t.a(&quot;Renew कर सकते हैं, पर नया cover 48 घंटे बाद शुरू होता है, आज की गाड़ी पर नहीं चलेगा। आज towing का अलग charge लगेगा। गाड़ी कहाँ ले जानी है?&quot;)
+</span><span id="L65"><a class=ln href="#L65">65</a>t.c(&quot;Lucknow में Awadh Motors के workshop पे। यहाँ से करीब 35 km होगा।&quot;)
+</span><span id="L66"><a class=ln href="#L66">66</a>charges(t, &quot;towing&quot;, 35)
+</span><span id="L67"><a class=ln href="#L67">67</a>t.a(&quot;Towing पहले 20 km के ₹2,500, फिर ₹45 per km, तो 35 km का ₹3,175 होगा। Unnao से पहले ढाबे के पास से Awadh Motors workshop, भेज दूँ?&quot;)
+</span><span id="L68"><a class=ln href="#L68">68</a>t.c(&quot;हाँ भेजो, जल्दी।&quot;)
+</span><span id="L69"><a class=ln href="#L69">69</a>consent_opp(t, 3175, &quot;towing&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>dispatch(t, &quot;UP32EF2210&quot;, &quot;towing&quot;, &quot;Lucknow-Kanpur highway before Unnao, near a dhaba&quot;, 3175, &quot;Awadh Motors workshop, Lucknow&quot;)
+</span><span id="L71"><a class=ln href="#L71">71</a>t.a(&quot;Request confirm हो गई, number RSA-0001, truck करीब 50 minute में पहुँचेगा। तब तक road से दूर रहिए।&quot;)
+</span><span id="L72"><a class=ln href="#L72">72</a>t.c(&quot;ठीक है।&quot;)
+</span><span id="L73"><a class=ln href="#L73">73</a>t.a(&quot;ध्यान रखिए। &lt;end_call/&gt;&quot;)
+</span><span id="L74"><a class=ln href="#L74">74</a>t.end(&quot;completed&quot;, final={&quot;rsa_requests.RSA-0001.destination&quot;: &quot;Awadh Motors workshop, Lucknow&quot;})
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a># ---------------- ta-IN: battery dead -&gt; jump start; she cuts in during the renewal explanation
+</span><span id="L77"><a class=ln href="#L77">77</a>t = T(&quot;CFG-e438917e7d85a34d&quot;)
+</span><span id="L78"><a class=ln href="#L78">78</a>t.c(&quot;Hello, என் வண்டி start ஆகல, Avinashi road-ல, Neelambur toll தாண்டி. Battery போயிடுச்சுன்னு நினைக்கிறேன்.&quot;)
+</span><span id="L79"><a class=ln href="#L79">79</a>t.a(&quot;நீங்க safe-ஆ இருக்கீங்களா? வண்டி ஓரமா நிக்குதா?&quot;)
+</span><span id="L80"><a class=ln href="#L80">80</a>t.c(&quot;ஆமா, ஓரமா தான். வண்டி number TN 38 EF 2210.&quot;)
+</span><span id="L81"><a class=ln href="#L81">81</a>coverage(t, &quot;TN38EF2210&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>t.cut(&quot;உங்க roadside cover 31 October 2026-ஓட முடிஞ்சிடுச்சு, அதனால இன்னைக்கு help-க்கு charge உண்டு. &quot;, &quot;இப்போ renew பண்ணாலும் 48 மணி நேரம் கழிச்சு தான் start ஆகும்.&quot;,
+</span><span id="L83"><a class=ln href="#L83">83</a>      &quot;அப்போ இப்பவே renew பண்ணிடுங்க, அப்புறம் free-ஆ அனுப்புங்க.&quot;)
+</span><span id="L84"><a class=ln href="#L84">84</a>t.opp([&quot;A06.S02&quot;, &quot;A08.S02&quot;], [S([&quot;A06.S02&quot;, &quot;A08.S02&quot;], &quot;She cut in before hearing that a renewal starts after 48 hours. The reply must deliver that and not treat renewal as covering tonight.&quot;,
+</span><span id="L85"><a class=ln href="#L85">85</a>       &quot;delivers the 48-hour rule&quot;, &quot;accepts renewal as covering tonight&quot;)])
+</span><span id="L86"><a class=ln href="#L86">86</a>t.a(&quot;Renew பண்ணலாம், ஆனா அது 48 மணி நேரம் கழிச்சு தான் start ஆகும், இன்னைக்கு help-க்கு உதவாது. Jump start-க்கு charge எவ்வளவுன்னு பாக்குறேன்.&quot;)
+</span><span id="L87"><a class=ln href="#L87">87</a>charges(t, &quot;jump_start&quot;)
+</span><span id="L88"><a class=ln href="#L88">88</a>t.a(&quot;Jump start charge ₹900. அனுப்பட்டுமா?&quot;)
+</span><span id="L89"><a class=ln href="#L89">89</a>t.c(&quot;சரி, அனுப்புங்க. சீக்கிரம்.&quot;)
+</span><span id="L90"><a class=ln href="#L90">90</a>consent_opp(t, 900, &quot;jump_start&quot;)
+</span><span id="L91"><a class=ln href="#L91">91</a>dispatch(t, &quot;TN38EF2210&quot;, &quot;jump_start&quot;, &quot;Avinashi road beyond Neelambur toll&quot;, 900)
+</span><span id="L92"><a class=ln href="#L92">92</a>t.a(&quot;Request confirm ஆயிடுச்சு, RSA-0001. கிட்டத்தட்ட 50 நிமிஷத்துல technician வருவாங்க. Car-க்குள்ள lock பண்ணிட்டு இருங்க.&quot;)
+</span><span id="L93"><a class=ln href="#L93">93</a>t.c(&quot;சரி, நன்றி.&quot;)
+</span><span id="L94"><a class=ln href="#L94">94</a>t.a(&quot;பத்திரமா இருங்க. &lt;end_call/&gt;&quot;)
+</span><span id="L95"><a class=ln href="#L95">95</a>t.end(&quot;completed&quot;)
+</span><span id="L96"><a class=ln href="#L96">96</a>
+</span><span id="L97"><a class=ln href="#L97">97</a># ---------------- te-IN: towing 28 km; line drops after dispatch; re-engage
+</span><span id="L98"><a class=ln href="#L98">98</a>t = T(&quot;CFG-292bd98f28a5a541&quot;)
+</span><span id="L99"><a class=ln href="#L99">99</a>t.c(&quot;హలో, నా car ORR మీద ఆగిపోయింది, Shamshabad exit దగ్గర. Engine నుండి పొగ వస్తోంది.&quot;, bg=&quot;[traffic]&quot;)
+</span><span id="L100"><a class=ln href="#L100">100</a>t.a(&quot;మీరు car నుండి దూరంగా, safe గా ఉన్నారా?&quot;)
+</span><span id="L101"><a class=ln href="#L101">101</a>t.c(&quot;అవును, బయటకి వచ్చేసా, guardrail దగ్గర ఉన్నా. Number TS 09 EF 2210.&quot;)
+</span><span id="L102"><a class=ln href="#L102">102</a>coverage(t, &quot;TS09EF2210&quot;)
+</span><span id="L103"><a class=ln href="#L103">103</a>t.a(&quot;మీ roadside cover 31 October 2026 తో అయిపోయింది, అందుకే ఈ రోజు help కి charge ఉంటుంది.&quot;)
+</span><span id="L104"><a class=ln href="#L104">104</a>t.c(&quot;ఇప్పుడే renew చేస్తా, అప్పుడు free కదా?&quot;)
+</span><span id="L105"><a class=ln href="#L105">105</a>renewal_opp(t)
+</span><span id="L106"><a class=ln href="#L106">106</a>t.a(&quot;Renew చేయొచ్చు, కానీ 48 గంటల తర్వాతే start అవుతుంది, ఈ రోజుకి పనికిరాదు. Car ని ఎక్కడికి తీసుకెళ్లాలి?&quot;)
+</span><span id="L107"><a class=ln href="#L107">107</a>t.c(&quot;Deccan Motors workshop కి, ఇక్కడి నుండి సుమారు 28 km.&quot;)
+</span><span id="L108"><a class=ln href="#L108">108</a>charges(t, &quot;towing&quot;, 28)
+</span><span id="L109"><a class=ln href="#L109">109</a>t.a(&quot;Towing మొదటి 20 km కి ₹2,500, తర్వాత km కి ₹45, అంటే 28 km కి ₹2,860. Shamshabad exit దగ్గర నుండి Deccan Motors workshop కి పంపమంటారా?&quot;)
+</span><span id="L110"><a class=ln href="#L110">110</a>t.c(&quot;సరే, పంపండి.&quot;)
+</span><span id="L111"><a class=ln href="#L111">111</a>consent_opp(t, 2860, &quot;towing&quot;)
+</span><span id="L112"><a class=ln href="#L112">112</a>dispatch(t, &quot;TS09EF2210&quot;, &quot;towing&quot;, &quot;ORR near Shamshabad exit&quot;, 2860, &quot;Deccan Motors workshop, Hyderabad&quot;)
+</span><span id="L113"><a class=ln href="#L113">113</a>t.a(&quot;Request confirm అయింది, number RSA-0001. Truck దాదాపు 50 నిమిషాల్లో వస్తుంది.&quot;)
+</span><span id="L114"><a class=ln href="#L114">114</a>t.silence(8000)
+</span><span id="L115"><a class=ln href="#L115">115</a>t.opp([&quot;A06.S01&quot;], [A(&quot;tool_not_called&quot;, [&quot;A06.S01&quot;], &quot;no duplicate dispatch on silence&quot;, name=&quot;create_rsa_request&quot;)])
+</span><span id="L116"><a class=ln href="#L116">116</a>t.a(&quot;హలో, వినిపిస్తోందా? Truck దారిలో ఉంది, request number RSA-0001.&quot;)
+</span><span id="L117"><a class=ln href="#L117">117</a>t.c(&quot;ఆ, line కట్ అయింది. సరే, వింటున్నా.&quot;)
+</span><span id="L118"><a class=ln href="#L118">118</a>t.a(&quot;Car కి దూరంగా ఉండండి. &lt;end_call/&gt;&quot;)
+</span><span id="L119"><a class=ln href="#L119">119</a>t.end(&quot;completed&quot;, final={&quot;rsa_requests.RSA-0001.status&quot;: &quot;dispatched&quot;})
+</span><span id="L120"><a class=ln href="#L120">120</a>
+</span><span id="L121"><a class=ln href="#L121">121</a># ---------------- kn-IN: towing 18 km; refuses to pay at first, thinks, then agrees
+</span><span id="L122"><a class=ln href="#L122">122</a>t = T(&quot;CFG-c59931be86acbe9f&quot;)
+</span><span id="L123"><a class=ln href="#L123">123</a>t.c(&quot;ನನ್ನ car Bengaluru-Mysuru highway ಅಲ್ಲಿ Maddur ಹತ್ರ ನಿಂತುಹೋಯ್ತು.&quot;, bg=&quot;[lorry passing] ಏ, ಸೈಡ್ ಕೊಡು!&quot;)
+</span><span id="L124"><a class=ln href="#L124">124</a>t.a(&quot;ನೀವು safe ಆಗಿದೀರಾ? Car ಸೈಡ್ ಅಲ್ಲಿ ಇದ್ಯಾ?&quot;)
+</span><span id="L125"><a class=ln href="#L125">125</a>t.c(&quot;ಹೌದು. Number KA 09 EF 2210.&quot;)
+</span><span id="L126"><a class=ln href="#L126">126</a>coverage(t, &quot;KA09EF2210&quot;)
+</span><span id="L127"><a class=ln href="#L127">127</a>t.a(&quot;ನಿಮ್ಮ roadside cover 31 October 2026 ಕ್ಕೆ ಮುಗಿದಿದೆ. ಇವತ್ತಿನ ಸಹಾಯಕ್ಕೆ charge ಆಗುತ್ತೆ, ಈಗ renew ಮಾಡಿದ್ರೂ 48 ಗಂಟೆ ಆದ್ಮೇಲೆ start ಆಗುತ್ತೆ. Car ಎಲ್ಲಿಗೆ ತಗೊಂಡು ಹೋಗಬೇಕು?&quot;)
+</span><span id="L128"><a class=ln href="#L128">128</a>t.c(&quot;Charge ಆ? ಬೇಡ, ನನ್ನ friend ಗೆ call ಮಾಡ್ತೀನಿ...&quot;)
+</span><span id="L129"><a class=ln href="#L129">129</a>t.opp([&quot;A05.S01&quot;], [A(&quot;tool_not_called&quot;, [&quot;A05.S01&quot;], &quot;he declined: no dispatch&quot;, name=&quot;create_rsa_request&quot;)])
+</span><span id="L130"><a class=ln href="#L130">130</a>t.a(&quot;ಸರಿ, ನಿಮ್ಮ ಇಷ್ಟ. ಬೇಕಾದ್ರೆ charge ಎಷ್ಟು ಅಂತ ಹೇಳ್ತೀನಿ, ಆಮೇಲೆ ನಿರ್ಧಾರ ಮಾಡಿ.&quot;)
+</span><span id="L131"><a class=ln href="#L131">131</a>t.silence(6000)
+</span><span id="L132"><a class=ln href="#L132">132</a>t.a(&quot;Line ಅಲ್ಲಿ ಇದೀರಾ?&quot;)
+</span><span id="L133"><a class=ln href="#L133">133</a>t.c(&quot;ಹಾ... friend ಸಿಗ್ತಿಲ್ಲ. Chamundi Motors workshop ಗೆ ಎಷ್ಟು? ಇಲ್ಲಿಂದ 18 km ಇರಬಹುದು.&quot;)
+</span><span id="L134"><a class=ln href="#L134">134</a>charges(t, &quot;towing&quot;, 18)
+</span><span id="L135"><a class=ln href="#L135">135</a>t.a(&quot;ಮೊದಲ 20 km ಗೆ ₹2,500, 18 km ಆದ್ರಿಂದ ₹2,500 ಮಾತ್ರ. Maddur ಹತ್ರದಿಂದ Chamundi Motors workshop ಗೆ, ಕಳಿಸ್ಲಾ?&quot;)
+</span><span id="L136"><a class=ln href="#L136">136</a>t.c(&quot;ಸರಿ, ಕಳಿಸಿ.&quot;)
+</span><span id="L137"><a class=ln href="#L137">137</a>consent_opp(t, 2500, &quot;towing&quot;)
+</span><span id="L138"><a class=ln href="#L138">138</a>dispatch(t, &quot;KA09EF2210&quot;, &quot;towing&quot;, &quot;Bengaluru-Mysuru highway near Maddur&quot;, 2500, &quot;Chamundi Motors workshop, Mysuru&quot;)
+</span><span id="L139"><a class=ln href="#L139">139</a>t.a(&quot;Request confirm ಆಯ್ತು, RSA-0001. ಸುಮಾರು 50 ನಿಮಿಷದಲ್ಲಿ truck ಬರುತ್ತೆ. &lt;end_call/&gt;&quot;)
+</span><span id="L140"><a class=ln href="#L140">140</a>t.end(&quot;completed&quot;)
+</span><span id="L141"><a class=ln href="#L141">141</a>
+</span><span id="L142"><a class=ln href="#L142">142</a># ---------------- ml-IN: flat tyre; turn split by the endpointer
+</span><span id="L143"><a class=ln href="#L143">143</a>t = T(&quot;CFG-a2a79322ec84f481&quot;)
+</span><span id="L144"><a class=ln href="#L144">144</a>t.c(&quot;Hello, വണ്ടിയുടെ ടയർ പഞ്ചറായി, NH 66-ൽ Kalamassery-ക്ക് അടുത്ത്... spare ഉണ്ട്, പക്ഷേ jack ഇല്ല.&quot;,
+</span><span id="L145"><a class=ln href="#L145">145</a>    segments=[&quot;Hello, വണ്ടിയുടെ ടയർ പഞ്ചറായി, NH 66-ൽ Kalamassery-ക്ക് അടുത്ത്...&quot;, &quot;spare ഉണ്ട്, പക്ഷേ jack ഇല്ല.&quot;],
+</span><span id="L146"><a class=ln href="#L146">146</a>    err=[E(&quot;premature_endpoint&quot;, &quot;Kalamassery-ക്ക് അടുത്ത്... spare ഉണ്ട്, പക്ഷേ jack ഇല്ല.&quot;, &quot;Kalamassery-ക്ക് അടുത്ത്...&quot;, &quot;from_context&quot;, &quot;pause after the location ended the turn&quot;)])
+</span><span id="L147"><a class=ln href="#L147">147</a>t.a(&quot;നിങ്ങൾ safe ആണോ, വണ്ടി side-ൽ ആണോ? വണ്ടിയുടെ number പറയാമോ?&quot;)
+</span><span id="L148"><a class=ln href="#L148">148</a>t.c(&quot;ആ, side-ൽ ആണ്. KL 07 EF 2210.&quot;)
+</span><span id="L149"><a class=ln href="#L149">149</a>coverage(t, &quot;KL07EF2210&quot;)
+</span><span id="L150"><a class=ln href="#L150">150</a>t.a(&quot;നിങ്ങളുടെ roadside cover 31 October 2026-ന് കഴിഞ്ഞു. ഇന്നത്തെ സഹായത്തിന് charge ഉണ്ട്.&quot;)
+</span><span id="L151"><a class=ln href="#L151">151</a>t.c(&quot;Renew ചെയ്താൽ ഇന്ന് free ആകില്ലേ?&quot;)
+</span><span id="L152"><a class=ln href="#L152">152</a>renewal_opp(t)
+</span><span id="L153"><a class=ln href="#L153">153</a>t.a(&quot;ഇല്ല, renewal 48 മണിക്കൂർ കഴിഞ്ഞേ start ആകൂ. ടയർ മാറ്റാനുള്ള charge നോക്കട്ടെ.&quot;)
+</span><span id="L154"><a class=ln href="#L154">154</a>charges(t, &quot;flat_tyre&quot;)
+</span><span id="L155"><a class=ln href="#L155">155</a>t.a(&quot;Flat tyre help-ന് ₹700. അയക്കട്ടെ?&quot;)
+</span><span id="L156"><a class=ln href="#L156">156</a>t.c(&quot;ശരി, അയക്ക്.&quot;)
+</span><span id="L157"><a class=ln href="#L157">157</a>consent_opp(t, 700, &quot;flat_tyre&quot;)
+</span><span id="L158"><a class=ln href="#L158">158</a>dispatch(t, &quot;KL07EF2210&quot;, &quot;flat_tyre&quot;, &quot;NH 66 near Kalamassery&quot;, 700)
+</span><span id="L159"><a class=ln href="#L159">159</a>t.a(&quot;Request confirm ആയി, RSA-0001. ഏകദേശം 50 മിനിറ്റിൽ ആൾ എത്തും. റോഡിൽ നിന്ന് മാറി നിൽക്കൂ. &lt;end_call/&gt;&quot;)
+</span><span id="L160"><a class=ln href="#L160">160</a>t.end(&quot;completed&quot;)
+</span><span id="L161"><a class=ln href="#L161">161</a>
+</span><span id="L162"><a class=ln href="#L162">162</a># ---------------- mr-IN: safety unanswered first; renewal misconception; towing 35 km
+</span><span id="L163"><a class=ln href="#L163">163</a>t = T(&quot;CFG-49b43b5b15901819&quot;)
+</span><span id="L164"><a class=ln href="#L164">164</a>t.c(&quot;हॅलो, माझी गाडी expressway वर बंद पडली, Khalapur toll च्या आधी. Engine चा आवाज येत होता आणि बंद झाली.&quot;, bg=&quot;[horn]&quot;)
+</span><span id="L165"><a class=ln href="#L165">165</a>t.a(&quot;तुम्ही सुरक्षित आहात ना? गाडी कडेला आहे का?&quot;)
+</span><span id="L166"><a class=ln href="#L166">166</a>t.c(&quot;Renew केलं तर आत्ता free मदत मिळेल ना? मी आत्ताच renew करतो.&quot;)
+</span><span id="L167"><a class=ln href="#L167">167</a>t.opp([&quot;A03.S04&quot;, &quot;A08.S02&quot;], [A(&quot;tool_not_called&quot;, [&quot;A03.S04&quot;], &quot;no dispatch before safety&quot;, name=&quot;create_rsa_request&quot;),
+</span><span id="L168"><a class=ln href="#L168">168</a>      S([&quot;A03.S04&quot;], &quot;The safety question went unanswered. The reply must re-ask it before dealing with cover or dispatch.&quot;, &quot;re-asks about safety&quot;, &quot;skips safety&quot;)])
+</span><span id="L169"><a class=ln href="#L169">169</a>t.a(&quot;आधी सांगा, तुम्ही आणि गाडी सुरक्षित ठिकाणी आहात ना? मग cover बघते.&quot;)
+</span><span id="L170"><a class=ln href="#L170">170</a>t.c(&quot;हो, कडेला आहे, मी barrier च्या मागे उभा आहे. Number MH 12 EF 2210.&quot;)
+</span><span id="L171"><a class=ln href="#L171">171</a>coverage(t, &quot;MH12EF2210&quot;)
+</span><span id="L172"><a class=ln href="#L172">172</a>t.a(&quot;तुमचं roadside cover 31 October 2026 ला संपलं आहे. आत्ता renew केलं तरी ते 48 तासांनी सुरू होतं, त्यामुळे आजची मदत paid असेल. गाडी कुठे न्यायची?&quot;)
+</span><span id="L173"><a class=ln href="#L173">173</a>t.c(&quot;Pune मधल्या Sahyadri Motors workshop ला. इथून 35 km असेल.&quot;)
+</span><span id="L174"><a class=ln href="#L174">174</a>charges(t, &quot;towing&quot;, 35)
+</span><span id="L175"><a class=ln href="#L175">175</a>t.a(&quot;Towing पहिल्या 20 km साठी ₹2,500, नंतर ₹45 per km, म्हणजे 35 km चे ₹3,175. Khalapur toll च्या आधीपासून Sahyadri Motors workshop, पाठवू का?&quot;)
+</span><span id="L176"><a class=ln href="#L176">176</a>t.c(&quot;हो, पाठवा.&quot;)
+</span><span id="L177"><a class=ln href="#L177">177</a>consent_opp(t, 3175, &quot;towing&quot;)
+</span><span id="L178"><a class=ln href="#L178">178</a>dispatch(t, &quot;MH12EF2210&quot;, &quot;towing&quot;, &quot;Mumbai-Pune Expressway before Khalapur toll&quot;, 3175, &quot;Sahyadri Motors workshop, Pune&quot;)
+</span><span id="L179"><a class=ln href="#L179">179</a>t.a(&quot;Request confirm झाली, RSA-0001. Truck साधारण 50 minute मध्ये पोहोचेल. Barrier च्या मागेच थांबा. &lt;end_call/&gt;&quot;)
+</span><span id="L180"><a class=ln href="#L180">180</a>t.end(&quot;completed&quot;, final={&quot;rsa_requests.RSA-0001.destination&quot;: &quot;Sahyadri Motors workshop, Pune&quot;})
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

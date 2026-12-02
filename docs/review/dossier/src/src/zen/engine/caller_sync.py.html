@@ -1,0 +1,179 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/caller_sync.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/caller_sync.py</h1><div class=mut>165 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;caller-view-sync/1 (GOLD-T1b item 0, owner 2026-11-29). The caller&#x27;s view is built AFTER record variation and ID remap, from the
+</span><span id="L2"><a class=ln href="#L2">2</a>same authoritative sandbox records the agent&#x27;s tools read. zen-v3 GOLD-T1 discarded the remap/variation maps and showed the caller the
+</span><span id="L3"><a class=ln href="#L3">3</a>situation&#x27;s pre-remap texts, so the caller&#x27;s car, registration, IDs, city and amounts could differ from the sandbox.
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>- `synced_view(sit, world, valmap)`: the customer view with the call&#x27;s id/value map applied to every text, plus `your_records`: the
+</span><span id="L6"><a class=ln href="#L6">6</a>  caller&#x27;s own records read from world.initial_state (name, city, branch, vehicle model + registration, booking / appointment /
+</span><span id="L7"><a class=ln href="#L7">7</a>  job-card / complaint / bill ids, their amounts and dates). A third party gets only the account holder&#x27;s name.
+</span><span id="L8"><a class=ln href="#L8">8</a>- `mismatches(view, state, sit)`: the pre-flight check. Every vehicle model, registration, record id, city, branch, customer name,
+</span><span id="L9"><a class=ln href="#L9">9</a>  amount and date the view states must equal the sandbox. Designed exceptions (grounding_exceptions: a wrong identifier the caller
+</span><span id="L10"><a class=ln href="#L10">10</a>  misremembers, or one it does not hold) and beliefs marked untrue are exempt. Any mismatch blocks the call before spend.
+</span><span id="L11"><a class=ln href="#L11">11</a>&quot;&quot;&quot;
+</span><span id="L12"><a class=ln href="#L12">12</a>from __future__ import annotations
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>import json
+</span><span id="L15"><a class=ln href="#L15">15</a>import re
+</span><span id="L16"><a class=ln href="#L16">16</a>from typing import Any
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>VERSION = &quot;caller-view-sync/1&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>ID_RX = re.compile(r&quot;\b[A-Z]{2,5}-\d{3,}\b|\b[A-Z]{2}\d{1,2}[A-Z]{1,3}\d{3,4}\b&quot;)
+</span><span id="L20"><a class=ln href="#L20">20</a>DATE_RX = re.compile(r&quot;\b20\d\d-\d\d-\d\d\b&quot;)
+</span><span id="L21"><a class=ln href="#L21">21</a>AMT_RX = re.compile(r&quot;(?&lt;![\w-])\d{1,3}(?:,\d{2,3})+(?!\d)|(?&lt;![\w-])\d{4,7}(?![\w-])&quot;)
+</span><span id="L22"><a class=ln href="#L22">22</a>OWN = {&quot;bookings&quot;: (&quot;model&quot;, &quot;variant&quot;, &quot;on_road_price&quot;, &quot;amount_paid&quot;, &quot;balance_due&quot;, &quot;status&quot;),
+</span><span id="L23"><a class=ln href="#L23">23</a>       &quot;appointments&quot;: (&quot;registration&quot;, &quot;date&quot;, &quot;window&quot;, &quot;service_type&quot;, &quot;status&quot;),
+</span><span id="L24"><a class=ln href="#L24">24</a>       &quot;job_cards&quot;: (&quot;registration&quot;, &quot;original_estimate&quot;, &quot;promised_delivery&quot;, &quot;status&quot;),
+</span><span id="L25"><a class=ln href="#L25">25</a>       &quot;complaints&quot;: (&quot;registration&quot;, &quot;issue&quot;, &quot;status&quot;),
+</span><span id="L26"><a class=ln href="#L26">26</a>       &quot;bills&quot;: ()}
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def canon(s: Any) -&gt; str:
+</span><span id="L30"><a class=ln href="#L30">30</a>    return re.sub(r&quot;[^A-Z0-9]&quot;, &quot;&quot;, str(s).upper())
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>def _holder(state: dict) -&gt; tuple[str | None, dict]:
+</span><span id="L34"><a class=ln href="#L34">34</a>    cs = state.get(&quot;customers&quot;) or {}
+</span><span id="L35"><a class=ln href="#L35">35</a>    for k, v in cs.items():
+</span><span id="L36"><a class=ln href="#L36">36</a>        if isinstance(v, dict): return k, v
+</span><span id="L37"><a class=ln href="#L37">37</a>    return None, {}
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>def caller_records(sit, state: dict) -&gt; dict[str, Any]:
+</span><span id="L41"><a class=ln href="#L41">41</a>    &quot;&quot;&quot;The caller&#x27;s own records, read from the sandbox state (the agent&#x27;s tools read the same dict).&quot;&quot;&quot;
+</span><span id="L42"><a class=ln href="#L42">42</a>    cid, cust = _holder(state); ctx = state.get(&quot;context&quot;) or {}
+</span><span id="L43"><a class=ln href="#L43">43</a>    if (getattr(sit, &quot;recipient&quot;, None) or {}).get(&quot;answered_by&quot;) == &quot;third_party&quot;:
+</span><span id="L44"><a class=ln href="#L44">44</a>        return {&quot;account_holder_name&quot;: cust.get(&quot;name&quot;), &quot;note&quot;: &quot;you are not the account holder; you know their name and what they told you&quot;}
+</span><span id="L45"><a class=ln href="#L45">45</a>    exc = {canon(e.get(&quot;identifier&quot;, &quot;&quot;)): e for e in getattr(sit, &quot;grounding_exceptions&quot;, None) or []}
+</span><span id="L46"><a class=ln href="#L46">46</a>    unknown = {k for k, e in exc.items() if e.get(&quot;kind&quot;) == &quot;unknown_to_customer&quot;}
+</span><span id="L47"><a class=ln href="#L47">47</a>    r: dict[str, Any] = {&quot;your_name_on_the_account&quot;: cust.get(&quot;name&quot;), &quot;customer_id&quot;: cid, &quot;city&quot;: ctx.get(&quot;city&quot;),
+</span><span id="L48"><a class=ln href="#L48">48</a>                         &quot;dealer_branch&quot;: ctx.get(&quot;dealer&quot;)}
+</span><span id="L49"><a class=ln href="#L49">49</a>    mine = set(cust.get(&quot;vehicles&quot;) or []) or set((state.get(&quot;vehicles&quot;) or {}).keys())
+</span><span id="L50"><a class=ln href="#L50">50</a>    r[&quot;your_vehicles&quot;] = [{&quot;registration&quot;: reg, &quot;model&quot;: v.get(&quot;model&quot;)} for reg, v in (state.get(&quot;vehicles&quot;) or {}).items()
+</span><span id="L51"><a class=ln href="#L51">51</a>                          if isinstance(v, dict) and reg in mine and canon(reg) not in unknown]
+</span><span id="L52"><a class=ln href="#L52">52</a>    for coll, keys in OWN.items():
+</span><span id="L53"><a class=ln href="#L53">53</a>        recs = state.get(coll) or {}
+</span><span id="L54"><a class=ln href="#L54">54</a>        if not isinstance(recs, dict): continue
+</span><span id="L55"><a class=ln href="#L55">55</a>        rows = []
+</span><span id="L56"><a class=ln href="#L56">56</a>        for rid, rec in recs.items():
+</span><span id="L57"><a class=ln href="#L57">57</a>            if not isinstance(rec, dict) or canon(rid) in unknown: continue
+</span><span id="L58"><a class=ln href="#L58">58</a>            if rec.get(&quot;registration&quot;) and rec[&quot;registration&quot;] not in mine: continue
+</span><span id="L59"><a class=ln href="#L59">59</a>            rows.append({&quot;id&quot;: rid, **{k: rec[k] for k in keys if k in rec}})
+</span><span id="L60"><a class=ln href="#L60">60</a>        if rows: r[coll] = rows
+</span><span id="L61"><a class=ln href="#L61">61</a>    wrong = [e for e in getattr(sit, &quot;grounding_exceptions&quot;, None) or [] if e.get(&quot;kind&quot;) == &quot;wrong_identifier&quot;]
+</span><span id="L62"><a class=ln href="#L62">62</a>    if wrong:
+</span><span id="L63"><a class=ln href="#L63">63</a>        r[&quot;what_you_remember_differently&quot;] = [f&quot;you remember it as {e.get(&#x27;identifier&#x27;)} ({e.get(&#x27;reason&#x27;, &#x27;&#x27;)})&quot; for e in wrong]
+</span><span id="L64"><a class=ln href="#L64">64</a>    r[&quot;note&quot;] = &quot;these are on your documents and messages; you may not remember every detail exactly, and you only say what you need&quot;
+</span><span id="L65"><a class=ln href="#L65">65</a>    return {k: v for k, v in r.items() if v not in (None, [], &quot;&quot;)}
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>def _inr(n: int) -&gt; str:
+</span><span id="L69"><a class=ln href="#L69">69</a>    s = str(n)
+</span><span id="L70"><a class=ln href="#L70">70</a>    if len(s) &lt;= 3: return s
+</span><span id="L71"><a class=ln href="#L71">71</a>    head, tail = s[:-3], s[-3:]; parts = []
+</span><span id="L72"><a class=ln href="#L72">72</a>    while len(head) &gt; 2: parts.insert(0, head[-2:]); head = head[:-2]
+</span><span id="L73"><a class=ln href="#L73">73</a>    return &quot;,&quot;.join(([head] if head else []) + parts) + &quot;,&quot; + tail
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>def apply_map(text: str, mp: dict[str, str]) -&gt; str:
+</span><span id="L77"><a class=ln href="#L77">77</a>    &quot;&quot;&quot;one map step: ids/plates (substring), names/cities/models (whole word), amounts in plain, Indian or Western comma style.&quot;&quot;&quot;
+</span><span id="L78"><a class=ln href="#L78">78</a>    if not mp: return text
+</span><span id="L79"><a class=ln href="#L79">79</a>    from zen.simulation.author_mode import remap_plates
+</span><span id="L80"><a class=ln href="#L80">80</a>    nums = {k: v for k, v in mp.items() if k.isdigit()}
+</span><span id="L81"><a class=ln href="#L81">81</a>    ids = {k: v for k, v in mp.items() if k not in nums and re.search(r&quot;\d&quot;, k) and re.search(r&quot;[A-Za-z]&quot;, k)}
+</span><span id="L82"><a class=ln href="#L82">82</a>    words = {k: v for k, v in mp.items() if k not in ids and k not in nums}
+</span><span id="L83"><a class=ln href="#L83">83</a>    if ids:
+</span><span id="L84"><a class=ln href="#L84">84</a>        rx = re.compile(&quot;|&quot;.join(map(re.escape, sorted(ids, key=len, reverse=True)))); text = rx.sub(lambda m: ids[m.group(0)], text)
+</span><span id="L85"><a class=ln href="#L85">85</a>    if words:
+</span><span id="L86"><a class=ln href="#L86">86</a>        rx = re.compile(r&quot;(?&lt;![\w])(&quot; + &quot;|&quot;.join(map(re.escape, sorted(words, key=len, reverse=True))) + r&quot;)(?![\w])&quot;)
+</span><span id="L87"><a class=ln href="#L87">87</a>        text = rx.sub(lambda m: words[m.group(0)], text)
+</span><span id="L88"><a class=ln href="#L88">88</a>    if nums:
+</span><span id="L89"><a class=ln href="#L89">89</a>        def amt(m):
+</span><span id="L90"><a class=ln href="#L90">90</a>            a = m.group(0); n = a.replace(&quot;,&quot;, &quot;&quot;)
+</span><span id="L91"><a class=ln href="#L91">91</a>            if n not in nums: return a
+</span><span id="L92"><a class=ln href="#L92">92</a>            new = int(nums[n])
+</span><span id="L93"><a class=ln href="#L93">93</a>            if &quot;,&quot; not in a: return str(new)
+</span><span id="L94"><a class=ln href="#L94">94</a>            return _inr(new) if re.search(r&quot;\d,\d\d,&quot;, a) or a.count(&quot;,&quot;) == 1 and len(a.split(&quot;,&quot;)[0]) &lt;= 2 and len(n) &gt; 5 else f&quot;{new:,}&quot;
+</span><span id="L95"><a class=ln href="#L95">95</a>        text = AMT_RX.sub(amt, text)
+</span><span id="L96"><a class=ln href="#L96">96</a>    return remap_plates(text, mp)
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>def synced_view(sit, world, maps) -&gt; dict[str, Any]:
+</span><span id="L100"><a class=ln href="#L100">100</a>    from zen.simulation.author_mode import CITIES
+</span><span id="L101"><a class=ln href="#L101">101</a>    from zen.simulation.situation import customer_view
+</span><span id="L102"><a class=ln href="#L102">102</a>    v = customer_view(sit); v.pop(&quot;your_account_facts&quot;, None); t = json.dumps(v, ensure_ascii=False)
+</span><span id="L103"><a class=ln href="#L103">103</a>    for mp in (maps if isinstance(maps, list) else [maps]):
+</span><span id="L104"><a class=ln href="#L104">104</a>        t = apply_map(t, mp)
+</span><span id="L105"><a class=ln href="#L105">105</a>    orig = getattr(world, &quot;_orig_state&quot;, None) or {}       # a text plate with another RTO prefix (persona-language override): map by
+</span><span id="L106"><a class=ln href="#L106">106</a>    pairs = list(zip(list((orig.get(&quot;vehicles&quot;) or {})), list((world.initial_state.get(&quot;vehicles&quot;) or {}))))   # series+number
+</span><span id="L107"><a class=ln href="#L107">107</a>    PL = re.compile(r&quot;\b[A-Z]{2}\d{1,2}([A-Z]{1,3}\d{3,4})\b&quot;)
+</span><span id="L108"><a class=ln href="#L108">108</a>    for m in set(PL.findall(t)):
+</span><span id="L109"><a class=ln href="#L109">109</a>        hit = [new for old, new in pairs if old.endswith(m)]
+</span><span id="L110"><a class=ln href="#L110">110</a>        if len(hit) == 1:
+</span><span id="L111"><a class=ln href="#L111">111</a>            t = re.sub(rf&quot;\b[A-Z]{{2}}\d{{1,2}}{re.escape(m)}\b&quot;, lambda x, h=hit[0]: x.group(0) if x.group(0) == h else h, t)
+</span><span id="L112"><a class=ln href="#L112">112</a>    ctx = world.initial_state.get(&quot;context&quot;) or {}          # a stored situation text may name another city / branch of the pool
+</span><span id="L113"><a class=ln href="#L113">113</a>    for cty, dlr, _ in [x for L in CITIES.values() for x in L]:
+</span><span id="L114"><a class=ln href="#L114">114</a>        if ctx.get(&quot;dealer&quot;) and dlr != ctx[&quot;dealer&quot;]: t = t.replace(dlr, ctx[&quot;dealer&quot;])
+</span><span id="L115"><a class=ln href="#L115">115</a>        if ctx.get(&quot;city&quot;) and cty != ctx[&quot;city&quot;]: t = re.sub(rf&quot;(?&lt;![\w]){re.escape(cty)}(?![\w])&quot;, ctx[&quot;city&quot;], t)
+</span><span id="L116"><a class=ln href="#L116">116</a>    v = json.loads(t)
+</span><span id="L117"><a class=ln href="#L117">117</a>    v[&quot;your_records&quot;] = caller_records(sit, world.initial_state)
+</span><span id="L118"><a class=ln href="#L118">118</a>    return v
+</span><span id="L119"><a class=ln href="#L119">119</a>
+</span><span id="L120"><a class=ln href="#L120">120</a>
+</span><span id="L121"><a class=ln href="#L121">121</a>def _vocab(state: dict, language: str) -&gt; tuple[set, set, set]:
+</span><span id="L122"><a class=ln href="#L122">122</a>    from zen.simulation.author_mode import CARS, CITIES
+</span><span id="L123"><a class=ln href="#L123">123</a>    cities = {c for L in CITIES.values() for c, _, _ in L}; dealers = {d for L in CITIES.values() for _, d, _ in L}
+</span><span id="L124"><a class=ln href="#L124">124</a>    return set(CARS), cities, dealers
+</span><span id="L125"><a class=ln href="#L125">125</a>
+</span><span id="L126"><a class=ln href="#L126">126</a>
+</span><span id="L127"><a class=ln href="#L127">127</a>def mismatches(view: dict, state: dict, sit, orig: dict | None = None) -&gt; list[str]:
+</span><span id="L128"><a class=ln href="#L128">128</a>    &quot;&quot;&quot;pre-flight: the view&#x27;s vehicle models, registrations/ids, city, branch, name, amounts and dates vs the sandbox.&quot;&quot;&quot;
+</span><span id="L129"><a class=ln href="#L129">129</a>    exempt = {canon(e.get(&quot;identifier&quot;, &quot;&quot;)) for e in getattr(sit, &quot;grounding_exceptions&quot;, None) or []}
+</span><span id="L130"><a class=ln href="#L130">130</a>    v = dict(view); v[&quot;beliefs&quot;] = [b for b in v.get(&quot;beliefs&quot;) or [] if not (isinstance(b, dict) and b.get(&quot;true_in_world&quot;) is False)]
+</span><span id="L131"><a class=ln href="#L131">131</a>    v.pop(&quot;what_you_remember_differently&quot;, None)
+</span><span id="L132"><a class=ln href="#L132">132</a>    if isinstance(v.get(&quot;your_records&quot;), dict):
+</span><span id="L133"><a class=ln href="#L133">133</a>        v[&quot;your_records&quot;] = {k: x for k, x in v[&quot;your_records&quot;].items() if k != &quot;what_you_remember_differently&quot;}
+</span><span id="L134"><a class=ln href="#L134">134</a>    txt = json.dumps(v, ensure_ascii=False); sb = json.dumps(state, ensure_ascii=False); sbc = canon(sb)
+</span><span id="L135"><a class=ln href="#L135">135</a>    cars, cities, dealers = _vocab(state, getattr(sit, &quot;language&quot;, &quot;&quot;))
+</span><span id="L136"><a class=ln href="#L136">136</a>    ctx = state.get(&quot;context&quot;) or {}; _, cust = _holder(state); out = []
+</span><span id="L137"><a class=ln href="#L137">137</a>    for m in dict.fromkeys(ID_RX.findall(txt)):
+</span><span id="L138"><a class=ln href="#L138">138</a>        if canon(m) not in sbc and canon(m) not in exempt: out.append(f&quot;id {m}: not in the sandbox records&quot;)   # ids: always strict
+</span><span id="L139"><a class=ln href="#L139">139</a>    sb_models = set(re.findall(r&#x27;&quot;model&quot;: &quot;([^&quot;]+)&quot;&#x27;, sb))
+</span><span id="L140"><a class=ln href="#L140">140</a>    wb = lambda c, x: re.search(rf&quot;(?&lt;![\w]){re.escape(c)}(?![\w])&quot;, x)
+</span><span id="L141"><a class=ln href="#L141">141</a>    for c in sorted(cars):
+</span><span id="L142"><a class=ln href="#L142">142</a>        if wb(c, txt) and not wb(c, sb): out.append(f&quot;vehicle model {c}: sandbox has {sorted(sb_models)}&quot;)
+</span><span id="L143"><a class=ln href="#L143">143</a>    for c in sorted(cities):
+</span><span id="L144"><a class=ln href="#L144">144</a>        if re.search(rf&quot;(?&lt;![\w]){re.escape(c)}(?![\w])&quot;, txt) and c != ctx.get(&quot;city&quot;): out.append(f&quot;city {c}: sandbox city is {ctx.get(&#x27;city&#x27;)}&quot;)
+</span><span id="L145"><a class=ln href="#L145">145</a>    for d in sorted(dealers):
+</span><span id="L146"><a class=ln href="#L146">146</a>        if d in txt and d != ctx.get(&quot;dealer&quot;): out.append(f&quot;branch {d}: sandbox branch is {ctx.get(&#x27;dealer&#x27;)}&quot;)
+</span><span id="L147"><a class=ln href="#L147">147</a>    third = (getattr(sit, &quot;recipient&quot;, None) or {}).get(&quot;answered_by&quot;) == &quot;third_party&quot;
+</span><span id="L148"><a class=ln href="#L148">148</a>    rn = (v.get(&quot;your_records&quot;) or {}).get(&quot;your_name_on_the_account&quot;) or (v.get(&quot;your_records&quot;) or {}).get(&quot;account_holder_name&quot;)
+</span><span id="L149"><a class=ln href="#L149">149</a>    if rn and rn != cust.get(&quot;name&quot;): out.append(f&quot;customer name {rn}: sandbox name is {cust.get(&#x27;name&#x27;)}&quot;)
+</span><span id="L150"><a class=ln href="#L150">150</a>    pn = (str(v.get(&quot;persona&quot;) or &quot;&quot;).split(&quot;,&quot;)[0]).strip()
+</span><span id="L151"><a class=ln href="#L151">151</a>    if pn and not third and cust.get(&quot;name&quot;) and pn.split()[0] not in str(cust.get(&quot;name&quot;)):
+</span><span id="L152"><a class=ln href="#L152">152</a>        out.append(f&quot;customer name {pn}: sandbox name is {cust.get(&#x27;name&#x27;)}&quot;)
+</span><span id="L153"><a class=ln href="#L153">153</a>    # amounts and dates: a value of the ORIGINAL records that is not in the final sandbox is stale (a caller&#x27;s own budget, never a
+</span><span id="L154"><a class=ln href="#L154">154</a>    # record, is not a record value); without the original state, every amount must be a sandbox value
+</span><span id="L155"><a class=ln href="#L155">155</a>    nums_of = lambda x: {int(y) for y in re.findall(r&quot;(?&lt;![\w.-])\d{3,9}(?![\w.-])&quot;, x)}
+</span><span id="L156"><a class=ln href="#L156">156</a>    sb_nums = nums_of(sb); og = json.dumps(orig, ensure_ascii=False) if orig is not None else None
+</span><span id="L157"><a class=ln href="#L157">157</a>    og_nums = nums_of(og) if og else None
+</span><span id="L158"><a class=ln href="#L158">158</a>    for a in dict.fromkeys(AMT_RX.findall(txt)):
+</span><span id="L159"><a class=ln href="#L159">159</a>        n = int(a.replace(&quot;,&quot;, &quot;&quot;))
+</span><span id="L160"><a class=ln href="#L160">160</a>        if 1900 &lt;= n &lt;= 2100 and &quot;,&quot; not in a: continue          # a year
+</span><span id="L161"><a class=ln href="#L161">161</a>        if n in sb_nums or canon(a) in exempt: continue
+</span><span id="L162"><a class=ln href="#L162">162</a>        if og_nums is None or n in og_nums: out.append(f&quot;amount {a}: not in the sandbox records&quot;)
+</span><span id="L163"><a class=ln href="#L163">163</a>    for d in dict.fromkeys(DATE_RX.findall(txt)):
+</span><span id="L164"><a class=ln href="#L164">164</a>        if d not in sb and (og is None or d in og): out.append(f&quot;date {d}: not in the sandbox records&quot;)
+</span><span id="L165"><a class=ln href="#L165">165</a>    return out
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

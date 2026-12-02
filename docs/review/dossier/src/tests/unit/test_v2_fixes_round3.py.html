@@ -1,0 +1,71 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_v2_fixes_round3.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_v2_fixes_round3.py</h1><div class=mut>57 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Known answers for the three owner fixes (2026-11-26): realism 20/26 + repair targeting, temporal intent lines, one gives_* per lookup.&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>from statistics import median
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>from zen.engine import planted_lines as PL
+</span><span id="L5"><a class=ln href="#L5">5</a>from zen.simulation.realism_gate import MEDIAN_MAX, P90_MAX, _p90, to_shorten
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>def test_realism_limits_call_spec_s2():
+</span><span id="L9"><a class=ln href="#L9">9</a>    # call-spec amendment 2.11: per-call gate p90 &lt;= 30; median &lt;= 20 is a batch metric
+</span><span id="L10"><a class=ln href="#L10">10</a>    assert (MEDIAN_MAX, P90_MAX) == (20, 30)
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>def test_to_shorten_fixes_whole_call():
+</span><span id="L14"><a class=ln href="#L14">14</a>    w = [40, 38, 36, 34, 22, 21, 21, 20, 10]          # p90 over 30: the longest turns go first
+</span><span id="L15"><a class=ln href="#L15">15</a>    ks = to_shorten(w)
+</span><span id="L16"><a class=ln href="#L16">16</a>    v = [12 if i in ks else x for i, x in enumerate(w)]
+</span><span id="L17"><a class=ln href="#L17">17</a>    assert _p90(v) &lt;= P90_MAX and ks == sorted(ks, key=lambda i: -w[i])
+</span><span id="L18"><a class=ln href="#L18">18</a>    k2 = ks[:-1]; v2 = [12 if i in k2 else x for i, x in enumerate(w)]
+</span><span id="L19"><a class=ln href="#L19">19</a>    assert not (_p90(v2) &lt;= P90_MAX)                 # minimal
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>def test_to_shorten_none_when_fits():
+</span><span id="L23"><a class=ln href="#L23">23</a>    assert to_shorten([10, 15, 22, 26]) == []          # median 18.5 / p90 under 30: fits the per-call gate
+</span><span id="L24"><a class=ln href="#L24">24</a>    assert to_shorten([31, 5]) == [0]
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>def test_batch_measures_median_and_questions():
+</span><span id="L28"><a class=ln href="#L28">28</a>    from zen.simulation.realism_gate import batch_measures
+</span><span id="L29"><a class=ln href="#L29">29</a>    ag = lambda t: {&quot;type&quot;: &quot;agent_generated&quot;, &quot;raw_text&quot;: t}
+</span><span id="L30"><a class=ln href="#L30">30</a>    m = batch_measures([[ag(&quot;a b c?&quot;), ag(&quot; &quot;.join([&quot;w&quot;] * 30))], [ag(&quot;x? y?&quot;)]])
+</span><span id="L31"><a class=ln href="#L31">31</a>    assert m[&quot;median_words&quot;] == 3 and m[&quot;median_ok&quot;] and m[&quot;turns_with_more_than_one_question&quot;] == 1
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def _temporal(tool, lang):
+</span><span id="L35"><a class=ln href="#L35">35</a>    plan = {&quot;conditions&quot;: [{&quot;condition&quot;: &quot;caller_act:temporal_expression&quot;, &quot;caller_turn&quot;: 3, &quot;tool&quot;: tool}]}
+</span><span id="L36"><a class=ln href="#L36">36</a>    return PL.lines(plan, lang, {}, {})[3]
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>def test_temporal_matches_tool_and_intent():
+</span><span id="L40"><a class=ln href="#L40">40</a>    cb = _temporal(&quot;schedule_callback&quot;, &quot;hi-IN&quot;); sl = _temporal(&quot;get_service_slots&quot;, &quot;hi-IN&quot;)
+</span><span id="L41"><a class=ln href="#L41">41</a>    assert cb[&quot;critical&quot;] == [&quot;कल शाम 5 बजे&quot;, &quot;call&quot;] and sl[&quot;critical&quot;] == [&quot;कल शाम 5 बजे&quot;, &quot;slot&quot;]
+</span><span id="L42"><a class=ln href="#L42">42</a>    assert all(c in sl[&quot;said&quot;] for c in sl[&quot;critical&quot;]) and all(c in cb[&quot;said&quot;] for c in cb[&quot;critical&quot;])
+</span><span id="L43"><a class=ln href="#L43">43</a>    ta = _temporal(&quot;get_service_slots&quot;, &quot;ta-IN&quot;); assert &quot;slot&quot; in ta[&quot;critical&quot;] and all(c in ta[&quot;said&quot;] for c in ta[&quot;critical&quot;])
+</span><span id="L44"><a class=ln href="#L44">44</a>    turns = [{&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;x&quot;}, {&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;y&quot;},
+</span><span id="L45"><a class=ln href="#L45">45</a>             {&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;मुझे गाड़ी कल शाम 5 बजे तक चाहिए&quot;}]
+</span><span id="L46"><a class=ln href="#L46">46</a>    assert PL.issues(turns, {3: sl})                   # time without the intent word is rejected (P505-010 shape)
+</span><span id="L47"><a class=ln href="#L47">47</a>    turns[2][&quot;said&quot;] = &quot;भैया, कल शाम 5 बजे का slot है?&quot;
+</span><span id="L48"><a class=ln href="#L48">48</a>    assert not PL.issues(turns, {3: sl})
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>def test_planner_never_both_gives_on_one_lookup():
+</span><span id="L52"><a class=ln href="#L52">52</a>    from zen.engine.planner import GIVES, plan_v2
+</span><span id="L53"><a class=ln href="#L53">53</a>    cov = {&quot;items&quot;: {}}
+</span><span id="L54"><a class=ln href="#L54">54</a>    for seed in (505, 506, 507):
+</span><span id="L55"><a class=ln href="#L55">55</a>        for p in plan_v2(cov, {}, 40, seed):
+</span><span id="L56"><a class=ln href="#L56">56</a>            tools = [c[&quot;tool&quot;] for c in p[&quot;conditions&quot;] if c[&quot;condition&quot;] in GIVES]
+</span><span id="L57"><a class=ln href="#L57">57</a>            assert len(tools) == len(set(tools)), (p[&quot;plan_id&quot;], p[&quot;conditions&quot;])
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

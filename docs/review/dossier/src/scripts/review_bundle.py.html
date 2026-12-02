@@ -1,0 +1,102 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/review_bundle.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/review_bundle.py</h1><div class=mut>88 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Independent-review bundle for an engine run (upload-ready ZIP, e.g. for ChatGPT or a human reviewer).
+</span><span id="L2"><a class=ln href="#L2">2</a>Per accepted trace: deployer system prompt, tool schemas, business policies, call date/time context, initial world
+</span><span id="L3"><a class=ln href="#L3">3</a>state, AUTHORITATIVE final state rebuilt by replaying the signed sandbox log, the actual state diff, execution receipts
+</span><span id="L4"><a class=ln href="#L4">4</a>(tool, arguments, observation, committed flag, state hash), generation model + inference mode, semantic review,
+</span><span id="L5"><a class=ln href="#L5">5</a>intended targets, verified opportunities and exported checkpoints. Usage: python scripts/review_bundle.py &lt;run&gt;&quot;&quot;&quot;
+</span><span id="L6"><a class=ln href="#L6">6</a>import json, sys, zipfile
+</span><span id="L7"><a class=ln href="#L7">7</a>from pathlib import Path
+</span><span id="L8"><a class=ln href="#L8">8</a>from zen.environment import session as S
+</span><span id="L9"><a class=ln href="#L9">9</a>from zen.environment.sandbox import _diff
+</span><span id="L10"><a class=ln href="#L10">10</a>from zen.generation.world import build_world
+</span><span id="L11"><a class=ln href="#L11">11</a>from zen.registries.domain import load_tools
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.schemas.config import ScenarioConfig
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.schemas.trace import Trace
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.storage.store import Dataset, read_jsonl
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>name = sys.argv[1]; R = Path(&quot;data/runs&quot;) / name; ds = Dataset(name)
+</span><span id="L17"><a class=ln href="#L17">17</a>led = json.load(open(R / &quot;ledger.json&quot;)); acc = {a[&quot;trace_id&quot;]: a for a in led[&quot;accepted&quot;]}
+</span><span id="L18"><a class=ln href="#L18">18</a>cfgs = {c.config_id: c for c in read_jsonl(ds.configs, ScenarioConfig)}
+</span><span id="L19"><a class=ln href="#L19">19</a>disc = {x[&quot;trace_id&quot;]: x for f in sorted(x for x in R.glob(&quot;discovery_r*.json&quot;) if not x.name.endswith(&quot;.pre_mutation.json&quot;)) for x in json.load(open(f))}
+</span><span id="L20"><a class=ln href="#L20">20</a>logic = {x.get(&quot;trace_id&quot;): x for f in sorted(R.glob(&quot;logic_r*.json&quot;)) for x in json.load(open(f))}
+</span><span id="L21"><a class=ln href="#L21">21</a>atts = {a.get(&quot;trace_id&quot;): a for a in read_jsonl(ds.attempts) if a.get(&quot;trace_id&quot;)}
+</span><span id="L22"><a class=ln href="#L22">22</a>hidden = [json.loads(l) for l in open(R / &quot;export&quot; / &quot;checkpoints_hidden.jsonl&quot;) if l.strip()]
+</span><span id="L23"><a class=ln href="#L23">23</a>cand = {json.loads(l)[&quot;checkpoint_id&quot;]: json.loads(l) for l in open(R / &quot;export&quot; / &quot;checkpoints_candidate.jsonl&quot;) if l.strip()}
+</span><span id="L24"><a class=ln href="#L24">24</a>tools = load_tools(&quot;automotive&quot;)
+</span><span id="L25"><a class=ln href="#L25">25</a>out = R / &quot;export&quot; / &quot;review_bundle&quot;; out.mkdir(exist_ok=True)
+</span><span id="L26"><a class=ln href="#L26">26</a>index = []
+</span><span id="L27"><a class=ln href="#L27">27</a>for t in read_jsonl(ds.raw, Trace):
+</span><span id="L28"><a class=ln href="#L28">28</a>    if t.trace_id not in acc:
+</span><span id="L29"><a class=ln href="#L29">29</a>        continue
+</span><span id="L30"><a class=ln href="#L30">30</a>    c = cfgs[t.provenance.config_id]; w = build_world(c)
+</span><span id="L31"><a class=ln href="#L31">31</a>    entries, integrity = S.read_log(name, c.config_id)
+</span><span id="L32"><a class=ln href="#L32">32</a>    sb = w.sandbox(w.initial_state, w.fault_plan)
+</span><span id="L33"><a class=ln href="#L33">33</a>    for e in entries:
+</span><span id="L34"><a class=ln href="#L34">34</a>        sb.execute(e[&quot;tool&quot;], e[&quot;arguments&quot;])
+</span><span id="L35"><a class=ln href="#L35">35</a>    final = sb.snapshot().get(&quot;state&quot;, sb.public_state()) if hasattr(sb, &quot;snapshot&quot;) else sb.public_state()
+</span><span id="L36"><a class=ln href="#L36">36</a>    a = atts.get(t.trace_id, {})
+</span><span id="L37"><a class=ln href="#L37">37</a>    rec = {
+</span><span id="L38"><a class=ln href="#L38">38</a>        &quot;trace_id&quot;: t.trace_id, &quot;language&quot;: t.language, &quot;scenario_archetype&quot;: t.scenario_id, &quot;composite&quot;: t.composite_id, &quot;mode&quot;: t.mode,
+</span><span id="L39"><a class=ln href="#L39">39</a>        &quot;generation&quot;: {&quot;profile&quot;: a.get(&quot;profile&quot;), &quot;model_reported&quot;: a.get(&quot;model&quot;), &quot;inference_mode&quot;: a.get(&quot;mode&quot;),
+</span><span id="L40"><a class=ln href="#L40">40</a>                       &quot;inference_count&quot;: a.get(&quot;inference_count&quot;), &quot;prompt_version&quot;: a.get(&quot;prompt_version&quot;),
+</span><span id="L41"><a class=ln href="#L41">41</a>                       &quot;routing_identity&quot;: a.get(&quot;identity&quot;), &quot;usage&quot;: a.get(&quot;usage&quot;)},
+</span><span id="L42"><a class=ln href="#L42">42</a>        &quot;runtime_contract&quot;: {&quot;version&quot;: __import__(&quot;zen.generation.world&quot;, fromlist=[&quot;x&quot;]).RUNTIME_CONTRACT_VERSION, &quot;call_context&quot;: w.initial_state.get(&quot;context&quot;), &quot;tools_available&quot;: t.tools,
+</span><span id="L43"><a class=ln href="#L43">43</a>                             &quot;tool_execution&quot;: &quot;authoritative sandbox; author receives real tool results; every execution is HMAC-signed&quot;,
+</span><span id="L44"><a class=ln href="#L44">44</a>                             &quot;end_call&quot;: &quot;&lt;end_call/&gt; ends the agent turn stream; see policies for transfer semantics&quot;},
+</span><span id="L45"><a class=ln href="#L45">45</a>        &quot;deployer_system_prompt&quot;: t.agent_system_prompt,
+</span><span id="L46"><a class=ln href="#L46">46</a>        &quot;tool_schemas&quot;: {n: tools[n].model_dump() if hasattr(tools[n], &quot;model_dump&quot;) else str(tools[n]) for n in t.tools if n in tools},
+</span><span id="L47"><a class=ln href="#L47">47</a>        &quot;business_policies&quot;: [{&quot;id&quot;: p.id, &quot;text&quot;: p.text, &quot;provenance&quot;: &quot;archetype-authored during engine development; NOT confirmed by the domain team&quot;} for p in w.scenario.policies],
+</span><span id="L48"><a class=ln href="#L48">48</a>        &quot;candidate_visible&quot;: &quot;deployer_system_prompt + tool_schemas + speech-to-text turns + runtime events + tool results (never customer reference speech, config or hidden state)&quot;,
+</span><span id="L49"><a class=ln href="#L49">49</a>        &quot;config_private_author_context&quot;: json.loads(c.model_dump_json()),
+</span><span id="L50"><a class=ln href="#L50">50</a>        &quot;fault_plan&quot;: w.fault_plan,
+</span><span id="L51"><a class=ln href="#L51">51</a>        &quot;initial_state&quot;: w.initial_state,
+</span><span id="L52"><a class=ln href="#L52">52</a>        &quot;execution_receipts&quot;: [{&quot;n&quot;: e[&quot;n&quot;], &quot;tool&quot;: e[&quot;tool&quot;], &quot;arguments&quot;: e[&quot;arguments&quot;], &quot;observation&quot;: e[&quot;observation&quot;],
+</span><span id="L53"><a class=ln href="#L53">53</a>                                &quot;committed&quot;: e.get(&quot;committed&quot;), &quot;state_hash&quot;: e.get(&quot;state_hash&quot;)} for e in entries],
+</span><span id="L54"><a class=ln href="#L54">54</a>        &quot;sandbox_log_integrity&quot;: &quot;ok&quot; if not integrity else integrity,
+</span><span id="L55"><a class=ln href="#L55">55</a>        &quot;authoritative_final_state&quot;: final,
+</span><span id="L56"><a class=ln href="#L56">56</a>        &quot;state_changes&quot;: _diff(w.initial_state, final),
+</span><span id="L57"><a class=ln href="#L57">57</a>        &quot;author_proposed_changes_(non-authoritative)&quot;: t.final_state.get(&quot;proposed_changes&quot;),
+</span><span id="L58"><a class=ln href="#L58">58</a>        &quot;terminal_state_label_(author-declared)&quot;: t.terminal_state, &quot;unresolved_objectives&quot;: t.unresolved_objectives,
+</span><span id="L59"><a class=ln href="#L59">59</a>        &quot;realised_business_path&quot;: acc[t.trace_id].get(&quot;business_path&quot;) or __import__(&quot;zen.evaluation.business_path&quot;, fromlist=[&quot;analyse&quot;]).analyse(
+</span><span id="L60"><a class=ln href="#L60">60</a>            &quot;automotive&quot;, __import__(&quot;zen.registries.domain&quot;, fromlist=[&quot;load_scenarios&quot;]).load_scenarios(&quot;automotive&quot;)[t.scenario_id].catalog_scenarios,
+</span><span id="L61"><a class=ln href="#L61">61</a>            t.composite_id, entries, t.terminal_state),
+</span><span id="L62"><a class=ln href="#L62">62</a>        &quot;semantic_review&quot;: logic.get(t.trace_id),
+</span><span id="L63"><a class=ln href="#L63">63</a>        &quot;intended_targets&quot;: {&quot;variants&quot;: c.target_variants, &quot;sub_axes&quot;: c.target_sub_axes, &quot;conditions&quot;: c.target_conditions},
+</span><span id="L64"><a class=ln href="#L64">64</a>        &quot;realised_targets&quot;: acc[t.trace_id][&quot;targets&quot;],
+</span><span id="L65"><a class=ln href="#L65">65</a>        &quot;verified_opportunities&quot;: disc.get(t.trace_id, {}).get(&quot;verified&quot;, []),
+</span><span id="L66"><a class=ln href="#L66">66</a>        &quot;rejected_opportunity_proposals&quot;: disc.get(t.trace_id, {}).get(&quot;rejected_by_verification&quot;, []),
+</span><span id="L67"><a class=ln href="#L67">67</a>        &quot;checkpoints&quot;: [{&quot;checkpoint_id&quot;: h[&quot;checkpoint_id&quot;], &quot;candidate_input&quot;: cand.get(h[&quot;checkpoint_id&quot;]), &quot;hidden&quot;: h[&quot;hidden&quot;]}
+</span><span id="L68"><a class=ln href="#L68">68</a>                        for h in hidden if h[&quot;parent_trace&quot;] == t.trace_id],
+</span><span id="L69"><a class=ln href="#L69">69</a>        &quot;events&quot;: [e.model_dump(exclude_none=True) for e in t.events],
+</span><span id="L70"><a class=ln href="#L70">70</a>    }
+</span><span id="L71"><a class=ln href="#L71">71</a>    (out / f&quot;{t.trace_id}.json&quot;).write_text(json.dumps(rec, ensure_ascii=False, indent=1, default=str), encoding=&quot;utf-8&quot;)
+</span><span id="L72"><a class=ln href="#L72">72</a>    index.append({k: rec[k] for k in (&quot;trace_id&quot;, &quot;language&quot;, &quot;scenario_archetype&quot;, &quot;composite&quot;, &quot;mode&quot;)}
+</span><span id="L73"><a class=ln href="#L73">73</a>                 | {&quot;state_changes&quot;: len(rec[&quot;state_changes&quot;]), &quot;receipts&quot;: len(entries), &quot;verified_opportunities&quot;: len(rec[&quot;verified_opportunities&quot;])})
+</span><span id="L74"><a class=ln href="#L74">74</a>readme = (&quot;# Review bundle: &quot; + name + &quot;\n\nSynthetic automotive voice-agent calls generated autonomously by the Zen data engine.\n&quot;
+</span><span id="L75"><a class=ln href="#L75">75</a>          &quot;Not native-reviewed. Each &lt;trace&gt;.json is self-contained: deployer prompt, tool schemas, policies, initial state,\n&quot;
+</span><span id="L76"><a class=ln href="#L76">76</a>          &quot;authoritative final state (sandbox replay), state changes, execution receipts, review findings, opportunities,\n&quot;
+</span><span id="L77"><a class=ln href="#L77">77</a>          &quot;checkpoints and the full event list. review.html is a readable view; traces.md the plain transcripts.\n\n&quot;
+</span><span id="L78"><a class=ln href="#L78">78</a>          &quot;Reviewer questions: (1) Is every fact the agent states grounded in the prompt, policies, state or tool results?\n&quot;
+</span><span id="L79"><a class=ln href="#L79">79</a>          &quot;(2) Are business outcomes, state changes and tool-failure handling correct? (3) Is the speech natural for the\n&quot;
+</span><span id="L80"><a class=ln href="#L80">80</a>          &quot;language? (4) Are STT errors plausible? (5) Is each opportunity genuinely discriminative?\n&quot;)
+</span><span id="L81"><a class=ln href="#L81">81</a>(out / &quot;README.md&quot;).write_text(readme + &quot;\n&quot; + json.dumps(index, indent=1), encoding=&quot;utf-8&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>z = R / &quot;export&quot; / f&quot;{name}_review_bundle.zip&quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>with zipfile.ZipFile(z, &quot;w&quot;, zipfile.ZIP_DEFLATED) as f:
+</span><span id="L84"><a class=ln href="#L84">84</a>    for p in sorted(out.iterdir()):
+</span><span id="L85"><a class=ln href="#L85">85</a>        f.write(p, f&quot;{name}/{p.name}&quot;)
+</span><span id="L86"><a class=ln href="#L86">86</a>    for extra in (&quot;review.html&quot;, &quot;traces.md&quot;):
+</span><span id="L87"><a class=ln href="#L87">87</a>        f.write(R / &quot;export&quot; / extra, f&quot;{name}/{extra}&quot;)
+</span><span id="L88"><a class=ln href="#L88">88</a>print(z); print(json.dumps(index, indent=0))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

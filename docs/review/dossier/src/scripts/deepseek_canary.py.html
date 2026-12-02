@@ -1,0 +1,93 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/deepseek_canary.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/deepseek_canary.py</h1><div class=mut>79 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;DeepSeek identity canary (owner decision 2026-12-01; cap $0.50). Runs ONLY with ZEN_DEEPSEEK_CANARY_ONLY=1 (the hold&#x27;s canary gate).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Three independent checks, none relying on the model&#x27;s self-report:
+</span><span id="L4"><a class=ln href="#L4">4</a> (a) routing identity: provider host / model path / deployment id from the proxy&#x27;s response metadata and headers (canary.probe);
+</span><span id="L5"><a class=ln href="#L5">5</a> (b) tokenizer fingerprint: prompt-token DELTAS for 3 fixed strings vs a base string (overhead cancels) must match DeepSeek-V3&#x27;s
+</span><span id="L6"><a class=ln href="#L6">6</a>     tokenizer and not Gemma-3&#x27;s (Gemini-family proxy), both computed locally from tokenizer.json;
+</span><span id="L7"><a class=ln href="#L7">7</a> (c) behavioural probe: the model echoes a fixed Tamil string; its OUTPUT token count must match the DeepSeek tokenizer count, not Gemma&#x27;s.
+</span><span id="L8"><a class=ln href="#L8">8</a>     No earlier verified DeepSeek baseline exists in this repo, so (c) is compared with the local tokenizers only.
+</span><span id="L9"><a class=ln href="#L9">9</a>Writes ~/zen_experiments/deepseek-canary/result.json + api_ledger.jsonl. The hold is lifted only if (a), (b) and (c) all pass.
+</span><span id="L10"><a class=ln href="#L10">10</a>&quot;&quot;&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>from __future__ import annotations
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>import asyncio
+</span><span id="L14"><a class=ln href="#L14">14</a>import json
+</span><span id="L15"><a class=ln href="#L15">15</a>import os
+</span><span id="L16"><a class=ln href="#L16">16</a>import sys
+</span><span id="L17"><a class=ln href="#L17">17</a>from pathlib import Path
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L20"><a class=ln href="#L20">20</a>os.environ[&quot;ZEN_DEEPSEEK_CANARY_ONLY&quot;] = &quot;1&quot;
+</span><span id="L21"><a class=ln href="#L21">21</a>from tokenizers import Tokenizer  # noqa: E402
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>PROFILE = &quot;litellm-deepseek-v4.1-flash-panel&quot;   # pinned: deepinfra/fp8, allow_fallbacks false (hygiene PINNED_ONLY)
+</span><span id="L24"><a class=ln href="#L24">24</a>CAP = 0.50
+</span><span id="L25"><a class=ln href="#L25">25</a>TOK = Path.home() / &quot;zen_dev/tokenizers&quot;
+</span><span id="L26"><a class=ln href="#L26">26</a>BASE = &quot;Reply with OK.&quot;
+</span><span id="L27"><a class=ln href="#L27">27</a>STRINGS = {&quot;hindi&quot;: BASE + &quot; &quot; + &quot;सर्विस बुकिंग [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] कन्फ़र्म कर दीजिए &quot; * 6,
+</span><span id="L28"><a class=ln href="#L28">28</a>           &quot;tamil&quot;: BASE + &quot; &quot; + &quot;நாளைக்கு காலை பத்து மணிக்கு சர்வீஸ் புக்கிங் உறுதி செய்யுங்கள் &quot; * 6,
+</span><span id="L29"><a class=ln href="#L29">29</a>           &quot;digits&quot;: BASE + &quot; &quot; + &quot;0123456789 &quot; * 20}
+</span><span id="L30"><a class=ln href="#L30">30</a>ECHO = &quot;நாளைக்கு காலை பத்து மணிக்கு சர்வீஸ் புக்கிங் உறுதி செய்யுங்கள் &quot; * 3
+</span><span id="L31"><a class=ln href="#L31">31</a>TOL = 3
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def counts(s: str) -&gt; dict:
+</span><span id="L35"><a class=ln href="#L35">35</a>    ds = Tokenizer.from_file(str(TOK / &quot;deepseek/tokenizer.json&quot;)); gm = Tokenizer.from_file(str(TOK / &quot;gemma/tokenizer.json&quot;))
+</span><span id="L36"><a class=ln href="#L36">36</a>    return {&quot;deepseek&quot;: len(ds.encode(s, add_special_tokens=False).ids), &quot;gemma&quot;: len(gm.encode(s, add_special_tokens=False).ids)}
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>async def main() -&gt; None:
+</span><span id="L40"><a class=ln href="#L40">40</a>    from zen.providers import canary as CN
+</span><span id="L41"><a class=ln href="#L41">41</a>    from zen.providers.base import LLMRequest, Message, make_client
+</span><span id="L42"><a class=ln href="#L42">42</a>    out = Path.home() / &quot;zen_experiments/deepseek-canary&quot;; out.mkdir(parents=True, exist_ok=True); led = out / &quot;api_ledger.jsonl&quot;
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>    def spent():
+</span><span id="L45"><a class=ln href="#L45">45</a>        return sum(float(json.loads(l).get(&quot;cost_usd&quot;) or 0) for l in led.read_text().splitlines()) if led.exists() else 0.0
+</span><span id="L46"><a class=ln href="#L46">46</a>    res: dict = {&quot;profile&quot;: PROFILE, &quot;cap_usd&quot;: CAP}
+</span><span id="L47"><a class=ln href="#L47">47</a>    res[&quot;a_identity&quot;] = await CN.probe(PROFILE, led)
+</span><span id="L48"><a class=ln href="#L48">48</a>    cl = make_client(PROFILE, ledger_path=led, cache=False)
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>    async def ask(text: str, max_tokens: int = 512):
+</span><span id="L51"><a class=ln href="#L51">51</a>        if spent() &gt; CAP - 0.05: raise SystemExit(&quot;cap reached&quot;)
+</span><span id="L52"><a class=ln href="#L52">52</a>        r = await cl.complete(LLMRequest(system=&quot;&quot;, messages=[Message(role=&quot;user&quot;, content=text)], stage=&quot;canary&quot;, max_tokens=max_tokens,
+</span><span id="L53"><a class=ln href="#L53">53</a>                                         metadata={&quot;ref&quot;: &quot;deepseek-canary&quot;}))
+</span><span id="L54"><a class=ln href="#L54">54</a>        return r
+</span><span id="L55"><a class=ln href="#L55">55</a>    base = await ask(BASE); b_in = base.usage.input_tokens; rows = {}
+</span><span id="L56"><a class=ln href="#L56">56</a>    for k, s in STRINGS.items():
+</span><span id="L57"><a class=ln href="#L57">57</a>        r = await ask(s); obs = r.usage.input_tokens - b_in
+</span><span id="L58"><a class=ln href="#L58">58</a>        pred = {m: v - counts(BASE)[m] for m, v in counts(s).items()}
+</span><span id="L59"><a class=ln href="#L59">59</a>        rows[k] = {&quot;observed_delta&quot;: obs, &quot;predicted_delta&quot;: pred, &quot;match&quot;: &quot;deepseek&quot; if abs(obs - pred[&quot;deepseek&quot;]) &lt;= TOL else
+</span><span id="L60"><a class=ln href="#L60">60</a>                   &quot;gemma&quot; if abs(obs - pred[&quot;gemma&quot;]) &lt;= TOL else &quot;neither&quot;, &quot;served_model&quot;: r.model}
+</span><span id="L61"><a class=ln href="#L61">61</a>    res[&quot;b_tokenizer&quot;] = {&quot;base_input_tokens&quot;: b_in, &quot;rows&quot;: rows, &quot;pass&quot;: all(v[&quot;match&quot;] == &quot;deepseek&quot; for v in rows.values())}
+</span><span id="L62"><a class=ln href="#L62">62</a>    r = await ask(&quot;Repeat the following text exactly once and output nothing else:\n&quot; + ECHO, max_tokens=1500)
+</span><span id="L63"><a class=ln href="#L63">63</a>    pred = counts(ECHO); obs = r.usage.output_tokens; rtk = r.usage.reasoning_tokens or 0
+</span><span id="L64"><a class=ln href="#L64">64</a>    res[&quot;c_behaviour&quot;] = {&quot;probe&quot;: &quot;echo a fixed Tamil string; compare OUTPUT tokens&quot;, &quot;observed_output_tokens&quot;: obs, &quot;reasoning_tokens&quot;: rtk,
+</span><span id="L65"><a class=ln href="#L65">65</a>                          &quot;predicted&quot;: pred, &quot;echo_exact&quot;: (r.text or &quot;&quot;).strip() == ECHO.strip(),
+</span><span id="L66"><a class=ln href="#L66">66</a>                          &quot;match&quot;: &quot;deepseek&quot; if abs(obs - rtk - pred[&quot;deepseek&quot;]) &lt;= TOL + 3 else &quot;gemma&quot; if abs(obs - rtk - pred[&quot;gemma&quot;]) &lt;= TOL + 3 else &quot;neither&quot;,
+</span><span id="L67"><a class=ln href="#L67">67</a>                          &quot;baseline&quot;: &quot;no earlier verified DeepSeek baseline exists; compared with local tokenizers only&quot;}
+</span><span id="L68"><a class=ln href="#L68">68</a>    res[&quot;c_behaviour&quot;][&quot;pass&quot;] = res[&quot;c_behaviour&quot;][&quot;match&quot;] == &quot;deepseek&quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>    a = res[&quot;a_identity&quot;]; res[&quot;a_pass&quot;] = bool(a.get(&quot;passed&quot;)) and a.get(&quot;served_family&quot;) == &quot;deepseek&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>    res[&quot;spent_usd&quot;] = round(spent(), 5); res[&quot;all_pass&quot;] = res[&quot;a_pass&quot;] and res[&quot;b_tokenizer&quot;][&quot;pass&quot;] and res[&quot;c_behaviour&quot;][&quot;pass&quot;]
+</span><span id="L71"><a class=ln href="#L71">71</a>    (out / &quot;result.json&quot;).write_text(json.dumps(res, indent=1, ensure_ascii=False, default=str))
+</span><span id="L72"><a class=ln href="#L72">72</a>    print(json.dumps({&quot;a&quot;: {k: a.get(k) for k in (&quot;resolved_provider&quot;, &quot;api_model_path&quot;, &quot;served_model&quot;, &quot;served_family&quot;, &quot;deployment_id&quot;, &quot;passed&quot;, &quot;why&quot;, &quot;error&quot;)},
+</span><span id="L73"><a class=ln href="#L73">73</a>                      &quot;b&quot;: {k: (v[&quot;observed_delta&quot;], v[&quot;predicted_delta&quot;], v[&quot;match&quot;]) for k, v in rows.items()},
+</span><span id="L74"><a class=ln href="#L74">74</a>                      &quot;c&quot;: {k: res[&quot;c_behaviour&quot;][k] for k in (&quot;observed_output_tokens&quot;, &quot;reasoning_tokens&quot;, &quot;predicted&quot;, &quot;echo_exact&quot;, &quot;match&quot;)},
+</span><span id="L75"><a class=ln href="#L75">75</a>                      &quot;spent&quot;: res[&quot;spent_usd&quot;], &quot;all_pass&quot;: res[&quot;all_pass&quot;]}, ensure_ascii=False))
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L79"><a class=ln href="#L79">79</a>    asyncio.run(main())
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,90 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/poc_manifest.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/poc_manifest.py</h1><div class=mut>76 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Authoritative POC manifest: every attempt -&gt; global record id (run/record) and legacy trace id -&gt; conversation
+</span><span id="L2"><a class=ln href="#L2">2</a>present -&gt; automated acceptance -&gt; quarantine -&gt; downstream processing -&gt; qualified items (content-bound item_key) -&gt;
+</span><span id="L3"><a class=ln href="#L3">3</a>eligibility decision (fail-closed) -&gt; every candidate execution. Counts are recomputed from records, never typed in.
+</span><span id="L4"><a class=ln href="#L4">4</a>Usage: python scripts/poc_manifest.py &lt;experiments_root&gt; &lt;out.json&gt; &lt;run&gt; [&lt;run&gt; ...]&quot;&quot;&quot;
+</span><span id="L5"><a class=ln href="#L5">5</a>import collections, json, sys
+</span><span id="L6"><a class=ln href="#L6">6</a>from pathlib import Path
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>from zen.simulation.audit import eligible, identity_audit
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>root, outp, runs = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:]
+</span><span id="L11"><a class=ln href="#L11">11</a>D = root / &quot;downstream-poc&quot;
+</span><span id="L12"><a class=ln href="#L12">12</a>Q = set(json.loads((D / &quot;QUARANTINE.json&quot;).read_text())[&quot;traces&quot;]) if (D / &quot;QUARANTINE.json&quot;).exists() else set()
+</span><span id="L13"><a class=ln href="#L13">13</a>attempts = []
+</span><span id="L14"><a class=ln href="#L14">14</a>for run in runs:
+</span><span id="L15"><a class=ln href="#L15">15</a>    man = json.loads((root / run / &quot;MANIFEST.json&quot;).read_text()) if (root / run / &quot;MANIFEST.json&quot;).exists() else {&quot;calls&quot;: []}
+</span><span id="L16"><a class=ln href="#L16">16</a>    acc = {(c[&quot;situation&quot;], c[&quot;method&quot;], c.get(&quot;attempt&quot;, 1)): c for c in man[&quot;calls&quot;]}
+</span><span id="L17"><a class=ln href="#L17">17</a>    for f in sorted((root / run).glob(&quot;SIT-*__*__a*.json&quot;)):
+</span><span id="L18"><a class=ln href="#L18">18</a>        r = json.loads(f.read_text()); t = r.get(&quot;trace&quot;) or {}
+</span><span id="L19"><a class=ln href="#L19">19</a>        sid, m, a = f.stem.split(&quot;__&quot;); a = int(a[1:])
+</span><span id="L20"><a class=ln href="#L20">20</a>        ev = t.get(&quot;events&quot;, [])
+</span><span id="L21"><a class=ln href="#L21">21</a>        conv = any(e[&quot;type&quot;] in (&quot;customer_speech&quot;, &quot;agent_generated&quot;) for e in ev)
+</span><span id="L22"><a class=ln href="#L22">22</a>        c = acc.get((sid, m, a)) or {}
+</span><span id="L23"><a class=ln href="#L23">23</a>        gid = f&quot;{run}/{f.stem}&quot;
+</span><span id="L24"><a class=ln href="#L24">24</a>        attempts.append({&quot;record_id&quot;: gid, &quot;run&quot;: run, &quot;situation&quot;: sid, &quot;method&quot;: m, &quot;attempt&quot;: a, &quot;status&quot;: r[&quot;status&quot;],
+</span><span id="L25"><a class=ln href="#L25">25</a>                         &quot;trace_id&quot;: t.get(&quot;trace_id&quot;), &quot;conversation_present&quot;: conv,
+</span><span id="L26"><a class=ln href="#L26">26</a>                         &quot;effective_status&quot;: r[&quot;status&quot;] if conv or r[&quot;status&quot;] != &quot;realised&quot; else &quot;failed_no_conversation&quot;,
+</span><span id="L27"><a class=ln href="#L27">27</a>                         &quot;validation_errors&quot;: (r.get(&quot;validation&quot;) or {}).get(&quot;errors&quot;),
+</span><span id="L28"><a class=ln href="#L28">28</a>                         &quot;automated_accepted&quot;: (c.get(&quot;automated_acceptance&quot;) or {}).get(&quot;accepted&quot;),
+</span><span id="L29"><a class=ln href="#L29">29</a>                         &quot;quarantined&quot;: gid in Q, &quot;downstream_file&quot;: None, &quot;items&quot;: []})
+</span><span id="L30"><a class=ln href="#L30">30</a>by_id = {x[&quot;record_id&quot;]: x for x in attempts}
+</span><span id="L31"><a class=ln href="#L31">31</a>src = {}
+</span><span id="L32"><a class=ln href="#L32">32</a>for f in sorted(D.glob(&quot;*__downstream.json&quot;)):
+</span><span id="L33"><a class=ln href="#L33">33</a>    n = f.name.split(&quot;__&quot;); gid = n[0] + &quot;/&quot; + &quot;__&quot;.join(n[1:4])
+</span><span id="L34"><a class=ln href="#L34">34</a>    d = json.loads(f.read_text())
+</span><span id="L35"><a class=ln href="#L35">35</a>    if gid in by_id:
+</span><span id="L36"><a class=ln href="#L36">36</a>        by_id[gid][&quot;downstream_file&quot;] = f.name
+</span><span id="L37"><a class=ln href="#L37">37</a>        by_id[gid][&quot;downstream&quot;] = {&quot;proposed&quot;: len(d[&quot;discovery&quot;].get(&quot;proposed&quot;, [])), &quot;verified&quot;: len(d[&quot;discovery&quot;].get(&quot;verified&quot;, [])),
+</span><span id="L38"><a class=ln href="#L38">38</a>                                    &quot;qualified&quot;: len(d[&quot;hardened&quot;].get(&quot;verified&quot;, []))}
+</span><span id="L39"><a class=ln href="#L39">39</a>    for c in d[&quot;checkpoints&quot;]:
+</span><span id="L40"><a class=ln href="#L40">40</a>        src[c[&quot;item_key&quot;]] = gid
+</span><span id="L41"><a class=ln href="#L41">41</a>allc = [json.loads(l) for l in (D / &quot;qualified_checkpoints.jsonl&quot;).read_text().splitlines() if l.strip()]
+</span><span id="L42"><a class=ln href="#L42">42</a>orphans = [c for c in allc if c[&quot;hidden&quot;][&quot;qualification&quot;][&quot;item_key&quot;] not in src]
+</span><span id="L43"><a class=ln href="#L43">43</a>mapped = [c for c in allc if c[&quot;hidden&quot;][&quot;qualification&quot;][&quot;item_key&quot;] in src]
+</span><span id="L44"><a class=ln href="#L44">44</a>EX = json.loads((D / &quot;ITEM_EXCLUSIONS.json&quot;).read_text()) if (D / &quot;ITEM_EXCLUSIONS.json&quot;).exists() else {&quot;excluded&quot;: {}, &quot;flagged_retained&quot;: {}}
+</span><span id="L45"><a class=ln href="#L45">45</a>keep, drop = eligible(mapped, src, Q, EX[&quot;excluded&quot;])
+</span><span id="L46"><a class=ln href="#L46">46</a>keepk = {c[&quot;hidden&quot;][&quot;qualification&quot;][&quot;item_key&quot;] for c in keep}
+</span><span id="L47"><a class=ln href="#L47">47</a>cand = collections.defaultdict(list)
+</span><span id="L48"><a class=ln href="#L48">48</a>for d_ in sorted(root.glob(&quot;candidate-eval-poc*&quot;)):
+</span><span id="L49"><a class=ln href="#L49">49</a>    valid = &quot;ABORTED&quot; not in d_.name
+</span><span id="L50"><a class=ln href="#L50">50</a>    for rf in d_.glob(&quot;results__*.json&quot;):
+</span><span id="L51"><a class=ln href="#L51">51</a>        for x in json.loads(rf.read_text()):
+</span><span id="L52"><a class=ln href="#L52">52</a>            if x.get(&quot;item_key&quot;):
+</span><span id="L53"><a class=ln href="#L53">53</a>                cand[x[&quot;item_key&quot;]].append({&quot;run&quot;: d_.name, &quot;valid_run&quot;: valid, &quot;candidate&quot;: rf.stem.split(&quot;__&quot;, 1)[1],
+</span><span id="L54"><a class=ln href="#L54">54</a>                                            &quot;verdicts&quot;: [(r[&quot;sub_axis&quot;], r[&quot;verdict&quot;]) for r in x.get(&quot;results&quot;, [])]})
+</span><span id="L55"><a class=ln href="#L55">55</a>for c in mapped:
+</span><span id="L56"><a class=ln href="#L56">56</a>    k = c[&quot;hidden&quot;][&quot;qualification&quot;][&quot;item_key&quot;]
+</span><span id="L57"><a class=ln href="#L57">57</a>    sub = c[&quot;hidden&quot;].get(&quot;sub_axis_id&quot;) or next((a.get(&quot;sub_axis_id&quot;) for a in [c[&quot;hidden&quot;].get(&quot;qualification&quot;) or {}] if a), None)
+</span><span id="L58"><a class=ln href="#L58">58</a>    by_id[src[k]][&quot;items&quot;].append({&quot;item_key&quot;: k, &quot;checkpoint_id&quot;: c[&quot;checkpoint_id&quot;], &quot;boundary&quot;: c[&quot;boundary_event_id&quot;],
+</span><span id="L59"><a class=ln href="#L59">59</a>                                   &quot;sub_axes&quot;: sorted({a.sub_axis_id if hasattr(a, &quot;sub_axis_id&quot;) else a.get(&quot;sub_axis_id&quot;) for a in c[&quot;hidden&quot;].get(&quot;assertions&quot;, [])} - {None}),
+</span><span id="L60"><a class=ln href="#L60">60</a>                                   &quot;eligible&quot;: k in keepk, &quot;exclusion&quot;: next((x[&quot;reason&quot;] for x in drop if x[&quot;item_key&quot;] == k), None),
+</span><span id="L61"><a class=ln href="#L61">61</a>                                   &quot;flag&quot;: EX.get(&quot;flagged_retained&quot;, {}).get(k), &quot;candidate_runs&quot;: cand.get(k, [])})
+</span><span id="L62"><a class=ln href="#L62">62</a>ledgers = [p for p in root.glob(&quot;*/api_ledger.jsonl&quot;)]
+</span><span id="L63"><a class=ln href="#L63">63</a>cnt = collections.Counter()
+</span><span id="L64"><a class=ln href="#L64">64</a>for x in attempts:
+</span><span id="L65"><a class=ln href="#L65">65</a>    cnt[&quot;attempts&quot;] += 1; cnt[&quot;with_trace&quot;] += bool(x[&quot;trace_id&quot;]); cnt[&quot;with_conversation&quot;] += x[&quot;conversation_present&quot;]
+</span><span id="L66"><a class=ln href="#L66">66</a>    cnt[&quot;downstream_processed&quot;] += bool(x[&quot;downstream_file&quot;]); cnt[&quot;quarantined_traces&quot;] += x[&quot;quarantined&quot;]
+</span><span id="L67"><a class=ln href="#L67">67</a>    cnt[&quot;automated_accepted&quot;] += bool(x[&quot;automated_accepted&quot;])
+</span><span id="L68"><a class=ln href="#L68">68</a>cnt.update({&quot;qualified_lines&quot;: len(allc), &quot;orphan_items&quot;: len(orphans), &quot;mapped_items&quot;: len(mapped), &quot;eligible_items&quot;: len(keep),
+</span><span id="L69"><a class=ln href="#L69">69</a>            &quot;excluded_items&quot;: len(drop), &quot;candidate_item_executions_valid&quot;: sum(len([r for r in v if r[&quot;valid_run&quot;]]) for k, v in cand.items() if k in keepk)})
+</span><span id="L70"><a class=ln href="#L70">70</a>tid = collections.Counter(x[&quot;trace_id&quot;] for x in attempts if x[&quot;trace_id&quot;])
+</span><span id="L71"><a class=ln href="#L71">71</a>out = {&quot;generated_by&quot;: &quot;scripts/poc_manifest.py&quot;, &quot;runs&quot;: runs, &quot;counts&quot;: dict(cnt),
+</span><span id="L72"><a class=ln href="#L72">72</a>       &quot;legacy_trace_id_collisions&quot;: {k: [x[&quot;record_id&quot;] for x in attempts if x[&quot;trace_id&quot;] == k] for k, n in tid.items() if n &gt; 1},
+</span><span id="L73"><a class=ln href="#L73">73</a>       &quot;orphan_items&quot;: [{&quot;item_key&quot;: c[&quot;hidden&quot;][&quot;qualification&quot;][&quot;item_key&quot;], &quot;parent_trace_id&quot;: c[&quot;parent_trace_id&quot;],
+</span><span id="L74"><a class=ln href="#L74">74</a>                         &quot;reason&quot;: &quot;written by an aborted sequential downstream pass; no per-record file carries it&quot;} for c in orphans],
+</span><span id="L75"><a class=ln href="#L75">75</a>       &quot;exclusions&quot;: drop, &quot;identity_audit&quot;: identity_audit(ledgers), &quot;attempts&quot;: attempts}
+</span><span id="L76"><a class=ln href="#L76">76</a>outp.write_text(json.dumps(out, indent=1, default=str)); print(json.dumps(out[&quot;counts&quot;], indent=1)); print(&quot;collisions:&quot;, len(out[&quot;legacy_trace_id_collisions&quot;]))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

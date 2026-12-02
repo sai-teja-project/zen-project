@@ -1,0 +1,99 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/meta_mine_production.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/meta_mine_production.py</h1><div class=mut>85 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;meta-mine/1 (M-META Phase 0, item 5): production aggregate miner, LOCAL ONLY, dry run, counts only.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Method (proposed, clarification 4): fully local rules. No production text is sent to any API and none is printed or written to the
+</span><span id="L4"><a class=ln href="#L4">4</a>repo. Reads ~/zen_private_prod/ref2/pool.jsonl (the REF-2 pool; turns are [speaker, text] pairs; no tool-call logs exist in it),
+</span><span id="L5"><a class=ln href="#L5">5</a>keeps automotive calls, and labels each call&#x27;s intent sequence with a keyword lexicon (code, not catalog content) per use-case
+</span><span id="L6"><a class=ln href="#L6">6</a>family. Consecutive identical labels collapse; the sequence gives scenarios-per-call and transition counts.
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>Outputs:
+</span><span id="L9"><a class=ln href="#L9">9</a>- --out (repo): aggregates only: n, labelled share, scenarios-per-call distribution, transition counts between use-case families,
+</span><span id="L10"><a class=ln href="#L10">10</a>  direction split (direction is null for every automotive pool call, reported as unknown), per-language n.
+</span><span id="L11"><a class=ln href="#L11">11</a>- ~/zen_private_prod/meta_labelling/handcheck_sample.jsonl (private, 600): 30 call keys + their rule labels for the owner&#x27;s hand
+</span><span id="L12"><a class=ln href="#L12">12</a>  check. Precision is reported only after that check; until then these counts are NOT used (clarification 4).
+</span><span id="L13"><a class=ln href="#L13">13</a>&quot;&quot;&quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>from __future__ import annotations
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>import argparse
+</span><span id="L17"><a class=ln href="#L17">17</a>import collections
+</span><span id="L18"><a class=ln href="#L18">18</a>import json
+</span><span id="L19"><a class=ln href="#L19">19</a>import os
+</span><span id="L20"><a class=ln href="#L20">20</a>import random
+</span><span id="L21"><a class=ln href="#L21">21</a>import re
+</span><span id="L22"><a class=ln href="#L22">22</a>from pathlib import Path
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>VERSION = &quot;meta-mine/2&quot;   # /2 (owner 2026-12-01): labelled share and transitions per language; Tamil weights borrowed, never observed
+</span><span id="L25"><a class=ln href="#L25">25</a>POOL = Path.home() / &quot;zen_private_prod/ref2/pool.jsonl&quot;
+</span><span id="L26"><a class=ln href="#L26">26</a>PRIV = Path.home() / &quot;zen_private_prod/meta_labelling&quot;
+</span><span id="L27"><a class=ln href="#L27">27</a>LEX = {   # use-case family -&gt; keywords (Roman, Devanagari, Tamil, English); matched case-insensitively on word boundaries where possible
+</span><span id="L28"><a class=ln href="#L28">28</a>    &quot;sales&quot;: [&quot;on-road&quot;, &quot;on road&quot;, &quot;ex-showroom&quot;, &quot;variant&quot;, &quot;test drive&quot;, &quot;टेस्ट ड्राइव&quot;, &quot;ऑन रोड&quot;, &quot;exchange&quot;, &quot;एक्सचेंज&quot;, &quot;booking amount&quot;, &quot;showroom&quot;, &quot;ஷோரூம்&quot;],
+</span><span id="L29"><a class=ln href="#L29">29</a>    &quot;service&quot;: [&quot;service&quot;, &quot;सर्विस&quot;, &quot;சர்வீஸ்&quot;, &quot;appointment&quot;, &quot;job card&quot;, &quot;जॉब कार्ड&quot;, &quot;workshop&quot;, &quot;वर्कशॉप&quot;, &quot;pick-up&quot;, &quot;pickup&quot;, &quot;estimate&quot;, &quot;एस्टिमेट&quot;],
+</span><span id="L30"><a class=ln href="#L30">30</a>    &quot;finance&quot;: [&quot;emi&quot;, &quot;ईएमआई&quot;, &quot;loan&quot;, &quot;लोन&quot;, &quot;லோன்&quot;, &quot;finance&quot;, &quot;फाइनेंस&quot;, &quot;down payment&quot;, &quot;डाउन पेमेंट&quot;, &quot;interest rate&quot;],
+</span><span id="L31"><a class=ln href="#L31">31</a>    &quot;insurance&quot;: [&quot;insurance&quot;, &quot;इंश्योरेंस&quot;, &quot;இன்சூரன்ஸ்&quot;, &quot;renewal&quot;, &quot;रिन्यूअल&quot;, &quot;claim&quot;, &quot;क्लेम&quot;, &quot;policy expir&quot;],
+</span><span id="L32"><a class=ln href="#L32">32</a>    &quot;rsa&quot;: [&quot;towing&quot;, &quot;टोइंग&quot;, &quot;breakdown&quot;, &quot;ब्रेकडाउन&quot;, &quot;puncture&quot;, &quot;पंक्चर&quot;, &quot;roadside&quot;, &quot;battery dead&quot;, &quot;flat tyre&quot;],
+</span><span id="L33"><a class=ln href="#L33">33</a>    &quot;complaint&quot;: [&quot;complaint&quot;, &quot;शिकायत&quot;, &quot;கம்ப்ளைன்ட்&quot;, &quot;escalat&quot;, &quot;manager se baat&quot;, &quot;not satisfied&quot;],
+</span><span id="L34"><a class=ln href="#L34">34</a>    &quot;delivery&quot;: [&quot;delivery&quot;, &quot;डिलीवरी&quot;, &quot;டெலிவரி&quot;, &quot;waiting period&quot;, &quot;वेटिंग&quot;],
+</span><span id="L35"><a class=ln href="#L35">35</a>}
+</span><span id="L36"><a class=ln href="#L36">36</a>_RX = {k: re.compile(&quot;|&quot;.join(re.escape(w) for w in ws), re.I) for k, ws in LEX.items()}
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>def label_turns(turns: list) -&gt; list[str]:
+</span><span id="L40"><a class=ln href="#L40">40</a>    seq: list[str] = []
+</span><span id="L41"><a class=ln href="#L41">41</a>    for t in turns:
+</span><span id="L42"><a class=ln href="#L42">42</a>        text = t[1] if isinstance(t, (list, tuple)) and len(t) &gt; 1 else (t.get(&quot;text&quot;) if isinstance(t, dict) else str(t))
+</span><span id="L43"><a class=ln href="#L43">43</a>        hits = [k for k, rx in _RX.items() if rx.search(text or &quot;&quot;)]
+</span><span id="L44"><a class=ln href="#L44">44</a>        if len(hits) == 1 and (not seq or seq[-1] != hits[0]): seq.append(hits[0])
+</span><span id="L45"><a class=ln href="#L45">45</a>    return seq
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>def main() -&gt; None:
+</span><span id="L49"><a class=ln href="#L49">49</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;--out&quot;, default=&quot;registries/meta/production_aggregates_dryrun.json&quot;)
+</span><span id="L50"><a class=ln href="#L50">50</a>    ap.add_argument(&quot;--sample&quot;, type=int, default=30); a = ap.parse_args()
+</span><span id="L51"><a class=ln href="#L51">51</a>    n, lab, by_lang = 0, 0, collections.Counter(); per_call = collections.Counter(); trans = collections.Counter(); sample = []
+</span><span id="L52"><a class=ln href="#L52">52</a>    lab_lang = collections.Counter(); trans_lang: dict = collections.defaultdict(collections.Counter)
+</span><span id="L53"><a class=ln href="#L53">53</a>    rows = []
+</span><span id="L54"><a class=ln href="#L54">54</a>    with open(POOL) as f:
+</span><span id="L55"><a class=ln href="#L55">55</a>        for l in f:
+</span><span id="L56"><a class=ln href="#L56">56</a>            d = json.loads(l)
+</span><span id="L57"><a class=ln href="#L57">57</a>            if d.get(&quot;domain&quot;) != &quot;automotive&quot;: continue
+</span><span id="L58"><a class=ln href="#L58">58</a>            n += 1; by_lang[str(d.get(&quot;language&quot;))] += 1
+</span><span id="L59"><a class=ln href="#L59">59</a>            seq = label_turns(d.get(&quot;turns&quot;) or [])
+</span><span id="L60"><a class=ln href="#L60">60</a>            per_call[len(seq)] += 1
+</span><span id="L61"><a class=ln href="#L61">61</a>            lg = str(d.get(&quot;language&quot;))
+</span><span id="L62"><a class=ln href="#L62">62</a>            if seq: lab += 1; lab_lang[lg] += 1
+</span><span id="L63"><a class=ln href="#L63">63</a>            for x, y in zip(seq, seq[1:]): trans[f&quot;{x}-&gt;{y}&quot;] += 1; trans_lang[lg][f&quot;{x}-&gt;{y}&quot;] += 1
+</span><span id="L64"><a class=ln href="#L64">64</a>            rows.append((d[&quot;key&quot;], seq))
+</span><span id="L65"><a class=ln href="#L65">65</a>    rng = random.Random(20261201)
+</span><span id="L66"><a class=ln href="#L66">66</a>    for k, seq in rng.sample(rows, min(a.sample, len(rows))): sample.append({&quot;key&quot;: k, &quot;rule_labels&quot;: seq, &quot;owner_check&quot;: None})
+</span><span id="L67"><a class=ln href="#L67">67</a>    PRIV.mkdir(parents=True, exist_ok=True); os.chmod(PRIV, 0o700)
+</span><span id="L68"><a class=ln href="#L68">68</a>    sp = PRIV / &quot;handcheck_sample.jsonl&quot;; sp.write_text(&quot;&quot;.join(json.dumps(s) + &quot;\n&quot; for s in sample)); os.chmod(sp, 0o600)
+</span><span id="L69"><a class=ln href="#L69">69</a>    agg = {&quot;version&quot;: VERSION, &quot;dry_run&quot;: True, &quot;used_for_selection&quot;: False,
+</span><span id="L70"><a class=ln href="#L70">70</a>           &quot;why_not_used&quot;: &quot;precision not yet measured on the owner&#x27;s hand-checked sample (clarification 4)&quot;,
+</span><span id="L71"><a class=ln href="#L71">71</a>           &quot;source&quot;: &quot;~/zen_private_prod/ref2/pool.jsonl (automotive only); local rules, no model, no text leaves the machine&quot;,
+</span><span id="L72"><a class=ln href="#L72">72</a>           &quot;n_calls&quot;: n, &quot;by_language&quot;: dict(by_lang), &quot;labelled_calls&quot;: lab,
+</span><span id="L73"><a class=ln href="#L73">73</a>           &quot;labelled_by_language&quot;: {lg: {&quot;calls&quot;: by_lang[lg], &quot;labelled&quot;: lab_lang[lg], &quot;share&quot;: round(lab_lang[lg] / by_lang[lg], 3) if by_lang[lg] else 0.0} for lg in sorted(by_lang)},
+</span><span id="L74"><a class=ln href="#L74">74</a>           &quot;transitions_by_language&quot;: {lg: dict(c.most_common()) for lg, c in sorted(trans_lang.items())},
+</span><span id="L75"><a class=ln href="#L75">75</a>           &quot;locale_evidence&quot;: {loc: (&quot;observed (if precision &gt;= 0.8)&quot; if lab_lang[lg] &gt;= 30 else &quot;borrowed_from_hi_en (never observed)&quot;)
+</span><span id="L76"><a class=ln href="#L76">76</a>                               for loc, lg in ((&quot;hi-IN&quot;, &quot;hi&quot;), (&quot;ta-IN&quot;, &quot;ta&quot;))},
+</span><span id="L77"><a class=ln href="#L77">77</a>           &quot;intents_per_call&quot;: {str(k): v for k, v in sorted(per_call.items())}, &quot;transitions&quot;: dict(trans.most_common()),
+</span><span id="L78"><a class=ln href="#L78">78</a>           &quot;direction&quot;: {&quot;unknown&quot;: n, &quot;note&quot;: &quot;the pool has no direction field for automotive calls; a direction rule needs the deployer metadata&quot;},
+</span><span id="L79"><a class=ln href="#L79">79</a>           &quot;tool_call_logs&quot;: &quot;none in the pool&quot;, &quot;handcheck_sample&quot;: &quot;30 keys in ~/zen_private_prod/meta_labelling (private)&quot;}
+</span><span id="L80"><a class=ln href="#L80">80</a>    Path(a.out).parent.mkdir(parents=True, exist_ok=True); Path(a.out).write_text(json.dumps(agg, indent=1))
+</span><span id="L81"><a class=ln href="#L81">81</a>    print(json.dumps({k: agg[k] for k in (&quot;n_calls&quot;, &quot;labelled_calls&quot;, &quot;labelled_by_language&quot;, &quot;locale_evidence&quot;)}))
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L85"><a class=ln href="#L85">85</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

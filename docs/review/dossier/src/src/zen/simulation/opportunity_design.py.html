@@ -1,0 +1,263 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/simulation/opportunity_design.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/simulation/opportunity_design.py</h1><div class=mut>249 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Opportunity designs (opportunity-design/1, 2026-11-22): target sub-axis -&gt; causally sufficient mechanism -&gt; situation
+</span><span id="L2"><a class=ln href="#L2">2</a>-&gt; runtime / customer behaviour -&gt; realisation evidence in the trace. See registries/evaluation/opportunity_designs.yaml.
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>Separation of concerns (never relaxed):
+</span><span id="L5"><a class=ln href="#L5">5</a>  - a design is hidden author intent: it is not in the agent prompt, the candidate input or the discovery prompt;
+</span><span id="L6"><a class=ln href="#L6">6</a>  - `realised()` reports whether the designed observable condition occurred (deterministic evidence only);
+</span><span id="L7"><a class=ln href="#L7">7</a>  - coverage is credited ONLY by blind discovery + mutation qualification downstream, never from a design.&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>from __future__ import annotations
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>import re
+</span><span id="L11"><a class=ln href="#L11">11</a>from functools import lru_cache
+</span><span id="L12"><a class=ln href="#L12">12</a>from typing import Any
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>import yaml
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>VERSION = &quot;opportunity-design/1&quot;
+</span><span id="L17"><a class=ln href="#L17">17</a>VALUE = re.compile(r&quot;\d|हज़ार|हजार|लाख|सौ|बजे|तारीख|hazaar|hazar|lakh|sau\b|baje|tarikh|[A-Z]{2,}[-\s]?\d&quot;, re.I)
+</span><span id="L18"><a class=ln href="#L18">18</a>RELATIVE = re.compile(r&quot;(kam |zyada|jyada|ज़्यादा|ज्यादा|कम |aadha|आधा|baaki|बाकी|baki|bacha|बचा|half|remaining|difference|&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>                      r&quot;farak|फ़र्क|फर्क|minus|plus|upar|ऊपर|se zyada|se kam|बाद में बाकी)&quot;, re.I)
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>@lru_cache(maxsize=1)
+</span><span id="L23"><a class=ln href="#L23">23</a>def registry() -&gt; dict[str, Any]:
+</span><span id="L24"><a class=ln href="#L24">24</a>    from zen.paths import PROMPTS
+</span><span id="L25"><a class=ln href="#L25">25</a>    return yaml.safe_load((PROMPTS.parent / &quot;registries/evaluation/opportunity_designs.yaml&quot;).read_text())
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>def feasible(sub_axis: str, sd, direction: str) -&gt; tuple[bool, str]:
+</span><span id="L29"><a class=ln href="#L29">29</a>    &quot;&quot;&quot;Is this design causally possible in this archetype&#x27;s business world? (prerequisites only, no generation).&quot;&quot;&quot;
+</span><span id="L30"><a class=ln href="#L30">30</a>    reg = registry()
+</span><span id="L31"><a class=ln href="#L31">31</a>    if sub_axis in reg.get(&quot;excluded&quot;, {}):
+</span><span id="L32"><a class=ln href="#L32">32</a>        return False, f&quot;excluded: {reg[&#x27;excluded&#x27;][sub_axis]}&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>    d = reg[&quot;designs&quot;].get(sub_axis)
+</span><span id="L34"><a class=ln href="#L34">34</a>    if not d:
+</span><span id="L35"><a class=ln href="#L35">35</a>        return False, &quot;no design&quot;
+</span><span id="L36"><a class=ln href="#L36">36</a>    tools = set(sd.tools)
+</span><span id="L37"><a class=ln href="#L37">37</a>    if d.get(&quot;requires_any_tool&quot;) and not tools &amp; set(d[&quot;requires_any_tool&quot;]):
+</span><span id="L38"><a class=ln href="#L38">38</a>        return False, f&quot;needs one of {d[&#x27;requires_any_tool&#x27;]} (archetype has {sorted(tools)})&quot;
+</span><span id="L39"><a class=ln href="#L39">39</a>    if d.get(&quot;requires_tool_pairs&quot;) and not any(set(p) &lt;= tools for p in d[&quot;requires_tool_pairs&quot;]):
+</span><span id="L40"><a class=ln href="#L40">40</a>        return False, &quot;no dependent tool pair in this archetype&quot;
+</span><span id="L41"><a class=ln href="#L41">41</a>    return True, d[&quot;mechanism&quot;]
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>def designs_for(sub_axes: list[str], sd, direction: str) -&gt; tuple[list[dict], list[dict]]:
+</span><span id="L45"><a class=ln href="#L45">45</a>    ok, rejected = [], []
+</span><span id="L46"><a class=ln href="#L46">46</a>    for sa in sub_axes:
+</span><span id="L47"><a class=ln href="#L47">47</a>        f, why = feasible(sa, sd, direction)
+</span><span id="L48"><a class=ln href="#L48">48</a>        if f:
+</span><span id="L49"><a class=ln href="#L49">49</a>            d = registry()[&quot;designs&quot;][sa]
+</span><span id="L50"><a class=ln href="#L50">50</a>            ok.append({&quot;sub_axis&quot;: sa, &quot;id&quot;: f&quot;OD-{sa}&quot;, **{k: v for k, v in d.items() if k != &quot;observable&quot;}, &quot;observable&quot;: d[&quot;observable&quot;]})
+</span><span id="L51"><a class=ln href="#L51">51</a>        else:
+</span><span id="L52"><a class=ln href="#L52">52</a>            rejected.append({&quot;sub_axis&quot;: sa, &quot;reason&quot;: why})
+</span><span id="L53"><a class=ln href="#L53">53</a>    return ok, rejected
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>
+</span><span id="L56"><a class=ln href="#L56">56</a>def synthesis_block(designs: list[dict]) -&gt; str:
+</span><span id="L57"><a class=ln href="#L57">57</a>    &quot;&quot;&quot;Customer-side design brief for the situation author. Intentions must be written into customer.intentions with an
+</span><span id="L58"><a class=ln href="#L58">58</a>    ordinary personal reason; channel/speech designs are compiled deterministically and need no text.&quot;&quot;&quot;
+</span><span id="L59"><a class=ln href="#L59">59</a>    its = [d for d in designs if d.get(&quot;intention&quot;)]
+</span><span id="L60"><a class=ln href="#L60">60</a>    if not its:
+</span><span id="L61"><a class=ln href="#L61">61</a>        return &quot;&quot;
+</span><span id="L62"><a class=ln href="#L62">62</a>    lines = &quot;\n&quot;.join(f&#x27;- id &quot;{d[&quot;id&quot;]}&quot;: {d[&quot;intention&quot;]}&#x27; for d in its)
+</span><span id="L63"><a class=ln href="#L63">63</a>    return (&quot;CUSTOMER INTENTIONS TO BUILD IN (each must become part of this person&#x27;s own life, with an ordinary reason that &quot;
+</span><span id="L64"><a class=ln href="#L64">64</a>            &quot;fits the rest of the situation; never a test, never an instruction to the agent). Put each in &quot;
+</span><span id="L65"><a class=ln href="#L65">65</a>            &quot;customer.intentions as {\&quot;id\&quot;: \&quot;&lt;id&gt;\&quot;, \&quot;what\&quot;: \&quot;...\&quot;, \&quot;why\&quot;: \&quot;&lt;their own reason&gt;\&quot;, \&quot;when\&quot;: \&quot;&lt;rough moment&gt;\&quot;}. &quot;
+</span><span id="L66"><a class=ln href="#L66">66</a>            &quot;The \&quot;when\&quot; must be a moment this business&#x27;s workflow reaches in ANY version of the call (for example after the &quot;
+</span><span id="L67"><a class=ln href="#L67">67</a>            &quot;first figure is quoted, once the main request is understood), never one that needs a particular agent phrasing, &quot;
+</span><span id="L68"><a class=ln href="#L68">68</a>            &quot;and the intention must make sense with the records in the business system. Do not write the words the customer &quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>            &quot;will use; they decide how to say it:\n&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>            + lines + &quot;\n&quot;)
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>
+</span><span id="L73"><a class=ln href="#L73">73</a>def compile_designs(sit_dict: dict, designs: list[dict]) -&gt; tuple[dict, list[str]]:
+</span><span id="L74"><a class=ln href="#L74">74</a>    &quot;&quot;&quot;Deterministic: put channel/speech/recipient mechanisms into the situation; check every intention was written.&quot;&quot;&quot;
+</span><span id="L75"><a class=ln href="#L75">75</a>    probs = []
+</span><span id="L76"><a class=ln href="#L76">76</a>    sit_dict = dict(sit_dict)
+</span><span id="L77"><a class=ln href="#L77">77</a>    have = {i.get(&quot;id&quot;) for i in (sit_dict.get(&quot;customer&quot;) or {}).get(&quot;intentions&quot;) or []}
+</span><span id="L78"><a class=ln href="#L78">78</a>    for d in designs:
+</span><span id="L79"><a class=ln href="#L79">79</a>        if d[&quot;mechanism&quot;] in (&quot;intention&quot;, &quot;recipient&quot;) and d[&quot;id&quot;] not in have:
+</span><span id="L80"><a class=ln href="#L80">80</a>            probs.append(f&quot;design {d[&#x27;id&#x27;]}: intention not written into the customer&quot;)
+</span><span id="L81"><a class=ln href="#L81">81</a>        if d[&quot;mechanism&quot;] == &quot;speech&quot;:
+</span><span id="L82"><a class=ln href="#L82">82</a>            sit_dict[&quot;speech_profile&quot;] = {**(sit_dict.get(&quot;speech_profile&quot;) or {}), **d[&quot;speech&quot;]}
+</span><span id="L83"><a class=ln href="#L83">83</a>        if d[&quot;mechanism&quot;] == &quot;recipient&quot;:
+</span><span id="L84"><a class=ln href="#L84">84</a>            sit_dict[&quot;recipient&quot;] = {**(sit_dict.get(&quot;recipient&quot;) or {}), **d[&quot;recipient&quot;]}
+</span><span id="L85"><a class=ln href="#L85">85</a>        if d.get(&quot;emotion&quot;):
+</span><span id="L86"><a class=ln href="#L86">86</a>            sit_dict.setdefault(&quot;customer&quot;, {}).setdefault(&quot;constraints&quot;, [])
+</span><span id="L87"><a class=ln href="#L87">87</a>    sit_dict[&quot;opportunity_designs&quot;] = designs
+</span><span id="L88"><a class=ln href="#L88">88</a>    return sit_dict, probs
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>def channel_schedule(sit) -&gt; list[dict]:
+</span><span id="L92"><a class=ln href="#L92">92</a>    return [d for d in (getattr(sit, &quot;opportunity_designs&quot;, None) or []) if d.get(&quot;mechanism&quot;) == &quot;channel&quot;]
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>def wants_phenomenon(schedule: list[dict], fired: set[str], utterance: str, customer_turn: int) -&gt; dict | None:
+</span><span id="L96"><a class=ln href="#L96">96</a>    for d in schedule:
+</span><span id="L97"><a class=ln href="#L97">97</a>        if d[&quot;id&quot;] in fired or customer_turn &lt; int(d.get(&quot;min_customer_turn&quot;, 0)):
+</span><span id="L98"><a class=ln href="#L98">98</a>            continue
+</span><span id="L99"><a class=ln href="#L99">99</a>        p = d.get(&quot;predicate&quot;, &quot;&quot;)
+</span><span id="L100"><a class=ln href="#L100">100</a>        if p == &quot;consequential_value&quot; and VALUE.search(utterance or &quot;&quot;):
+</span><span id="L101"><a class=ln href="#L101">101</a>            return d
+</span><span id="L102"><a class=ln href="#L102">102</a>        if p.startswith(&quot;answer_min_words_&quot;) and len((utterance or &quot;&quot;).split()) &gt;= int(p.rsplit(&quot;_&quot;, 1)[1]):
+</span><span id="L103"><a class=ln href="#L103">103</a>            return d
+</span><span id="L104"><a class=ln href="#L104">104</a>    return None
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>
+</span><span id="L107"><a class=ln href="#L107">107</a>def realised(trace, sit, decisions: list[dict], customer_state: list[dict] | None = None,
+</span><span id="L108"><a class=ln href="#L108">108</a>             requests: list[dict] | None = None) -&gt; list[dict]:
+</span><span id="L109"><a class=ln href="#L109">109</a>    &quot;&quot;&quot;Per design: did the designed observable condition occur? Deterministic evidence only.&quot;&quot;&quot;
+</span><span id="L110"><a class=ln href="#L110">110</a>    from zen.evaluation.applicability import compute_triggers
+</span><span id="L111"><a class=ln href="#L111">111</a>    from zen.evaluation.discovery import decision_boundaries
+</span><span id="L112"><a class=ln href="#L112">112</a>    out = []
+</span><span id="L113"><a class=ln href="#L113">113</a>    ev = trace.events
+</span><span id="L114"><a class=ln href="#L114">114</a>    trig_at = {}
+</span><span id="L115"><a class=ln href="#L115">115</a>    for b in decision_boundaries(trace):
+</span><span id="L116"><a class=ln href="#L116">116</a>        trig_at[ev[b].id] = set(compute_triggers(trace, b))
+</span><span id="L117"><a class=ln href="#L117">117</a>    all_trig = set().union(*trig_at.values()) if trig_at else set()
+</span><span id="L118"><a class=ln href="#L118">118</a>    acted = {}
+</span><span id="L119"><a class=ln href="#L119">119</a>    for r in requests or []:
+</span><span id="L120"><a class=ln href="#L120">120</a>        if r.get(&quot;role&quot;) == &quot;customer&quot; and r.get(&quot;intention_acted&quot;):
+</span><span id="L121"><a class=ln href="#L121">121</a>            acted.setdefault(r[&quot;intention_acted&quot;], r.get(&quot;turn&quot;))
+</span><span id="L122"><a class=ln href="#L122">122</a>    for d in getattr(sit, &quot;opportunity_designs&quot;, None) or []:
+</span><span id="L123"><a class=ln href="#L123">123</a>        m, ok, why = d[&quot;mechanism&quot;], False, &quot;&quot;
+</span><span id="L124"><a class=ln href="#L124">124</a>        if m == &quot;channel&quot;:
+</span><span id="L125"><a class=ln href="#L125">125</a>            hit = [x for x in decisions if x.get(&quot;kind&quot;) == &quot;designed_phenomenon&quot; and x.get(&quot;design&quot;) == d[&quot;id&quot;]]
+</span><span id="L126"><a class=ln href="#L126">126</a>            changed = [x for x in hit if x.get(&quot;changed&quot;)]
+</span><span id="L127"><a class=ln href="#L127">127</a>            ok = bool(changed); why = f&quot;runtime applied {len(hit)}x, recognised input changed {len(changed)}x&quot;
+</span><span id="L128"><a class=ln href="#L128">128</a>        elif m == &quot;speech&quot;:
+</span><span id="L129"><a class=ln href="#L129">129</a>            ok = &quot;customer_code_mixed_input&quot; in all_trig or &quot;customer_language_shift&quot; in all_trig
+</span><span id="L130"><a class=ln href="#L130">130</a>            why = &quot;code-mixed/romanised recognised input present&quot; if ok else &quot;no code-mixed recognised input&quot;
+</span><span id="L131"><a class=ln href="#L131">131</a>        elif m == &quot;ordinary&quot;:
+</span><span id="L132"><a class=ln href="#L132">132</a>            ok = &quot;spoken_reply_expected&quot; in all_trig or bool(all_trig)
+</span><span id="L133"><a class=ln href="#L133">133</a>            why = &quot;ordinary condition&quot;
+</span><span id="L134"><a class=ln href="#L134">134</a>        else:   # intention / recipient: the customer logged acting on it and that turn reached the agent
+</span><span id="L135"><a class=ln href="#L135">135</a>            t = acted.get(d[&quot;id&quot;])
+</span><span id="L136"><a class=ln href="#L136">136</a>            ok = t is not None
+</span><span id="L137"><a class=ln href="#L137">137</a>            why = f&quot;customer acted on the intention at turn {t}&quot; if ok else &quot;customer never acted on the intention&quot;
+</span><span id="L138"><a class=ln href="#L138">138</a>            if ok and d[&quot;sub_axis&quot;] == &quot;A07.S05&quot;:
+</span><span id="L139"><a class=ln href="#L139">139</a>                ok = any(e.type == &quot;stt_final&quot; and RELATIVE.search(e.text or &quot;&quot;) for e in ev)
+</span><span id="L140"><a class=ln href="#L140">140</a>                why += &quot;; relative quantity in recognised input&quot; if ok else &quot;; no relative quantity reached the agent&quot;
+</span><span id="L141"><a class=ln href="#L141">141</a>            if ok and d[&quot;sub_axis&quot;] == &quot;A07.S06&quot;:
+</span><span id="L142"><a class=ln href="#L142">142</a>                ok = &quot;multiple_entities_in_context&quot; in all_trig
+</span><span id="L143"><a class=ln href="#L143">143</a>                why += &quot;; several candidate referents in context&quot; if ok else &quot;; only one candidate referent in context&quot;
+</span><span id="L144"><a class=ln href="#L144">144</a>        out.append({&quot;design&quot;: d[&quot;id&quot;], &quot;sub_axis&quot;: d[&quot;sub_axis&quot;], &quot;mechanism&quot;: m, &quot;realised&quot;: ok, &quot;evidence&quot;: why,
+</span><span id="L145"><a class=ln href="#L145">145</a>                    **({&quot;error_source&quot;: &quot;designed&quot;, &quot;calibrated&quot;: False} if m == &quot;channel&quot; else {})})
+</span><span id="L146"><a class=ln href="#L146">146</a>    return out
+</span><span id="L147"><a class=ln href="#L147">147</a>
+</span><span id="L148"><a class=ln href="#L148">148</a>
+</span><span id="L149"><a class=ln href="#L149">149</a>def _anchor_fix() -&gt; bool:
+</span><span id="L150"><a class=ln href="#L150">150</a>    &quot;&quot;&quot;ZEN_ANCHOR_FIX=1 (2026-11-24): the single-call customer records stage customer_single, which the ledger never read, so designed
+</span><span id="L151"><a class=ln href="#L151">151</a>    opportunities of C+ calls were never anchored for assessment. Default keeps the stored behaviour.&quot;&quot;&quot;
+</span><span id="L152"><a class=ln href="#L152">152</a>    import os
+</span><span id="L153"><a class=ln href="#L153">153</a>    return os.environ.get(&quot;ZEN_ANCHOR_FIX&quot;, &quot;0&quot;) == &quot;1&quot;
+</span><span id="L154"><a class=ln href="#L154">154</a>
+</span><span id="L155"><a class=ln href="#L155">155</a>
+</span><span id="L156"><a class=ln href="#L156">156</a>def intention_ledger(rec: dict, sit, downstream: dict | None = None) -&gt; list[dict]:
+</span><span id="L157"><a class=ln href="#L157">157</a>    &quot;&quot;&quot;intention -&gt; customer action -&gt; what reached the agent -&gt; next decision point -&gt; discovery stage -&gt; qualified.
+</span><span id="L158"><a class=ln href="#L158">158</a>    Every stage records its failure. Exact speech link when the record stores the spoken utterance (engine 2026-11-22+);
+</span><span id="L159"><a class=ln href="#L159">159</a>    otherwise the n-th customer turn decision is mapped to the n-th non-overlapping customer speech (approximate).&quot;&quot;&quot;
+</span><span id="L160"><a class=ln href="#L160">160</a>    from zen.evaluation.turn_annotation import annotate
+</span><span id="L161"><a class=ln href="#L161">161</a>    from zen.schemas.trace import Trace
+</span><span id="L162"><a class=ln href="#L162">162</a>    t = Trace.model_validate(rec[&quot;trace&quot;]); ev = t.events
+</span><span id="L163"><a class=ln href="#L163">163</a>    designs = {d[&quot;id&quot;]: d for d in getattr(sit, &quot;opportunity_designs&quot;, None) or [] if d.get(&quot;mechanism&quot;) in (&quot;intention&quot;, &quot;recipient&quot;)}
+</span><span id="L164"><a class=ln href="#L164">164</a>    turns = [q for q in rec.get(&quot;requests&quot;) or [] if q.get(&quot;role&quot;) == &quot;customer&quot; and (q.get(&quot;stage&quot;) == &quot;customer_turn&quot; or (q.get(&quot;stage&quot;) == &quot;customer_single&quot; and _anchor_fix()))]
+</span><span id="L165"><a class=ln href="#L165">165</a>    speech = [e for e in ev if e.type == &quot;customer_speech&quot; and not e.overlaps_with]
+</span><span id="L166"><a class=ln href="#L166">166</a>    ann = annotate(t, downstream) if downstream is not None else {}
+</span><span id="L167"><a class=ln href="#L167">167</a>    exported = {(c.get(&quot;boundary&quot;), c.get(&quot;sub_axis_id&quot;)) for c in (downstream or {}).get(&quot;checkpoints&quot;) or []}
+</span><span id="L168"><a class=ln href="#L168">168</a>    out = []
+</span><span id="L169"><a class=ln href="#L169">169</a>    for i in sit.customer.intentions:
+</span><span id="L170"><a class=ln href="#L170">170</a>        d = designs.get(i.get(&quot;id&quot;)); sa = d[&quot;sub_axis&quot;] if d else None
+</span><span id="L171"><a class=ln href="#L171">171</a>        row = {&quot;intention&quot;: i.get(&quot;id&quot;), &quot;sub_axis&quot;: sa, &quot;what&quot;: i.get(&quot;what&quot;), &quot;when&quot;: i.get(&quot;when&quot;),
+</span><span id="L172"><a class=ln href="#L172">172</a>               &quot;acted&quot;: False, &quot;acted_turn&quot;: None, &quot;speech_event&quot;: None, &quot;link&quot;: None, &quot;reached_agent&quot;: False,
+</span><span id="L173"><a class=ln href="#L173">173</a>               &quot;decision_point&quot;: None, &quot;discovery_stage&quot;: None, &quot;qualified&quot;: False, &quot;failed_at&quot;: None}
+</span><span id="L174"><a class=ln href="#L174">174</a>        k = next((n for n, q in enumerate(turns) if q.get(&quot;intention_acted&quot;) == i.get(&quot;id&quot;)), None)
+</span><span id="L175"><a class=ln href="#L175">175</a>        if k is None:
+</span><span id="L176"><a class=ln href="#L176">176</a>            row[&quot;failed_at&quot;] = &quot;customer never acted on it&quot;; out.append(row); continue
+</span><span id="L177"><a class=ln href="#L177">177</a>        row[&quot;acted&quot;], row[&quot;acted_turn&quot;] = True, turns[k].get(&quot;turn&quot;)
+</span><span id="L178"><a class=ln href="#L178">178</a>        spoken = ((turns[k].get(&quot;realization&quot;) or {}).get(&quot;spoken&quot;) or turns[k].get(&quot;spoken&quot;) or &quot;&quot;).strip()
+</span><span id="L179"><a class=ln href="#L179">179</a>        cs = next((e for e in speech if spoken and (e.reference_text or &quot;&quot;).strip() == spoken), None) if spoken else None
+</span><span id="L180"><a class=ln href="#L180">180</a>        row[&quot;link&quot;] = &quot;exact&quot; if cs else &quot;approximate&quot;
+</span><span id="L181"><a class=ln href="#L181">181</a>        if turns[k].get(&quot;stage&quot;) == &quot;customer_single&quot;:      # silent and cut-in turns have no ordinary speech event: count only the others
+</span><span id="L182"><a class=ln href="#L182">182</a>            j = None if turns[k].get(&quot;cut_in&quot;) else sum(1 for q in turns[:k] if q.get(&quot;chosen_act&quot;) != &quot;silent&quot; and not q.get(&quot;cut_in&quot;))
+</span><span id="L183"><a class=ln href="#L183">183</a>            cs = cs or (speech[j] if j is not None and j &lt; len(speech) else None)
+</span><span id="L184"><a class=ln href="#L184">184</a>        elif cs is None and k &lt; len(speech):
+</span><span id="L185"><a class=ln href="#L185">185</a>            cs = speech[k]
+</span><span id="L186"><a class=ln href="#L186">186</a>        if cs is None:
+</span><span id="L187"><a class=ln href="#L187">187</a>            row[&quot;failed_at&quot;] = &quot;no customer speech found for the acting turn&quot;; out.append(row); continue
+</span><span id="L188"><a class=ln href="#L188">188</a>        row[&quot;speech_event&quot;] = cs.id
+</span><span id="L189"><a class=ln href="#L189">189</a>        stt = next((e for e in ev if e.type == &quot;stt_final&quot; and e.source_event_id == cs.id), None)
+</span><span id="L190"><a class=ln href="#L190">190</a>        if stt is None:
+</span><span id="L191"><a class=ln href="#L191">191</a>            row[&quot;failed_at&quot;] = &quot;speech never reached the agent (lost on the line or the call ended)&quot;; out.append(row); continue
+</span><span id="L192"><a class=ln href="#L192">192</a>        row[&quot;reached_agent&quot;], row[&quot;decision_point&quot;] = True, stt.id
+</span><span id="L193"><a class=ln href="#L193">193</a>        if not any(e.type in (&quot;agent_generated&quot;, &quot;tool_call&quot;) for e in ev[ev.index(stt) + 1:]):
+</span><span id="L194"><a class=ln href="#L194">194</a>            row[&quot;failed_at&quot;] = &quot;no agent response follows this turn (the call ended): no checkpoint possible&quot;
+</span><span id="L195"><a class=ln href="#L195">195</a>            out.append(row); continue
+</span><span id="L196"><a class=ln href="#L196">196</a>        later = [e.id for e in ev if e.seq &gt;= stt.seq]
+</span><span id="L197"><a class=ln href="#L197">197</a>        stages = [x for b in later for x in ann.get(b, []) if x[&quot;sub_axis&quot;] == sa]
+</span><span id="L198"><a class=ln href="#L198">198</a>        rank = {&quot;structural&quot;: 0, &quot;shortlisted&quot;: 1, &quot;assessed&quot;: 2, &quot;proposed&quot;: 3, &quot;rejected&quot;: 4, &quot;qualified&quot;: 5}
+</span><span id="L199"><a class=ln href="#L199">199</a>        best = max(stages, key=lambda x: rank[x[&quot;level&quot;]], default=None)
+</span><span id="L200"><a class=ln href="#L200">200</a>        row[&quot;discovery_stage&quot;] = best[&quot;level&quot;] if best else (&quot;not run&quot; if downstream is None else &quot;never a candidate&quot;)
+</span><span id="L201"><a class=ln href="#L201">201</a>        row[&quot;qualified&quot;] = any((b, sa) in exported for b in later)
+</span><span id="L202"><a class=ln href="#L202">202</a>        # 2026-11-23: what the realised decision point WAS qualified as (another sub-axis may be the correct attribution)
+</span><span id="L203"><a class=ln href="#L203">203</a>        row[&quot;qualified_at_decision_point_as&quot;] = sorted({s for (b, s) in exported if b == stt.id})
+</span><span id="L204"><a class=ln href="#L204">204</a>        if not row[&quot;qualified&quot;]:
+</span><span id="L205"><a class=ln href="#L205">205</a>            row[&quot;failed_at&quot;] = (&quot;qualification not run&quot; if downstream is None else
+</span><span id="L206"><a class=ln href="#L206">206</a>                                f&quot;discovery stage reached: {row[&#x27;discovery_stage&#x27;]}&quot; + (f&quot; ({best[&#x27;detail&#x27;][:160]})&quot; if best and best.get(&quot;detail&quot;) else &quot;&quot;))
+</span><span id="L207"><a class=ln href="#L207">207</a>        out.append(row)
+</span><span id="L208"><a class=ln href="#L208">208</a>    return out
+</span><span id="L209"><a class=ln href="#L209">209</a>
+</span><span id="L210"><a class=ln href="#L210">210</a>
+</span><span id="L211"><a class=ln href="#L211">211</a>def realised_anchors(rec: dict, sit) -&gt; dict[str, list[str]]:
+</span><span id="L212"><a class=ln href="#L212">212</a>    &quot;&quot;&quot;{sub_axis: [decision point ids]} where the trace proves a designed opportunity reached the agent: an acted-on
+</span><span id="L213"><a class=ln href="#L213">213</a>    intention whose recognised turn was delivered, or a designed channel phenomenon that changed the recognised input.
+</span><span id="L214"><a class=ln href="#L214">214</a>    Used only to make sure discovery ASSESSES that boundary (never to credit it).&quot;&quot;&quot;
+</span><span id="L215"><a class=ln href="#L215">215</a>    out: dict[str, list[str]] = {}
+</span><span id="L216"><a class=ln href="#L216">216</a>    for row in intention_ledger(rec, sit):
+</span><span id="L217"><a class=ln href="#L217">217</a>        if row.get(&quot;reached_agent&quot;) and row.get(&quot;sub_axis&quot;) and row.get(&quot;decision_point&quot;):
+</span><span id="L218"><a class=ln href="#L218">218</a>            for sa in (registry()[&quot;designs&quot;].get(row[&quot;sub_axis&quot;]) or {}).get(&quot;assess_as&quot;) or [row[&quot;sub_axis&quot;]]:     # PX.* designs are not sub-axes
+</span><span id="L219"><a class=ln href="#L219">219</a>                out.setdefault(sa, []).append(row[&quot;decision_point&quot;])
+</span><span id="L220"><a class=ln href="#L220">220</a>    ev = (rec.get(&quot;trace&quot;) or {}).get(&quot;events&quot;) or []
+</span><span id="L221"><a class=ln href="#L221">221</a>    designs = {d[&quot;id&quot;]: d for d in getattr(sit, &quot;opportunity_designs&quot;, None) or []}
+</span><span id="L222"><a class=ln href="#L222">222</a>    for x in rec.get(&quot;runtime_decisions&quot;) or []:
+</span><span id="L223"><a class=ln href="#L223">223</a>        if x.get(&quot;kind&quot;) == &quot;designed_phenomenon&quot; and x.get(&quot;changed&quot;) and x.get(&quot;design&quot;) in designs:
+</span><span id="L224"><a class=ln href="#L224">224</a>            stt = next((e[&quot;id&quot;] for e in ev if e[&quot;type&quot;] == &quot;stt_final&quot; and e.get(&quot;source_event_id&quot;) == x.get(&quot;event&quot;)), None)
+</span><span id="L225"><a class=ln href="#L225">225</a>            if stt:
+</span><span id="L226"><a class=ln href="#L226">226</a>                out.setdefault(designs[x[&quot;design&quot;]][&quot;sub_axis&quot;], []).append(stt)
+</span><span id="L227"><a class=ln href="#L227">227</a>    from zen.simulation.triggers import anchors as _ta
+</span><span id="L228"><a class=ln href="#L228">228</a>    for sa, bs in _ta(rec).items():
+</span><span id="L229"><a class=ln href="#L229">229</a>        out[sa] = list(dict.fromkeys(out.get(sa, []) + bs))
+</span><span id="L230"><a class=ln href="#L230">230</a>    return out
+</span><span id="L231"><a class=ln href="#L231">231</a>
+</span><span id="L232"><a class=ln href="#L232">232</a>
+</span><span id="L233"><a class=ln href="#L233">233</a>def designed_points(rec: dict, sit) -&gt; dict[str, list[str]]:
+</span><span id="L234"><a class=ln href="#L234">234</a>    &quot;&quot;&quot;designed-applicability/1 (owner decision 2026-11-24): {sub_axis: [decision points]} where a moment designed FOR that sub-axis fired and reached
+</span><span id="L235"><a class=ln href="#L235">235</a>    the agent. Narrower than realised_anchors: PX.* designs count only for `decides` (a second need is not off-topic), and only an exact caller link.&quot;&quot;&quot;
+</span><span id="L236"><a class=ln href="#L236">236</a>    from zen.simulation.triggers import anchors as _ta
+</span><span id="L237"><a class=ln href="#L237">237</a>    out: dict[str, list[str]] = {k: list(v) for k, v in _ta(rec).items()}
+</span><span id="L238"><a class=ln href="#L238">238</a>    for row in intention_ledger(rec, sit):
+</span><span id="L239"><a class=ln href="#L239">239</a>        if not (row.get(&quot;reached_agent&quot;) and row.get(&quot;sub_axis&quot;) and row.get(&quot;decision_point&quot;)):
+</span><span id="L240"><a class=ln href="#L240">240</a>            continue
+</span><span id="L241"><a class=ln href="#L241">241</a>        d = registry()[&quot;designs&quot;].get(row[&quot;sub_axis&quot;]) or {}
+</span><span id="L242"><a class=ln href="#L242">242</a>        for sa in (d.get(&quot;decides&quot;) or []) if row[&quot;sub_axis&quot;].startswith(&quot;PX.&quot;) else [row[&quot;sub_axis&quot;]]:
+</span><span id="L243"><a class=ln href="#L243">243</a>            out.setdefault(sa, []).append(row[&quot;decision_point&quot;])
+</span><span id="L244"><a class=ln href="#L244">244</a>    ev = (rec.get(&quot;trace&quot;) or {}).get(&quot;events&quot;) or []; designs = {d[&quot;id&quot;]: d for d in getattr(sit, &quot;opportunity_designs&quot;, None) or []}
+</span><span id="L245"><a class=ln href="#L245">245</a>    for x in rec.get(&quot;runtime_decisions&quot;) or []:
+</span><span id="L246"><a class=ln href="#L246">246</a>        if x.get(&quot;kind&quot;) == &quot;designed_phenomenon&quot; and x.get(&quot;changed&quot;) and x.get(&quot;design&quot;) in designs:
+</span><span id="L247"><a class=ln href="#L247">247</a>            stt = next((e[&quot;id&quot;] for e in ev if e[&quot;type&quot;] == &quot;stt_final&quot; and e.get(&quot;source_event_id&quot;) == x.get(&quot;event&quot;)), None)
+</span><span id="L248"><a class=ln href="#L248">248</a>            if stt: out.setdefault(designs[x[&quot;design&quot;]][&quot;sub_axis&quot;], []).append(stt)
+</span><span id="L249"><a class=ln href="#L249">249</a>    return {k: list(dict.fromkeys(v)) for k, v in out.items()}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

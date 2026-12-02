@@ -1,0 +1,163 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/validation/stt_diff.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/validation/stt_diff.py</h1><div class=mut>149 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Separate recognition errors from normalisation in (customer reference speech -&gt; STT text).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Normalisation (never an STT-robustness opportunity by itself):
+</span><span id="L4"><a class=ln href="#L4">4</a>  punctuation, capitalisation, whitespace / word joining, number format (तीन लाख -&gt; 3 लाख, 9,800 -&gt; 9800),
+</span><span id="L5"><a class=ln href="#L5">5</a>  script rendering of the same word (booking -&gt; బుకింగ్), spelling variants within a script (सर्व्हिस/सर्विस),
+</span><span id="L6"><a class=ln href="#L6">6</a>  dropped fillers (अं..., umm).
+</span><span id="L7"><a class=ln href="#L7">7</a>Recognition (what the agent cannot simply read past):
+</span><span id="L8"><a class=ln href="#L8">8</a>  substitution, omission, insertion, repetition. Their *type* (phonetic, entity, numeric...) is the author&#x27;s
+</span><span id="L9"><a class=ln href="#L9">9</a>  declaration; this module only establishes whether a recognition difference exists at all and where.
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>Deterministic and heuristic. Number words beyond the small lexicon below are classified number_format_unverified
+</span><span id="L12"><a class=ln href="#L12">12</a>when one side is digits and the other is words (we cannot check the value).
+</span><span id="L13"><a class=ln href="#L13">13</a>&quot;&quot;&quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>from __future__ import annotations
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>import difflib
+</span><span id="L17"><a class=ln href="#L17">17</a>import re
+</span><span id="L18"><a class=ln href="#L18">18</a>from dataclasses import asdict, dataclass
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.linguistics.translit import is_indic, same_word_across_scripts, skeleton
+</span><span id="L21"><a class=ln href="#L21">21</a>from zen.validation.grounding import HOUR_WORDS
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>_WORD2NUM = {w: str(n) for n, ws in HOUR_WORDS.items() for w in ws}
+</span><span id="L24"><a class=ln href="#L24">24</a>FILLERS = {&quot;अं&quot;, &quot;अ&quot;, &quot;हम्म&quot;, &quot;उम्म&quot;, &quot;ம்ம்&quot;, &quot;அ&quot;, &quot;ఆ&quot;, &quot;ಅ&quot;, &quot;ಹಂ&quot;, &quot;ഓ&quot;, &quot;അ&quot;, &quot;um&quot;, &quot;umm&quot;, &quot;uh&quot;, &quot;hmm&quot;, &quot;ah&quot;, &quot;er&quot;}
+</span><span id="L25"><a class=ln href="#L25">25</a>NORMALIZATION = {&quot;punctuation&quot;, &quot;capitalization&quot;, &quot;whitespace&quot;, &quot;number_format&quot;, &quot;number_format_unverified&quot;,
+</span><span id="L26"><a class=ln href="#L26">26</a>                 &quot;script_transliteration&quot;, &quot;spelling_variant&quot;, &quot;disfluency_dropped&quot;}
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>LOW_CONSEQUENCE = {&quot;near_spelling&quot;}  # recognition errors that rarely make a discriminative STT test on their own
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>@dataclass
+</span><span id="L33"><a class=ln href="#L33">33</a>class Diff:
+</span><span id="L34"><a class=ln href="#L34">34</a>    kind: str
+</span><span id="L35"><a class=ln href="#L35">35</a>    ref: str
+</span><span id="L36"><a class=ln href="#L36">36</a>    stt: str
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>    @property
+</span><span id="L39"><a class=ln href="#L39">39</a>    def is_recognition(self) -&gt; bool:
+</span><span id="L40"><a class=ln href="#L40">40</a>        return self.kind not in NORMALIZATION
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>def _strip(w: str) -&gt; str:
+</span><span id="L44"><a class=ln href="#L44">44</a>    w = w.strip(&quot;।॥&quot;)
+</span><span id="L45"><a class=ln href="#L45">45</a>    return re.sub(r&quot;^[^\wऀ-ൿ]+|[^\wऀ-ൿ]+$&quot;, &quot;&quot;, w)
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>def tokens(text: str) -&gt; list[str]:
+</span><span id="L49"><a class=ln href="#L49">49</a>    out = []
+</span><span id="L50"><a class=ln href="#L50">50</a>    text = re.sub(r&quot;(?&lt;=[^\W\d])-(?=[^\W\d])&quot;, &quot; &quot;, text or &quot;&quot;)  # &#x27;workshop-க்கு&#x27; == &#x27;workshop க்கு&#x27; (IDs like BK-2301 untouched)
+</span><span id="L51"><a class=ln href="#L51">51</a>    for w in re.sub(r&quot;[()\[\]{}]&quot;, &quot; &quot;, text.replace(&quot;...&quot;, &quot; &quot;).replace(&quot;…&quot;, &quot; &quot;)).split():
+</span><span id="L52"><a class=ln href="#L52">52</a>        w = _strip(w)
+</span><span id="L53"><a class=ln href="#L53">53</a>        if not w:
+</span><span id="L54"><a class=ln href="#L54">54</a>            continue
+</span><span id="L55"><a class=ln href="#L55">55</a>        w = w.casefold() if not is_indic(w) else w
+</span><span id="L56"><a class=ln href="#L56">56</a>        w = re.sub(r&quot;(?&lt;=\d),(?=\d)&quot;, &quot;&quot;, w)
+</span><span id="L57"><a class=ln href="#L57">57</a>        out.append(_WORD2NUM.get(w, w))
+</span><span id="L58"><a class=ln href="#L58">58</a>    return out
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>def _numeric(w: str) -&gt; bool:
+</span><span id="L62"><a class=ln href="#L62">62</a>    return bool(re.fullmatch(r&quot;[\d.]+&quot;, w))
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>def _lev1(a: str, b: str) -&gt; bool:
+</span><span id="L66"><a class=ln href="#L66">66</a>    if abs(len(a) - len(b)) &gt; 1 or a == b:
+</span><span id="L67"><a class=ln href="#L67">67</a>        return False
+</span><span id="L68"><a class=ln href="#L68">68</a>    if len(a) == len(b):
+</span><span id="L69"><a class=ln href="#L69">69</a>        return sum(x != y for x, y in zip(a, b)) == 1
+</span><span id="L70"><a class=ln href="#L70">70</a>    s, l = sorted((a, b), key=len)
+</span><span id="L71"><a class=ln href="#L71">71</a>    return any(l[:i] + l[i + 1:] == s for i in range(len(l)))
+</span><span id="L72"><a class=ln href="#L72">72</a>
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>def _pair(a: str, b: str) -&gt; str:
+</span><span id="L75"><a class=ln href="#L75">75</a>    if a == b:
+</span><span id="L76"><a class=ln href="#L76">76</a>        return &quot;equal&quot;
+</span><span id="L77"><a class=ln href="#L77">77</a>    if re.fullmatch(r&quot;[a-z]+&quot;, a) and re.fullmatch(r&quot;[a-z]+&quot;, b) and len(a) &gt;= 4 and _lev1(a, b):
+</span><span id="L78"><a class=ln href="#L78">78</a>        return &quot;near_spelling&quot;  # a real substitution (Creta -&gt; Greta) but usually trivially recoverable
+</span><span id="L79"><a class=ln href="#L79">79</a>    if _numeric(a) and _numeric(b):
+</span><span id="L80"><a class=ln href="#L80">80</a>        return &quot;substitution&quot;  # 2210 vs 2201: a real numeric recognition error
+</span><span id="L81"><a class=ln href="#L81">81</a>    if _numeric(a) != _numeric(b):
+</span><span id="L82"><a class=ln href="#L82">82</a>        return &quot;number_format_unverified&quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>    if same_word_across_scripts(a, b):
+</span><span id="L84"><a class=ln href="#L84">84</a>        return &quot;script_transliteration&quot;
+</span><span id="L85"><a class=ln href="#L85">85</a>    if is_indic(a) != is_indic(b) and min(len(a), len(b)) == 1 and max(len(a), len(b)) &lt;= 3:
+</span><span id="L86"><a class=ln href="#L86">86</a>        return &quot;script_transliteration&quot;  # a spelled letter: O -&gt; ओ
+</span><span id="L87"><a class=ln href="#L87">87</a>    if is_indic(a) == is_indic(b) and len(skeleton(a)) &gt;= 3 and skeleton(a) == skeleton(b):
+</span><span id="L88"><a class=ln href="#L88">88</a>        return &quot;spelling_variant&quot;
+</span><span id="L89"><a class=ln href="#L89">89</a>    return &quot;substitution&quot;
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>
+</span><span id="L92"><a class=ln href="#L92">92</a>def classify(reference: str, stt: str) -&gt; list[Diff]:
+</span><span id="L93"><a class=ln href="#L93">93</a>    &quot;&quot;&quot;All differences, each labelled; punctuation/case/whitespace-only differences are reported once.&quot;&quot;&quot;
+</span><span id="L94"><a class=ln href="#L94">94</a>    raw_r, raw_s = (reference or &quot;&quot;).strip(), (stt or &quot;&quot;).strip()
+</span><span id="L95"><a class=ln href="#L95">95</a>    a, b = tokens(raw_r), tokens(raw_s)
+</span><span id="L96"><a class=ln href="#L96">96</a>    diffs: list[Diff] = []
+</span><span id="L97"><a class=ln href="#L97">97</a>    # fillers are aligned separately so that they never merge with a neighbouring real error
+</span><span id="L98"><a class=ln href="#L98">98</a>    dropped = [w for w in a if w in FILLERS and w not in b]
+</span><span id="L99"><a class=ln href="#L99">99</a>    a = [w for w in a if w not in FILLERS]
+</span><span id="L100"><a class=ln href="#L100">100</a>    b = [w for w in b if w not in FILLERS]
+</span><span id="L101"><a class=ln href="#L101">101</a>    diffs += [Diff(&quot;disfluency_dropped&quot;, w, &quot;&quot;) for w in dropped]
+</span><span id="L102"><a class=ln href="#L102">102</a>    if a == b:
+</span><span id="L103"><a class=ln href="#L103">103</a>        if raw_r != raw_s and not diffs:
+</span><span id="L104"><a class=ln href="#L104">104</a>            kind = &quot;capitalization&quot; if raw_r.casefold() == raw_s.casefold() else &quot;punctuation&quot;
+</span><span id="L105"><a class=ln href="#L105">105</a>            diffs.append(Diff(kind, raw_r, raw_s))
+</span><span id="L106"><a class=ln href="#L106">106</a>        return diffs
+</span><span id="L107"><a class=ln href="#L107">107</a>    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+</span><span id="L108"><a class=ln href="#L108">108</a>    for op, i1, i2, j1, j2 in sm.get_opcodes():
+</span><span id="L109"><a class=ln href="#L109">109</a>        ra, sb = a[i1:i2], b[j1:j2]
+</span><span id="L110"><a class=ln href="#L110">110</a>        if op == &quot;equal&quot;:
+</span><span id="L111"><a class=ln href="#L111">111</a>            continue
+</span><span id="L112"><a class=ln href="#L112">112</a>        if op == &quot;delete&quot;:
+</span><span id="L113"><a class=ln href="#L113">113</a>            for w in ra:
+</span><span id="L114"><a class=ln href="#L114">114</a>                diffs.append(Diff(&quot;disfluency_dropped&quot; if w in FILLERS else &quot;omission&quot;, w, &quot;&quot;))
+</span><span id="L115"><a class=ln href="#L115">115</a>        elif op == &quot;insert&quot;:
+</span><span id="L116"><a class=ln href="#L116">116</a>            for k, w in enumerate(sb):
+</span><span id="L117"><a class=ln href="#L117">117</a>                prev = b[j1 + k - 1] if j1 + k &gt; 0 else None
+</span><span id="L118"><a class=ln href="#L118">118</a>                diffs.append(Diff(&quot;repetition&quot; if w == prev else &quot;insertion&quot;, &quot;&quot;, w))
+</span><span id="L119"><a class=ln href="#L119">119</a>        else:  # replace
+</span><span id="L120"><a class=ln href="#L120">120</a>            if re.sub(r&quot;[-_]&quot;, &quot;&quot;, &quot;&quot;.join(ra)) == re.sub(r&quot;[-_]&quot;, &quot;&quot;, &quot;&quot;.join(sb)):  # spacing/hyphenation only
+</span><span id="L121"><a class=ln href="#L121">121</a>                diffs.append(Diff(&quot;whitespace&quot;, &quot; &quot;.join(ra), &quot; &quot;.join(sb)))
+</span><span id="L122"><a class=ln href="#L122">122</a>            elif (len(ra) == 1 and len(sb) &gt;= 2 and all(re.match(r&quot;\d&quot;, w) for w in sb) and re.match(r&quot;(\d+)&quot;, ra[0])
+</span><span id="L123"><a class=ln href="#L123">123</a>                  and int(re.match(r&quot;(\d+)&quot;, ra[0]).group(1)) == sum(int(re.match(r&quot;(\d+)&quot;, w).group(1)) for w in sb)):
+</span><span id="L124"><a class=ln href="#L124">124</a>                diffs.append(Diff(&quot;number_segmentation&quot;, ra[0], &quot; &quot;.join(sb)))  # 19 -&gt; &#x27;10 9&#x27; (ten-nine split)
+</span><span id="L125"><a class=ln href="#L125">125</a>            elif (re.findall(r&quot;\d+&quot;, &quot; &quot;.join(ra)) and re.findall(r&quot;\d+&quot;, &quot; &quot;.join(sb))
+</span><span id="L126"><a class=ln href="#L126">126</a>                  and re.findall(r&quot;\d+&quot;, &quot; &quot;.join(ra)) != re.findall(r&quot;\d+&quot;, &quot; &quot;.join(sb))):
+</span><span id="L127"><a class=ln href="#L127">127</a>                # different digit values on both sides (&#x27;19-ന്&#x27; -&gt; &#x27;10 ന്&#x27;): a recognition error, never formatting
+</span><span id="L128"><a class=ln href="#L128">128</a>                diffs.append(Diff(&quot;number_substitution&quot;, &quot; &quot;.join(ra), &quot; &quot;.join(sb)))
+</span><span id="L129"><a class=ln href="#L129">129</a>            elif any(_numeric(w) for w in sb) and not any(_numeric(w) for w in ra) and all(
+</span><span id="L130"><a class=ln href="#L130">130</a>                    _numeric(w) or any(r.endswith(w) for r in ra) for w in sb):  # number words -&gt; digits (+ clitics)
+</span><span id="L131"><a class=ln href="#L131">131</a>                diffs.append(Diff(&quot;number_format_unverified&quot;, &quot; &quot;.join(ra), &quot; &quot;.join(sb)))
+</span><span id="L132"><a class=ln href="#L132">132</a>            elif len(ra) == len(sb):
+</span><span id="L133"><a class=ln href="#L133">133</a>                for x, y in zip(ra, sb):
+</span><span id="L134"><a class=ln href="#L134">134</a>                    k = _pair(x, y)
+</span><span id="L135"><a class=ln href="#L135">135</a>                    if k != &quot;equal&quot;:
+</span><span id="L136"><a class=ln href="#L136">136</a>                        diffs.append(Diff(k, x, y))
+</span><span id="L137"><a class=ln href="#L137">137</a>            elif len(sb) == 1 and len(ra) &gt; 1 and same_word_across_scripts(&quot;&quot;.join(ra), sb[0]):
+</span><span id="L138"><a class=ln href="#L138">138</a>                diffs.append(Diff(&quot;script_transliteration&quot;, &quot; &quot;.join(ra), sb[0]))
+</span><span id="L139"><a class=ln href="#L139">139</a>            elif len(ra) == 1 and len(sb) &gt; 1 and same_word_across_scripts(ra[0], &quot;&quot;.join(sb)):
+</span><span id="L140"><a class=ln href="#L140">140</a>                diffs.append(Diff(&quot;script_transliteration&quot;, ra[0], &quot; &quot;.join(sb)))
+</span><span id="L141"><a class=ln href="#L141">141</a>            else:
+</span><span id="L142"><a class=ln href="#L142">142</a>                diffs.append(Diff(&quot;substitution&quot;, &quot; &quot;.join(ra), &quot; &quot;.join(sb)))
+</span><span id="L143"><a class=ln href="#L143">143</a>    return diffs
+</span><span id="L144"><a class=ln href="#L144">144</a>
+</span><span id="L145"><a class=ln href="#L145">145</a>
+</span><span id="L146"><a class=ln href="#L146">146</a>def summary(reference: str, stt: str) -&gt; dict:
+</span><span id="L147"><a class=ln href="#L147">147</a>    d = classify(reference, stt)
+</span><span id="L148"><a class=ln href="#L148">148</a>    return {&quot;recognition&quot;: [asdict(x) for x in d if x.is_recognition],
+</span><span id="L149"><a class=ln href="#L149">149</a>            &quot;normalization&quot;: [asdict(x) for x in d if not x.is_recognition]}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

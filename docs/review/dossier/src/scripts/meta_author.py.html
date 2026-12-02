@@ -1,0 +1,102 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/meta_author.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/meta_author.py</h1><div class=mut>88 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;M-META authoring script (Phase 0: mock profiles only, ₹0).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Runs every catalog layer (domain, use cases, tools, scenarios, situation templates, unobserved transitions, deployments, prompts,
+</span><span id="L4"><a class=ln href="#L4">4</a>locale phrasing) through author -&gt; schema/validators -&gt; reviewer (different family), keeping every attempt; compiles sample
+</span><span id="L5"><a class=ln href="#L5">5</a>CallInfos from the resulting (mock) catalog; renders the observability page.
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>Phase 0 guard: any non-mock profile is refused (no paid calls until the owner approves a budget). Phase 1 removes the guard only
+</span><span id="L8"><a class=ln href="#L8">8</a>with --budget-approved &lt;file&gt; naming the owner&#x27;s approval.
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>Usage: meta_author.py --out ~/zen_experiments/m-meta-phase0/mock_run [--alarm-demos]
+</span><span id="L11"><a class=ln href="#L11">11</a>&quot;&quot;&quot;
+</span><span id="L12"><a class=ln href="#L12">12</a>from __future__ import annotations
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>import argparse
+</span><span id="L15"><a class=ln href="#L15">15</a>import datetime as dt
+</span><span id="L16"><a class=ln href="#L16">16</a>import json
+</span><span id="L17"><a class=ln href="#L17">17</a>import shutil
+</span><span id="L18"><a class=ln href="#L18">18</a>import sys
+</span><span id="L19"><a class=ln href="#L19">19</a>from pathlib import Path
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L22"><a class=ln href="#L22">22</a>from zen.live import meta_page as MP  # noqa: E402
+</span><span id="L23"><a class=ln href="#L23">23</a>from zen.meta import locale as L  # noqa: E402
+</span><span id="L24"><a class=ln href="#L24">24</a>from zen.meta.authoring import AlarmStop, Run, run_sync  # noqa: E402
+</span><span id="L25"><a class=ln href="#L25">25</a>from zen.meta.compiler import Catalog, compile_pair  # noqa: E402
+</span><span id="L26"><a class=ln href="#L26">26</a>from zen.meta.ledger import CoverageLedger  # noqa: E402
+</span><span id="L27"><a class=ln href="#L27">27</a>from zen.meta.schemas import (Approval, Deployment, Domain, PromptVersion, Scenario, SituationTemplate, ToolSpec, TransitionEdge,  # noqa: E402
+</span><span id="L28"><a class=ln href="#L28">28</a>                              UseCase)
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>PLAN = [(&quot;domain&quot;, 1, []), (&quot;use_cases&quot;, 2, [&quot;catalog.yaml AUT-01..06&quot;]), (&quot;tools&quot;, 10, [&quot;tools.yaml (25)&quot;]), (&quot;scenarios&quot;, 4, [&quot;UC + tools&quot;]),
+</span><span id="L31"><a class=ln href="#L31">31</a>        (&quot;situation_templates&quot;, 4, [&quot;SC-M1&quot;, &quot;SC-M2&quot;, &quot;SC-M4&quot;, &quot;SC-M3&quot;]), (&quot;unobserved_transitions&quot;, 2, [&quot;SC-M1..4&quot;]), (&quot;deployments&quot;, 2, [&quot;UC + tools&quot;]),
+</span><span id="L32"><a class=ln href="#L32">32</a>        (&quot;prompts&quot;, 4, [&quot;production_prompt&quot;, &quot;zen_prompt&quot;, &quot;production_prompt&quot;, &quot;zen_prompt&quot;]), (&quot;locale_phrasing&quot;, 2, [&quot;hi-IN&quot;, &quot;ta-IN&quot;])]
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>def catalog_from(reg: list[dict], test_approve_edges: bool) -&gt; tuple[Catalog, dict]:
+</span><span id="L36"><a class=ln href="#L36">36</a>    by: dict[str, list[dict]] = {}
+</span><span id="L37"><a class=ln href="#L37">37</a>    for g in reg: by.setdefault(g[&quot;layer&quot;], []).append(g[&quot;item&quot;])
+</span><span id="L38"><a class=ln href="#L38">38</a>    from zen.fixtures import meta_mocks as M
+</span><span id="L39"><a class=ln href="#L39">39</a>    edges = [TransitionEdge.model_validate(e) for e in M.edges() if e[&quot;evidence&quot;] == &quot;production_observed&quot;] + [TransitionEdge.model_validate(e) for e in by.get(&quot;unobserved_transitions&quot;, [])]
+</span><span id="L40"><a class=ln href="#L40">40</a>    if test_approve_edges:      # DEMO ONLY: mock edges get a demo approval so the walker runs; never an owner approval
+</span><span id="L41"><a class=ln href="#L41">41</a>        edges = [e.model_copy(update={&quot;prov&quot;: e.prov.model_copy(update={&quot;status&quot;: &quot;approved&quot;, &quot;approval&quot;: Approval(by=&quot;phase0-demo (not owner)&quot;, at=dt.datetime.now().isoformat(timespec=&quot;seconds&quot;), batch=&quot;DEMO&quot;)})}) for e in edges]
+</span><span id="L42"><a class=ln href="#L42">42</a>    cat = Catalog(domain=Domain.model_validate(by[&quot;domain&quot;][0]), use_cases=[UseCase.model_validate(x) for x in by[&quot;use_cases&quot;]],
+</span><span id="L43"><a class=ln href="#L43">43</a>                  scenarios=[Scenario.model_validate(x) for x in by[&quot;scenarios&quot;]], tools=[ToolSpec.model_validate(x) for x in by[&quot;tools&quot;]],
+</span><span id="L44"><a class=ln href="#L44">44</a>                  templates=[SituationTemplate.model_validate(x) for x in by[&quot;situation_templates&quot;]], edges=edges,
+</span><span id="L45"><a class=ln href="#L45">45</a>                  deployments=[Deployment.model_validate(x) for x in by[&quot;deployments&quot;]], prompts=[PromptVersion.model_validate(x) for x in by[&quot;prompts&quot;]])
+</span><span id="L46"><a class=ln href="#L46">46</a>    packs = {}
+</span><span id="L47"><a class=ln href="#L47">47</a>    for x in by.get(&quot;locale_phrasing&quot;, []):
+</span><span id="L48"><a class=ln href="#L48">48</a>        packs[x[&quot;locale&quot;]] = L.merge_authored(L.build_pack(x[&quot;locale&quot;]), {**{k: v for k, v in x.items() if k not in (&quot;_prov&quot;, &quot;prov&quot;)}, &quot;_source&quot;: &quot;mock-meta-author run&quot;})
+</span><span id="L49"><a class=ln href="#L49">49</a>    return cat, packs
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>def main() -&gt; None:
+</span><span id="L53"><a class=ln href="#L53">53</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;--out&quot;, required=True); ap.add_argument(&quot;--author&quot;, default=&quot;mock-meta-author&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>    ap.add_argument(&quot;--reviewer&quot;, default=&quot;mock-meta-reviewer&quot;); ap.add_argument(&quot;--cap-usd&quot;, type=float, default=0.0)
+</span><span id="L55"><a class=ln href="#L55">55</a>    ap.add_argument(&quot;--alarm-demos&quot;, action=&quot;store_true&quot;); ap.add_argument(&quot;--pairs&quot;, type=int, default=3); a = ap.parse_args()
+</span><span id="L56"><a class=ln href="#L56">56</a>    for p in (a.author, a.reviewer):
+</span><span id="L57"><a class=ln href="#L57">57</a>        if not p.startswith(&quot;mock-&quot;): sys.exit(f&quot;Phase 0 guard: {p} is not a mock profile; no paid calls until the owner approves a budget&quot;)
+</span><span id="L58"><a class=ln href="#L58">58</a>    out = Path(a.out).expanduser()
+</span><span id="L59"><a class=ln href="#L59">59</a>    if out.exists(): shutil.rmtree(out)
+</span><span id="L60"><a class=ln href="#L60">60</a>    nofilter = None
+</span><span id="L61"><a class=ln href="#L61">61</a>    for layer, n, refs in PLAN:
+</span><span id="L62"><a class=ln href="#L62">62</a>        run_sync(Run(layer=layer, author=a.author, reviewer=a.reviewer, run_dir=out, cap_usd=a.cap_usd, n_items=n, refs=refs, privacy_check=nofilter))
+</span><span id="L63"><a class=ln href="#L63">63</a>    if a.alarm_demos:
+</span><span id="L64"><a class=ln href="#L64">64</a>        for au, rv, lab, layer in [(&quot;mock-meta-author-bad&quot;, a.reviewer, &quot;alarm_schema&quot;, &quot;tools&quot;), (a.author, &quot;mock-meta-reviewer-reject&quot;, &quot;alarm_reject&quot;, &quot;tools&quot;)]:
+</span><span id="L65"><a class=ln href="#L65">65</a>            try: run_sync(Run(layer=layer, author=au, reviewer=rv, run_dir=out / lab, cap_usd=a.cap_usd, n_items=8))
+</span><span id="L66"><a class=ln href="#L66">66</a>            except AlarmStop as e: print(&quot;alarm (expected):&quot;, e)
+</span><span id="L67"><a class=ln href="#L67">67</a>        try: run_sync(Run(layer=&quot;tools&quot;, author=a.author, reviewer=a.reviewer, run_dir=out / &quot;alarm_privacy&quot;, cap_usd=a.cap_usd, n_items=2,
+</span><span id="L68"><a class=ln href="#L68">68</a>                          privacy_check=lambda t: [{&quot;count&quot;: 1, &quot;note&quot;: &quot;demo hit&quot;}]))
+</span><span id="L69"><a class=ln href="#L69">69</a>        except AlarmStop as e: print(&quot;alarm (expected):&quot;, e)
+</span><span id="L70"><a class=ln href="#L70">70</a>    reg = MP._rows(out / &quot;registry.jsonl&quot;)
+</span><span id="L71"><a class=ln href="#L71">71</a>    cat, packs = catalog_from(reg, test_approve_edges=True)
+</span><span id="L72"><a class=ln href="#L72">72</a>    led = CoverageLedger(); taken: set = set(); cis = []
+</span><span id="L73"><a class=ln href="#L73">73</a>    for k in range(a.pairs):
+</span><span id="L74"><a class=ln href="#L74">74</a>        for dep in [d.id for d in cat.deployments]:
+</span><span id="L75"><a class=ln href="#L75">75</a>            cis += [c.model_dump() for c in compile_pair(cat, dep, packs, led, seed=100 + k, taken=taken, call_date=dt.date(2026, 12, 7))]
+</span><span id="L76"><a class=ln href="#L76">76</a>    (out / &quot;callinfos.jsonl&quot;).write_text(&quot;&quot;.join(json.dumps(c, ensure_ascii=False, default=str) + &quot;\n&quot; for c in cis))
+</span><span id="L77"><a class=ln href="#L77">77</a>    led.save(out / &quot;coverage_ledger.json&quot;)
+</span><span id="L78"><a class=ln href="#L78">78</a>    prod_p = REPO / &quot;registries/meta/production_aggregates_dryrun.json&quot;
+</span><span id="L79"><a class=ln href="#L79">79</a>    data = MP.collect(out, a.cap_usd, cis, json.loads(prod_p.read_text()) if prod_p.exists() else None, {l: n for l, n, _ in PLAN})
+</span><span id="L80"><a class=ln href="#L80">80</a>    (out / &quot;page&quot;).mkdir(exist_ok=True)
+</span><span id="L81"><a class=ln href="#L81">81</a>    (out / &quot;page/index.html&quot;).write_text(MP.render(data), encoding=&quot;utf-8&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>    (out / &quot;page/data.json&quot;).write_text(json.dumps({k: v for k, v in data.items() if k != &quot;lineage&quot;}, ensure_ascii=False, default=str))
+</span><span id="L83"><a class=ln href="#L83">83</a>    print(json.dumps({&quot;layers&quot;: {k: v[&quot;accepted&quot;] for k, v in data[&quot;layers&quot;].items()}, &quot;alarms&quot;: len(data[&quot;alarms&quot;]), &quot;callinfos&quot;: len(cis),
+</span><span id="L84"><a class=ln href="#L84">84</a>                      &quot;page&quot;: str(out / &quot;page/index.html&quot;)}))
+</span><span id="L85"><a class=ln href="#L85">85</a>
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L88"><a class=ln href="#L88">88</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

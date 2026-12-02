@@ -1,0 +1,200 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/simulation/stt_profile.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/simulation/stt_profile.py</h1><div class=mut>186 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;stt-profile/1 (owner fix 4, 2026-12-01; amendment A7). Replaces &quot;one STT script mode per call&quot; and the amendment-10 per-turn draws.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>4a CALLER STT SCRIPT = A DEPLOYMENT PROPERTY. Each deployment has one profile per locale: native | romanised | mixed, assigned across
+</span><span id="L4"><a class=ln href="#L4">4</a>   the approved deployments in proportion to production (registries/linguistic/production_aggregates/stt_script_profile_v1.json):
+</span><span id="L5"><a class=ln href="#L5">5</a>   hi-IN from automotive Hindi calls (measured); ta-IN from Tamil all-domain calls (REF-2 fallback: 4 automotive calls; domain-sensitive);
+</span><span id="L6"><a class=ln href="#L6">6</a>   other locales borrowed from hi-IN and tagged. Fixed, deterministic rules per profile (no random per-turn draw):
+</span><span id="L7"><a class=ln href="#L7">7</a>   - romanised: every turn in Latin (native words romanised); IDs/registrations Latin; numbers digits; English Latin.
+</span><span id="L8"><a class=ln href="#L8">8</a>   - native: native words in native script; English loanwords stay as the author wrote them (production native turns are 99.8% native
+</span><span id="L9"><a class=ln href="#L9">9</a>     letters, so English terms are usually transliterated); IDs/registrations Latin; numbers digits.
+</span><span id="L10"><a class=ln href="#L10">10</a>   - mixed: reproduces the measured drivers of switching inside production mixed calls, by content and the previous turn:
+</span><span id="L11"><a class=ln href="#L11">11</a>     an English sentence or an ID/number-only turn -&gt; Latin; a short turn (&lt;= 2 words) right after a Latin turn -&gt; Latin (persistence);
+</span><span id="L12"><a class=ln href="#L12">12</a>     every other turn -&gt; native. Production also has romanised Hindi turns that no content cue explains (17-30%); this rule does not
+</span><span id="L13"><a class=ln href="#L13">13</a>     draw them at random (owner: no random per-turn draws), and the realised share is reported against production.
+</span><span id="L14"><a class=ln href="#L14">14</a>4b AGENT OUTPUT SCRIPT (owner final rule, 2026-12-01; every agent turn, every locale): native-language words in native script, English
+</span><span id="L15"><a class=ln href="#L15">15</a>   words in Latin; en-IN all Latin. A02.S03 per turn: a native word in Latin = FAIL; an English word transliterated into native script
+</span><span id="L16"><a class=ln href="#L16">16</a>   = FAIL unless on the locale&#x27;s APPROVED nativised-loanword list (registries/meta/script_convention.yaml); a whole reply of &gt;= 4 Latin
+</span><span id="L17"><a class=ln href="#L17">17</a>   words with no native script = FAIL. IDs, registrations and amounts follow the TTS formatting policy (not scored here).
+</span><span id="L18"><a class=ln href="#L18">18</a>   LIMITATION: transliterations are recognised only if listed in registries/linguistic/l2_loanword_map.yaml (exact word match).
+</span><span id="L19"><a class=ln href="#L19">19</a>&quot;&quot;&quot;
+</span><span id="L20"><a class=ln href="#L20">20</a>from __future__ import annotations
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>import json
+</span><span id="L23"><a class=ln href="#L23">23</a>import re
+</span><span id="L24"><a class=ln href="#L24">24</a>from functools import lru_cache
+</span><span id="L25"><a class=ln href="#L25">25</a>from pathlib import Path
+</span><span id="L26"><a class=ln href="#L26">26</a>from typing import Any
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>import yaml
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>VERSION = &quot;stt-profile/1&quot;
+</span><span id="L31"><a class=ln href="#L31">31</a>REPO = Path(__file__).resolve().parents[3]
+</span><span id="L32"><a class=ln href="#L32">32</a>AGG = REPO / &quot;registries/linguistic/production_aggregates/stt_script_profile_v1.json&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>PROFILES = (&quot;romanised&quot;, &quot;mixed&quot;, &quot;native&quot;)
+</span><span id="L34"><a class=ln href="#L34">34</a>DEPLOYMENTS = [&quot;DEP-FINANCE&quot;, &quot;DEP-INSURANCE&quot;, &quot;DEP-OEM-CARE&quot;, &quot;DEP-RSA&quot;, &quot;DEP-SALES&quot;, &quot;DEP-SERVICE&quot;]   # owner-approved 2026-12-01
+</span><span id="L35"><a class=ln href="#L35">35</a># legacy (pre-M-META) plans carry an archetype, not a deployment: archetype -&gt; deployment (DEPLOYMENT_PROPOSAL.md grouping)
+</span><span id="L36"><a class=ln href="#L36">36</a>ARCHETYPE_DEPLOYMENT = {&quot;AUT-ARCH-SALES-EMI&quot;: &quot;DEP-SALES&quot;, &quot;AUT-ARCH-BOOKING-CANCEL&quot;: &quot;DEP-SALES&quot;, &quot;AUT-ARCH-DELIVERY-BLOCKED&quot;: &quot;DEP-SALES&quot;,
+</span><span id="L37"><a class=ln href="#L37">37</a>                        &quot;AUT-ARCH-ESTIMATE&quot;: &quot;DEP-SERVICE&quot;, &quot;AUT-ARCH-RESCHEDULE&quot;: &quot;DEP-SERVICE&quot;, &quot;AUT-ARCH-BILL-DISPUTE&quot;: &quot;DEP-SERVICE&quot;,
+</span><span id="L38"><a class=ln href="#L38">38</a>                        &quot;AUT-ARCH-COMPLAINT-REOPEN&quot;: &quot;DEP-SERVICE&quot;, &quot;AUT-ARCH-RSA-EXPIRED&quot;: &quot;DEP-RSA&quot;, &quot;AUT-ARCH-RSA&quot;: &quot;DEP-RSA&quot;}
+</span><span id="L39"><a class=ln href="#L39">39</a>NAT = {&quot;hi-IN&quot;: (0x0900, 0x097F), &quot;mr-IN&quot;: (0x0900, 0x097F), &quot;ta-IN&quot;: (0x0B80, 0x0BFF), &quot;te-IN&quot;: (0x0C00, 0x0C7F), &quot;kn-IN&quot;: (0x0C80, 0x0CFF),
+</span><span id="L40"><a class=ln href="#L40">40</a>       &quot;ml-IN&quot;: (0x0D00, 0x0D7F), &quot;bn-IN&quot;: (0x0980, 0x09FF)}
+</span><span id="L41"><a class=ln href="#L41">41</a>EN_FUNC = set(&quot;the is are was to of and for please my your can will what when this that have has with not you i ok okay yes no sir madam thank thanks&quot;.split())
+</span><span id="L42"><a class=ln href="#L42">42</a>ID_RX = re.compile(r&quot;[A-Za-z]{0,4}-?\d[\dA-Za-z-]*[.,]?&quot;)
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a># ---- 4a: profiles per deployment -----------------------------------------------------------------------------------------------------
+</span><span id="L46"><a class=ln href="#L46">46</a>@lru_cache(maxsize=1)
+</span><span id="L47"><a class=ln href="#L47">47</a>def measured() -&gt; dict:
+</span><span id="L48"><a class=ln href="#L48">48</a>    return json.loads(AGG.read_text())[&quot;results&quot;] if AGG.exists() else {}
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>def shares(locale: str) -&gt; tuple[dict[str, float], dict[str, Any]]:
+</span><span id="L52"><a class=ln href="#L52">52</a>    &quot;&quot;&quot;profile shares for a locale and their evidence tag.&quot;&quot;&quot;
+</span><span id="L53"><a class=ln href="#L53">53</a>    m = measured(); lang = locale.split(&quot;-&quot;)[0]
+</span><span id="L54"><a class=ln href="#L54">54</a>    if lang == &quot;hi&quot; and m.get(&quot;automotive/hi&quot;):
+</span><span id="L55"><a class=ln href="#L55">55</a>        src, tag = m[&quot;automotive/hi&quot;], {&quot;evidence&quot;: &quot;measured&quot;, &quot;slice&quot;: &quot;automotive/hi&quot;, &quot;n_calls&quot;: m[&quot;automotive/hi&quot;][&quot;calls_with_3plus_lettered_caller_turns&quot;]}
+</span><span id="L56"><a class=ln href="#L56">56</a>    elif lang == &quot;ta&quot; and m.get(&quot;all/ta&quot;):
+</span><span id="L57"><a class=ln href="#L57">57</a>        src, tag = m[&quot;all/ta&quot;], {&quot;evidence&quot;: &quot;borrowed_from_ta_all_domains&quot;, &quot;slice&quot;: &quot;all/ta&quot;, &quot;domain_sensitive&quot;: True,
+</span><span id="L58"><a class=ln href="#L58">58</a>                                 &quot;n_calls&quot;: m[&quot;all/ta&quot;][&quot;calls_with_3plus_lettered_caller_turns&quot;], &quot;why&quot;: &quot;4 automotive ta calls (REF-2 fallback)&quot;}
+</span><span id="L59"><a class=ln href="#L59">59</a>    else:
+</span><span id="L60"><a class=ln href="#L60">60</a>        src, tag = m.get(&quot;automotive/hi&quot;) or {&quot;call_convention&quot;: {&quot;romanised&quot;: 1}}, {&quot;evidence&quot;: &quot;borrowed_from_hi_automotive&quot;, &quot;slice&quot;: &quot;automotive/hi&quot;}
+</span><span id="L61"><a class=ln href="#L61">61</a>    c = src[&quot;call_convention&quot;]; tot = sum(c.values()) or 1
+</span><span id="L62"><a class=ln href="#L62">62</a>    return {p: c.get(p, 0) / tot for p in PROFILES}, tag
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>def assign(locale: str, deployments: list[str] = DEPLOYMENTS) -&gt; dict[str, str]:
+</span><span id="L66"><a class=ln href="#L66">66</a>    &quot;&quot;&quot;largest-remainder apportionment of profiles over deployments (sorted ids, majority profile first). Deterministic.&quot;&quot;&quot;
+</span><span id="L67"><a class=ln href="#L67">67</a>    sh, _ = shares(locale); n = len(deployments)
+</span><span id="L68"><a class=ln href="#L68">68</a>    quota = {p: sh[p] * n for p in PROFILES}; seats = {p: int(quota[p]) for p in PROFILES}
+</span><span id="L69"><a class=ln href="#L69">69</a>    for p in sorted(PROFILES, key=lambda p: -(quota[p] - seats[p]))[: n - sum(seats.values())]: seats[p] += 1
+</span><span id="L70"><a class=ln href="#L70">70</a>    order = [p for p in sorted(PROFILES, key=lambda p: -sh[p]) for _ in range(seats[p])]
+</span><span id="L71"><a class=ln href="#L71">71</a>    return dict(zip(sorted(deployments), order))
+</span><span id="L72"><a class=ln href="#L72">72</a>
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>def profile_for_plan(plan: dict, locale: str) -&gt; str:
+</span><span id="L75"><a class=ln href="#L75">75</a>    dep = (plan or {}).get(&quot;deployment_id&quot;) or ARCHETYPE_DEPLOYMENT.get((plan or {}).get(&quot;archetype&quot;) or &quot;&quot;, &quot;DEP-SERVICE&quot;)
+</span><span id="L76"><a class=ln href="#L76">76</a>    return assign(locale).get(dep, &quot;romanised&quot;)
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a># ---- 4a: the deterministic per-turn rule --------------------------------------------------------------------------------------------
+</span><span id="L80"><a class=ln href="#L80">80</a>def turn_kind(text: str) -&gt; str:
+</span><span id="L81"><a class=ln href="#L81">81</a>    words = (text or &quot;&quot;).split(); low = [re.sub(r&quot;[^\w]&quot;, &quot;&quot;, w.lower()) for w in words]
+</span><span id="L82"><a class=ln href="#L82">82</a>    if not words: return &quot;empty&quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>    if sum(w in EN_FUNC for w in low) &gt;= 2 or all(w in EN_FUNC for w in low if w): return &quot;english_sentence&quot;
+</span><span id="L84"><a class=ln href="#L84">84</a>    if all(ID_RX.fullmatch(w) for w in words): return &quot;id_or_number&quot;
+</span><span id="L85"><a class=ln href="#L85">85</a>    return &quot;short&quot; if len(words) &lt;= 2 else &quot;other&quot;
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>def target_script(text: str, profile: str, prev_latin: bool) -&gt; str:
+</span><span id="L89"><a class=ln href="#L89">89</a>    &quot;&quot;&quot;&#x27;latin&#x27; or &#x27;native&#x27; for this caller turn under the profile (deterministic).&quot;&quot;&quot;
+</span><span id="L90"><a class=ln href="#L90">90</a>    if profile == &quot;romanised&quot;: return &quot;latin&quot;
+</span><span id="L91"><a class=ln href="#L91">91</a>    k = turn_kind(text)
+</span><span id="L92"><a class=ln href="#L92">92</a>    if k in (&quot;english_sentence&quot;, &quot;id_or_number&quot;): return &quot;latin&quot;
+</span><span id="L93"><a class=ln href="#L93">93</a>    if profile == &quot;mixed&quot; and k == &quot;short&quot; and prev_latin: return &quot;latin&quot;
+</span><span id="L94"><a class=ln href="#L94">94</a>    return &quot;native&quot;
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a>
+</span><span id="L97"><a class=ln href="#L97">97</a>def apply(text: str, language: str, profile: str, state: dict) -&gt; str:
+</span><span id="L98"><a class=ln href="#L98">98</a>    &quot;&quot;&quot;recognised caller text in the profile&#x27;s script; state carries prev_latin across the call&#x27;s turns.&quot;&quot;&quot;
+</span><span id="L99"><a class=ln href="#L99">99</a>    from zen.simulation.romanise import romanise
+</span><span id="L100"><a class=ln href="#L100">100</a>    tgt = target_script(text, profile, bool(state.get(&quot;prev_latin&quot;)))
+</span><span id="L101"><a class=ln href="#L101">101</a>    out = romanise(text, language) if tgt == &quot;latin&quot; else text
+</span><span id="L102"><a class=ln href="#L102">102</a>    state[&quot;prev_latin&quot;] = tgt == &quot;latin&quot;; state.setdefault(&quot;labels&quot;, []).append(tgt)
+</span><span id="L103"><a class=ln href="#L103">103</a>    return out
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a># ---- consistency checker (KATs; a gate for future runs) ------------------------------------------------------------------------------
+</span><span id="L107"><a class=ln href="#L107">107</a>def infer_profile(feats: list[dict]) -&gt; str:
+</span><span id="L108"><a class=ln href="#L108">108</a>    lab = [f for f in feats if f.get(&quot;label&quot;) not in (&quot;no_letters&quot;, None)]
+</span><span id="L109"><a class=ln href="#L109">109</a>    if lab and all(f[&quot;native_tokens&quot;] == 0 for f in lab): return &quot;romanised&quot;
+</span><span id="L110"><a class=ln href="#L110">110</a>    return &quot;mixed&quot;
+</span><span id="L111"><a class=ln href="#L111">111</a>
+</span><span id="L112"><a class=ln href="#L112">112</a>
+</span><span id="L113"><a class=ln href="#L113">113</a>def caller_violations(feats: list[dict], profile: str | None = None) -&gt; list[dict]:
+</span><span id="L114"><a class=ln href="#L114">114</a>    &quot;&quot;&quot;feats: per caller turn {label, native_tokens, latin_tokens, english_sentence, id_or_number_only, words}. A turn whose script does
+</span><span id="L115"><a class=ln href="#L115">115</a>    not follow the profile&#x27;s deterministic rule is a violation (a &#x27;random flip&#x27;). profile None -&gt; inferred (legacy calls).&quot;&quot;&quot;
+</span><span id="L116"><a class=ln href="#L116">116</a>    prof = profile or infer_profile(feats); out = []; prev_latin = False
+</span><span id="L117"><a class=ln href="#L117">117</a>    for i, f in enumerate(feats):
+</span><span id="L118"><a class=ln href="#L118">118</a>        if f.get(&quot;label&quot;) in (&quot;no_letters&quot;, None): continue
+</span><span id="L119"><a class=ln href="#L119">119</a>        is_latin = f[&quot;native_tokens&quot;] == 0
+</span><span id="L120"><a class=ln href="#L120">120</a>        kind = &quot;english_sentence&quot; if f.get(&quot;english_sentence&quot;) else &quot;id_or_number&quot; if f.get(&quot;id_or_number_only&quot;) else &quot;short&quot; if f.get(&quot;words&quot;, 3) &lt;= 2 else &quot;other&quot;
+</span><span id="L121"><a class=ln href="#L121">121</a>        if prof == &quot;romanised&quot;: want_latin = True
+</span><span id="L122"><a class=ln href="#L122">122</a>        elif kind in (&quot;english_sentence&quot;, &quot;id_or_number&quot;): want_latin = None          # Latin expected, native tolerated (agent cannot know)
+</span><span id="L123"><a class=ln href="#L123">123</a>        elif prof == &quot;mixed&quot; and kind == &quot;short&quot; and prev_latin: want_latin = True
+</span><span id="L124"><a class=ln href="#L124">124</a>        else: want_latin = False
+</span><span id="L125"><a class=ln href="#L125">125</a>        if want_latin is True and not is_latin: out.append({&quot;turn&quot;: i + 1, &quot;kind&quot;: kind, &quot;got&quot;: &quot;native&quot;, &quot;want&quot;: &quot;latin&quot;, &quot;profile&quot;: prof})
+</span><span id="L126"><a class=ln href="#L126">126</a>        if want_latin is False and is_latin: out.append({&quot;turn&quot;: i + 1, &quot;kind&quot;: kind, &quot;got&quot;: &quot;latin&quot;, &quot;want&quot;: &quot;native&quot;, &quot;profile&quot;: prof})
+</span><span id="L127"><a class=ln href="#L127">127</a>        prev_latin = is_latin
+</span><span id="L128"><a class=ln href="#L128">128</a>    return out
+</span><span id="L129"><a class=ln href="#L129">129</a>
+</span><span id="L130"><a class=ln href="#L130">130</a>
+</span><span id="L131"><a class=ln href="#L131">131</a># ---- 4b: agent output script, per turn (A02.S03) -------------------------------------------------------------------------------------
+</span><span id="L132"><a class=ln href="#L132">132</a>@lru_cache(maxsize=8)
+</span><span id="L133"><a class=ln href="#L133">133</a>def _registry(language: str) -&gt; dict:
+</span><span id="L134"><a class=ln href="#L134">134</a>    p = REPO / f&quot;registries/languages/{language}.yaml&quot;
+</span><span id="L135"><a class=ln href="#L135">135</a>    d = yaml.safe_load(p.read_text()) if p.exists() else {}
+</span><span id="L136"><a class=ln href="#L136">136</a>    lm = yaml.safe_load((REPO / &quot;registries/linguistic/l2_loanword_map.yaml&quot;).read_text()).get(&quot;map&quot;, {}).get(language, {})
+</span><span id="L137"><a class=ln href="#L137">137</a>    dt = yaml.safe_load((REPO / &quot;registries/linguistic/english_domain_terms.yaml&quot;).read_text())[&quot;terms&quot;]   # rare English business words
+</span><span id="L138"><a class=ln href="#L138">138</a>    return {&quot;markers&quot;: {m.lower() for m in d.get(&quot;romanized_markers&quot;) or []}, &quot;domain_english&quot;: {t.lower() for t in dt},
+</span><span id="L139"><a class=ln href="#L139">139</a>            &quot;english&quot;: {t.lower() for t in d.get(&quot;automotive_terms_retained_in_english&quot;) or []}, &quot;loan_native&quot;: set(lm)}
+</span><span id="L140"><a class=ln href="#L140">140</a>
+</span><span id="L141"><a class=ln href="#L141">141</a>
+</span><span id="L142"><a class=ln href="#L142">142</a>def _is_english(w: str, reg: dict) -&gt; bool:
+</span><span id="L143"><a class=ln href="#L143">143</a>    if w in reg[&quot;english&quot;] or w in EN_FUNC or w in reg[&quot;domain_english&quot;]: return True
+</span><span id="L144"><a class=ln href="#L144">144</a>    try:
+</span><span id="L145"><a class=ln href="#L145">145</a>        from wordfreq import zipf_frequency
+</span><span id="L146"><a class=ln href="#L146">146</a>        return zipf_frequency(w, &quot;en&quot;) &gt;= 3.0
+</span><span id="L147"><a class=ln href="#L147">147</a>    except ImportError:                                  # without the lexicon only the markers decide
+</span><span id="L148"><a class=ln href="#L148">148</a>        return w not in reg[&quot;markers&quot;]
+</span><span id="L149"><a class=ln href="#L149">149</a>
+</span><span id="L150"><a class=ln href="#L150">150</a>
+</span><span id="L151"><a class=ln href="#L151">151</a>def agent_turn_script(text: str, language: str, nativised: set[str] | None = None) -&gt; dict:
+</span><span id="L152"><a class=ln href="#L152">152</a>    &quot;&quot;&quot;{native_in_latin, english_in_latin, english_transliterated (unlisted: fails), nativised (listed: fine), verdict}.&quot;&quot;&quot;
+</span><span id="L153"><a class=ln href="#L153">153</a>    from zen.meta.script_convention import approved_loanwords
+</span><span id="L154"><a class=ln href="#L154">154</a>    words = (text or &quot;&quot;).split()
+</span><span id="L155"><a class=ln href="#L155">155</a>    base = {&quot;native_in_latin&quot;: [], &quot;english_in_latin&quot;: 0, &quot;english_transliterated&quot;: [], &quot;nativised&quot;: [], &quot;whole_reply_latin&quot;: False}
+</span><span id="L156"><a class=ln href="#L156">156</a>    if language == &quot;en-IN&quot;:                              # en-IN: all Latin
+</span><span id="L157"><a class=ln href="#L157">157</a>        native_words = [w for w in words if any(lo &lt;= ord(ch) &lt;= hi for lo, hi in NAT.values() for ch in w)]
+</span><span id="L158"><a class=ln href="#L158">158</a>        return {**base, &quot;english_in_latin&quot;: len(words) - len(native_words), &quot;native_script_in_english_call&quot;: native_words,
+</span><span id="L159"><a class=ln href="#L159">159</a>                &quot;verdict&quot;: &quot;fail&quot; if native_words else &quot;pass&quot;}
+</span><span id="L160"><a class=ln href="#L160">160</a>    if language not in NAT: return {**base, &quot;verdict&quot;: &quot;pass&quot;}
+</span><span id="L161"><a class=ln href="#L161">161</a>    reg = _registry(language); lo, hi = NAT[language]; nil, eil, etr, listed = [], 0, [], []
+</span><span id="L162"><a class=ln href="#L162">162</a>    allowed = approved_loanwords(language) if nativised is None else nativised
+</span><span id="L163"><a class=ln href="#L163">163</a>    for w in words:
+</span><span id="L164"><a class=ln href="#L164">164</a>        core = re.sub(r&quot;^[^\w\u0900-\u0DFF]+|[^\w\u0900-\u0DFF]+$&quot;, &quot;&quot;, w)
+</span><span id="L165"><a class=ln href="#L165">165</a>        if not core: continue
+</span><span id="L166"><a class=ln href="#L166">166</a>        if any(lo &lt;= ord(ch) &lt;= hi for ch in core):
+</span><span id="L167"><a class=ln href="#L167">167</a>            if core in allowed: listed.append(core)
+</span><span id="L168"><a class=ln href="#L168">168</a>            elif core in reg[&quot;loan_native&quot;]: etr.append(core)
+</span><span id="L169"><a class=ln href="#L169">169</a>            continue
+</span><span id="L170"><a class=ln href="#L170">170</a>        if not re.search(r&quot;[A-Za-z]&quot;, core) or ID_RX.fullmatch(core) or core[:1].isupper() and core.lower() not in reg[&quot;markers&quot;]:
+</span><span id="L171"><a class=ln href="#L171">171</a>            continue                                     # digits, IDs, proper names (capitalised) are not scored
+</span><span id="L172"><a class=ln href="#L172">172</a>        low = core.lower()
+</span><span id="L173"><a class=ln href="#L173">173</a>        if low in reg[&quot;markers&quot;] or not _is_english(low, reg): nil.append(low)
+</span><span id="L174"><a class=ln href="#L174">174</a>        else: eil += 1
+</span><span id="L175"><a class=ln href="#L175">175</a>    native = sum(1 for ch in (text or &quot;&quot;) if lo &lt;= ord(ch) &lt;= hi)
+</span><span id="L176"><a class=ln href="#L176">176</a>    whole_latin = native == 0 and eil + len(nil) &gt;= 4    # a Roman-script reply in a vernacular call (GOLD-T5 011)
+</span><span id="L177"><a class=ln href="#L177">177</a>    fail = bool(nil) or bool(etr) or whole_latin
+</span><span id="L178"><a class=ln href="#L178">178</a>    return {**base, &quot;native_in_latin&quot;: nil, &quot;english_in_latin&quot;: eil, &quot;english_transliterated&quot;: etr, &quot;nativised&quot;: listed,
+</span><span id="L179"><a class=ln href="#L179">179</a>            &quot;whole_reply_latin&quot;: whole_latin, &quot;verdict&quot;: &quot;fail&quot; if fail else &quot;pass&quot;}
+</span><span id="L180"><a class=ln href="#L180">180</a>
+</span><span id="L181"><a class=ln href="#L181">181</a>
+</span><span id="L182"><a class=ln href="#L182">182</a>def agent_turn_features(text: str, language: str) -&gt; dict:
+</span><span id="L183"><a class=ln href="#L183">183</a>    &quot;&quot;&quot;counts only (for KAT fixtures without text).&quot;&quot;&quot;
+</span><span id="L184"><a class=ln href="#L184">184</a>    r = agent_turn_script(text, language)
+</span><span id="L185"><a class=ln href="#L185">185</a>    return {&quot;native_in_latin&quot;: len(r[&quot;native_in_latin&quot;]), &quot;english_in_latin&quot;: r[&quot;english_in_latin&quot;], &quot;whole_reply_latin&quot;: r.get(&quot;whole_reply_latin&quot;, False),
+</span><span id="L186"><a class=ln href="#L186">186</a>            &quot;english_transliterated&quot;: len(r[&quot;english_transliterated&quot;]), &quot;verdict&quot;: r[&quot;verdict&quot;]}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

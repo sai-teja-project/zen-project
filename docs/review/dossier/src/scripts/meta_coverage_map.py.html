@@ -1,0 +1,114 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/meta_coverage_map.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/meta_coverage_map.py</h1><div class=mut>100 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;meta-coverage-map/1 (owner 2026-12-01): ₹0 DRAFT domain coverage map of Indian automotive voice-call functions, built by code from
+</span><span id="L2"><a class=ln href="#L2">2</a>existing metadata only (repo catalog, RECONCILIATION.json tool classes, tools.yaml) and the local production family counts.
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>Status per function:
+</span><span id="L5"><a class=ln href="#L5">5</a>- covered  : a catalog scenario exists AND RECONCILIATION classes it runnable_event (a live tool completes it);
+</span><span id="L6"><a class=ln href="#L6">6</a>- partial  : a scenario exists but is lookup-only, pending, or missing a capability (no tool completes it);
+</span><span id="L7"><a class=ln href="#L7">7</a>- missing  : no catalog scenario;
+</span><span id="L8"><a class=ln href="#L8">8</a>- scope    : depends on the owner&#x27;s segment decision (two-wheelers / commercial vehicles).
+</span><span id="L9"><a class=ln href="#L9">9</a>Volume rank: from labelled production counts at use-case-family level only (local keyword rules, precision NOT yet hand-checked);
+</span><span id="L10"><a class=ln href="#L10">10</a>within a family the order is unranked. Rows marked &quot;public info / LLM proposal + reviewer: pending&quot; get their evidence in the pilot.
+</span><span id="L11"><a class=ln href="#L11">11</a>The function list itself is a draft for review, not catalog content; the pilot authors and reviews it.
+</span><span id="L12"><a class=ln href="#L12">12</a>&quot;&quot;&quot;
+</span><span id="L13"><a class=ln href="#L13">13</a>from __future__ import annotations
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>import collections
+</span><span id="L16"><a class=ln href="#L16">16</a>import json
+</span><span id="L17"><a class=ln href="#L17">17</a>import sys
+</span><span id="L18"><a class=ln href="#L18">18</a>from pathlib import Path
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>import yaml
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>REPO = Path(__file__).resolve().parents[1]
+</span><span id="L23"><a class=ln href="#L23">23</a>FAMILY_N = None   # filled at run time from the local miner
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a># (segment, function, family for production rank, catalog scenario ids, owner-required)
+</span><span id="L26"><a class=ln href="#L26">26</a>ROWS = [
+</span><span id="L27"><a class=ln href="#L27">27</a>    (&quot;Dealer sales&quot;, &quot;Lead follow-up (digital lead call-back, post-visit/test-drive follow-up)&quot;, &quot;sales&quot;, [&quot;AUT-01-S5&quot;, &quot;AUT-01-S6&quot;], True),
+</span><span id="L28"><a class=ln href="#L28">28</a>    (&quot;Dealer sales&quot;, &quot;Price, variant and offer enquiry&quot;, &quot;sales&quot;, [&quot;AUT-01-S1&quot;, &quot;AUT-01-S3&quot;, &quot;AUT-01-S16&quot;], False),
+</span><span id="L29"><a class=ln href="#L29">29</a>    (&quot;Dealer sales&quot;, &quot;Test-drive booking&quot;, &quot;sales&quot;, [&quot;AUT-01-S2&quot;], False),
+</span><span id="L30"><a class=ln href="#L30">30</a>    (&quot;Dealer sales&quot;, &quot;Booking status, change, cancellation and refund&quot;, &quot;sales&quot;, [&quot;AUT-01-S7&quot;, &quot;AUT-01-S8&quot;, &quot;AUT-01-S9&quot;], False),
+</span><span id="L31"><a class=ln href="#L31">31</a>    (&quot;Dealer sales&quot;, &quot;Balance payment, delivery scheduling, post-delivery follow-up&quot;, &quot;delivery&quot;, [&quot;AUT-01-S10&quot;, &quot;AUT-01-S11&quot;, &quot;AUT-01-S14&quot;, &quot;AUT-01-S18&quot;], False),
+</span><span id="L32"><a class=ln href="#L32">32</a>    (&quot;Dealer service&quot;, &quot;Service booking, reschedule, confirmation&quot;, &quot;service&quot;, [&quot;AUT-04-S1&quot;, &quot;AUT-04-S2&quot;, &quot;AUT-04-S5&quot;], False),
+</span><span id="L33"><a class=ln href="#L33">33</a>    (&quot;Dealer service&quot;, &quot;Service reminder (free/overdue/win-back)&quot;, &quot;service&quot;, [&quot;AUT-04-S3&quot;, &quot;AUT-04-S4&quot;], True),
+</span><span id="L34"><a class=ln href="#L34">34</a>    (&quot;Dealer service / OEM&quot;, &quot;Recall and service campaign calls&quot;, &quot;service&quot;, [&quot;AUT-04-S6&quot;], True),
+</span><span id="L35"><a class=ln href="#L35">35</a>    (&quot;Dealer service&quot;, &quot;Post-service feedback (PSF) calls&quot;, &quot;service&quot;, [&quot;AUT-04-S14&quot;], True),
+</span><span id="L36"><a class=ln href="#L36">36</a>    (&quot;Dealer service&quot;, &quot;Repair status, estimate approval, bill and bill dispute&quot;, &quot;service&quot;, [&quot;AUT-04-S8&quot;, &quot;AUT-04-S10&quot;, &quot;AUT-04-S12&quot;, &quot;AUT-04-S13&quot;, &quot;AUT-04-S15&quot;], False),
+</span><span id="L37"><a class=ln href="#L37">37</a>    (&quot;Dealer service&quot;, &quot;Pickup and drop&quot;, &quot;service&quot;, [&quot;AUT-04-S16&quot;], True),
+</span><span id="L38"><a class=ln href="#L38">38</a>    (&quot;Dealer service / OEM&quot;, &quot;Warranty repair and warranty claim&quot;, &quot;complaint&quot;, [&quot;AUT-04-S18&quot;, &quot;AUT-06-S2&quot;], True),
+</span><span id="L39"><a class=ln href="#L39">39</a>    (&quot;Dealer service / OEM&quot;, &quot;Extended warranty and AMC renewal&quot;, &quot;service&quot;, [&quot;AUT-04-S7&quot;], True),
+</span><span id="L40"><a class=ln href="#L40">40</a>    (&quot;Dealer parts&quot;, &quot;Parts and accessories orders (incl. parts-delay calls)&quot;, &quot;service&quot;, [&quot;AUT-04-S11&quot;, &quot;AUT-04-S17&quot;], True),
+</span><span id="L41"><a class=ln href="#L41">41</a>    (&quot;Finance&quot;, &quot;Loan eligibility, EMI quote, sanction and documents&quot;, &quot;finance&quot;, [&quot;AUT-02-S1&quot;, &quot;AUT-02-S2&quot;], False),
+</span><span id="L42"><a class=ln href="#L42">42</a>    (&quot;Finance / collections&quot;, &quot;EMI reminders and collections&quot;, &quot;finance&quot;, [&quot;AUT-02-S5&quot;, &quot;AUT-02-S6&quot;], True),
+</span><span id="L43"><a class=ln href="#L43">43</a>    (&quot;Finance&quot;, &quot;EMI date change, statement, foreclosure&quot;, &quot;finance&quot;, [&quot;AUT-02-S3&quot;, &quot;AUT-02-S4&quot;], False),
+</span><span id="L44"><a class=ln href="#L44">44</a>    (&quot;Insurance&quot;, &quot;Insurance renewal (before expiry, lapsed win-back)&quot;, &quot;insurance&quot;, [&quot;AUT-03-S1&quot;, &quot;AUT-03-S2&quot;], True),
+</span><span id="L45"><a class=ln href="#L45">45</a>    (&quot;Insurance&quot;, &quot;Claim intimation, status, rejection, cashless dispute&quot;, &quot;insurance&quot;, [&quot;AUT-03-S4&quot;, &quot;AUT-03-S5&quot;, &quot;AUT-03-S7&quot;, &quot;AUT-03-S8&quot;], True),
+</span><span id="L46"><a class=ln href="#L46">46</a>    (&quot;Insurance&quot;, &quot;Endorsement, NCB transfer, theft claim&quot;, &quot;insurance&quot;, [&quot;AUT-03-S3&quot;, &quot;AUT-03-S6&quot;, &quot;AUT-03-S9&quot;], False),
+</span><span id="L47"><a class=ln href="#L47">47</a>    (&quot;RSA&quot;, &quot;Breakdown, flat tyre, battery, key lockout, fuel delivery&quot;, &quot;rsa&quot;, [&quot;AUT-05-S1&quot;, &quot;AUT-05-S2&quot;, &quot;AUT-05-S6&quot;, &quot;AUT-05-S5&quot;], False),
+</span><span id="L48"><a class=ln href="#L48">48</a>    (&quot;RSA / insurance / body shop&quot;, &quot;Accident towing linked to an insurance claim&quot;, &quot;rsa&quot;, [&quot;AUT-05-S4&quot;, &quot;AUT-04-S9&quot;, &quot;AUT-03-S4&quot;], True),
+</span><span id="L49"><a class=ln href="#L49">49</a>    (&quot;RSA&quot;, &quot;RSA expired: renewal asked&quot;, &quot;rsa&quot;, [&quot;AUT-05-S7&quot;], False),
+</span><span id="L50"><a class=ln href="#L50">50</a>    (&quot;Registration / documents&quot;, &quot;RC and HSRP status, BH-series / other-state registration&quot;, &quot;sales&quot;, [&quot;AUT-01-S13&quot;, &quot;AUT-01-S19&quot;], True),
+</span><span id="L51"><a class=ln href="#L51">51</a>    (&quot;Registration / documents&quot;, &quot;FASTag&quot;, None, [], True),
+</span><span id="L52"><a class=ln href="#L52">52</a>    (&quot;Registration / documents&quot;, &quot;NOC and hypothecation removal (incl. lost NOC)&quot;, &quot;finance&quot;, [&quot;AUT-02-S4&quot;, &quot;AUT-02-S7&quot;], True),
+</span><span id="L53"><a class=ln href="#L53">53</a>    (&quot;Used cars&quot;, &quot;Sell my car: valuation / exchange&quot;, &quot;sales&quot;, [&quot;AUT-01-S17&quot;, &quot;AUT-01-S3&quot;], True),
+</span><span id="L54"><a class=ln href="#L54">54</a>    (&quot;Used cars&quot;, &quot;Buy a used car (certified pre-owned enquiry, inspection, booking)&quot;, None, [], True),
+</span><span id="L55"><a class=ln href="#L55">55</a>    (&quot;EV&quot;, &quot;EV enquiry and home-charger installation&quot;, &quot;sales&quot;, [&quot;AUT-01-S4&quot;, &quot;AUT-01-S12&quot;], True),
+</span><span id="L56"><a class=ln href="#L56">56</a>    (&quot;EV&quot;, &quot;EV out of charge / charging fault (RSA)&quot;, &quot;rsa&quot;, [&quot;AUT-05-S3&quot;], True),
+</span><span id="L57"><a class=ln href="#L57">57</a>    (&quot;EV&quot;, &quot;EV battery warranty&quot;, None, [], True),
+</span><span id="L58"><a class=ln href="#L58">58</a>    (&quot;OEM care&quot;, &quot;Complaints, repeat defect, escalation threats, resolution confirmation&quot;, &quot;complaint&quot;, [&quot;AUT-06-S1&quot;, &quot;AUT-06-S3&quot;, &quot;AUT-06-S4&quot;, &quot;AUT-06-S5&quot;, &quot;AUT-06-S6&quot;], False),
+</span><span id="L59"><a class=ln href="#L59">59</a>    (&quot;Two-wheeler (scope)&quot;, &quot;Two-wheeler sales/service/finance (incl. repossession, mostly 2W)&quot;, &quot;finance&quot;, [&quot;AUT-02-S8&quot;], False),
+</span><span id="L60"><a class=ln href="#L60">60</a>    (&quot;Commercial vehicles (scope)&quot;, &quot;Commercial-vehicle fleet service, uptime, financing&quot;, None, [], False),
+</span><span id="L61"><a class=ln href="#L61">61</a>]
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>def family_counts() -&gt; dict[str, int]:
+</span><span id="L65"><a class=ln href="#L65">65</a>    sys.path.insert(0, str(REPO / &quot;scripts&quot;)); import meta_mine_production as MM
+</span><span id="L66"><a class=ln href="#L66">66</a>    c: collections.Counter = collections.Counter()
+</span><span id="L67"><a class=ln href="#L67">67</a>    for l in open(MM.POOL):
+</span><span id="L68"><a class=ln href="#L68">68</a>        d = json.loads(l)
+</span><span id="L69"><a class=ln href="#L69">69</a>        if d.get(&quot;domain&quot;) == &quot;automotive&quot;:
+</span><span id="L70"><a class=ln href="#L70">70</a>            for f in set(MM.label_turns(d.get(&quot;turns&quot;) or [])): c[f] += 1
+</span><span id="L71"><a class=ln href="#L71">71</a>    return dict(c)
+</span><span id="L72"><a class=ln href="#L72">72</a>
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>def build(fam: dict[str, int]) -&gt; list[dict]:
+</span><span id="L75"><a class=ln href="#L75">75</a>    rec = json.loads((REPO / &quot;registries/domains/automotive/metadata_v2/RECONCILIATION.json&quot;).read_text())[&quot;scenarios&quot;]
+</span><span id="L76"><a class=ln href="#L76">76</a>    order = {f: i + 1 for i, (f, _) in enumerate(sorted(fam.items(), key=lambda x: -x[1]))}
+</span><span id="L77"><a class=ln href="#L77">77</a>    out = []
+</span><span id="L78"><a class=ln href="#L78">78</a>    for seg, fn, f, ids, req in ROWS:
+</span><span id="L79"><a class=ln href="#L79">79</a>        classes = {i: (rec.get(i) or {}).get(&quot;class&quot;, &quot;not in reconciliation&quot;) for i in ids}
+</span><span id="L80"><a class=ln href="#L80">80</a>        if seg.endswith(&quot;(scope)&quot;): status = &quot;scope decision&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>        elif not ids: status = &quot;missing&quot;
+</span><span id="L82"><a class=ln href="#L82">82</a>        elif all(c == &quot;runnable_event&quot; for c in classes.values()): status = &quot;covered&quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>        else: status = &quot;partial&quot;
+</span><span id="L84"><a class=ln href="#L84">84</a>        out.append({&quot;segment&quot;: seg, &quot;function&quot;: fn, &quot;required_by_owner&quot;: req, &quot;status&quot;: status, &quot;scenarios&quot;: ids, &quot;tool_classes&quot;: classes,
+</span><span id="L85"><a class=ln href="#L85">85</a>                    &quot;family&quot;: f, &quot;family_production_calls&quot;: fam.get(f, 0) if f else None, &quot;volume_rank_family&quot;: order.get(f) if f else None,
+</span><span id="L86"><a class=ln href="#L86">86</a>                    &quot;evidence&quot;: (&quot;labelled production counts (family level, local rules, precision unchecked)&quot; if f and fam.get(f) else &quot;none in production pool&quot;)
+</span><span id="L87"><a class=ln href="#L87">87</a>                                + &quot;; public info: pending; LLM proposal + reviewer: pending (pilot)&quot;})
+</span><span id="L88"><a class=ln href="#L88">88</a>    return out
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>def main() -&gt; None:
+</span><span id="L92"><a class=ln href="#L92">92</a>    fam = family_counts(); rows = build(fam)
+</span><span id="L93"><a class=ln href="#L93">93</a>    meta = {&quot;version&quot;: &quot;meta-coverage-map/1 (draft)&quot;, &quot;family_counts_automotive_pool_519&quot;: fam, &quot;rows&quot;: rows,
+</span><span id="L94"><a class=ln href="#L94">94</a>            &quot;summary&quot;: dict(collections.Counter(r[&quot;status&quot;] for r in rows))}
+</span><span id="L95"><a class=ln href="#L95">95</a>    (REPO / &quot;registries/meta/domain_coverage_map_draft.json&quot;).write_text(json.dumps(meta, indent=1, ensure_ascii=False))
+</span><span id="L96"><a class=ln href="#L96">96</a>    print(json.dumps(meta[&quot;summary&quot;]), json.dumps(fam))
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L100"><a class=ln href="#L100">100</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

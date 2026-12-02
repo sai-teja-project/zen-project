@@ -1,0 +1,96 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/question_mix.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/question_mix.py</h1><div class=mut>82 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;question-mix/1 (analysis only, owner 2026-11-30): the kind of question an agent turn ENDS with. Not used by any gate or by the
+</span><span id="L2"><a class=ln href="#L2">2</a>tightener (style-tightener/2 still uses question_kinds.protected).
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>Kinds, first match wins, in this order:
+</span><span id="L5"><a class=ln href="#L5">5</a>  safety, check_in   (filler: &quot;anything else?&quot;, &quot;okay?&quot;, &quot;samjhe?&quot;, &quot;சரியா?&quot;, closers),
+</span><span id="L6"><a class=ln href="#L6">6</a>  identity, consent, choice   (question-kinds/1 regexes and its two extra rules, unchanged),
+</span><span id="L7"><a class=ln href="#L7">7</a>  missing_value      INFORMATION REQUEST (question-mix/2): asks the caller for a value (number, date, time, amount, place) or a
+</span><span id="L8"><a class=ln href="#L8">8</a>                      fact the agent needs (a wh-question, or a yes/no question about the caller&#x27;s situation: &quot;क्या आपने service
+</span><span id="L9"><a class=ln href="#L9">9</a>                      करवाई थी?&quot;, &quot;car ஓடுதா?&quot;); also a read-back tag question on a value (&quot;TN38EF2210, सही है?&quot;), which confirms
+</span><span id="L10"><a class=ln href="#L10">10</a>                      a value and is not filler,
+</span><span id="L11"><a class=ln href="#L11">11</a>  other.
+</span><span id="L12"><a class=ln href="#L12">12</a>check_in precedes identity/consent because question-kinds/1 also matches some fillers (&quot;can I help with anything else?&quot; hits the
+</span><span id="L13"><a class=ln href="#L13">13</a>consent pattern &quot;can I&quot;; &quot;ஓகேவா?&quot; is in its consent list; a short honorific question counts as identity there).&quot;&quot;&quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>from __future__ import annotations
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>import re
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.engine import question_kinds as QK
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>VERSION = &quot;question-mix/2&quot;   # /2 (REF-2): romanised consent / check-in forms; missing_value = information request
+</span><span id="L21"><a class=ln href="#L21">21</a>ORDER = [&quot;safety&quot;, &quot;check_in&quot;, &quot;identity&quot;, &quot;consent&quot;, &quot;choice&quot;, &quot;missing_value&quot;, &quot;other&quot;]
+</span><span id="L22"><a class=ln href="#L22">22</a>FILLER = {&quot;check_in&quot;}
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>CHECK_IN = re.compile(
+</span><span id="L25"><a class=ln href="#L25">25</a>    r&quot;anything else|any other (?:question|help|query|doubt)|anything more|something else|help you with|can i help|&quot;
+</span><span id="L26"><a class=ln href="#L26">26</a>    r&quot;is that (?:ok|okay|clear|fine|alright)|does that (?:help|work)|&quot;
+</span><span id="L27"><a class=ln href="#L27">27</a>    r&quot;और कुछ|कुछ और|कोई और|और कोई|aur kuch|kuch aur|koi aur|aur koi|और (?:मदद|सहायता)|&quot;
+</span><span id="L28"><a class=ln href="#L28">28</a>    r&quot;வேற (?:ஏதாவது|எதாவது|ஏதும்|ஏதேனும்)|வேறு (?:ஏதாவது|எதாவது|ஏதும்|ஏதேனும்)|வேற (?:ஹெல்ப்|help)|வேற எதுவும்&quot;, re.I)
+</span><span id="L29"><a class=ln href="#L29">29</a>TAG = re.compile(r&quot;^(?:\S+\s+){0,2}(?:ok|okay|ठीक है|theek hai|thik hai|सही है|sahi hai|समझ(?:े|ा|ी)|samjh\w*|clear|right|हाँ|haan|&quot;
+</span><span id="L30"><a class=ln href="#L30">30</a>                 r&quot;चलेगा|ஓகேவா|ஓகே|சரியா|சரிதானே|புரிஞ்சுதா|புரியுதா|ஓகேங்களா|சரிங்களா)\s*(?:\S+\s*)?\?$&quot;, re.I)
+</span><span id="L31"><a class=ln href="#L31">31</a>CONSENT_ROM = re.compile(r&quot;\b(?:kar|bhej|book|confirm|schedule|transfer|connect|cancel|register)\s*(?:doon|du|dun|dein|de|dijiye|karun|karu|karoon)\b|&quot;
+</span><span id="L32"><a class=ln href="#L32">32</a>                         r&quot;\b(?:karun|karu|karoon|bhejun|bheju|bhejoon)\b|\bchalega\b|\bthik rahega\b|\btheek rahega\b|\bpannattuma\b|&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>                         r&quot;\banuppattuma\b|\bpannalama\b|\bpodava\b|\banuppava\b|\bok(?:ay)?\s*(?:na|naa|hai na)\b|&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>                         r&quot;मैं .{0,30}(?:दूँ|दूं|करूँ|करूं|भेजूँ|भेजूं)|कर (?:दें|दीजिए)\s*\?|बुक कर&quot;, re.I)
+</span><span id="L35"><a class=ln href="#L35">35</a>CHECK_IN_ROM = re.compile(r&quot;\b(?:aur|or) (?:kuch|koi)\b|\bkuch aur\b|\bkoi aur\b|\bvera (?:ethavathu|edhavadhu|enna)\b|\banything\b|&quot;
+</span><span id="L36"><a class=ln href="#L36">36</a>                          r&quot;\b(?:samajh|samjh)\s*(?:aaya|gaye|gayi|gaya)\b|समझ (?:आया|गए|गई|गया)|\bclear\s*(?:hai|ho gaya)\b|क्लियर&quot;, re.I)
+</span><span id="L37"><a class=ln href="#L37">37</a>INFO = re.compile(
+</span><span id="L38"><a class=ln href="#L38">38</a>    r&quot;(?&lt;!\S)(?:क्या|क्यों|क्यूँ|कैसे|कैसा|कैसी|कौन|कौनसा|किसने|किसको|किसका|किस|कहाँ|कहां|कब|कितना|कितनी|कितने)(?!\S)|&quot;
+</span><span id="L39"><a class=ln href="#L39">39</a>    r&quot;\b(?:kya|kyon|kyun|kaise|kaisa|kaisi|kaun|kis|kahan|kahaan|kab|kitna|kitni|kitne|what|why|how|who|which|whom|whose|do you|did you|&quot;
+</span><span id="L40"><a class=ln href="#L40">40</a>    r&quot;are you|have you|is it|is your|does|will you|were you)\b|&quot;
+</span><span id="L41"><a class=ln href="#L41">41</a>    r&quot;என்ன|ஏன்|எப்படி|யார்|எங்க|எங்கே|எப்போ|எப்போது|எவ்வளவு|எவ்ளோ|எத்தனை|எது|எந்த|&quot;
+</span><span id="L42"><a class=ln href="#L42">42</a>    r&quot;\b(?:enna|ennaa|yen|yaen|eppadi|epdi|yaar|yaaru|enga|engae|eppo|eppa|evlo|evalo|evvalavu|ethana|edhana|ethu|edhu|entha|endha)\b|&quot;
+</span><span id="L43"><a class=ln href="#L43">43</a>    r&quot;\b[a-z]{3,}(?:aa|ah|la|lla|ma|mma|nga|ngala|ngla|kka|kaa|ya|yaa|vaa|daa|thaa|dhaa)\s*\?$|&quot;         # romanised Tamil yes/no suffix
+</span><span id="L44"><a class=ln href="#L44">44</a>    r&quot;\b(?:can|could|would|should|shall) (?:you|we|i)\b|\b(?:is|are) there\b|\bany\b|&quot;
+</span><span id="L45"><a class=ln href="#L45">45</a>    r&quot;\S+(?:ா|ஆ|ாங்க|ீங்களா|ீங்கள|ிங்களா|ுமா|ுதா|ிருக்கா|ிட்டீங்களா|ியா|ாதா)\s*\?$|&quot;           # Tamil yes/no suffix -ஆ
+</span><span id="L46"><a class=ln href="#L46">46</a>    r&quot;(?&lt;!\S)(?:है|हैं|था|थी|थे|हो|होगा|होगी|रहे हैं|रही हैं|रहा है|रही है|सकते हैं|सकती हैं|चाहिए|ना|न)\s*\?$|&quot;    # Hindi yes/no question
+</span><span id="L47"><a class=ln href="#L47">47</a>    r&quot;\b(?:hai|hain|tha|thi|the|ho|hoga|hogi|chahiye|na|naa)\s*\?$&quot;, re.I)
+</span><span id="L48"><a class=ln href="#L48">48</a>BACKCHANNEL = re.compile(r&quot;^(?:\S+[,\s]+)?(?:अच्छा|achha|acha|accha|अरे|arey|are|सच(?:\s*में)?|sach(?:\s*mein)?|हम्म|hmm+|हां|haan|ओह|oh|really|&quot;
+</span><span id="L49"><a class=ln href="#L49">49</a>                         r&quot;अप्प?டியா|அப்படியா|அப்டியா|ஓ|ஓஹோ|ஆமா|aama|appadiya)\s*\?$&quot;, re.I)
+</span><span id="L50"><a class=ln href="#L50">50</a>MISSING = re.compile(
+</span><span id="L51"><a class=ln href="#L51">51</a>    r&quot;\bnumber\b|\bdate\b|\btime\b|\bwhen\b|how much|how many|\bwhere\b|what is your|what&#x27;s your|\bamount\b|\blocation\b|\bid\b|&quot;
+</span><span id="L52"><a class=ln href="#L52">52</a>    r&quot;नंबर|नम्बर|तारीख|डेट|समय|टाइम|कब|कितन|कहाँ|कहां|बताइए|बताइये|बताएं|बताएँ|bataiye|bataye|batayein|kab\b|kitn|kahan|&quot;
+</span><span id="L53"><a class=ln href="#L53">53</a>    r&quot;எப்போ|எப்ப|எவ்வளவு|எவ்ளோ|எத்தனை|எங்க|எந்த நேரம்|சொல்லுங்க|சொல்ல முடியுமா|நம்பர்|தேதி|நேரம்|டைம்|இடம்&quot;, re.I)
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>
+</span><span id="L56"><a class=ln href="#L56">56</a>def readback(q: str) -&gt; bool:
+</span><span id="L57"><a class=ln href="#L57">57</a>    &quot;&quot;&quot;a tag question on a value the agent reads back (a digit or a record id in the clause).&quot;&quot;&quot;
+</span><span id="L58"><a class=ln href="#L58">58</a>    return bool(TAG.search(q.strip()) and re.search(r&quot;\d|\b[A-Z]{2,}[-\s]?\d&quot;, q))
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>def ending_clause(text: str) -&gt; str | None:
+</span><span id="L62"><a class=ln href="#L62">62</a>    t = (text or &quot;&quot;).replace(&quot;&lt;end_call/&gt;&quot;, &quot;&quot;).strip()
+</span><span id="L63"><a class=ln href="#L63">63</a>    if not t.endswith(&quot;?&quot;): return None
+</span><span id="L64"><a class=ln href="#L64">64</a>    qs = QK.question_clauses(t)
+</span><span id="L65"><a class=ln href="#L65">65</a>    return qs[-1] if qs else t
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>def kind(text: str) -&gt; str | None:
+</span><span id="L69"><a class=ln href="#L69">69</a>    &quot;&quot;&quot;the kind of the question the turn ends with; None when the turn does not end with &#x27;?&#x27;.&quot;&quot;&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>    q = ending_clause(text)
+</span><span id="L71"><a class=ln href="#L71">71</a>    if q is None: return None
+</span><span id="L72"><a class=ln href="#L72">72</a>    from zen.engine.v2_gates import PROMISE, SEND_VERB
+</span><span id="L73"><a class=ln href="#L73">73</a>    if QK.KINDS[&quot;safety&quot;].search(q): return &quot;safety&quot;
+</span><span id="L74"><a class=ln href="#L74">74</a>    if readback(q): return &quot;missing_value&quot;          # &quot;&lt;value&gt;, सही है?&quot; confirms a value: not filler
+</span><span id="L75"><a class=ln href="#L75">75</a>    if CHECK_IN.search(q) or CHECK_IN_ROM.search(q) or TAG.search(q.strip()): return &quot;check_in&quot;
+</span><span id="L76"><a class=ln href="#L76">76</a>    if QK.KINDS[&quot;identity&quot;].search(q) or (len(q.split()) &lt;= 6 and QK.HONORIFIC_Q.search(q)): return &quot;identity&quot;
+</span><span id="L77"><a class=ln href="#L77">77</a>    if QK.KINDS[&quot;consent&quot;].search(q) or CONSENT_ROM.search(q) or (PROMISE[&quot;send&quot;].search(q) and SEND_VERB.search(q)) or PROMISE[&quot;callback&quot;].search(q):
+</span><span id="L78"><a class=ln href="#L78">78</a>        return &quot;consent&quot;
+</span><span id="L79"><a class=ln href="#L79">79</a>    if QK.KINDS[&quot;choice&quot;].search(q): return &quot;choice&quot;
+</span><span id="L80"><a class=ln href="#L80">80</a>    if BACKCHANNEL.search(q.strip()): return &quot;other&quot;                # a reaction (&quot;अच्छा?&quot;, &quot;அப்படியா?&quot;), not a request
+</span><span id="L81"><a class=ln href="#L81">81</a>    if MISSING.search(q) or INFO.search(q): return &quot;missing_value&quot;
+</span><span id="L82"><a class=ln href="#L82">82</a>    return &quot;other&quot;
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

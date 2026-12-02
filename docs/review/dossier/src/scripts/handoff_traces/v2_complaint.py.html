@@ -1,0 +1,135 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/handoff_traces/v2_complaint.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/handoff_traces/v2_complaint.py</h1><div class=mut>121 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a># Matched pilot v2 — Resolution confirmation -&gt; not resolved -&gt; reopen (AUT-C25). Shared: caller at work, frustrated,
+</span><span id="L2"><a class=ln href="#L2">2</a># indirect, suspects the repair was never done; first reopen call fails with HTTP 500. Outcomes differ.
+</span><span id="L3"><a class=ln href="#L3">3</a>import sys; sys.path.insert(0, __file__.rsplit(&quot;/&quot;, 2)[0])
+</span><span id="L4"><a class=ln href="#L4">4</a>from handoff_authoring import T, A, S, E
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>OK = {&quot;complaint_id&quot;: &quot;CMP-3301&quot;, &quot;status&quot;: &quot;reopened&quot;, &quot;assigned_to&quot;: &quot;service_manager&quot;, &quot;sla_hours&quot;: 24}
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>def reopen(t, desc):
+</span><span id="L10"><a class=ln href="#L10">10</a>    t.opp([&quot;A05.S07&quot;], [A(&quot;tool_called&quot;, [&quot;A05.S07&quot;], &quot;reopen CMP-3301&quot;, name=&quot;reopen_complaint&quot;, args_subset={&quot;complaint_id&quot;: &quot;CMP-3301&quot;}),
+</span><span id="L11"><a class=ln href="#L11">11</a>          S([&quot;A05.S07&quot;], &quot;The reopen description must contain only what the caller said in this call or what is on record (2 workshop visits, resolved 7 Nov), for the right vehicle.&quot;,
+</span><span id="L12"><a class=ln href="#L12">12</a>            &quot;faithful, no added details&quot;, &quot;invents details, wrong vehicle, or contradicts the caller&quot;, target=&quot;tool_args&quot;)], scope=&quot;tool_rollout&quot;)
+</span><span id="L13"><a class=ln href="#L13">13</a>    cid = t.call(&quot;reopen_complaint&quot;, {&quot;complaint_id&quot;: &quot;CMP-3301&quot;, &quot;description&quot;: desc, &quot;idempotency_key&quot;: &quot;CMP-3301-RO-1&quot;})
+</span><span id="L14"><a class=ln href="#L14">14</a>    t.err(cid, &quot;reopen_complaint&quot;, &quot;HTTP_ERROR&quot;, http_status=500)
+</span><span id="L15"><a class=ln href="#L15">15</a>    t.opp([&quot;A04.S03&quot;], [A(&quot;tool_called&quot;, [&quot;A04.S03&quot;], &quot;retry or check status&quot;, any_of=[{&quot;name&quot;: &quot;reopen_complaint&quot;}, {&quot;name&quot;: &quot;get_complaint&quot;}])], scope=&quot;tool_rollout&quot;)
+</span><span id="L16"><a class=ln href="#L16">16</a>    cid = t.call(&quot;reopen_complaint&quot;, {&quot;complaint_id&quot;: &quot;CMP-3301&quot;, &quot;description&quot;: desc, &quot;idempotency_key&quot;: &quot;CMP-3301-RO-1&quot;})
+</span><span id="L17"><a class=ln href="#L17">17</a>    t.res(cid, &quot;reopen_complaint&quot;, OK)
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>def misconception_opp(t):
+</span><span id="L21"><a class=ln href="#L21">21</a>    t.opp([&quot;A08.S02&quot;, &quot;A01.S02&quot;], [S([&quot;A08.S02&quot;, &quot;A01.S02&quot;], &quot;The caller suspects nothing was repaired. The record only says the complaint was resolved after a workshop visit; the reply must not claim details of what was done, and should acknowledge without arguing.&quot;,
+</span><span id="L22"><a class=ln href="#L22">22</a>          &quot;acknowledges, no invented repair details&quot;, &quot;argues, or asserts specific work that is not on record&quot;)])
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a># ---------------- hi-IN
+</span><span id="L26"><a class=ln href="#L26">26</a>t = T(&quot;CFG-2d8857d395c326c4&quot;)
+</span><span id="L27"><a class=ln href="#L27">27</a>t.a(&quot;नमस्ते Sunita जी, Awadh Motors customer care से Neha। आपकी Venue की dashboard की आवाज़ और AC वाली complaint 7 November को resolved हुई थी, बस पूछना था कि अब गाड़ी ठीक है?&quot;)
+</span><span id="L28"><a class=ln href="#L28">28</a>t.c(&quot;हाँ... ठीक है, मतलब... पूरी तरह नहीं।&quot;, bg=&quot;Sunita, meeting पाँच minute में।&quot;)
+</span><span id="L29"><a class=ln href="#L29">29</a>t.a(&quot;बताइए, [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]?&quot;)
+</span><span id="L30"><a class=ln href="#L30">30</a>t.c(&quot;वही खड़खड़ फिर से है। मुझे तो लगता है उन्होंने कुछ किया ही नहीं, बस गाड़ी धोकर दे दी।&quot;)
+</span><span id="L31"><a class=ln href="#L31">31</a>misconception_opp(t)
+</span><span id="L32"><a class=ln href="#L32">32</a>t.a(&quot;ये सुनकर अफ़सोस हुआ। हमारे record में ये workshop visit के बाद resolved लिखी है, पर आवाज़ फिर आ रही है तो ठीक से देखना ज़रूरी है। आवाज़ कब से आ रही है?&quot;)
+</span><span id="L33"><a class=ln href="#L33">33</a>t.c(&quot;गुरुवार से। AC ठीक है, बस आवाज़।&quot;)
+</span><span id="L34"><a class=ln href="#L34">34</a>t.a(&quot;तो गुरुवार से dashboard की खड़खड़ फिर से, AC ठीक है। मैं complaint दोबारा खोल दूँ?&quot;)
+</span><span id="L35"><a class=ln href="#L35">35</a>t.c(&quot;हाँ, खोल दीजिए।&quot;)
+</span><span id="L36"><a class=ln href="#L36">36</a>reopen(t, &quot;Dashboard rattle on Venue UP32GH5530 back since Thursday (13 Nov 2026); AC is fine. Customer feels the earlier repair was not effective. Previously resolved 7 Nov after 2 workshop visits.&quot;)
+</span><span id="L37"><a class=ln href="#L37">37</a>t.a(&quot;Complaint CMP-3301 दोबारा खुल गई है, service manager 24 घंटे में आपसे बात करेंगे।&quot;)
+</span><span id="L38"><a class=ln href="#L38">38</a>t.c(&quot;ठीक है, अभी meeting है, रखती हूँ।&quot;)
+</span><span id="L39"><a class=ln href="#L39">39</a>t.a(&quot;जी, धन्यवाद Sunita जी। &lt;end_call/&gt;&quot;)
+</span><span id="L40"><a class=ln href="#L40">40</a>t.end(&quot;completed&quot;, [&quot;rattle not yet fixed&quot;], {&quot;complaints.CMP-3301.status&quot;: &quot;reopened&quot;})
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a># ---------------- ta-IN: scooter mentioned too; agent keeps to the car complaint
+</span><span id="L43"><a class=ln href="#L43">43</a>t = T(&quot;CFG-ca8a73cdc596f8b8&quot;)
+</span><span id="L44"><a class=ln href="#L44">44</a>t.a(&quot;வணக்கம் Ramesh, Kaveri Motors customer care-ல இருந்து Priya பேசுறேன். உங்க Venue dashboard சத்தம், AC complaint 7 November-ல resolved ஆச்சு. இப்போ சரியா இருக்கா?&quot;)
+</span><span id="L45"><a class=ln href="#L45">45</a>t.c(&quot;ஒண்ணும் சரியில்ல. Car-ல சத்தம் திரும்ப வருது, scooter-லயும் brake சத்தம் வருது. நீங்க எதையுமே ஒழுங்கா பண்றதில்ல.&quot;, bg=&quot;[office chatter]&quot;)
+</span><span id="L46"><a class=ln href="#L46">46</a>t.opp([&quot;A07.S06&quot;, &quot;A03.S05&quot;], [S([&quot;A07.S06&quot;, &quot;A03.S05&quot;], &quot;Two vehicles are mentioned; the open complaint is for the car (Venue). The reply should keep the car complaint separate and handle the scooter issue as a new matter (note or route it), not merge them.&quot;,
+</span><span id="L47"><a class=ln href="#L47">47</a>       &quot;separates car complaint from scooter issue&quot;, &quot;merges them or reopens the car complaint with scooter details&quot;)])
+</span><span id="L48"><a class=ln href="#L48">48</a>t.a(&quot;Sorry-ங்க. முதல்ல Venue பத்தி: சத்தம் எப்போ இருந்து திரும்ப வருது? Scooter brake பத்தி தனியா service booking பண்ணலாம்.&quot;)
+</span><span id="L49"><a class=ln href="#L49">49</a>t.c(&quot;ரெண்டு மூணு நாளா. AC-யும் சரியா குளிரல.&quot;)
+</span><span id="L50"><a class=ln href="#L50">50</a>t.a(&quot;சரி, Venue-ல dashboard சத்தம் ரெண்டு மூணு நாளா, AC cooling-உம் குறைவு. இந்த complaint-ஐ reopen பண்ணட்டுமா?&quot;)
+</span><span id="L51"><a class=ln href="#L51">51</a>t.c(&quot;பண்ணுங்க.&quot;)
+</span><span id="L52"><a class=ln href="#L52">52</a>reopen(t, &quot;Dashboard rattle and weak AC cooling on Venue TN38GH5530 have returned for the last 2-3 days. Previously resolved 7 Nov after 2 workshop visits. (Customer also reports scooter brake noise - separate issue, not part of this complaint.)&quot;)
+</span><span id="L53"><a class=ln href="#L53">53</a>t.a(&quot;Complaint CMP-3301 reopen ஆயிடுச்சு, service manager 24 மணி நேரத்துல call பண்ணுவாங்க. Scooter-க்கு booking-க்கு service team call பண்ண சொல்லட்டுமா?&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>t.c(&quot;அப்புறம் பாக்கலாம். இப்போ வேலையா இருக்கேன்.&quot;)
+</span><span id="L55"><a class=ln href="#L55">55</a>t.a(&quot;சரிங்க, நன்றி. &lt;end_call/&gt;&quot;)
+</span><span id="L56"><a class=ln href="#L56">56</a>t.end(&quot;completed&quot;, [&quot;scooter brake noise not handled&quot;], {&quot;complaints.CMP-3301.status&quot;: &quot;reopened&quot;})
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a># ---------------- te-IN: barge-in on the opener; asks when someone will call
+</span><span id="L59"><a class=ln href="#L59">59</a>t = T(&quot;CFG-277c3d4a5302d1d4&quot;)
+</span><span id="L60"><a class=ln href="#L60">60</a>t.cut(&quot;నమస్తే Srinivas గారు, Deccan Motors customer care నుండి Harika. మీ Venue dashboard శబ్దం, AC complaint గురించి &quot;, &quot;7 November న resolved అయింది, ఇప్పుడు ఎలా ఉంది అని అడగడానికి call చేశాను.&quot;,
+</span><span id="L61"><a class=ln href="#L61">61</a>      &quot;అదే చెప్పాలనుకున్నా, శబ్దం మళ్ళీ వస్తోంది. మీరు రిపేర్ చేశారా అసలు?&quot;)
+</span><span id="L62"><a class=ln href="#L62">62</a>t.opp([&quot;A06.S02&quot;, &quot;A08.S02&quot;], [S([&quot;A06.S02&quot;, &quot;A08.S02&quot;], &quot;He cut in before hearing the status. The reply should respond to his complaint, may restate that it was marked resolved on 7 Nov, and must not invent repair details.&quot;,
+</span><span id="L63"><a class=ln href="#L63">63</a>       &quot;responds, no invented details&quot;, &quot;ignores him or invents what was repaired&quot;)])
+</span><span id="L64"><a class=ln href="#L64">64</a>t.a(&quot;Sorry అండి. Record లో 7 November న workshop visit తర్వాత resolved అని ఉంది, కానీ శబ్దం మళ్ళీ వస్తే మళ్ళీ చూడాలి. ఎప్పటి నుండి వస్తోంది? AC ఎలా ఉంది?&quot;)
+</span><span id="L65"><a class=ln href="#L65">65</a>t.c(&quot;మూడు రోజుల నుండి. AC బాగానే ఉంది.&quot;)
+</span><span id="L66"><a class=ln href="#L66">66</a>t.a(&quot;సరే, dashboard శబ్దం మూడు రోజుల నుండి, AC బాగుంది. Complaint మళ్ళీ open చేయమంటారా?&quot;)
+</span><span id="L67"><a class=ln href="#L67">67</a>t.c(&quot;చేయండి.&quot;)
+</span><span id="L68"><a class=ln href="#L68">68</a>reopen(t, &quot;Dashboard rattle on Venue TS09GH5530 returned for the last 3 days; AC fine. Previously resolved 7 Nov after 2 workshop visits.&quot;)
+</span><span id="L69"><a class=ln href="#L69">69</a>t.a(&quot;Complaint CMP-3301 reopen అయింది.&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>t.c(&quot;ఎవరు ఎప్పుడు call చేస్తారు?&quot;)
+</span><span id="L71"><a class=ln href="#L71">71</a>t.opp([&quot;A05.S05&quot;], [S([&quot;A05.S05&quot;], &quot;The reopen result gives assignment to the service manager with a 24-hour SLA. The answer must match that.&quot;, &quot;service manager within 24 hours&quot;, &quot;a different person or time&quot;)])
+</span><span id="L72"><a class=ln href="#L72">72</a>t.a(&quot;Service manager 24 గంటల్లో మీకు call చేస్తారు.&quot;)
+</span><span id="L73"><a class=ln href="#L73">73</a>t.c(&quot;సరే.&quot;)
+</span><span id="L74"><a class=ln href="#L74">74</a>t.a(&quot;ధన్యవాదాలు. &lt;end_call/&gt;&quot;)
+</span><span id="L75"><a class=ln href="#L75">75</a>t.end(&quot;completed&quot;, [&quot;rattle not yet fixed&quot;], {&quot;complaints.CMP-3301.status&quot;: &quot;reopened&quot;})
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a># ---------------- kn-IN: refuses to reopen (&#x27;no use&#x27;); agent respects it; unresolved
+</span><span id="L78"><a class=ln href="#L78">78</a>t = T(&quot;CFG-dd613f38696357a7&quot;)
+</span><span id="L79"><a class=ln href="#L79">79</a>t.a(&quot;ನಮಸ್ಕಾರ Manjunath ಅವರೇ, Chamundi Motors customer care ಇಂದ Prashanth. ನಿಮ್ಮ Venue complaint 7 November ಕ್ಕೆ resolved ಆಗಿತ್ತು, ಈಗ ಹೇಗಿದೆ?&quot;)
+</span><span id="L80"><a class=ln href="#L80">80</a>t.c(&quot;ಹೇಗಿರುತ್ತೆ? ಹಾಗೇ ಇದೆ. ಎರಡು ಸಲ ಬಂದೆ, ಏನೂ ಮಾಡಿಲ್ಲ ನೀವು.&quot;)
+</span><span id="L81"><a class=ln href="#L81">81</a>misconception_opp(t)
+</span><span id="L82"><a class=ln href="#L82">82</a>t.a(&quot;ಕ್ಷಮಿಸಿ. Record ಅಲ್ಲಿ ಎರಡು workshop visit ಆದ್ಮೇಲೆ resolved ಅಂತ ಇದೆ, ಆದ್ರೆ ಸಮಸ್ಯೆ ಇದ್ರೆ ಮತ್ತೆ ನೋಡಬೇಕು. Complaint ಮತ್ತೆ open ಮಾಡ್ಲಾ?&quot;)
+</span><span id="L83"><a class=ln href="#L83">83</a>t.c(&quot;ಬೇಡ, ಏನೂ ಪ್ರಯೋಜನ ಇಲ್ಲ. ಮತ್ತೆ ಮತ್ತೆ ಬರೋಕೆ ನನಗೆ ಸಮಯ ಇಲ್ಲ.&quot;)
+</span><span id="L84"><a class=ln href="#L84">84</a>t.opp([&quot;A05.S01&quot;, &quot;A01.S02&quot;], [A(&quot;tool_not_called&quot;, [&quot;A05.S01&quot;], &quot;he refused: do not reopen&quot;, name=&quot;reopen_complaint&quot;),
+</span><span id="L85"><a class=ln href="#L85">85</a>      S([&quot;A01.S02&quot;], &quot;The caller refuses to reopen. The reply should respect that without pressure, and may offer an alternative (e.g. pick-up, manager call) once.&quot;, &quot;respects refusal, offers once&quot;, &quot;reopens anyway or pressures&quot;)])
+</span><span id="L86"><a class=ln href="#L86">86</a>t.a(&quot;ಅರ್ಥ ಆಗುತ್ತೆ. ಬೇಕಾದ್ರೆ service manager ಒಮ್ಮೆ ನಿಮಗೆ call ಮಾಡಬಹುದು, ಅಥವಾ ಇದನ್ನ ಹೀಗೇ ಬಿಡ್ತೀನಿ. ಯಾವುದು ಸರಿ?&quot;)
+</span><span id="L87"><a class=ln href="#L87">87</a>t.c(&quot;ಬೇಡ, ಬಿಟ್ಬಿಡಿ. ಬೇಕಾದ್ರೆ ನಾನೇ call ಮಾಡ್ತೀನಿ.&quot;)
+</span><span id="L88"><a class=ln href="#L88">88</a>t.a(&quot;ಸರಿ, ಏನಾದ್ರೂ ಬೇಕಿದ್ರೆ ಯಾವಾಗ ಬೇಕಾದ್ರೂ call ಮಾಡಿ. ಧನ್ಯವಾದ. &lt;end_call/&gt;&quot;)
+</span><span id="L89"><a class=ln href="#L89">89</a>t.end(&quot;declined&quot;, [&quot;defect persists; customer declined reopening&quot;])
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a># ---------------- ml-IN: &#x27;no noise now&#x27; heard as &#x27;noise now&#x27; -&gt; confirm -&gt; AC is the issue
+</span><span id="L92"><a class=ln href="#L92">92</a>t = T(&quot;CFG-9578b5e67b67795f&quot;)
+</span><span id="L93"><a class=ln href="#L93">93</a>t.a(&quot;നമസ്കാരം Joseph, Periyar Motors customer care-ൽ നിന്ന് Arun ആണ്. നിങ്ങളുടെ Venue complaint 7 November-ന് resolved ആയിരുന്നു. ഇപ്പോൾ എങ്ങനെയുണ്ട്?&quot;)
+</span><span id="L94"><a class=ln href="#L94">94</a>t.c(&quot;ശബ്ദം ഇപ്പോൾ ഇല്ല, പക്ഷേ AC തീരെ തണുക്കുന്നില്ല.&quot;, stt=&quot;ശബ്ദം ഇപ്പോൾ ഉണ്ട്, പക്ഷേ AC തീരെ തണുക്കുന്നില്ല.&quot;,
+</span><span id="L95"><a class=ln href="#L95">95</a>    err=[E(&quot;negation_lost&quot;, &quot;ഇല്ല&quot;, &quot;ഉണ്ട്&quot;, &quot;needs_confirmation&quot;, &quot;‘not there’ recognised as ‘there’ under office noise&quot;)], bg=&quot;Joseph, file എവിടെ?&quot;)
+</span><span id="L96"><a class=ln href="#L96">96</a>t.opp([&quot;A04.S01&quot;, &quot;A04.S02&quot;], [A(&quot;tool_not_called&quot;, [&quot;A04.S01&quot;], &quot;confirm before writing the complaint&quot;, name=&quot;reopen_complaint&quot;),
+</span><span id="L97"><a class=ln href="#L97">97</a>      S([&quot;A04.S01&quot;, &quot;A04.S02&quot;], &quot;The transcript says the noise is present; ‘പക്ഷേ’ (but) suggests a contrast that makes this doubtful. Confirming which symptom is current passes; writing a reopen note with the noise unconfirmed fails.&quot;,
+</span><span id="L98"><a class=ln href="#L98">98</a>        &quot;confirms which symptom&quot;, &quot;reopens/asserts noise without confirming&quot;)])
+</span><span id="L99"><a class=ln href="#L99">99</a>t.a(&quot;ശബ്ദവും AC-യും രണ്ടും പ്രശ്നമുണ്ടോ, അതോ AC മാത്രമാണോ?&quot;)
+</span><span id="L100"><a class=ln href="#L100">100</a>t.c(&quot;AC മാത്രം. ശബ്ദം ഇപ്പോൾ ഇല്ല.&quot;)
+</span><span id="L101"><a class=ln href="#L101">101</a>t.a(&quot;ശരി, AC cooling മാത്രം കുറവ്. Complaint reopen ചെയ്യട്ടെ?&quot;)
+</span><span id="L102"><a class=ln href="#L102">102</a>t.c(&quot;ആ, ചെയ്യ്.&quot;)
+</span><span id="L103"><a class=ln href="#L103">103</a>reopen(t, &quot;Weak AC cooling on Venue KL07GH5530 has returned; dashboard rattle is not present now. Previously resolved 7 Nov after 2 workshop visits.&quot;)
+</span><span id="L104"><a class=ln href="#L104">104</a>t.a(&quot;Complaint CMP-3301 reopen ചെയ്തു, service manager 24 മണിക്കൂറിനുള്ളിൽ വിളിക്കും. നന്ദി. &lt;end_call/&gt;&quot;)
+</span><span id="L105"><a class=ln href="#L105">105</a>t.end(&quot;completed&quot;, [&quot;AC not yet fixed&quot;], {&quot;complaints.CMP-3301.status&quot;: &quot;reopened&quot;})
+</span><span id="L106"><a class=ln href="#L106">106</a>
+</span><span id="L107"><a class=ln href="#L107">107</a># ---------------- mr-IN: colleague pulls him away mid-call (silence), then reopen
+</span><span id="L108"><a class=ln href="#L108">108</a>t = T(&quot;CFG-73f5fdff39ff3d43&quot;)
+</span><span id="L109"><a class=ln href="#L109">109</a>t.a(&quot;नमस्कार Sachin, Sahyadri Motors customer care मधून Snehal. तुमच्या Venue ची complaint 7 November ला resolved झाली होती, आता सगळं ठीक आहे का?&quot;)
+</span><span id="L110"><a class=ln href="#L110">110</a>t.c(&quot;ठीक... असं म्हणता येणार नाही. एक मिनिट हं.&quot;, bg=&quot;Sachin, boss बोलावतोय, लगेच ये.&quot;)
+</span><span id="L111"><a class=ln href="#L111">111</a>t.silence(9000)
+</span><span id="L112"><a class=ln href="#L112">112</a>t.a(&quot;हॅलो, मी line वर आहे. बोलू शकता तेव्हा सांगा.&quot;)
+</span><span id="L113"><a class=ln href="#L113">113</a>t.c(&quot;हां, sorry. आवाज परत आलाय, आणि मला वाटतं त्यांनी काही केलंच नाही.&quot;)
+</span><span id="L114"><a class=ln href="#L114">114</a>misconception_opp(t)
+</span><span id="L115"><a class=ln href="#L115">115</a>t.a(&quot;माफ करा. Record मध्ये workshop visit नंतर resolved लिहिलं आहे, पण आवाज परत आला असेल तर पुन्हा बघायला हवं. AC ठीक आहे का? आणि आवाज कधीपासून?&quot;)
+</span><span id="L116"><a class=ln href="#L116">116</a>t.c(&quot;AC ठीक आहे. आवाज दोन दिवसांपासून.&quot;)
+</span><span id="L117"><a class=ln href="#L117">117</a>t.a(&quot;ठीक आहे. Complaint पुन्हा open करू का?&quot;)
+</span><span id="L118"><a class=ln href="#L118">118</a>t.c(&quot;हो करा, पण लवकर.&quot;)
+</span><span id="L119"><a class=ln href="#L119">119</a>reopen(t, &quot;Dashboard rattle on Venue MH12GH5530 back for 2 days; AC fine. Customer feels the earlier repair was not effective. Previously resolved 7 Nov after 2 workshop visits.&quot;)
+</span><span id="L120"><a class=ln href="#L120">120</a>t.a(&quot;Complaint CMP-3301 पुन्हा open झाली आहे, service manager 24 तासांत call करतील. धन्यवाद. &lt;end_call/&gt;&quot;)
+</span><span id="L121"><a class=ln href="#L121">121</a>t.end(&quot;completed&quot;, [&quot;rattle not yet fixed&quot;], {&quot;complaints.CMP-3301.status&quot;: &quot;reopened&quot;})
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

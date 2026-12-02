@@ -1,0 +1,126 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_language_and_providers.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_language_and_providers.py</h1><div class=mut>112 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>import json
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>from zen.evaluation.language_checks import analyze, numbers_in
+</span><span id="L4"><a class=ln href="#L4">4</a>from zen.providers.adapters import AnthropicProvider, GeminiProvider, OpenAICompatProvider
+</span><span id="L5"><a class=ln href="#L5">5</a>from zen.providers.base import LLMRequest
+</span><span id="L6"><a class=ln href="#L6">6</a>from zen.schemas.checkpoint import Message
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>def test_mixed_script_default_convention_passes():
+</span><span id="L10"><a class=ln href="#L10">10</a>    r = analyze(&quot;Sir, आपकी गाड़ी की service हो गई है।&quot;, &quot;hi-IN&quot;)
+</span><span id="L11"><a class=ln href="#L11">11</a>    assert r.script_violations() == [] and r.latin_tokens == 2
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>def test_romanised_hindi_fails():
+</span><span id="L15"><a class=ln href="#L15">15</a>    assert analyze(&quot;aapki gaadi ki service ho gayi hai, kal aa jaiye&quot;, &quot;hi-IN&quot;).script_violations()
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>def test_wrong_indic_script_fails():
+</span><span id="L19"><a class=ln href="#L19">19</a>    assert analyze(&quot;உங்க booking ready&quot;, &quot;hi-IN&quot;).script_violations()
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>def test_hindi_reply_to_marathi_caller_flagged_despite_same_script():
+</span><span id="L23"><a class=ln href="#L23">23</a>    rep = analyze(&quot;आपकी गाड़ी तैयार है, क्या आप आज आ सकते हैं? मुझे बताइए, नहीं तो कल।&quot;, &quot;mr-IN&quot;)
+</span><span id="L24"><a class=ln href="#L24">24</a>    assert rep.script_violations() == [] and rep.language_violations()
+</span><span id="L25"><a class=ln href="#L25">25</a>    assert analyze(&quot;तुमची गाडी तयार आहे, आज येऊ शकाल का? नाही तर उद्या.&quot;, &quot;mr-IN&quot;).language_violations() == []
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>def test_markdown_detected_and_numbers_normalised():
+</span><span id="L29"><a class=ln href="#L29">29</a>    assert analyze(&quot;**Total** ₹21,300&quot;, &quot;hi-IN&quot;).markdown
+</span><span id="L30"><a class=ln href="#L30">30</a>    assert numbers_in(&quot;₹13,80,000 और 9.1%&quot;) == {&quot;1380000&quot;, &quot;9.1&quot;}
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>REQ = LLMRequest(system=&quot;sys&quot;, tools=[{&quot;name&quot;: &quot;t&quot;, &quot;description&quot;: &quot;d&quot;, &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {}, &quot;required&quot;: []}}],
+</span><span id="L34"><a class=ln href="#L34">34</a>                 messages=[Message(role=&quot;user&quot;, content=&quot;hi&quot;),
+</span><span id="L35"><a class=ln href="#L35">35</a>                           Message(role=&quot;assistant&quot;, content=&quot;&quot;, tool_calls=[{&quot;id&quot;: &quot;c1&quot;, &quot;name&quot;: &quot;t&quot;, &quot;arguments&quot;: {&quot;a&quot;: 1}}]),
+</span><span id="L36"><a class=ln href="#L36">36</a>                           Message(role=&quot;tool&quot;, content=json.dumps({&quot;result&quot;: {&quot;ok&quot;: True}}), tool_call_id=&quot;c1&quot;, name=&quot;t&quot;),
+</span><span id="L37"><a class=ln href="#L37">37</a>                           Message(role=&quot;user&quot;, content=&#x27;&lt;runtime_event type=&quot;no_input&quot; duration_ms=&quot;5000&quot;/&gt;&#x27;)])
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>def test_openai_serialisation():
+</span><span id="L41"><a class=ln href="#L41">41</a>    m = OpenAICompatProvider(&quot;x&quot;, {&quot;base_url&quot;: &quot;http://x&quot;})._messages(REQ)
+</span><span id="L42"><a class=ln href="#L42">42</a>    assert m[0][&quot;role&quot;] == &quot;system&quot; and m[2][&quot;tool_calls&quot;][0][&quot;function&quot;][&quot;arguments&quot;] == &#x27;{&quot;a&quot;: 1}&#x27; and m[3][&quot;tool_call_id&quot;] == &quot;c1&quot;
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>def test_anthropic_serialisation_alternates_roles():
+</span><span id="L46"><a class=ln href="#L46">46</a>    m = AnthropicProvider(&quot;x&quot;, {})._messages(REQ)
+</span><span id="L47"><a class=ln href="#L47">47</a>    assert [x[&quot;role&quot;] for x in m] == [&quot;user&quot;, &quot;assistant&quot;, &quot;user&quot;]
+</span><span id="L48"><a class=ln href="#L48">48</a>    assert m[2][&quot;content&quot;][0][&quot;type&quot;] == &quot;tool_result&quot; and m[2][&quot;content&quot;][1][&quot;type&quot;] == &quot;text&quot;
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>def test_gemini_serialisation():
+</span><span id="L52"><a class=ln href="#L52">52</a>    c = GeminiProvider(&quot;x&quot;, {})._contents(REQ)
+</span><span id="L53"><a class=ln href="#L53">53</a>    assert c[1][&quot;parts&quot;][0][&quot;functionCall&quot;][&quot;name&quot;] == &quot;t&quot; and c[2][&quot;parts&quot;][0][&quot;functionResponse&quot;][&quot;response&quot;] == {&quot;result&quot;: {&quot;ok&quot;: True}}
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>
+</span><span id="L56"><a class=ln href="#L56">56</a>def test_base_url_env_resolves_and_fails_closed(monkeypatch):
+</span><span id="L57"><a class=ln href="#L57">57</a>    import pytest
+</span><span id="L58"><a class=ln href="#L58">58</a>    from zen.providers.adapters import AnthropicProvider
+</span><span id="L59"><a class=ln href="#L59">59</a>    from zen.providers.base import ProviderConfigError
+</span><span id="L60"><a class=ln href="#L60">60</a>    cfg = {&quot;base_url_env&quot;: &quot;ZEN_TEST_PROXY_URL&quot;, &quot;base_url_path&quot;: &quot;/v1&quot;, &quot;model&quot;: &quot;m&quot;}
+</span><span id="L61"><a class=ln href="#L61">61</a>    monkeypatch.setenv(&quot;ZEN_TEST_PROXY_URL&quot;, &quot;https://proxy.example/&quot;)
+</span><span id="L62"><a class=ln href="#L62">62</a>    assert AnthropicProvider(&quot;p&quot;, cfg).cfg[&quot;base_url&quot;] == &quot;https://proxy.example/v1&quot;
+</span><span id="L63"><a class=ln href="#L63">63</a>    assert &quot;base_url&quot; not in cfg  # shared profile config is not mutated
+</span><span id="L64"><a class=ln href="#L64">64</a>    monkeypatch.delenv(&quot;ZEN_TEST_PROXY_URL&quot;)
+</span><span id="L65"><a class=ln href="#L65">65</a>    with pytest.raises(ProviderConfigError):
+</span><span id="L66"><a class=ln href="#L66">66</a>        AnthropicProvider(&quot;p&quot;, cfg)
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>
+</span><span id="L69"><a class=ln href="#L69">69</a>def test_identity_mismatch_is_costed_and_blocks(monkeypatch):
+</span><span id="L70"><a class=ln href="#L70">70</a>    import asyncio, pytest
+</span><span id="L71"><a class=ln href="#L71">71</a>    from zen.providers.base import Client, LLMRequest, LLMResponse, Provider, ProviderError, Ledger
+</span><span id="L72"><a class=ln href="#L72">72</a>    from zen.schemas.checkpoint import Message, Usage
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>    class P(Provider):
+</span><span id="L75"><a class=ln href="#L75">75</a>        kind = &quot;anthropic&quot;
+</span><span id="L76"><a class=ln href="#L76">76</a>        async def _call(self, req):
+</span><span id="L77"><a class=ln href="#L77">77</a>            return LLMResponse(text=&quot;x&quot;, tool_calls=[], usage=Usage(input_tokens=1000, output_tokens=100), model=&quot;m&quot;, profile=&quot;p&quot;,
+</span><span id="L78"><a class=ln href="#L78">78</a>                               raw={&quot;id&quot;: &quot;abc&quot;, &quot;_http&quot;: {&quot;model_group&quot;: &quot;other&quot;, &quot;api_host&quot;: &quot;elsewhere&quot;, &quot;api_model_path&quot;: None}})
+</span><span id="L79"><a class=ln href="#L79">79</a>    import tempfile, pathlib
+</span><span id="L80"><a class=ln href="#L80">80</a>    led = Ledger(pathlib.Path(tempfile.mkdtemp()) / &quot;l.jsonl&quot;)
+</span><span id="L81"><a class=ln href="#L81">81</a>    c = Client(P(&quot;p&quot;, {&quot;model&quot;: &quot;m&quot;, &quot;expect&quot;: {&quot;model_group&quot;: &quot;claude-sonnet-anthropic&quot;, &quot;api_base_contains&quot;: &quot;api.anthropic.com&quot;},
+</span><span id="L82"><a class=ln href="#L82">82</a>                       &quot;pricing&quot;: {&quot;input_per_mtok&quot;: 2.0, &quot;output_per_mtok&quot;: 10.0}}), ledger=led, max_retries=0)
+</span><span id="L83"><a class=ln href="#L83">83</a>    with pytest.raises(ProviderError):
+</span><span id="L84"><a class=ln href="#L84">84</a>        asyncio.run(c.complete(LLMRequest(system=&quot;s&quot;, messages=[Message(role=&quot;user&quot;, content=&quot;u&quot;)], max_tokens=10, stage=&quot;t&quot;)))
+</span><span id="L85"><a class=ln href="#L85">85</a>    billed = [r for r in led.rows() if not r.get(&quot;error&quot;)]
+</span><span id="L86"><a class=ln href="#L86">86</a>    assert billed and billed[0][&quot;cost_usd&quot;] &gt; 0 and billed[0][&quot;identity&quot;][&quot;verified_routing&quot;] is False
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a>def test_omit_sampling_drops_temperature():
+</span><span id="L90"><a class=ln href="#L90">90</a>    from zen.providers.adapters import AnthropicProvider
+</span><span id="L91"><a class=ln href="#L91">91</a>    from zen.providers.base import LLMRequest
+</span><span id="L92"><a class=ln href="#L92">92</a>    from zen.schemas.checkpoint import Message
+</span><span id="L93"><a class=ln href="#L93">93</a>    import asyncio
+</span><span id="L94"><a class=ln href="#L94">94</a>    sent = {}
+</span><span id="L95"><a class=ln href="#L95">95</a>    async def fake(url, headers, body, timeout):
+</span><span id="L96"><a class=ln href="#L96">96</a>        sent.update(body); return {&quot;content&quot;: [{&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: &quot;ok&quot;}], &quot;usage&quot;: {}}
+</span><span id="L97"><a class=ln href="#L97">97</a>    import zen.providers.adapters as A
+</span><span id="L98"><a class=ln href="#L98">98</a>    orig = A._post; A._post = fake
+</span><span id="L99"><a class=ln href="#L99">99</a>    try:
+</span><span id="L100"><a class=ln href="#L100">100</a>        p = AnthropicProvider(&quot;x&quot;, {&quot;model&quot;: &quot;m&quot;, &quot;omit_sampling&quot;: True, &quot;api_key_env&quot;: None})
+</span><span id="L101"><a class=ln href="#L101">101</a>        asyncio.run(p._call(LLMRequest(system=&quot;s&quot;, messages=[Message(role=&quot;user&quot;, content=&quot;u&quot;)], temperature=0.9, max_tokens=5)))
+</span><span id="L102"><a class=ln href="#L102">102</a>    finally:
+</span><span id="L103"><a class=ln href="#L103">103</a>        A._post = orig
+</span><span id="L104"><a class=ln href="#L104">104</a>    assert &quot;temperature&quot; not in sent
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>
+</span><span id="L107"><a class=ln href="#L107">107</a>def test_identity_by_deployment_id_when_headers_absent():
+</span><span id="L108"><a class=ln href="#L108">108</a>    from zen.providers.adapters import AnthropicProvider
+</span><span id="L109"><a class=ln href="#L109">109</a>    p = AnthropicProvider(&quot;x&quot;, {&quot;model&quot;: &quot;m&quot;, &quot;expect&quot;: {&quot;model_group&quot;: &quot;g&quot;, &quot;api_base_contains&quot;: &quot;api.anthropic.com&quot;, &quot;deployment_ids&quot;: [&quot;good&quot;]}})
+</span><span id="L110"><a class=ln href="#L110">110</a>    assert p.check_identity({&quot;_http&quot;: {&quot;deployment_id&quot;: &quot;good&quot;}})[&quot;verified_routing&quot;] is True
+</span><span id="L111"><a class=ln href="#L111">111</a>    assert p.check_identity({&quot;_http&quot;: {&quot;deployment_id&quot;: &quot;fallback&quot;}})[&quot;verified_routing&quot;] is False
+</span><span id="L112"><a class=ln href="#L112">112</a>    assert p.check_identity({&quot;_http&quot;: {&quot;model_group&quot;: &quot;g&quot;, &quot;api_host&quot;: &quot;api.anthropic.com&quot;}})[&quot;verified_routing&quot;] is True
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

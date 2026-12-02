@@ -1,0 +1,87 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/qa/score_call.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/qa/score_call.py</h1><div class=mut>73 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;score_call/1 (2026-11-28): every current gate on ONE stored call, free (no provider call). Used by the re-score scripts, the gate
+</span><span id="L2"><a class=ln href="#L2">2</a>defect bank (tests/gate_kats) and diagnose.py, so all three judge a call the same way.
+</span><span id="L3"><a class=ln href="#L3">3</a>Re-runs: opening, tool-argument and time validator checks; all v2 gates (incl. tool-integrity); stored + late blocking audit;
+</span><span id="L4"><a class=ln href="#L4">4</a>plant-drop with counting/2; item-validity/1. Accepted = no gate fails AND a stored audit passed.&quot;&quot;&quot;
+</span><span id="L5"><a class=ln href="#L5">5</a>from __future__ import annotations
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>import copy
+</span><span id="L8"><a class=ln href="#L8">8</a>import os
+</span><span id="L9"><a class=ln href="#L9">9</a>import sys
+</span><span id="L10"><a class=ln href="#L10">10</a>from pathlib import Path
+</span><span id="L11"><a class=ln href="#L11">11</a>from types import SimpleNamespace
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>REPO = Path(__file__).resolve().parents[3]
+</span><span id="L14"><a class=ln href="#L14">14</a>RERUN = {&quot;tool_arg_unsupported&quot;, &quot;ungrounded_time&quot;, &quot;stale_time_claim&quot;, &quot;customer_heard_undelivered&quot;, &quot;ungrounded_identifier&quot;, &quot;ungrounded_weekday&quot;}
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>def _runner():
+</span><span id="L18"><a class=ln href="#L18">18</a>    sys.path.insert(0, str(REPO / &quot;scripts&quot;))
+</span><span id="L19"><a class=ln href="#L19">19</a>    os.environ.setdefault(&quot;ZEN_PROFILE&quot;, &quot;zen-v2-skeleton&quot;)
+</span><span id="L20"><a class=ln href="#L20">20</a>    from zen.simulation.opening import PROFILE_ENV
+</span><span id="L21"><a class=ln href="#L21">21</a>    for k, v in PROFILE_ENV.items(): os.environ.setdefault(k, v)
+</span><span id="L22"><a class=ln href="#L22">22</a>    _argv = sys.argv; sys.argv = [_argv[0], &quot;--profile&quot;, os.environ[&quot;ZEN_PROFILE&quot;]]
+</span><span id="L23"><a class=ln href="#L23">23</a>    import v2_run as R
+</span><span id="L24"><a class=ln href="#L24">24</a>    sys.argv = _argv
+</span><span id="L25"><a class=ln href="#L25">25</a>    return R
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>def score_call(d: dict, late: dict | None = None) -&gt; dict:
+</span><span id="L29"><a class=ln href="#L29">29</a>    &quot;&quot;&quot;Restores the process environment afterwards (the scorer sets the v2 profile; tests running later must not inherit it).&quot;&quot;&quot;
+</span><span id="L30"><a class=ln href="#L30">30</a>    saved = dict(os.environ)
+</span><span id="L31"><a class=ln href="#L31">31</a>    try:
+</span><span id="L32"><a class=ln href="#L32">32</a>        return _score_call(d, late)
+</span><span id="L33"><a class=ln href="#L33">33</a>    finally:
+</span><span id="L34"><a class=ln href="#L34">34</a>        os.environ.clear(); os.environ.update(saved)
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>def _score_call(d: dict, late: dict | None = None) -&gt; dict:
+</span><span id="L38"><a class=ln href="#L38">38</a>    from zen.engine.tool_integrity import private_terms, valid_items
+</span><span id="L39"><a class=ln href="#L39">39</a>    from zen.evaluation.tiers import tier_of
+</span><span id="L40"><a class=ln href="#L40">40</a>    from zen.registries.domain import load_tools
+</span><span id="L41"><a class=ln href="#L41">41</a>    from zen.schemas.trace import Trace
+</span><span id="L42"><a class=ln href="#L42">42</a>    from zen.simulation.opening import order_issues
+</span><span id="L43"><a class=ln href="#L43">43</a>    from zen.validation.grounding import check_time_claims
+</span><span id="L44"><a class=ln href="#L44">44</a>    from zen.validation.validators import ValidationReport, check_tool_args_dialogue
+</span><span id="L45"><a class=ln href="#L45">45</a>    R = _runner(); d = copy.deepcopy(d); plan = d[&quot;plan&quot;]; tl = load_tools(&quot;automotive&quot;)
+</span><span id="L46"><a class=ln href="#L46">46</a>    sf = REPO / f&quot;registries/domains/automotive/situations/{plan.get(&#x27;situation_id&#x27;)}.yaml&quot;
+</span><span id="L47"><a class=ln href="#L47">47</a>    d[&quot;side&quot;][&quot;private_terms&quot;] = private_terms(sf.read_text() if sf.exists() else &quot;&quot;)
+</span><span id="L48"><a class=ln href="#L48">48</a>    v = dict(d[&quot;validation&quot;]); v[&quot;errors&quot;] = [c for c in v.get(&quot;errors&quot;) or [] if c not in RERUN | {&quot;opening_order&quot;}]
+</span><span id="L49"><a class=ln href="#L49">49</a>    v[&quot;issues&quot;] = [x for x in v.get(&quot;issues&quot;) or [] if x.get(&quot;code&quot;) not in RERUN]
+</span><span id="L50"><a class=ln href="#L50">50</a>    if order_issues(d[&quot;trace&quot;][&quot;events&quot;], plan.get(&quot;direction&quot;)): v[&quot;errors&quot;].append(&quot;opening_order&quot;)
+</span><span id="L51"><a class=ln href="#L51">51</a>    from zen.validation.grounding import check_world_claims
+</span><span id="L52"><a class=ln href="#L52">52</a>    from zen.validation.validators import check_information_boundaries
+</span><span id="L53"><a class=ln href="#L53">53</a>    t = Trace.model_validate(d[&quot;trace&quot;]); r = ValidationReport(trace_id=t.trace_id); check_tool_args_dialogue(t, r); check_time_claims(t, r)
+</span><span id="L54"><a class=ln href="#L54">54</a>    check_world_claims(t, r); check_information_boundaries(t, {e.id: e for e in t.events}, r)
+</span><span id="L55"><a class=ln href="#L55">55</a>    for x in r.errors:
+</span><span id="L56"><a class=ln href="#L56">56</a>        if x.code in RERUN: v[&quot;errors&quot;].append(x.code); v[&quot;issues&quot;].append({&quot;code&quot;: x.code, &quot;message&quot;: getattr(x, &quot;message&quot;, &quot;&quot;), &quot;event_id&quot;: getattr(x, &quot;event_id&quot;, None)})
+</span><span id="L57"><a class=ln href="#L57">57</a>    d[&quot;validation&quot;] = v
+</span><span id="L58"><a class=ln href="#L58">58</a>    rec = SimpleNamespace(trace=d[&quot;trace&quot;], validation=v, runtime_decisions=d[&quot;side&quot;].get(&quot;runtime_decisions&quot;) or [], ended_by=d[&quot;trace&quot;].get(&quot;ended_by&quot;),
+</span><span id="L59"><a class=ln href="#L59">59</a>                          replay={&quot;replay_verified&quot;: &quot;replay&quot; not in d[&quot;gates&quot;], &quot;problems&quot;: d[&quot;gates&quot;].get(&quot;replay&quot;) or []})
+</span><span id="L60"><a class=ln href="#L60">60</a>    planned_mode = plan.get(&quot;mode&quot;)
+</span><span id="L61"><a class=ln href="#L61">61</a>    g, t2, rd, located, items = R.all_gates(rec, d[&quot;side&quot;], plan)
+</span><span id="L62"><a class=ln href="#L62">62</a>    R.drop_unrealised(g, plan)
+</span><span id="L63"><a class=ln href="#L63">63</a>    audits = list(d[&quot;side&quot;].get(&quot;audit_runs&quot;) or [])
+</span><span id="L64"><a class=ln href="#L64">64</a>    if late and late.get(&quot;failures&quot;) is not None: audits.append({&quot;failures&quot;: late[&quot;failures&quot;], &quot;late&quot;: True})
+</span><span id="L65"><a class=ln href="#L65">65</a>    if not audits: g[&quot;audit_missing&quot;] = [&quot;no stored audit&quot;]
+</span><span id="L66"><a class=ln href="#L66">66</a>    elif audits[-1][&quot;failures&quot;]: g[&quot;audit&quot;] = [x for vv in audits[-1][&quot;failures&quot;].values() for x in vv]
+</span><span id="L67"><a class=ln href="#L67">67</a>    kept, dropped = valid_items(items, d[&quot;trace&quot;][&quot;events&quot;], plan, tl)
+</span><span id="L68"><a class=ln href="#L68">68</a>    return {&quot;plan_id&quot;: plan[&quot;plan_id&quot;], &quot;language&quot;: plan[&quot;language&quot;], &quot;planned_mode&quot;: planned_mode, &quot;mode&quot;: plan.get(&quot;mode&quot;),
+</span><span id="L69"><a class=ln href="#L69">69</a>            &quot;stored_gates&quot;: sorted(d[&quot;gates&quot;]), &quot;gates&quot;: {k: [str(x)[:200] for x in vv] for k, vv in g.items()}, &quot;audited&quot;: bool(audits),
+</span><span id="L70"><a class=ln href="#L70">70</a>            &quot;accepted&quot;: not g, &quot;items_kept&quot;: [x[&quot;sub_axis_id&quot;] for x in kept if tier_of(x[&quot;sub_axis_id&quot;]) != &quot;out&quot;],
+</span><span id="L71"><a class=ln href="#L71">71</a>            &quot;items_full&quot;: [{&quot;sub_axis_id&quot;: x[&quot;sub_axis_id&quot;], &quot;boundary_event_id&quot;: x.get(&quot;boundary_event_id&quot;)} for x in kept if tier_of(x[&quot;sub_axis_id&quot;]) != &quot;out&quot;],
+</span><span id="L72"><a class=ln href="#L72">72</a>            &quot;validation&quot;: v,
+</span><span id="L73"><a class=ln href="#L73">73</a>            &quot;items_dropped&quot;: [{&quot;s&quot;: x[&quot;sub_axis_id&quot;], &quot;why&quot;: x[&quot;dropped_why&quot;]} for x in dropped]}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,193 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/live/server.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/live/server.py</h1><div class=mut>179 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;live-view/1 web viewer: FastAPI + server-sent events, loopback only, no CDN (the page is one local file).
+</span><span id="L2"><a class=ln href="#L2">2</a>Also writes a self-contained snapshot (zen view --snapshot).&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>from __future__ import annotations
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>import asyncio
+</span><span id="L6"><a class=ln href="#L6">6</a>import ipaddress
+</span><span id="L7"><a class=ln href="#L7">7</a>import json
+</span><span id="L8"><a class=ln href="#L8">8</a>import threading
+</span><span id="L9"><a class=ln href="#L9">9</a>import time
+</span><span id="L10"><a class=ln href="#L10">10</a>from pathlib import Path
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.live import fonts
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>STATIC = Path(__file__).parent / &quot;static&quot; / &quot;viewer.html&quot;   # fonts inlined at serve/snapshot time (owner fix 7)
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>def check_loopback(host: str) -&gt; None:
+</span><span id="L18"><a class=ln href="#L18">18</a>    if host == &quot;localhost&quot;:
+</span><span id="L19"><a class=ln href="#L19">19</a>        return
+</span><span id="L20"><a class=ln href="#L20">20</a>    try:
+</span><span id="L21"><a class=ln href="#L21">21</a>        ok = ipaddress.ip_address(host).is_loopback
+</span><span id="L22"><a class=ln href="#L22">22</a>    except ValueError:
+</span><span id="L23"><a class=ln href="#L23">23</a>        ok = False
+</span><span id="L24"><a class=ln href="#L24">24</a>    if not ok:
+</span><span id="L25"><a class=ln href="#L25">25</a>        raise SystemExit(f&quot;live-view: refusing to bind {host!r}; the viewer binds to loopback only (use an SSH tunnel)&quot;)
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>_diag_lock = threading.Lock()
+</span><span id="L29"><a class=ln href="#L29">29</a>_diag_cache: dict = {}
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>def diagnostics(run: Path, rebuild: bool = False) -&gt; dict | None:
+</span><span id="L33"><a class=ln href="#L33">33</a>    &quot;&quot;&quot;the run&#x27;s diagnostic bundle, rebuilt only when its inputs changed; single-flight (one build at a time per process, other
+</span><span id="L34"><a class=ln href="#L34">34</a>    callers get the last bundle meanwhile), so concurrent viewers never stack rebuilds.&quot;&quot;&quot;
+</span><span id="L35"><a class=ln href="#L35">35</a>    run = Path(run).expanduser(); f = run / &quot;live&quot; / &quot;diagnostic_bundle.json&quot;
+</span><span id="L36"><a class=ln href="#L36">36</a>    if not (run / &quot;calls&quot;).exists():
+</span><span id="L37"><a class=ln href="#L37">37</a>        return None
+</span><span id="L38"><a class=ln href="#L38">38</a>    srcs = list((run / &quot;calls&quot;).glob(&quot;*.json&quot;)) + [run / &quot;live&quot; / &quot;events.jsonl&quot;]
+</span><span id="L39"><a class=ln href="#L39">39</a>    newest = max([p.stat().st_mtime for p in srcs if p.exists()] or [0])
+</span><span id="L40"><a class=ln href="#L40">40</a>    key = str(run); hit = _diag_cache.get(key)
+</span><span id="L41"><a class=ln href="#L41">41</a>    if hit and hit[0] &gt;= newest and not rebuild:
+</span><span id="L42"><a class=ln href="#L42">42</a>        return hit[1]
+</span><span id="L43"><a class=ln href="#L43">43</a>    if not rebuild and f.exists() and f.stat().st_mtime &gt;= newest:
+</span><span id="L44"><a class=ln href="#L44">44</a>        b = json.loads(f.read_text(encoding=&quot;utf-8&quot;)); _diag_cache[key] = (newest, b); return b
+</span><span id="L45"><a class=ln href="#L45">45</a>    if not _diag_lock.acquire(blocking=hit is None):
+</span><span id="L46"><a class=ln href="#L46">46</a>        return hit[1] if hit else None                       # a build is running: serve the previous bundle
+</span><span id="L47"><a class=ln href="#L47">47</a>    try:
+</span><span id="L48"><a class=ln href="#L48">48</a>        from zen.live.diagnostics import build
+</span><span id="L49"><a class=ln href="#L49">49</a>        b = build(run); _diag_cache[key] = (newest, b); return b
+</span><span id="L50"><a class=ln href="#L50">50</a>    finally:
+</span><span id="L51"><a class=ln href="#L51">51</a>        _diag_lock.release()
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>def snapshot_split(run: str | Path, out_dir: str | Path) -&gt; dict:
+</span><span id="L55"><a class=ln href="#L55">55</a>    &quot;&quot;&quot;the published form: index.html (the viewer, no data inline) + events.json + diagnostic_bundle.json beside it.&quot;&quot;&quot;
+</span><span id="L56"><a class=ln href="#L56">56</a>    from zen.live.events import dehome, mask_endpoints, read, redact
+</span><span id="L57"><a class=ln href="#L57">57</a>    run = Path(run).expanduser(); out_dir = Path(out_dir).expanduser(); out_dir.mkdir(parents=True, exist_ok=True)
+</span><span id="L58"><a class=ln href="#L58">58</a>    ev = read(run)
+</span><span id="L59"><a class=ln href="#L59">59</a>    if not ev:
+</span><span id="L60"><a class=ln href="#L60">60</a>        from zen.live.replay import convert
+</span><span id="L61"><a class=ln href="#L61">61</a>        convert(run); ev = read(run)
+</span><span id="L62"><a class=ln href="#L62">62</a>    d = diagnostics(run, rebuild=True)
+</span><span id="L63"><a class=ln href="#L63">63</a>    (out_dir / &quot;events.json&quot;).write_text(&quot;[\n&quot; + &quot;,\n&quot;.join(json.dumps(e, ensure_ascii=False) for e in mask_endpoints(dehome(redact(ev)))) + &quot;\n]\n&quot;, encoding=&quot;utf-8&quot;)
+</span><span id="L64"><a class=ln href="#L64">64</a>    (out_dir / &quot;diagnostic_bundle.json&quot;).write_text(json.dumps(mask_endpoints(dehome(d)), ensure_ascii=False, default=str), encoding=&quot;utf-8&quot;)
+</span><span id="L65"><a class=ln href="#L65">65</a>    meta = {&quot;run&quot;: run.name, &quot;created&quot;: time.strftime(&quot;%Y-%m-%d %H:%M UTC&quot;, time.gmtime()), &quot;events_file&quot;: &quot;events.json&quot;,
+</span><span id="L66"><a class=ln href="#L66">66</a>            &quot;diagnostics_files&quot;: [&quot;diagnostic_bundle.json&quot;], &quot;bundle_file&quot;: &quot;diagnostic_bundle.json&quot;}
+</span><span id="L67"><a class=ln href="#L67">67</a>    html = fonts.inject(STATIC.read_text(encoding=&quot;utf-8&quot;)).replace(&quot;&lt;script&gt;\n\&quot;use strict\&quot;;&quot;, f&quot;&lt;script&gt;window.ZEN_SNAPSHOT={json.dumps(meta)};&lt;/script&gt;\n&lt;script&gt;\n\&quot;use strict\&quot;;&quot;, 1)
+</span><span id="L68"><a class=ln href="#L68">68</a>    (out_dir / &quot;index.html&quot;).write_text(html, encoding=&quot;utf-8&quot;)
+</span><span id="L69"><a class=ln href="#L69">69</a>    return {&quot;dir&quot;: str(out_dir), &quot;files&quot;: {p.name: p.stat().st_size for p in out_dir.iterdir()}}
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>def snapshot(run: str | Path, out: str | Path, compare: list | None = None, bundle_file: str | None = None) -&gt; Path:
+</span><span id="L73"><a class=ln href="#L73">73</a>    &quot;&quot;&quot;The same viewer as one self-contained HTML file with the events embedded (no network at all).&quot;&quot;&quot;
+</span><span id="L74"><a class=ln href="#L74">74</a>    from zen.live.events import read, redact
+</span><span id="L75"><a class=ln href="#L75">75</a>    run = Path(run).expanduser(); ev = read(run)
+</span><span id="L76"><a class=ln href="#L76">76</a>    if not ev:
+</span><span id="L77"><a class=ln href="#L77">77</a>        from zen.live.replay import convert
+</span><span id="L78"><a class=ln href="#L78">78</a>        convert(run); ev = read(run)
+</span><span id="L79"><a class=ln href="#L79">79</a>    diags = [d for d in [diagnostics(run)] + [diagnostics(Path(x)) for x in compare or []] if d]
+</span><span id="L80"><a class=ln href="#L80">80</a>    data = {&quot;run&quot;: run.name, &quot;created&quot;: time.strftime(&quot;%Y-%m-%d %H:%M UTC&quot;, time.gmtime()), &quot;events&quot;: redact(ev), &quot;diagnostics&quot;: diags, &quot;bundle_file&quot;: bundle_file}
+</span><span id="L81"><a class=ln href="#L81">81</a>    blob = json.dumps(data, ensure_ascii=False).replace(&quot;&lt;/&quot;, &quot;&lt;\\/&quot;).replace(&quot;&lt;!--&quot;, &quot;&lt;\\!--&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>    html = fonts.inject(STATIC.read_text(encoding=&quot;utf-8&quot;)).replace(&quot;&lt;script&gt;\n\&quot;use strict\&quot;;&quot;, f&quot;&lt;script&gt;window.ZEN_SNAPSHOT={blob};&lt;/script&gt;\n&lt;script&gt;\n\&quot;use strict\&quot;;&quot;, 1)
+</span><span id="L83"><a class=ln href="#L83">83</a>    assert &quot;window.ZEN_SNAPSHOT=&quot; in html
+</span><span id="L84"><a class=ln href="#L84">84</a>    out = Path(out).expanduser(); out.parent.mkdir(parents=True, exist_ok=True); out.write_text(html, encoding=&quot;utf-8&quot;)
+</span><span id="L85"><a class=ln href="#L85">85</a>    return out
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>try:                                  # module scope: FastAPI resolves the (postponed) annotation from module globals
+</span><span id="L89"><a class=ln href="#L89">89</a>    from starlette.requests import Request as _Request
+</span><span id="L90"><a class=ln href="#L90">90</a>except ImportError:  # pragma: no cover  (viewer extra not installed)
+</span><span id="L91"><a class=ln href="#L91">91</a>    _Request = None  # type: ignore[assignment]
+</span><span id="L92"><a class=ln href="#L92">92</a>STREAMS = {&quot;active&quot;: 0, &quot;opened&quot;: 0}
+</span><span id="L93"><a class=ln href="#L93">93</a>HEARTBEAT_S = 10.0
+</span><span id="L94"><a class=ln href="#L94">94</a>STREAM_MAX_S = 600.0           # a stream closes after 10 min; EventSource reconnects with Last-Event-ID and resumes
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a>
+</span><span id="L97"><a class=ln href="#L97">97</a>def _read_from(f: Path, pos: int, line_no: int) -&gt; tuple[list[tuple[int, str]], int, int]:
+</span><span id="L98"><a class=ln href="#L98">98</a>    out = []
+</span><span id="L99"><a class=ln href="#L99">99</a>    if not f.exists():
+</span><span id="L100"><a class=ln href="#L100">100</a>        return out, pos, line_no
+</span><span id="L101"><a class=ln href="#L101">101</a>    with open(f, encoding=&quot;utf-8&quot;) as h:
+</span><span id="L102"><a class=ln href="#L102">102</a>        h.seek(pos)
+</span><span id="L103"><a class=ln href="#L103">103</a>        while True:
+</span><span id="L104"><a class=ln href="#L104">104</a>            ln = h.readline()
+</span><span id="L105"><a class=ln href="#L105">105</a>            if not ln or not ln.endswith(&quot;\n&quot;):
+</span><span id="L106"><a class=ln href="#L106">106</a>                break
+</span><span id="L107"><a class=ln href="#L107">107</a>            pos = h.tell(); line_no += 1; out.append((line_no, ln.strip()))
+</span><span id="L108"><a class=ln href="#L108">108</a>    return out, pos, line_no
+</span><span id="L109"><a class=ln href="#L109">109</a>
+</span><span id="L110"><a class=ln href="#L110">110</a>
+</span><span id="L111"><a class=ln href="#L111">111</a>def make_app(run: str | Path, compare: list | None = None):
+</span><span id="L112"><a class=ln href="#L112">112</a>    from fastapi import FastAPI
+</span><span id="L113"><a class=ln href="#L113">113</a>    from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+</span><span id="L114"><a class=ln href="#L114">114</a>    from starlette.concurrency import run_in_threadpool
+</span><span id="L115"><a class=ln href="#L115">115</a>    run = Path(run).expanduser(); f = run / &quot;live&quot; / &quot;events.jsonl&quot;
+</span><span id="L116"><a class=ln href="#L116">116</a>    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+</span><span id="L117"><a class=ln href="#L117">117</a>
+</span><span id="L118"><a class=ln href="#L118">118</a>    @app.get(&quot;/&quot;, response_class=HTMLResponse)
+</span><span id="L119"><a class=ln href="#L119">119</a>    def index():
+</span><span id="L120"><a class=ln href="#L120">120</a>        return fonts.inject(STATIC.read_text(encoding=&quot;utf-8&quot;))
+</span><span id="L121"><a class=ln href="#L121">121</a>
+</span><span id="L122"><a class=ln href="#L122">122</a>    @app.get(&quot;/api/diagnostics&quot;)
+</span><span id="L123"><a class=ln href="#L123">123</a>    def diag():
+</span><span id="L124"><a class=ln href="#L124">124</a>        return JSONResponse({&quot;runs&quot;: [d for d in [diagnostics(run)] + [diagnostics(Path(x)) for x in compare or []] if d]})
+</span><span id="L125"><a class=ln href="#L125">125</a>
+</span><span id="L126"><a class=ln href="#L126">126</a>    @app.get(&quot;/api/events&quot;)
+</span><span id="L127"><a class=ln href="#L127">127</a>    def events():
+</span><span id="L128"><a class=ln href="#L128">128</a>        from zen.live.events import read
+</span><span id="L129"><a class=ln href="#L129">129</a>        return JSONResponse(read(run))
+</span><span id="L130"><a class=ln href="#L130">130</a>
+</span><span id="L131"><a class=ln href="#L131">131</a>    @app.get(&quot;/watch&quot;, response_class=HTMLResponse)
+</span><span id="L132"><a class=ln href="#L132">132</a>    def watch():
+</span><span id="L133"><a class=ln href="#L133">133</a>        from zen.live.watch_page import render
+</span><span id="L134"><a class=ln href="#L134">134</a>        return HTMLResponse(render(run), headers={&quot;Cache-Control&quot;: &quot;no-store&quot;})
+</span><span id="L135"><a class=ln href="#L135">135</a>
+</span><span id="L136"><a class=ln href="#L136">136</a>    @app.get(&quot;/healthz&quot;)
+</span><span id="L137"><a class=ln href="#L137">137</a>    def healthz():
+</span><span id="L138"><a class=ln href="#L138">138</a>        return {&quot;ok&quot;: True, &quot;run&quot;: run.name, &quot;events_file&quot;: f.exists(), &quot;streams_active&quot;: STREAMS[&quot;active&quot;], &quot;streams_opened&quot;: STREAMS[&quot;opened&quot;]}
+</span><span id="L139"><a class=ln href="#L139">139</a>
+</span><span id="L140"><a class=ln href="#L140">140</a>    @app.get(&quot;/stream&quot;)
+</span><span id="L141"><a class=ln href="#L141">141</a>    async def stream(request: &quot;_Request&quot;, start: int = 0):
+</span><span id="L142"><a class=ln href="#L142">142</a>        &quot;&quot;&quot;live tail of events.jsonl after line `start` (or after the Last-Event-ID a reconnecting EventSource sends). Each event
+</span><span id="L143"><a class=ln href="#L143">143</a>        carries its line number as the SSE id. Heartbeat every HEARTBEAT_S; closes on client disconnect or after STREAM_MAX_S.
+</span><span id="L144"><a class=ln href="#L144">144</a>        File reads run in a worker thread, so no stream ever blocks the event loop or other clients.&quot;&quot;&quot;
+</span><span id="L145"><a class=ln href="#L145">145</a>        try:
+</span><span id="L146"><a class=ln href="#L146">146</a>            start = max(start, int(request.headers.get(&quot;last-event-id&quot;) or 0))
+</span><span id="L147"><a class=ln href="#L147">147</a>        except ValueError:
+</span><span id="L148"><a class=ln href="#L148">148</a>            pass
+</span><span id="L149"><a class=ln href="#L149">149</a>
+</span><span id="L150"><a class=ln href="#L150">150</a>        async def gen():
+</span><span id="L151"><a class=ln href="#L151">151</a>            STREAMS[&quot;active&quot;] += 1; STREAMS[&quot;opened&quot;] += 1
+</span><span id="L152"><a class=ln href="#L152">152</a>            pos, line_no = 0, 0; t0 = last_beat = time.monotonic()
+</span><span id="L153"><a class=ln href="#L153">153</a>            try:
+</span><span id="L154"><a class=ln href="#L154">154</a>                yield &quot;retry: 2000\n\n&quot;
+</span><span id="L155"><a class=ln href="#L155">155</a>                while True:
+</span><span id="L156"><a class=ln href="#L156">156</a>                    if await request.is_disconnected():
+</span><span id="L157"><a class=ln href="#L157">157</a>                        break
+</span><span id="L158"><a class=ln href="#L158">158</a>                    rows, pos, line_no = await run_in_threadpool(_read_from, f, pos, line_no)
+</span><span id="L159"><a class=ln href="#L159">159</a>                    for n, ln in rows:
+</span><span id="L160"><a class=ln href="#L160">160</a>                        if n &gt; start:
+</span><span id="L161"><a class=ln href="#L161">161</a>                            yield f&quot;id: {n}\ndata: {ln}\n\n&quot;
+</span><span id="L162"><a class=ln href="#L162">162</a>                    now = time.monotonic()
+</span><span id="L163"><a class=ln href="#L163">163</a>                    if now - last_beat &gt;= HEARTBEAT_S:
+</span><span id="L164"><a class=ln href="#L164">164</a>                        yield &quot;: heartbeat\n\n&quot;; last_beat = now
+</span><span id="L165"><a class=ln href="#L165">165</a>                    if now - t0 &gt;= STREAM_MAX_S:
+</span><span id="L166"><a class=ln href="#L166">166</a>                        break
+</span><span id="L167"><a class=ln href="#L167">167</a>                    await asyncio.sleep(0.5)
+</span><span id="L168"><a class=ln href="#L168">168</a>            finally:
+</span><span id="L169"><a class=ln href="#L169">169</a>                STREAMS[&quot;active&quot;] -= 1
+</span><span id="L170"><a class=ln href="#L170">170</a>        return StreamingResponse(gen(), media_type=&quot;text/event-stream&quot;,
+</span><span id="L171"><a class=ln href="#L171">171</a>                                 headers={&quot;Cache-Control&quot;: &quot;no-cache&quot;, &quot;X-Accel-Buffering&quot;: &quot;no&quot;, &quot;Connection&quot;: &quot;keep-alive&quot;})
+</span><span id="L172"><a class=ln href="#L172">172</a>    return app
+</span><span id="L173"><a class=ln href="#L173">173</a>
+</span><span id="L174"><a class=ln href="#L174">174</a>
+</span><span id="L175"><a class=ln href="#L175">175</a>def serve(run: str | Path, host: str = &quot;127.0.0.1&quot;, port: int = 8787, compare: list | None = None) -&gt; None:
+</span><span id="L176"><a class=ln href="#L176">176</a>    check_loopback(host)
+</span><span id="L177"><a class=ln href="#L177">177</a>    import uvicorn
+</span><span id="L178"><a class=ln href="#L178">178</a>    uvicorn.run(make_app(run, compare), host=host, port=port, log_level=&quot;warning&quot;, timeout_keep_alive=5, limit_concurrency=200,
+</span><span id="L179"><a class=ln href="#L179">179</a>                timeout_graceful_shutdown=3)
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

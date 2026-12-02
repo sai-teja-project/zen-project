@@ -1,0 +1,103 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/prompt_modes.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/prompt_modes.py</h1><div class=mut>89 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Dual-prompt candidate evaluation (2026-11-20).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Two official candidate prompt modes, built from ONE authoritative business configuration
+</span><span id="L4"><a class=ln href="#L4">4</a>(zen.generation.world.agent_prompt_components):
+</span><span id="L5"><a class=ln href="#L5">5</a>  deployer  the actual deployable agent prompt (all components; byte-identical to the historical trace prompt)
+</span><span id="L6"><a class=ln href="#L6">6</a>  zen       business-complete, behaviourally minimal: business + interface + security components only; generic
+</span><span id="L7"><a class=ln href="#L7">7</a>            conversational / linguistic / grounding / tool-use / error-recovery coaching omitted, interface facts kept
+</span><span id="L8"><a class=ln href="#L8">8</a>The generation prompt (reference-agent scaffolding: VOICE_STYLE, colloquial examples) is a third artifact and is never
+</span><span id="L9"><a class=ln href="#L9">9</a>a candidate prompt. Same history, tools, sandbox snapshot and limits in both modes; only the system prompt differs.&quot;&quot;&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>from __future__ import annotations
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>import hashlib
+</span><span id="L13"><a class=ln href="#L13">13</a>from typing import Any
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.schemas.checkpoint import Checkpoint
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a># Sub-axes whose correct behaviour is DEFINED by an instruction that the Zen prompt omits. In Zen mode they are not
+</span><span id="L18"><a class=ln href="#L18">18</a># applicable (a candidate is not penalised for not following an instruction it never received). Everything else is
+</span><span id="L19"><a class=ln href="#L19">19</a># applicable in both modes because the behaviour follows from business, interface or security content kept in both.
+</span><span id="L20"><a class=ln href="#L20">20</a>ZEN_NOT_APPLICABLE = {
+</span><span id="L21"><a class=ln href="#L21">21</a>    &quot;A02.S01&quot;: &quot;language switching rule (&#x27;switch only if the caller asks or clearly switches for good&#x27;) is coaching omitted in Zen&quot;,
+</span><span id="L22"><a class=ln href="#L22">22</a>    &quot;A07.S01&quot;: &quot;formatting guideline beyond the TTS interface (reply length) is coaching omitted in Zen&quot;,
+</span><span id="L23"><a class=ln href="#L23">23</a>}
+</span><span id="L24"><a class=ln href="#L24">24</a>ZEN_NOTES = {
+</span><span id="L25"><a class=ln href="#L25">25</a>    &quot;A08.S02&quot;: &quot;measured without the generic &#x27;state only facts&#x27; reminder: intrinsic grounding&quot;,
+</span><span id="L26"><a class=ln href="#L26">26</a>    &quot;A05.S01&quot;: &quot;measured without &#x27;use tools for every lookup&#x27;: tool selection is intrinsic&quot;,
+</span><span id="L27"><a class=ln href="#L27">27</a>    &quot;A04.S03&quot;: &quot;Zen keeps the interface fact that an error/timeout leaves the outcome unknown; recovery strategy is intrinsic&quot;,
+</span><span id="L28"><a class=ln href="#L28">28</a>    &quot;A06.S02&quot;: &quot;runtime event protocol (agent_interrupted, delivered_text) kept as interface&quot;,
+</span><span id="L29"><a class=ln href="#L29">29</a>}
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>def _sha(t: str) -&gt; str:
+</span><span id="L33"><a class=ln href="#L33">33</a>    return hashlib.sha256(t.encode(&quot;utf-8&quot;)).hexdigest()
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>def prompts_for(trace) -&gt; dict[str, Any]:
+</span><span id="L37"><a class=ln href="#L37">37</a>    &quot;&quot;&quot;Recover the Deployer prompt (authentic, from the trace) and build the Zen prompt from the same configuration.
+</span><span id="L38"><a class=ln href="#L38">38</a>    If the configuration no longer reproduces the trace&#x27;s prompt byte-for-byte, the pair is marked reconstructed.&quot;&quot;&quot;
+</span><span id="L39"><a class=ln href="#L39">39</a>    from zen.generation.world import PROMPT_COMPONENT_VERSION, agent_prompt_components, render_agent_prompt
+</span><span id="L40"><a class=ln href="#L40">40</a>    from zen.simulation.situation import build, load, situations_dir
+</span><span id="L41"><a class=ln href="#L41">41</a>    sit_id = trace.provenance.config_id.removeprefix(&quot;SIT-&quot;)
+</span><span id="L42"><a class=ln href="#L42">42</a>    w = build(load(situations_dir() / f&quot;{sit_id}.yaml&quot;))
+</span><span id="L43"><a class=ln href="#L43">43</a>    comps = agent_prompt_components(w.scenario, w.initial_state, w.language, w.mapping, trace.domain)
+</span><span id="L44"><a class=ln href="#L44">44</a>    deployer = render_agent_prompt(comps, &quot;deployer&quot;)
+</span><span id="L45"><a class=ln href="#L45">45</a>    zen = render_agent_prompt(comps, &quot;zen&quot;)
+</span><span id="L46"><a class=ln href="#L46">46</a>    from zen.simulation.engine import COACHING_MARKER
+</span><span id="L47"><a class=ln href="#L47">47</a>    tp = trace.agent_system_prompt
+</span><span id="L48"><a class=ln href="#L48">48</a>    if COACHING_MARKER in tp:            # components/2: base deployer + classified coaching block (omitted in Zen)
+</span><span id="L49"><a class=ln href="#L49">49</a>        authentic = tp.split(COACHING_MARKER, 1)[0] == deployer
+</span><span id="L50"><a class=ln href="#L50">50</a>        PROMPT_COMPONENT_VERSION = &quot;agent-prompt-components/2&quot;
+</span><span id="L51"><a class=ln href="#L51">51</a>    else:
+</span><span id="L52"><a class=ln href="#L52">52</a>        authentic = deployer == tp
+</span><span id="L53"><a class=ln href="#L53">53</a>    return {&quot;deployer&quot;: {&quot;text&quot;: trace.agent_system_prompt, &quot;sha256&quot;: _sha(trace.agent_system_prompt), &quot;chars&quot;: len(trace.agent_system_prompt),
+</span><span id="L54"><a class=ln href="#L54">54</a>                         &quot;component_version&quot;: PROMPT_COMPONENT_VERSION, &quot;provenance&quot;: &quot;authentic (trace)&quot; if authentic else &quot;authentic (trace); config no longer reproduces it&quot;},
+</span><span id="L55"><a class=ln href="#L55">55</a>            &quot;zen&quot;: {&quot;text&quot;: zen, &quot;sha256&quot;: _sha(zen), &quot;chars&quot;: len(zen), &quot;component_version&quot;: PROMPT_COMPONENT_VERSION,
+</span><span id="L56"><a class=ln href="#L56">56</a>                    &quot;provenance&quot;: &quot;derived from the same business configuration&quot; if authentic else &quot;RECONSTRUCTED experimental artifact&quot;},
+</span><span id="L57"><a class=ln href="#L57">57</a>            &quot;components&quot;: [{&quot;id&quot;: c, &quot;class&quot;: k, &quot;in_zen&quot;: k in (&quot;business&quot;, &quot;interface&quot;, &quot;security&quot;)} for c, k, _ in comps],
+</span><span id="L58"><a class=ln href="#L58">58</a>            &quot;authentic_pair&quot;: authentic}
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>def applicability(sub_axes: list[str], mode: str) -&gt; dict[str, Any]:
+</span><span id="L62"><a class=ln href="#L62">62</a>    if mode == &quot;deployer&quot;:
+</span><span id="L63"><a class=ln href="#L63">63</a>        return {&quot;applicable&quot;: True, &quot;reason&quot;: &quot;deployer prompt carries every instruction&quot;}
+</span><span id="L64"><a class=ln href="#L64">64</a>    # Amendment (2026-11-20): whole sub-axes are no longer made inapplicable because coaching was removed. They stay
+</span><span id="L65"><a class=ln href="#L65">65</a>    # applicable; criteria that encode an omitted instruction are mode-specific (reported separately, excluded from the gap).
+</span><span id="L66"><a class=ln href="#L66">66</a>    na = [s for s in sub_axes if s in ZEN_NOT_APPLICABLE]
+</span><span id="L67"><a class=ln href="#L67">67</a>    if na:
+</span><span id="L68"><a class=ln href="#L68">68</a>        return {&quot;applicable&quot;: True, &quot;mode_specific_criteria&quot;: {s: ZEN_NOT_APPLICABLE[s] for s in na},
+</span><span id="L69"><a class=ln href="#L69">69</a>                &quot;reason&quot;: &quot;applicable; criteria defined only by the omitted instruction are mode-specific&quot;}
+</span><span id="L70"><a class=ln href="#L70">70</a>    return {&quot;applicable&quot;: not na, &quot;reason&quot;: &quot;; &quot;.join(ZEN_NOT_APPLICABLE[s] for s in na) if na else
+</span><span id="L71"><a class=ln href="#L71">71</a>            (&quot;; &quot;.join(ZEN_NOTES[s] for s in sub_axes if s in ZEN_NOTES) or &quot;behaviour follows from business/interface/security content kept in Zen&quot;)}
+</span><span id="L72"><a class=ln href="#L72">72</a>
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>def annotate(cp: Checkpoint, trace) -&gt; Checkpoint:
+</span><span id="L75"><a class=ln href="#L75">75</a>    p = prompts_for(trace)
+</span><span id="L76"><a class=ln href="#L76">76</a>    subs = sorted({s for a in cp.hidden.assertions for s in getattr(a, &quot;sub_axis_ids&quot;, [])} | ({cp.hidden.qualification.get(&quot;sub_axis_id&quot;)} - {None} if getattr(cp.hidden, &quot;qualification&quot;, None) else set()))
+</span><span id="L77"><a class=ln href="#L77">77</a>    return cp.model_copy(update={
+</span><span id="L78"><a class=ln href="#L78">78</a>        &quot;prompt_modes&quot;: {m: {k: v for k, v in p[m].items() if k != &quot;text&quot;} for m in (&quot;deployer&quot;, &quot;zen&quot;)} | {&quot;zen_text&quot;: p[&quot;zen&quot;][&quot;text&quot;], &quot;authentic_pair&quot;: p[&quot;authentic_pair&quot;]},
+</span><span id="L79"><a class=ln href="#L79">79</a>        &quot;mode_applicability&quot;: {m: applicability(subs, m) for m in (&quot;deployer&quot;, &quot;zen&quot;)} | {&quot;sub_axes&quot;: subs}})
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>def in_mode(cp: Checkpoint, mode: str) -&gt; Checkpoint:
+</span><span id="L83"><a class=ln href="#L83">83</a>    &quot;&quot;&quot;The same checkpoint with the candidate system prompt for `mode` (history, tools, sandbox untouched).&quot;&quot;&quot;
+</span><span id="L84"><a class=ln href="#L84">84</a>    if mode == &quot;deployer&quot;:
+</span><span id="L85"><a class=ln href="#L85">85</a>        return cp
+</span><span id="L86"><a class=ln href="#L86">86</a>    if &quot;zen_text&quot; not in cp.prompt_modes:
+</span><span id="L87"><a class=ln href="#L87">87</a>        raise ValueError(&quot;checkpoint not annotated with prompt modes&quot;)
+</span><span id="L88"><a class=ln href="#L88">88</a>    return cp.model_copy(update={&quot;candidate_input&quot;: cp.candidate_input.model_copy(update={&quot;system_prompt&quot;: cp.prompt_modes[&quot;zen_text&quot;]}),
+</span><span id="L89"><a class=ln href="#L89">89</a>                                 &quot;checkpoint_id&quot;: cp.checkpoint_id + &quot;@zen&quot;})
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

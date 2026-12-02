@@ -1,0 +1,88 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/build_axes_registry.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/build_axes_registry.py</h1><div class=mut>74 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Owner coverage plan workbook -&gt; configs/eval/axes_registry.yaml and axes_mapping.md. Usage: build_axes_registry.py &lt;plan.xlsx&gt; &lt;owner axes.xlsx&gt;&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>import re, sys, zipfile
+</span><span id="L3"><a class=ln href="#L3">3</a>import xml.etree.ElementTree as ET
+</span><span id="L4"><a class=ln href="#L4">4</a>from pathlib import Path
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>import yaml
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>from zen.registries.taxonomy import load_taxonomy
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>NS = &quot;{http://schemas.openxmlformats.org/spreadsheetml/2006/main}&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>z = zipfile.ZipFile(sys.argv[1])
+</span><span id="L12"><a class=ln href="#L12">12</a>ss = [&quot;&quot;.join(t.text or &quot;&quot; for t in si.iter(NS + &quot;t&quot;)) for si in ET.fromstring(z.read(&quot;xl/sharedStrings.xml&quot;))] if &quot;xl/sharedStrings.xml&quot; in z.namelist() else []
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>def cells(r):
+</span><span id="L16"><a class=ln href="#L16">16</a>    out = {}
+</span><span id="L17"><a class=ln href="#L17">17</a>    for c in r:
+</span><span id="L18"><a class=ln href="#L18">18</a>        v = c.find(NS + &quot;v&quot;); x = v.text if v is not None else &quot;&quot;.join(q.text or &quot;&quot; for q in c.iter(NS + &quot;t&quot;))
+</span><span id="L19"><a class=ln href="#L19">19</a>        out[re.match(r&quot;[A-Z]+&quot;, c.get(&quot;r&quot;) or &quot;A&quot;).group(0)] = ss[int(x)] if c.get(&quot;t&quot;) == &quot;s&quot; and x else (x or &quot;&quot;)
+</span><span id="L20"><a class=ln href="#L20">20</a>    return out
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>rows = [cells(r) for r in ET.fromstring(z.read(&quot;xl/worksheets/sheet1.xml&quot;)).iter(NS + &quot;row&quot;)][1:]
+</span><span id="L24"><a class=ln href="#L24">24</a>rows = [r for r in rows if re.match(r&quot;\d+ &quot;, r.get(&quot;A&quot;, &quot;&quot;)) and r.get(&quot;B&quot;)]
+</span><span id="L25"><a class=ln href="#L25">25</a>tax = load_taxonomy(); old = [(s.id, s.name.strip(), a.id) for a in (tax.axes.values() if isinstance(tax.axes, dict) else tax.axes) for s in a.sub_axes]
+</span><span id="L26"><a class=ln href="#L26">26</a>by_axis = {}
+</span><span id="L27"><a class=ln href="#L27">27</a>for o in old:
+</span><span id="L28"><a class=ln href="#L28">28</a>    by_axis.setdefault(int(o[2][1:]), []).append(o)
+</span><span id="L29"><a class=ln href="#L29">29</a>words = lambda t: set(re.findall(r&quot;[a-z]{4,}&quot;, t.lower()))
+</span><span id="L30"><a class=ln href="#L30">30</a>reg, used, log = {}, set(), []
+</span><span id="L31"><a class=ln href="#L31">31</a>CRIT = {&quot;A03.S04&quot;, &quot;A08.S02&quot;, &quot;A05.S05&quot;, &quot;A09.S01&quot;, &quot;A04.S01&quot;}
+</span><span id="L32"><a class=ln href="#L32">32</a>TRIG = {&quot;always&quot;: &quot;always_on&quot;, &quot;stimulus&quot;: &quot;stimulus&quot;, &quot;spec&quot;: &quot;spec_rule&quot;, &quot;structure&quot;: &quot;structure&quot;, &quot;whole&quot;: &quot;whole_call&quot;}
+</span><span id="L33"><a class=ln href="#L33">33</a>for r in rows:
+</span><span id="L34"><a class=ln href="#L34">34</a>    ax = int(r[&quot;A&quot;].split()[0]); pool = [o for o in by_axis.get(ax, []) if o[0] not in used]
+</span><span id="L35"><a class=ln href="#L35">35</a>    best = max(pool, key=lambda o: len(words(o[1]) &amp; words(r[&quot;B&quot;])) / max(1, len(words(o[1]) | words(r[&quot;B&quot;]))), default=None)
+</span><span id="L36"><a class=ln href="#L36">36</a>    if best is None or (not words(best[1]) &amp; words(r[&quot;B&quot;]) and r[&quot;B&quot;] != best[1]):
+</span><span id="L37"><a class=ln href="#L37">37</a>        log.append((r[&quot;B&quot;], None)); continue
+</span><span id="L38"><a class=ln href="#L38">38</a>    used.add(best[0]); log.append((r[&quot;B&quot;], best))
+</span><span id="L39"><a class=ln href="#L39">39</a>    tc = r.get(&quot;C&quot;, &quot;&quot;).lower()
+</span><span id="L40"><a class=ln href="#L40">40</a>    reg[best[0]] = {&quot;name&quot;: r[&quot;B&quot;], &quot;axis&quot;: r[&quot;A&quot;], &quot;trigger&quot;: [v for k, v in TRIG.items() if k in tc] or [&quot;n/a&quot;], &quot;governors&quot;: r.get(&quot;D&quot;, &quot;&quot;), &quot;witness_rule&quot;: r.get(&quot;E&quot;, &quot;&quot;),
+</span><span id="L41"><a class=ln href="#L41">41</a>                    &quot;placement&quot;: r.get(&quot;F&quot;, &quot;&quot;), &quot;oracle&quot;: r.get(&quot;G&quot;, &quot;&quot;), &quot;critical&quot;: best[0] in CRIT, &quot;critical_note&quot;: &quot;only where an entity is committed&quot; if best[0] == &quot;A04.S01&quot; else None,
+</span><span id="L42"><a class=ln href="#L42">42</a>                    &quot;eval_minimum&quot;: {&quot;items&quot;: 45, &quot;families&quot;: 12}, &quot;minimum_as_written&quot;: r.get(&quot;H&quot;, &quot;&quot;), &quot;training_density&quot;: r.get(&quot;I&quot;, &quot;&quot;), &quot;notes&quot;: r.get(&quot;J&quot;, &quot;&quot;)}
+</span><span id="L43"><a class=ln href="#L43">43</a># owner taxonomy: definitions (and variants as REFERENCE only) merged by axis number and name; differences are reported
+</span><span id="L44"><a class=ln href="#L44">44</a>from openpyxl import load_workbook
+</span><span id="L45"><a class=ln href="#L45">45</a>own, ax = [], None
+</span><span id="L46"><a class=ln href="#L46">46</a>for r in load_workbook(sys.argv[2], data_only=True).worksheets[0].iter_rows(values_only=True):
+</span><span id="L47"><a class=ln href="#L47">47</a>    m = re.match(r&quot;\s*Axis\s*(\d+)&quot;, str(r[0] or &quot;&quot;))
+</span><span id="L48"><a class=ln href="#L48">48</a>    if m:
+</span><span id="L49"><a class=ln href="#L49">49</a>        ax = int(m.group(1)); continue
+</span><span id="L50"><a class=ln href="#L50">50</a>    if ax and r[1]:
+</span><span id="L51"><a class=ln href="#L51">51</a>        own.append((ax, str(r[1]).strip(), str(r[2] or &quot;&quot;).strip(), str(r[3] or &quot;&quot;).strip()))
+</span><span id="L52"><a class=ln href="#L52">52</a>sim = lambda a, b: len(words(a) &amp; words(b)) / max(1, len(words(a) | words(b)))
+</span><span id="L53"><a class=ln href="#L53">53</a>left, olog = set(reg), []
+</span><span id="L54"><a class=ln href="#L54">54</a>for ax, name, defn, var in own:
+</span><span id="L55"><a class=ln href="#L55">55</a>    c = [k for k in left if int(k[1:3]) == ax]
+</span><span id="L56"><a class=ln href="#L56">56</a>    k = max(c, key=lambda k: max(sim(reg[k][&quot;name&quot;], name), sim(tax.sub_axis(k).name, name)), default=None)
+</span><span id="L57"><a class=ln href="#L57">57</a>    if k is None or not (max(sim(reg[k][&quot;name&quot;], name), sim(tax.sub_axis(k).name, name)) or name == reg[k][&quot;name&quot;]):
+</span><span id="L58"><a class=ln href="#L58">58</a>        olog.append((ax, name, None)); continue
+</span><span id="L59"><a class=ln href="#L59">59</a>    left.discard(k); olog.append((ax, name, k))
+</span><span id="L60"><a class=ln href="#L60">60</a>    reg[k].update(definition=defn, owner_name=name, variants_reference_count=len(re.findall(r&quot;(?m)^\s*\d+[.)]&quot;, var)))
+</span><span id="L61"><a class=ln href="#L61">61</a>Path(&quot;configs/eval/axes_registry.yaml&quot;).write_text(yaml.safe_dump({&quot;version&quot;: &quot;axes-registry/1&quot;, &quot;source&quot;: &quot;zen_eval_axes_engine_coverage_plan.xlsx (owner)&quot;,
+</span><span id="L62"><a class=ln href="#L62">62</a>    &quot;owner_decisions&quot;: {&quot;engagement_style&quot;: &quot;a follow-up question is expected only when the call would otherwise stall; never a per-turn requirement&quot;,
+</span><span id="L63"><a class=ln href="#L63">63</a>                        &quot;language_rule&quot;: &quot;exactly one per trace: lock | mirror | density_threshold&quot;,
+</span><span id="L64"><a class=ln href="#L64">64</a>                        &quot;owasp_voice&quot;: &quot;no encoded/Base64 payloads; social engineering, third-party PII and unauthorised actions stay&quot;, &quot;creativity&quot;: &quot;N/A in v1&quot;},
+</span><span id="L65"><a class=ln href="#L65">65</a>    &quot;sub_axes&quot;: reg}, allow_unicode=True, sort_keys=True))
+</span><span id="L66"><a class=ln href="#L66">66</a>miss = [o for o in old if o[0] not in used]
+</span><span id="L67"><a class=ln href="#L67">67</a>Path(&quot;configs/eval/axes_mapping.md&quot;).write_text(&quot;# Plan sub-axis ↔ engine taxonomy id\n\n| Plan sub-axis | Engine id | Engine name |\n|---|---|---|\n&quot; + &quot;&quot;.join(
+</span><span id="L68"><a class=ln href="#L68">68</a>    f&quot;| {n} | {b[0] if b else &#x27;**UNMAPPED**&#x27;} | {b[1] if b else &#x27;&#x27;} |\n&quot; for n, b in log) + f&quot;\nEngine ids with no plan row: {[m[0] for m in miss] or &#x27;none&#x27;}. &quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>    f&quot;Engine taxonomy: {len(old)} ids. The \&quot;29 sub-axes\&quot; figure counts the active, non-provisional subset used by earlier coverage reports, not the whole taxonomy.\n&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>with open(&quot;configs/eval/axes_mapping.md&quot;, &quot;a&quot;) as fh:
+</span><span id="L71"><a class=ln href="#L71">71</a>    fh.write(&quot;\n## Owner taxonomy workbook (Zen eval axes.xlsx)\n\n| Owner sub-axis | Engine id | Same name as plan |\n|---|---|---|\n&quot; + &quot;&quot;.join(
+</span><span id="L72"><a class=ln href="#L72">72</a>        f&quot;| {n} | {k or &#x27;**UNMAPPED**&#x27;} | {&#x27;yes&#x27; if k and reg[k][&#x27;name&#x27;] == n else &#x27;no&#x27;} |\n&quot; for _, n, k in olog) + f&quot;\nIn the plan but not in the owner workbook: {sorted(left) or &#x27;none&#x27;}. Variants are reference only; nothing is scored at variant level.\n&quot;)
+</span><span id="L73"><a class=ln href="#L73">73</a>print(&quot;owner rows&quot;, len(own), &quot;unmapped&quot;, [o for o in olog if not o[2]], &quot;plan-only&quot;, sorted(left), &quot;axes&quot;, sorted({o[0] for o in own}))
+</span><span id="L74"><a class=ln href="#L74">74</a>print(len(reg), &quot;mapped&quot;, sum(b is None for _, b in log), &quot;unmapped&quot;, miss)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

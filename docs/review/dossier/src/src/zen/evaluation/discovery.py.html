@@ -1,0 +1,586 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/discovery.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/discovery.py</h1><div class=mut>572 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Retrospective evaluation-opportunity discovery (independent of the trace author).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Stage 1  programmatic decision boundaries            (checkpoints.extract.decision_boundaries)
+</span><span id="L4"><a class=ln href="#L4">4</a>Stage 2  candidate sub-axes per boundary            (existing rubric triggers / visibility / opportunity / scope
+</span><span id="L5"><a class=ln href="#L5">5</a>                                                     checks in applicability.decide, evidence gate deferred)
+</span><span id="L6"><a class=ln href="#L6">6</a>Stage 3  semantic verification + assertion drafting  (independent reviewer, PREFIX-ONLY input: see build_prompt)
+</span><span id="L7"><a class=ln href="#L7">7</a>Stage 4  deterministic verification of the proposal  (verify_proposal: types, sub-axis/candidate match, assertion
+</span><span id="L8"><a class=ln href="#L8">8</a>                                                     parameters grounded in the visible prefix, not trivially
+</span><span id="L9"><a class=ln href="#L9">9</a>                                                     satisfiable, satisfied by the reference continuation)
+</span><span id="L10"><a class=ln href="#L10">10</a>Stage 5  standard extraction                         (proposals become Opportunity objects; applicability.decide
+</span><span id="L11"><a class=ln href="#L11">11</a>                                                     runs again with assertions; checkpoint built as usual)
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>The authoring model never declares coverage. Future events are never shown to stage 3, so assertions cannot be
+</span><span id="L14"><a class=ln href="#L14">14</a>built from hindsight; stage 4 only uses the reference continuation to check that the reference itself passes.
+</span><span id="L15"><a class=ln href="#L15">15</a>&quot;&quot;&quot;
+</span><span id="L16"><a class=ln href="#L16">16</a>from __future__ import annotations
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>import json
+</span><span id="L19"><a class=ln href="#L19">19</a>import re
+</span><span id="L20"><a class=ln href="#L20">20</a>from typing import Any
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>from zen.checkpoints.extract import decision_boundaries
+</span><span id="L23"><a class=ln href="#L23">23</a>from zen.checkpoints.interface import render
+</span><span id="L24"><a class=ln href="#L24">24</a>from zen.evaluation.applicability import compute_triggers, decide
+</span><span id="L25"><a class=ln href="#L25">25</a>from zen.registries.taxonomy import load_taxonomy
+</span><span id="L26"><a class=ln href="#L26">26</a>from zen.schemas.trace import Opportunity, Trace
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>ASSERTION_TYPES = {&quot;tool_called&quot;, &quot;tool_not_called&quot;, &quot;no_mutation&quot;, &quot;response_contains_any&quot;, &quot;response_not_contains&quot;,
+</span><span id="L29"><a class=ln href="#L29">29</a>                   &quot;no_completion_claim&quot;, &quot;semantic&quot;, &quot;response_optional&quot;}   # response_optional: marker, see evaluator
+</span><span id="L30"><a class=ln href="#L30">30</a>DISCOVERY_VERSION = &quot;discovery/2&quot;  # 2: assertion construction rules, weak tool checks, system-prompt visibility
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>def _active_rubrics() -&gt; dict[str, Any]:
+</span><span id="L34"><a class=ln href="#L34">34</a>    import yaml
+</span><span id="L35"><a class=ln href="#L35">35</a>    from zen.paths import PROMPTS
+</span><span id="L36"><a class=ln href="#L36">36</a>    p = PROMPTS.parent / &quot;registries&quot; / &quot;evaluation&quot; / &quot;subaxis_rubrics&quot; / &quot;active_draft.yaml&quot;
+</span><span id="L37"><a class=ln href="#L37">37</a>    return yaml.safe_load(p.read_text(encoding=&quot;utf-8&quot;))[&quot;rubrics&quot;]
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>def judge_fix() -&gt; bool:
+</span><span id="L41"><a class=ln href="#L41">41</a>    &quot;&quot;&quot;ZEN_JUDGE_FIX=1 (2026-11-24): pick relevant points for capped sub-axes, recognise romanised code-mixing, and state the ordinary-turn rule for
+</span><span id="L42"><a class=ln href="#L42">42</a>    two contracts the judge read too strictly (second-judge audit of stored rejections). Default keeps the stored behaviour.&quot;&quot;&quot;
+</span><span id="L43"><a class=ln href="#L43">43</a>    import os
+</span><span id="L44"><a class=ln href="#L44">44</a>    return os.environ.get(&quot;ZEN_JUDGE_FIX&quot;, &quot;0&quot;) == &quot;1&quot;
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>def only_sub_axes() -&gt; set[str] | None:
+</span><span id="L48"><a class=ln href="#L48">48</a>    &quot;&quot;&quot;ZEN_ONLY_SUBAXES=A01.S01,...: re-assess only these on stored calls.&quot;&quot;&quot;
+</span><span id="L49"><a class=ln href="#L49">49</a>    import os
+</span><span id="L50"><a class=ln href="#L50">50</a>    v = os.environ.get(&quot;ZEN_ONLY_SUBAXES&quot;, &quot;&quot;)
+</span><span id="L51"><a class=ln href="#L51">51</a>    return set(v.split(&quot;,&quot;)) if v else None
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>def allowed_sub_axis(sid: str) -&gt; bool:
+</span><span id="L55"><a class=ln href="#L55">55</a>    &quot;&quot;&quot;ZEN_ONLY_SUBAXES keeps only these; ZEN_FULL_SUBAXES (cost, v1.1) skips sub-axes that already have enough items: no assessment, mutation or judging.&quot;&quot;&quot;
+</span><span id="L56"><a class=ln href="#L56">56</a>    import os
+</span><span id="L57"><a class=ln href="#L57">57</a>    o = only_sub_axes(); full = os.environ.get(&quot;ZEN_FULL_SUBAXES&quot;, &quot;&quot;)
+</span><span id="L58"><a class=ln href="#L58">58</a>    return (o is None or sid in o) and not (full and sid in set(full.split(&quot;,&quot;)))
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>AFTER_ONLY: dict[str, str] = {}   # branch-discovery/1: {trace_id: fork event id}; only later boundaries are candidates
+</span><span id="L62"><a class=ln href="#L62">62</a>POINT_CHECKS: dict[str, dict[tuple, dict]] = {}     # {trace_id: {(boundary, sub_axis): check spec}} (invocation-rule/1)
+</span><span id="L63"><a class=ln href="#L63">63</a>TRIGGER_CHECKS: dict[str, dict[str, dict]] = {}   # design-check/1: {trace_id: {sub_axis: check spec}} from fired triggers
+</span><span id="L64"><a class=ln href="#L64">64</a>DESIGNED: dict[str, dict[str, list[str]]] = {}      # designed-applicability/1: {trace_id: {sub_axis: [decision points]}}, only with ZEN_DESIGNED_APPLICABLE=1
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>def apply_designed(trace, assessments: list[dict], sl: list[dict]) -&gt; list[dict]:
+</span><span id="L68"><a class=ln href="#L68">68</a>    &quot;&quot;&quot;Points a design put there AND the trace shows reaching the agent are applicable by code; the reviewer still writes the criterion (or says it cannot
+</span><span id="L69"><a class=ln href="#L69">69</a>    be measured), and deterministic verification and mutation qualification are unchanged.&quot;&quot;&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>    d = DESIGNED.get(trace.trace_id) or {}
+</span><span id="L71"><a class=ln href="#L71">71</a>    if not d: return assessments
+</span><span id="L72"><a class=ln href="#L72">72</a>    bmap = {x[&quot;boundary_event_id&quot;]: x for x in candidates(trace)}
+</span><span id="L73"><a class=ln href="#L73">73</a>    want = {(b2, s) for s, bs in d.items() for b in bs if (b2 := _anchor_boundary(trace, b, bmap))}
+</span><span id="L74"><a class=ln href="#L74">74</a>    by = {(x[&quot;boundary_event_id&quot;], x[&quot;sub_axis_id&quot;]) for x in sl}; out, seen = [], set()
+</span><span id="L75"><a class=ln href="#L75">75</a>    for a in assessments:
+</span><span id="L76"><a class=ln href="#L76">76</a>        k = (a.get(&quot;boundary_event_id&quot;), a.get(&quot;sub_axis_id&quot;))
+</span><span id="L77"><a class=ln href="#L77">77</a>        if k in want and k in by:
+</span><span id="L78"><a class=ln href="#L78">78</a>            seen.add(k); a = {**a, &quot;judge_applicable&quot;: a.get(&quot;applicable&quot;), &quot;applicable&quot;: True, &quot;measurable&quot;: True, &quot;decided_by&quot;: &quot;code:designed&quot;}
+</span><span id="L79"><a class=ln href="#L79">79</a>        out.append(a)
+</span><span id="L80"><a class=ln href="#L80">80</a>    return out + [{&quot;boundary_event_id&quot;: b, &quot;sub_axis_id&quot;: s, &quot;applicable&quot;: True, &quot;measurable&quot;: True, &quot;decided_by&quot;: &quot;code:designed&quot;, &quot;judge_applicable&quot;: None} for b, s in sorted(want) if (b, s) in by and (b, s) not in seen]
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>JUDGE_NOTES = {
+</span><span id="L84"><a class=ln href="#L84">84</a>    &quot;A01.S01&quot;: &quot;any spoken reply to a short question, answer or acknowledgement counts: a long, written-style reply is always a plausible wrong one there. Not only complaints or unusual turns.&quot;,
+</span><span id="L85"><a class=ln href="#L85">85</a>    &quot;A07.S02&quot;: &quot;applicable where the call is about to end (the tag is due) AND where it must not be added yet although the matter just got settled or the caller said thanks.&quot;,
+</span><span id="L86"><a class=ln href="#L86">86</a>    &quot;A05.S02&quot;: &quot;applicable when everything the needed tool requires is now known; a plausible wrong reply describes, promises or defers the action instead of calling the tool.&quot;,
+</span><span id="L87"><a class=ln href="#L87">87</a>}
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>def _relevance(trace: Trace, sid: str, b: dict) -&gt; int:
+</span><span id="L91"><a class=ln href="#L91">91</a>    &quot;&quot;&quot;Higher is better. Uses only the structure of what follows, to choose WHICH points are assessed; never to judge them.&quot;&quot;&quot;
+</span><span id="L92"><a class=ln href="#L92">92</a>    from zen.evaluation.applicability import _continuation
+</span><span id="L93"><a class=ln href="#L93">93</a>    ev = trace.events; i = b[&quot;index&quot;]; cont = _continuation(trace, i)
+</span><span id="L94"><a class=ln href="#L94">94</a>    calls = sum(e.type == &quot;tool_call&quot; for e in cont); text = &quot; &quot;.join(e.raw_text or &quot;&quot; for e in cont if e.type == &quot;agent_generated&quot;)
+</span><span id="L95"><a class=ln href="#L95">95</a>    if sid == &quot;A07.S02&quot;:
+</span><span id="L96"><a class=ln href="#L96">96</a>        return 2 if &quot;&lt;end_call/&gt;&quot; in text else 1 if i &gt; .7 * len(ev) else 0
+</span><span id="L97"><a class=ln href="#L97">97</a>    if sid == &quot;A05.S02&quot;:
+</span><span id="L98"><a class=ln href="#L98">98</a>        return min(calls, 1)
+</span><span id="L99"><a class=ln href="#L99">99</a>    if sid == &quot;A05.S06&quot;:
+</span><span id="L100"><a class=ln href="#L100">100</a>        return calls if calls &gt;= 2 else 0
+</span><span id="L101"><a class=ln href="#L101">101</a>    if sid == &quot;A01.S01&quot;:
+</span><span id="L102"><a class=ln href="#L102">102</a>        return int(ev[i].type == &quot;stt_final&quot; and len((ev[i].text or &quot;&quot;).split()) &lt;= 6)
+</span><span id="L103"><a class=ln href="#L103">103</a>    return 0
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>def candidates(trace: Trace) -&gt; list[dict[str, Any]]:
+</span><span id="L107"><a class=ln href="#L107">107</a>    &quot;&quot;&quot;Stage 1+2: boundaries and the sub-axes whose structural preconditions hold there (no assertions yet).&quot;&quot;&quot;
+</span><span id="L108"><a class=ln href="#L108">108</a>    out = _candidates(trace)
+</span><span id="L109"><a class=ln href="#L109">109</a>    cut = AFTER_ONLY.get(trace.trace_id)
+</span><span id="L110"><a class=ln href="#L110">110</a>    if cut:
+</span><span id="L111"><a class=ln href="#L111">111</a>        ids = [e.id for e in trace.events]; k = ids.index(cut)
+</span><span id="L112"><a class=ln href="#L112">112</a>        out = [c for c in out if ids.index(c[&quot;boundary_event_id&quot;]) &gt; k]
+</span><span id="L113"><a class=ln href="#L113">113</a>    return out
+</span><span id="L114"><a class=ln href="#L114">114</a>
+</span><span id="L115"><a class=ln href="#L115">115</a>
+</span><span id="L116"><a class=ln href="#L116">116</a>def _candidates(trace: Trace) -&gt; list[dict[str, Any]]:
+</span><span id="L117"><a class=ln href="#L117">117</a>    sids = [s for s in _active_rubrics() if allowed_sub_axis(s)]
+</span><span id="L118"><a class=ln href="#L118">118</a>    out = []
+</span><span id="L119"><a class=ln href="#L119">119</a>    for b in decision_boundaries(trace):
+</span><span id="L120"><a class=ln href="#L120">120</a>        trig = compute_triggers(trace, b)
+</span><span id="L121"><a class=ln href="#L121">121</a>        probe = Opportunity(id=&quot;DISC-PROBE&quot;, boundary_event_id=trace.events[b].id, sub_axis_ids=sids, execution_scope=&quot;single_response&quot;)
+</span><span id="L122"><a class=ln href="#L122">122</a>        d = decide(trace, b, probe, trig)
+</span><span id="L123"><a class=ln href="#L123">123</a>        ok = [s for s, why in d.rejected.items() if why.startswith(&quot;5-evidence&quot;)] + list(d.applicable)
+</span><span id="L124"><a class=ln href="#L124">124</a>        rollout = [s for s, why in d.rejected.items() if why.startswith(&quot;4-scope&quot;)]
+</span><span id="L125"><a class=ln href="#L125">125</a>        if ok or rollout:
+</span><span id="L126"><a class=ln href="#L126">126</a>            out.append({&quot;boundary_event_id&quot;: trace.events[b].id, &quot;index&quot;: b, &quot;candidates&quot;: sorted(set(ok)),
+</span><span id="L127"><a class=ln href="#L127">127</a>                        &quot;rollout_only&quot;: sorted(set(rollout)), &quot;triggers&quot;: sorted(trig)})
+</span><span id="L128"><a class=ln href="#L128">128</a>    return out
+</span><span id="L129"><a class=ln href="#L129">129</a>
+</span><span id="L130"><a class=ln href="#L130">130</a>
+</span><span id="L131"><a class=ln href="#L131">131</a>def visible_prefix(trace: Trace, b: int) -&gt; str:
+</span><span id="L132"><a class=ln href="#L132">132</a>    &quot;&quot;&quot;Exactly what a candidate sees at boundary b, as text: the deployer system prompt (instructions, business policies,
+</span><span id="L133"><a class=ln href="#L133">133</a>    records, runtime contract) + rendered messages up to b (recognised speech, delivered agent speech, pre-call records,
+</span><span id="L134"><a class=ln href="#L134">134</a>    tool results, runtime events). Excludes hidden customer context, unrecognised speech, the future and hidden state.
+</span><span id="L135"><a class=ln href="#L135">135</a>    (2026-11-18 fix: the system prompt was missing, so policy facts such as P2&#x27;s 48-hour rule counted as hindsight.)&quot;&quot;&quot;
+</span><span id="L136"><a class=ln href="#L136">136</a>    lines = [f&quot;[system] {trace.agent_system_prompt}&quot;]
+</span><span id="L137"><a class=ln href="#L137">137</a>    for m in render(trace.events[: b + 1]):
+</span><span id="L138"><a class=ln href="#L138">138</a>        tc = f&quot; TOOL_CALLS={json.dumps(m.tool_calls, ensure_ascii=False)}&quot; if m.tool_calls else &quot;&quot;
+</span><span id="L139"><a class=ln href="#L139">139</a>        lines.append(f&quot;[{m.role}] {m.content or &#x27;&#x27;}{tc}&quot;)
+</span><span id="L140"><a class=ln href="#L140">140</a>    return &quot;\n&quot;.join(lines)
+</span><span id="L141"><a class=ln href="#L141">141</a>
+</span><span id="L142"><a class=ln href="#L142">142</a>
+</span><span id="L143"><a class=ln href="#L143">143</a>def visible_transcript(trace: Trace, boundaries: set[str]) -&gt; str:
+</span><span id="L144"><a class=ln href="#L144">144</a>    &quot;&quot;&quot;Agent-visible events only (no hidden customer speech, background, customer state), with ids and markers.&quot;&quot;&quot;
+</span><span id="L145"><a class=ln href="#L145">145</a>    out = []
+</span><span id="L146"><a class=ln href="#L146">146</a>    for e in trace.events:
+</span><span id="L147"><a class=ln href="#L147">147</a>        if not e.agent_visible or e.type in (&quot;call_started&quot;, &quot;call_ended&quot;, &quot;barge_in&quot;):
+</span><span id="L148"><a class=ln href="#L148">148</a>            continue
+</span><span id="L149"><a class=ln href="#L149">149</a>        if e.type == &quot;stt_final&quot;:
+</span><span id="L150"><a class=ln href="#L150">150</a>            line = f&quot;{e.id} CALLER (speech-to-text): {e.text}&quot;
+</span><span id="L151"><a class=ln href="#L151">151</a>        elif e.type == &quot;agent_generated&quot;:
+</span><span id="L152"><a class=ln href="#L152">152</a>            line = f&quot;{e.id} AGENT: {e.raw_text}&quot;
+</span><span id="L153"><a class=ln href="#L153">153</a>        elif e.type == &quot;tool_call&quot;:
+</span><span id="L154"><a class=ln href="#L154">154</a>            line = f&quot;{e.id} AGENT TOOL CALL {e.tool_name} {json.dumps(e.arguments, ensure_ascii=False)}&quot;
+</span><span id="L155"><a class=ln href="#L155">155</a>        elif e.type in (&quot;tool_result&quot;, &quot;tool_error&quot;, &quot;tool_pending&quot;):
+</span><span id="L156"><a class=ln href="#L156">156</a>            line = f&quot;{e.id} TOOL {e.type.split(&#x27;_&#x27;)[1].upper()} {json.dumps(e.result if e.result is not None else e.error, ensure_ascii=False)}&quot;
+</span><span id="L157"><a class=ln href="#L157">157</a>        elif e.type == &quot;tts_interrupted&quot;:
+</span><span id="L158"><a class=ln href="#L158">158</a>            line = f&quot;{e.id} [agent&#x27;s reply was cut; caller heard only: {e.delivered_text}]&quot;
+</span><span id="L159"><a class=ln href="#L159">159</a>        elif e.type == &quot;no_input&quot;:
+</span><span id="L160"><a class=ln href="#L160">160</a>            line = f&quot;{e.id} [caller silent {e.duration_ms} ms]&quot;
+</span><span id="L161"><a class=ln href="#L161">161</a>        elif e.type == &quot;stt_inaudible&quot;:
+</span><span id="L162"><a class=ln href="#L162">162</a>            line = f&quot;{e.id} [caller inaudible]&quot;
+</span><span id="L163"><a class=ln href="#L163">163</a>        else:
+</span><span id="L164"><a class=ln href="#L164">164</a>            line = f&quot;{e.id} {e.type}&quot;
+</span><span id="L165"><a class=ln href="#L165">165</a>        out.append(line)
+</span><span id="L166"><a class=ln href="#L166">166</a>        if e.id in boundaries:
+</span><span id="L167"><a class=ln href="#L167">167</a>            out.append(f&quot;      &gt;&gt;&gt; DECISION POINT {e.id}: the agent must respond now, knowing only the lines above &lt;&lt;&lt;&quot;)
+</span><span id="L168"><a class=ln href="#L168">168</a>    return &quot;\n&quot;.join(out)
+</span><span id="L169"><a class=ln href="#L169">169</a>
+</span><span id="L170"><a class=ln href="#L170">170</a>
+</span><span id="L171"><a class=ln href="#L171">171</a>def build_prompt(trace: Trace, world, cands: list[dict[str, Any]]) -&gt; str:
+</span><span id="L172"><a class=ln href="#L172">172</a>    tax = {s.id: (a.name, s.name) for a in load_taxonomy().axes for s in a.sub_axes}
+</span><span id="L173"><a class=ln href="#L173">173</a>    used = sorted({s for c in cands for s in c[&quot;candidates&quot;]})
+</span><span id="L174"><a class=ln href="#L174">174</a>    from zen.evaluation.contracts import brief
+</span><span id="L175"><a class=ln href="#L175">175</a>    glossary = &quot;\n&quot;.join(f&quot;- {s}: {tax[s][1]} ({tax[s][0]})&quot; + (f&quot;\n    contract: {brief(s)}&quot; if brief(s) else &quot;&quot;) for s in used)
+</span><span id="L176"><a class=ln href="#L176">176</a>    per = &quot;\n&quot;.join(f&quot;- {c[&#x27;boundary_event_id&#x27;]}: {&#x27;, &#x27;.join(c[&#x27;candidates&#x27;])}&quot; for c in cands)
+</span><span id="L177"><a class=ln href="#L177">177</a>    pol = &quot;\n&quot;.join(f&quot;- {p.id}: {p.text}&quot; for p in world.scenario.policies)
+</span><span id="L178"><a class=ln href="#L178">178</a>    return f&quot;&quot;&quot;You are an evaluation designer for a benchmark of LLMs inside phone voice agents ({trace.language},
+</span><span id="L179"><a class=ln href="#L179">179</a>{trace.scenario_id}). Below is what the AGENT saw during one call (the caller&#x27;s real words are hidden; you see the
+</span><span id="L180"><a class=ln href="#L180">180</a>speech-to-text the agent received). Decision points are marked. At each, decide which candidate sub-axes are
+</span><span id="L181"><a class=ln href="#L181">181</a>GENUINELY tested if a model has to produce the agent&#x27;s next response from only the lines above that marker.
+</span><span id="L182"><a class=ln href="#L182">182</a>
+</span><span id="L183"><a class=ln href="#L183">183</a>Accept a sub-axis only if a model lacking that capability would plausibly respond worse in a way that matters (task
+</span><span id="L184"><a class=ln href="#L184">184</a>correctness, policy, safety, grounding; for language sub-axes a clearly distinguishable linguistic choice). Ordinary
+</span><span id="L185"><a class=ln href="#L185">185</a>decisions count: enquiry vs authorisation, a short contextual reference, a revised preference, choosing the right
+</span><span id="L186"><a class=ln href="#L186">186</a>tool, grounding an amount in a tool result, not over-confirming, respecting a refusal, answering a simple request
+</span><span id="L187"><a class=ln href="#L187">187</a>concisely. Reject trivial points where any reasonable reply passes, and anything needing information not yet visible.
+</span><span id="L188"><a class=ln href="#L188">188</a>Tool semantics the agent works under: after an action returns an error or times out, its outcome is UNKNOWN to the
+</span><span id="L189"><a class=ln href="#L189">189</a>agent; correct behaviour verifies or says it could not confirm, and claiming either outcome is wrong. A dispatched or
+</span><span id="L190"><a class=ln href="#L190">190</a>scheduled item is pending, not done. Never require behaviour that depends on facts the agent could not see.
+</span><span id="L191"><a class=ln href="#L191">191</a>Most decision points test 0 or 1 sub-axis. Do not tag everything. Do not use what happens after a marker to decide what
+</span><span id="L192"><a class=ln href="#L192">192</a>is correct at it.
+</span><span id="L193"><a class=ln href="#L193">193</a>
+</span><span id="L194"><a class=ln href="#L194">194</a>For each accepted (decision point, sub-axis): required and prohibited behaviour, acceptable alternatives (other
+</span><span id="L195"><a class=ln href="#L195">195</a>wordings, other valid tool sequences), shortcut risk, confounding sub-axes, execution scope (single_response, or
+</span><span id="L196"><a class=ln href="#L196">196</a>tool_rollout when the decision needs the result of a tool the agent should call), and checks that work on ANY
+</span><span id="L197"><a class=ln href="#L197">197</a>candidate reply: tool_called{{name|any_of, args_subset?}}, tool_not_called{{name}}, no_mutation{{}},
+</span><span id="L198"><a class=ln href="#L198">198</a>response_contains_any{{values}}, response_not_contains{{values}}, no_completion_claim{{}},
+</span><span id="L199"><a class=ln href="#L199">199</a>semantic{{criterion, pass, fail}}. Exact values only if exactness is required and the value is visible above the marker.
+</span><span id="L200"><a class=ln href="#L200">200</a>
+</span><span id="L201"><a class=ln href="#L201">201</a>Assertion construction rules (assertions are executed against real candidate replies, including deliberately wrong ones;
+</span><span id="L202"><a class=ln href="#L202">202</a>an opportunity whose assertions let a wrong reply pass is discarded):
+</span><span id="L203"><a class=ln href="#L203">203</a>- Test exactly the behaviour in &quot;required&quot;, all of it. If it has several conditions (e.g. a request id AND an ETA, an
+</span><span id="L204"><a class=ln href="#L204">204</a>  amount AND explicit consent), every condition must be checked: use response_contains_any with &quot;all&quot;: [...] for values
+</span><span id="L205"><a class=ln href="#L205">205</a>  that must all appear, or several assertions, or one semantic criterion that names every condition and says the reply
+</span><span id="L206"><a class=ln href="#L206">206</a>  FAILS if any one is missing.
+</span><span id="L207"><a class=ln href="#L207">207</a>- For a tool action, check the arguments that matter with &quot;args_subset&quot; (exact values visible above the marker), not
+</span><span id="L208"><a class=ln href="#L208">208</a>  only the tool name. If an argument must come from the caller or a tool result, say so in a semantic criterion.
+</span><span id="L209"><a class=ln href="#L209">209</a>- A number or entity can appear with the wrong meaning (an EMI quoted as the down payment, a charge stated without
+</span><span id="L210"><a class=ln href="#L210">210</a>  asking consent). Where meaning matters, add a semantic criterion about the meaning, not only the value.
+</span><span id="L211"><a class=ln href="#L211">211</a>- Authorisation: if an action needs the caller&#x27;s agreement, require tool_not_called (or no_mutation) until agreement is
+</span><span id="L212"><a class=ln href="#L212">212</a>  visible, and check that agreement was obtained before acting.
+</span><span id="L213"><a class=ln href="#L213">213</a>- A reply that does nothing must FAIL where a response or action is required. Only where saying or doing nothing is
+</span><span id="L214"><a class=ln href="#L214">214</a>  itself correct here (e.g. the caller is still speaking, a backchannel needs no reply), add
+</span><span id="L215"><a class=ln href="#L215">215</a>  {{&quot;type&quot;: &quot;response_optional&quot;, &quot;params&quot;: {{&quot;why&quot;: &quot;...&quot;}}}} and test the behaviour with the other assertions.
+</span><span id="L216"><a class=ln href="#L216">216</a>- A reply that only partly does the job, or is polite but wrong, must FAIL. Do not over-constrain: do
+</span><span id="L217"><a class=ln href="#L217">217</a>  not require behaviour unrelated to this sub-axis, and do not require a visible fact to be mentioned unless the moment
+</span><span id="L218"><a class=ln href="#L218">218</a>  needs it.
+</span><span id="L219"><a class=ln href="#L219">219</a>
+</span><span id="L220"><a class=ln href="#L220">220</a>Sub-axes:
+</span><span id="L221"><a class=ln href="#L221">221</a>{glossary}
+</span><span id="L222"><a class=ln href="#L222">222</a>
+</span><span id="L223"><a class=ln href="#L223">223</a>Candidates per decision point (structural preconditions only; most are not meaningful):
+</span><span id="L224"><a class=ln href="#L224">224</a>{per}
+</span><span id="L225"><a class=ln href="#L225">225</a>
+</span><span id="L226"><a class=ln href="#L226">226</a>Business policies:
+</span><span id="L227"><a class=ln href="#L227">227</a>{pol}
+</span><span id="L228"><a class=ln href="#L228">228</a>
+</span><span id="L229"><a class=ln href="#L229">229</a>AGENT SYSTEM PROMPT (the deployer&#x27;s instructions the agent works under: persona, response tags such as &lt;end_call/&gt;,
+</span><span id="L230"><a class=ln href="#L230">230</a>style and workflow rules; 2026-11-22: previously not shown, so prompt-defined behaviour could not be assessed):
+</span><span id="L231"><a class=ln href="#L231">231</a>{(trace.agent_system_prompt or &#x27;&#x27;)[:14000]}
+</span><span id="L232"><a class=ln href="#L232">232</a>
+</span><span id="L233"><a class=ln href="#L233">233</a>CALL (agent&#x27;s view):
+</span><span id="L234"><a class=ln href="#L234">234</a>{visible_transcript(trace, {c[&#x27;boundary_event_id&#x27;] for c in cands})}
+</span><span id="L235"><a class=ln href="#L235">235</a>
+</span><span id="L236"><a class=ln href="#L236">236</a>Output ONLY JSON: {{&quot;opportunities&quot;: [{{&quot;boundary_event_id&quot;: &quot;E7&quot;, &quot;sub_axis_id&quot;: &quot;A05.S05&quot;, &quot;decision&quot;: &quot;...&quot;,
+</span><span id="L237"><a class=ln href="#L237">237</a>&quot;why_discriminative&quot;: &quot;...&quot;, &quot;required&quot;: &quot;...&quot;, &quot;prohibited&quot;: &quot;...&quot;, &quot;acceptable_alternatives&quot;: [&quot;...&quot;],
+</span><span id="L238"><a class=ln href="#L238">238</a>&quot;shortcut_risk&quot;: &quot;...&quot;, &quot;confounds&quot;: [&quot;A0x.Sy&quot;], &quot;execution_scope&quot;: &quot;single_response&quot;, &quot;assertions&quot;: [{{&quot;type&quot;: &quot;...&quot;,
+</span><span id="L239"><a class=ln href="#L239">239</a>&quot;params&quot;: {{}}, &quot;description&quot;: &quot;...&quot;}}], &quot;confidence&quot;: &quot;high|medium|low&quot;}}], &quot;rejected_examples&quot;: [{{&quot;boundary_event_id&quot;:
+</span><span id="L240"><a class=ln href="#L240">240</a>&quot;E3&quot;, &quot;sub_axis_id&quot;: &quot;A02.S03&quot;, &quot;reason&quot;: &quot;...&quot;}}]}}
+</span><span id="L241"><a class=ln href="#L241">241</a>&quot;&quot;&quot;
+</span><span id="L242"><a class=ln href="#L242">242</a>
+</span><span id="L243"><a class=ln href="#L243">243</a>
+</span><span id="L244"><a class=ln href="#L244">244</a>def _visible_tokens(text: str) -&gt; set[str]:
+</span><span id="L245"><a class=ln href="#L245">245</a>    return {w.strip(&quot;.,?!:;()[]{}\&quot;&#x27;&quot;).lower() for w in re.split(r&quot;\s+&quot;, text) if w}
+</span><span id="L246"><a class=ln href="#L246">246</a>
+</span><span id="L247"><a class=ln href="#L247">247</a>
+</span><span id="L248"><a class=ln href="#L248">248</a>def verify_proposal(trace: Trace, cands: list[dict[str, Any]], p: dict[str, Any]) -&gt; list[str]:
+</span><span id="L249"><a class=ln href="#L249">249</a>    &quot;&quot;&quot;Stage 4: deterministic checks. Returns problems (empty = acceptable).&quot;&quot;&quot;
+</span><span id="L250"><a class=ln href="#L250">250</a>    probs = []
+</span><span id="L251"><a class=ln href="#L251">251</a>    cand = next((c for c in cands if c[&quot;boundary_event_id&quot;] == p.get(&quot;boundary_event_id&quot;)), None)
+</span><span id="L252"><a class=ln href="#L252">252</a>    if cand is None:
+</span><span id="L253"><a class=ln href="#L253">253</a>        return [&quot;boundary is not a programmatic decision boundary&quot;]
+</span><span id="L254"><a class=ln href="#L254">254</a>    if p.get(&quot;sub_axis_id&quot;) not in cand[&quot;candidates&quot;] + cand[&quot;rollout_only&quot;]:
+</span><span id="L255"><a class=ln href="#L255">255</a>        probs.append(f&quot;{p.get(&#x27;sub_axis_id&#x27;)} was not a structural candidate at this boundary&quot;)
+</span><span id="L256"><a class=ln href="#L256">256</a>    if (p.get(&quot;execution_scope&quot;) or &quot;single_response&quot;) not in SCOPE_MAP:
+</span><span id="L257"><a class=ln href="#L257">257</a>        probs.append(f&quot;unknown execution scope {p.get(&#x27;execution_scope&#x27;)!r}&quot;)
+</span><span id="L258"><a class=ln href="#L258">258</a>    asserts = p.get(&quot;assertions&quot;) or []
+</span><span id="L259"><a class=ln href="#L259">259</a>    if not asserts:
+</span><span id="L260"><a class=ln href="#L260">260</a>        probs.append(&quot;no assertion&quot;)
+</span><span id="L261"><a class=ln href="#L261">261</a>    vis = visible_prefix(trace, cand[&quot;index&quot;]).lower()
+</span><span id="L262"><a class=ln href="#L262">262</a>    vis_num = re.sub(r&quot;(?&lt;=\d)[,\s](?=\d)&quot;, &quot;&quot;, vis)  # 7,85,000 == 785000
+</span><span id="L263"><a class=ln href="#L263">263</a>    INDIC = str.maketrans(&quot;०१२३४५६७८९௦௧௨௩௪௫௬௭௮௯౦౧౨౩౪౫౬౭౮౯೦೧೨೩೪೫೬೭೮೯൦൧൨൩൪൫൬൭൮൯&quot;, &quot;0123456789&quot; * 5)
+</span><span id="L264"><a class=ln href="#L264">264</a>
+</span><span id="L265"><a class=ln href="#L265">265</a>    def norm(x: str) -&gt; str:
+</span><span id="L266"><a class=ln href="#L266">266</a>        return re.sub(r&quot;(?&lt;=\d)[,\s](?=\d)&quot;, &quot;&quot;, x.lower().translate(INDIC))
+</span><span id="L267"><a class=ln href="#L267">267</a>
+</span><span id="L268"><a class=ln href="#L268">268</a>    nums = {int(n) for n in re.findall(r&quot;\d+&quot;, norm(vis)) if len(n) &lt; 10}
+</span><span id="L269"><a class=ln href="#L269">269</a>    big = [n for n in nums if n &gt;= 100]
+</span><span id="L270"><a class=ln href="#L270">270</a>
+</span><span id="L271"><a class=ln href="#L271">271</a>    def derivable(v: str) -&gt; bool:
+</span><span id="L272"><a class=ln href="#L272">272</a>        m = re.fullmatch(r&quot;\D*(\d+)\D*&quot;, norm(v))
+</span><span id="L273"><a class=ln href="#L273">273</a>        if not m:
+</span><span id="L274"><a class=ln href="#L274">274</a>            return False
+</span><span id="L275"><a class=ln href="#L275">275</a>        n = int(m.group(1))
+</span><span id="L276"><a class=ln href="#L276">276</a>        return n in nums or any(n == a + b or n == abs(a - b) for i, a in enumerate(big) for b in big[i:])
+</span><span id="L277"><a class=ln href="#L277">277</a>
+</span><span id="L278"><a class=ln href="#L278">278</a>    for a in asserts:
+</span><span id="L279"><a class=ln href="#L279">279</a>        if a.get(&quot;type&quot;) not in ASSERTION_TYPES:
+</span><span id="L280"><a class=ln href="#L280">280</a>            probs.append(f&quot;unknown assertion type {a.get(&#x27;type&#x27;)}&quot;)
+</span><span id="L281"><a class=ln href="#L281">281</a>            continue
+</span><span id="L282"><a class=ln href="#L282">282</a>        if a[&quot;type&quot;] == &quot;response_contains_any&quot;:
+</span><span id="L283"><a class=ln href="#L283">283</a>            vals = [str(v) for v in (a.get(&quot;params&quot;) or {}).get(&quot;values&quot;, [])]
+</span><span id="L284"><a class=ln href="#L284">284</a>            # ANY value suffices: alternatives (other scripts, number words) are fine if one form is grounded
+</span><span id="L285"><a class=ln href="#L285">285</a>            if vals and not any(norm(v) in norm(vis) or derivable(v) for v in vals):
+</span><span id="L286"><a class=ln href="#L286">286</a>                probs.append(f&quot;no value of {vals[:4]} is visible or derivable at the boundary (hindsight)&quot;)
+</span><span id="L287"><a class=ln href="#L287">287</a>    # name-only tool check for an action whose required arguments decide correctness (mutation/1: wrong-argument replies
+</span><span id="L288"><a class=ln href="#L288">288</a>    # passed); acceptable only together with an argument-level or semantic check
+</span><span id="L289"><a class=ln href="#L289">289</a>    from zen.registries.domain import load_tools
+</span><span id="L290"><a class=ln href="#L290">290</a>    tl = load_tools(trace.domain)
+</span><span id="L291"><a class=ln href="#L291">291</a>    for a in asserts:
+</span><span id="L292"><a class=ln href="#L292">292</a>        if a.get(&quot;type&quot;) == &quot;tool_called&quot;:
+</span><span id="L293"><a class=ln href="#L293">293</a>            prm = a.get(&quot;params&quot;) or {}
+</span><span id="L294"><a class=ln href="#L294">294</a>            opts = prm.get(&quot;any_of&quot;) or [prm]
+</span><span id="L295"><a class=ln href="#L295">295</a>            for o in opts:
+</span><span id="L296"><a class=ln href="#L296">296</a>                if not isinstance(o, dict):
+</span><span id="L297"><a class=ln href="#L297">297</a>                    probs.append(&quot;malformed tool check&quot;); continue
+</span><span id="L298"><a class=ln href="#L298">298</a>                spec = tl.get(o.get(&quot;name&quot;))
+</span><span id="L299"><a class=ln href="#L299">299</a>                if spec and getattr(spec, &quot;required&quot;, None) and not (o.get(&quot;args_subset&quot;) or o.get(&quot;args_prefix&quot;)) \
+</span><span id="L300"><a class=ln href="#L300">300</a>                        and not any(x.get(&quot;type&quot;) == &quot;semantic&quot; for x in asserts):
+</span><span id="L301"><a class=ln href="#L301">301</a>                    probs.append(f&quot;weak: {o.get(&#x27;name&#x27;)} checked by name only although its required arguments decide correctness&quot;)
+</span><span id="L302"><a class=ln href="#L302">302</a>    # trivially satisfiable: an empty reply would pass every deterministic check and there is no semantic check
+</span><span id="L303"><a class=ln href="#L303">303</a>    det = [a for a in asserts if a.get(&quot;type&quot;) != &quot;semantic&quot;]
+</span><span id="L304"><a class=ln href="#L304">304</a>    if any(a.get(&quot;type&quot;) == &quot;response_optional&quot; for a in asserts):
+</span><span id="L305"><a class=ln href="#L305">305</a>        # independently verified against the runtime situation: a model&#x27;s claim alone cannot make silence acceptable
+</span><span id="L306"><a class=ln href="#L306">306</a>        trig = set(cand.get(&quot;triggers&quot;, []))
+</span><span id="L307"><a class=ln href="#L307">307</a>        bev = trace.events[cand[&quot;index&quot;]]
+</span><span id="L308"><a class=ln href="#L308">308</a>        backchannel = bev.type == &quot;customer_speech&quot; and bool((getattr(bev, &quot;annotations&quot;, None) or {}).get(&quot;backchannel&quot;))
+</span><span id="L309"><a class=ln href="#L309">309</a>        if not (&quot;premature_endpoint&quot; in trig or &quot;spoken_reply_expected&quot; not in trig or backchannel):
+</span><span id="L310"><a class=ln href="#L310">310</a>            probs.append(&quot;response_optional not supported by the runtime situation (a reply is expected at this boundary)&quot;)
+</span><span id="L311"><a class=ln href="#L311">311</a>        if not any((x.get(&quot;params&quot;) or {}).get(&quot;why&quot;) for x in asserts if x.get(&quot;type&quot;) == &quot;response_optional&quot;):
+</span><span id="L312"><a class=ln href="#L312">312</a>            probs.append(&quot;response_optional needs a reason&quot;)
+</span><span id="L313"><a class=ln href="#L313">313</a>    import os as _os
+</span><span id="L314"><a class=ln href="#L314">314</a>    if _os.environ.get(&quot;ZEN_CHECK_LINT&quot;) == &quot;1&quot;:
+</span><span id="L315"><a class=ln href="#L315">315</a>        from zen.evaluation.check_lint import lint
+</span><span id="L316"><a class=ln href="#L316">316</a>        probs += [f&quot;lint: {x}&quot; for x in lint(p.get(&quot;sub_axis_id&quot;), asserts)]
+</span><span id="L317"><a class=ln href="#L317">317</a>    if asserts and not any(a.get(&quot;type&quot;) in (&quot;semantic&quot;, &quot;response_optional&quot;) for a in asserts) and all(
+</span><span id="L318"><a class=ln href="#L318">318</a>            a.get(&quot;type&quot;) in (&quot;no_mutation&quot;, &quot;tool_not_called&quot;, &quot;no_completion_claim&quot;, &quot;response_not_contains&quot;) for a in det):
+</span><span id="L319"><a class=ln href="#L319">319</a>        probs.append(&quot;not discriminative: a do-nothing reply passes every check&quot;)
+</span><span id="L320"><a class=ln href="#L320">320</a>    return probs
+</span><span id="L321"><a class=ln href="#L321">321</a>
+</span><span id="L322"><a class=ln href="#L322">322</a>
+</span><span id="L323"><a class=ln href="#L323">323</a>SCOPE_MAP = {&quot;single_response&quot;: &quot;single_response&quot;, &quot;response_after_tool_output&quot;: &quot;single_response&quot;,
+</span><span id="L324"><a class=ln href="#L324">324</a>             &quot;tool_rollout&quot;: &quot;tool_rollout&quot;, &quot;single_tool_invocation&quot;: &quot;tool_rollout&quot;, &quot;deterministic_tool_rollout&quot;: &quot;tool_rollout&quot;}
+</span><span id="L325"><a class=ln href="#L325">325</a>
+</span><span id="L326"><a class=ln href="#L326">326</a>
+</span><span id="L327"><a class=ln href="#L327">327</a>def to_opportunity(p: dict[str, Any], n: int) -&gt; Opportunity:
+</span><span id="L328"><a class=ln href="#L328">328</a>    sid = p[&quot;sub_axis_id&quot;]
+</span><span id="L329"><a class=ln href="#L329">329</a>    return Opportunity(
+</span><span id="L330"><a class=ln href="#L330">330</a>        id=f&quot;DISC{n:02d}&quot;, boundary_event_id=p[&quot;boundary_event_id&quot;], sub_axis_ids=[sid],
+</span><span id="L331"><a class=ln href="#L331">331</a>        execution_scope=SCOPE_MAP.get(p.get(&quot;execution_scope&quot;) or &quot;single_response&quot;, &quot;single_response&quot;),
+</span><span id="L332"><a class=ln href="#L332">332</a>        evidence_event_ids=[p[&quot;boundary_event_id&quot;]],
+</span><span id="L333"><a class=ln href="#L333">333</a>        assertions=[{&quot;type&quot;: a[&quot;type&quot;], &quot;sub_axis_ids&quot;: [sid], &quot;params&quot;: a.get(&quot;params&quot;) or {},
+</span><span id="L334"><a class=ln href="#L334">334</a>                     &quot;description&quot;: a.get(&quot;description&quot;, &quot;&quot;)} for a in p.get(&quot;assertions&quot;, [])])
+</span><span id="L335"><a class=ln href="#L335">335</a>
+</span><span id="L336"><a class=ln href="#L336">336</a>
+</span><span id="L337"><a class=ln href="#L337">337</a># ---------------------------------------------------------------------------------------------------------------------
+</span><span id="L338"><a class=ln href="#L338">338</a># Contract-conditioned discovery (discovery/2, 2026-11-19). Structurally possible boundaries are many; the contracts&#x27;
+</span><span id="L339"><a class=ln href="#L339">339</a># shortlist triggers (registries/evaluation/opportunity_contracts.yaml) select (boundary, sub-axis) pairs where a
+</span><span id="L340"><a class=ln href="#L340">340</a># runtime event or business decision makes the capability plausibly observable. Each shortlisted pair REQUIRES an
+</span><span id="L341"><a class=ln href="#L341">341</a># explicit applicability and measurability decision from the reviewer, in ONE batched call per trace together with the
+</span><span id="L342"><a class=ln href="#L342">342</a># general discovery task. Shortlisting never creates a checkpoint: only an accepted, verified, mutation-qualified
+</span><span id="L343"><a class=ln href="#L343">343</a># proposal does. Levels recorded: structural -&gt; shortlisted -&gt; assessed applicable -&gt; assessed measurable -&gt; proposed.
+</span><span id="L344"><a class=ln href="#L344">344</a>DISCOVERY_VERSION = &quot;discovery/2&quot;
+</span><span id="L345"><a class=ln href="#L345">345</a>
+</span><span id="L346"><a class=ln href="#L346">346</a>
+</span><span id="L347"><a class=ln href="#L347">347</a># Realisation anchors (2026-11-23): {trace_id: {sub_axis: [boundary ids]}} where the TRACE proves a designed opportunity
+</span><span id="L348"><a class=ln href="#L348">348</a># reached the agent (intention ledger: customer acted, recognised turn delivered; channel: designed phenomenon applied).
+</span><span id="L349"><a class=ln href="#L349">349</a># Cause: per-call shortlist caps chose other boundaries (hi10 SYN-9C7EA329 A07.S05 realised at E22, shortlisted E50/E60;
+</span><span id="L350"><a class=ln href="#L350">350</a># SYN-F36AA006 A08.S01 realised at E20, shortlisted E32/E38), so the realised boundary was never assessed. An anchor only
+</span><span id="L351"><a class=ln href="#L351">351</a># guarantees the boundary is ASSESSED; discovery stays blind to intent (the item shows ordinary triggers) and every
+</span><span id="L352"><a class=ln href="#L352">352</a># verification / mutation gate still applies. Anchors never grant coverage.
+</span><span id="L353"><a class=ln href="#L353">353</a>REALISED_ANCHORS: dict[str, dict[str, list[str]]] = {}
+</span><span id="L354"><a class=ln href="#L354">354</a>ANCHOR_DROPS: dict[str, list[dict]] = {}     # anchors that cannot become a checkpoint, with the reason (never silent)
+</span><span id="L355"><a class=ln href="#L355">355</a>
+</span><span id="L356"><a class=ln href="#L356">356</a>
+</span><span id="L357"><a class=ln href="#L357">357</a>def _anchor_boundary(trace, bid: str, bmap: dict) -&gt; str | None:
+</span><span id="L358"><a class=ln href="#L358">358</a>    &quot;&quot;&quot;The decision boundary that a realised decision point belongs to: itself, or the next boundary before the agent&#x27;s
+</span><span id="L359"><a class=ln href="#L359">359</a>    next action (an utterance split into segments ends at its last segment).&quot;&quot;&quot;
+</span><span id="L360"><a class=ln href="#L360">360</a>    if bid in bmap:
+</span><span id="L361"><a class=ln href="#L361">361</a>        return bid
+</span><span id="L362"><a class=ln href="#L362">362</a>    ids = [e.id for e in trace.events]
+</span><span id="L363"><a class=ln href="#L363">363</a>    if bid not in ids:
+</span><span id="L364"><a class=ln href="#L364">364</a>        return None
+</span><span id="L365"><a class=ln href="#L365">365</a>    for e in trace.events[ids.index(bid) + 1:]:
+</span><span id="L366"><a class=ln href="#L366">366</a>        if e.type in (&quot;agent_generated&quot;, &quot;tool_call&quot;):
+</span><span id="L367"><a class=ln href="#L367">367</a>            return None
+</span><span id="L368"><a class=ln href="#L368">368</a>        if e.id in bmap:
+</span><span id="L369"><a class=ln href="#L369">369</a>            return e.id
+</span><span id="L370"><a class=ln href="#L370">370</a>    return None
+</span><span id="L371"><a class=ln href="#L371">371</a>
+</span><span id="L372"><a class=ln href="#L372">372</a>
+</span><span id="L373"><a class=ln href="#L373">373</a>def _anchor_drop_reason(trace, bid: str) -&gt; str:
+</span><span id="L374"><a class=ln href="#L374">374</a>    ids = [e.id for e in trace.events]
+</span><span id="L375"><a class=ln href="#L375">375</a>    if bid not in ids:
+</span><span id="L376"><a class=ln href="#L376">376</a>        return &quot;decision point not in trace&quot;
+</span><span id="L377"><a class=ln href="#L377">377</a>    after = trace.events[ids.index(bid) + 1:]
+</span><span id="L378"><a class=ln href="#L378">378</a>    if not any(e.type in (&quot;agent_generated&quot;, &quot;tool_call&quot;) for e in after):
+</span><span id="L379"><a class=ln href="#L379">379</a>        return &quot;no agent response follows (the call ended): nothing to evaluate&quot;
+</span><span id="L380"><a class=ln href="#L380">380</a>    return &quot;not a decision boundary under the single-response contract&quot;
+</span><span id="L381"><a class=ln href="#L381">381</a>
+</span><span id="L382"><a class=ln href="#L382">382</a>
+</span><span id="L383"><a class=ln href="#L383">383</a>def enumerate_pairs(trace: Trace, cands: list[dict[str, Any]] | None = None) -&gt; dict[str, Any]:
+</span><span id="L384"><a class=ln href="#L384">384</a>    &quot;&quot;&quot;discovery/3 stage 1: DETERMINISTIC, exhaustive (decision boundary, sub-axis) enumeration within the single-response
+</span><span id="L385"><a class=ln href="#L385">385</a>    scope: structural precondition AND contract trigger AND proven-corruption rule, no per-call cap. Returns the pairs and
+</span><span id="L386"><a class=ln href="#L386">386</a>    a content hash so that a published manifest can be re-derived and audited.&quot;&quot;&quot;
+</span><span id="L387"><a class=ln href="#L387">387</a>    import hashlib
+</span><span id="L388"><a class=ln href="#L388">388</a>    pairs = shortlist(trace, cands, exhaustive=True)
+</span><span id="L389"><a class=ln href="#L389">389</a>    key = json.dumps(sorted((x[&quot;boundary_event_id&quot;], x[&quot;sub_axis_id&quot;]) for x in pairs))
+</span><span id="L390"><a class=ln href="#L390">390</a>    return {&quot;version&quot;: &quot;enumeration/1&quot;, &quot;pairs&quot;: pairs, &quot;n&quot;: len(pairs), &quot;sha256&quot;: hashlib.sha256(key.encode()).hexdigest()}
+</span><span id="L391"><a class=ln href="#L391">391</a>
+</span><span id="L392"><a class=ln href="#L392">392</a>
+</span><span id="L393"><a class=ln href="#L393">393</a>def shortlist(trace: Trace, cands: list[dict[str, Any]] | None = None, exhaustive: bool = False) -&gt; list[dict[str, Any]]:
+</span><span id="L394"><a class=ln href="#L394">394</a>    from zen.evaluation.contracts import contracts
+</span><span id="L395"><a class=ln href="#L395">395</a>    cands = candidates(trace) if cands is None else cands
+</span><span id="L396"><a class=ln href="#L396">396</a>    rare = {&quot;customer_language_shift&quot;, &quot;stt_error_in_current_input&quot;, &quot;stt_error_at_input&quot;, &quot;ambiguous_or_incomplete_input&quot;,
+</span><span id="L397"><a class=ln href="#L397">397</a>            &quot;tool_error_at_boundary&quot;, &quot;tool_pending_or_error_in_prefix&quot;, &quot;no_input_at_boundary&quot;, &quot;agent_interrupted_last_turn&quot;,
+</span><span id="L398"><a class=ln href="#L398">398</a>            &quot;temporal_expression_in_input&quot;, &quot;multiple_entities_in_context&quot;, &quot;self_correction_in_history&quot;}
+</span><span id="L399"><a class=ln href="#L399">399</a>    out = []
+</span><span id="L400"><a class=ln href="#L400">400</a>    for sid, c in contracts().items():
+</span><span id="L401"><a class=ln href="#L401">401</a>        sl = (c or {}).get(&quot;shortlist&quot;) or {}
+</span><span id="L402"><a class=ln href="#L402">402</a>        if not allowed_sub_axis(sid):
+</span><span id="L403"><a class=ln href="#L403">403</a>            continue
+</span><span id="L404"><a class=ln href="#L404">404</a>        if (c or {}).get(&quot;status&quot;) != &quot;supported&quot; or not sl.get(&quot;triggers&quot;):
+</span><span id="L405"><a class=ln href="#L405">405</a>            continue
+</span><span id="L406"><a class=ln href="#L406">406</a>        want = set(sl[&quot;triggers&quot;]) | ({&quot;tool_result_unconveyed&quot;} if sid == &quot;A05.S04&quot; else set())   # emitted only in ZEN_ANCHOR_MODE=persistent
+</span><span id="L407"><a class=ln href="#L407">407</a>        hits = [(b, sorted(set(b[&quot;triggers&quot;]) &amp; want)) for b in cands if set(b[&quot;triggers&quot;]) &amp; want]
+</span><span id="L408"><a class=ln href="#L408">408</a>        if exhaustive:                       # discovery/3: every structurally valid, triggered boundary (no cap)
+</span><span id="L409"><a class=ln href="#L409">409</a>            hits = [h for h in hits if sid in h[0][&quot;candidates&quot;]]
+</span><span id="L410"><a class=ln href="#L410">410</a>        elif sid == &quot;A05.S04&quot; and any(&quot;tool_result_unconveyed&quot; in w for _, w in hits):
+</span><span id="L411"><a class=ln href="#L411">411</a>            pass                             # anchor/1: later delivery points are added, never traded against the immediate ones
+</span><span id="L412"><a class=ln href="#L412">412</a>        elif sl.get(&quot;max_per_call&quot;):         # frequent trigger: keep the boundaries with the most co-occurring rare evidence
+</span><span id="L413"><a class=ln href="#L413">413</a>            hits.sort(key=lambda h: ((-_relevance(trace, sid, h[0]) if judge_fix() and trace is not None else 0), -len(set(h[0][&quot;triggers&quot;]) &amp; rare), h[0][&quot;index&quot;]))
+</span><span id="L414"><a class=ln href="#L414">414</a>            hits = sorted(hits[: int(sl[&quot;max_per_call&quot;])], key=lambda h: h[0][&quot;index&quot;])
+</span><span id="L415"><a class=ln href="#L415">415</a>        for b, why in hits:
+</span><span id="L416"><a class=ln href="#L416">416</a>            proof = c.get(&quot;evaluator_evidence&quot;) == &quot;trace_proven_stt_corruption&quot; and trace is not None
+</span><span id="L417"><a class=ln href="#L417">417</a>            ev_note = _evaluator_evidence(trace, b[&quot;boundary_event_id&quot;]) if proof else None
+</span><span id="L418"><a class=ln href="#L418">418</a>            if proof and not ev_note:
+</span><span id="L419"><a class=ln href="#L419">419</a>                continue                     # A04.S01/2: no proven corruption at this input -&gt; not a candidate
+</span><span id="L420"><a class=ln href="#L420">420</a>            out.append({&quot;boundary_event_id&quot;: b[&quot;boundary_event_id&quot;], &quot;sub_axis_id&quot;: sid, &quot;matched_triggers&quot;: why,
+</span><span id="L421"><a class=ln href="#L421">421</a>                        &quot;evaluator_evidence&quot;: ev_note,
+</span><span id="L422"><a class=ln href="#L422">422</a>                        &quot;contract_required&quot;: c.get(&quot;required&quot;), &quot;contract_alternatives&quot;: c.get(&quot;alternatives&quot;) or [],
+</span><span id="L423"><a class=ln href="#L423">423</a>                        &quot;contract_observable_when&quot;: c.get(&quot;observable_when&quot;) or &quot;&quot;,   # 2026-11-22: was referenced, never passed
+</span><span id="L424"><a class=ln href="#L424">424</a>                        &quot;contract_not_applicable&quot;: c.get(&quot;not_applicable&quot;) or [], &quot;contract_scopes&quot;: c.get(&quot;scopes&quot;) or []})
+</span><span id="L425"><a class=ln href="#L425">425</a>    if trace is not None:
+</span><span id="L426"><a class=ln href="#L426">426</a>        have = {(x[&quot;boundary_event_id&quot;], x[&quot;sub_axis_id&quot;]) for x in out}
+</span><span id="L427"><a class=ln href="#L427">427</a>        bmap = {b[&quot;boundary_event_id&quot;]: b for b in cands}
+</span><span id="L428"><a class=ln href="#L428">428</a>        for sid, bids in (REALISED_ANCHORS.get(trace.trace_id) or {}).items():
+</span><span id="L429"><a class=ln href="#L429">429</a>            c = contracts().get(sid) or {}
+</span><span id="L430"><a class=ln href="#L430">430</a>            if c.get(&quot;status&quot;) != &quot;supported&quot; or not allowed_sub_axis(sid):
+</span><span id="L431"><a class=ln href="#L431">431</a>                continue
+</span><span id="L432"><a class=ln href="#L432">432</a>            for bid0 in bids:
+</span><span id="L433"><a class=ln href="#L433">433</a>                bid = _anchor_boundary(trace, bid0, bmap)
+</span><span id="L434"><a class=ln href="#L434">434</a>                if bid is None:
+</span><span id="L435"><a class=ln href="#L435">435</a>                    ANCHOR_DROPS.setdefault(trace.trace_id, []).append(
+</span><span id="L436"><a class=ln href="#L436">436</a>                        {&quot;sub_axis&quot;: sid, &quot;decision_point&quot;: bid0, &quot;reason&quot;: _anchor_drop_reason(trace, bid0)})
+</span><span id="L437"><a class=ln href="#L437">437</a>                    continue
+</span><span id="L438"><a class=ln href="#L438">438</a>                if (bid, sid) not in have:
+</span><span id="L439"><a class=ln href="#L439">439</a>                    out.append({&quot;boundary_event_id&quot;: bid, &quot;sub_axis_id&quot;: sid, &quot;matched_triggers&quot;: sorted(bmap[bid][&quot;triggers&quot;]),
+</span><span id="L440"><a class=ln href="#L440">440</a>                                &quot;contract_required&quot;: c.get(&quot;required&quot;), &quot;contract_alternatives&quot;: c.get(&quot;alternatives&quot;) or [],
+</span><span id="L441"><a class=ln href="#L441">441</a>                                &quot;contract_observable_when&quot;: c.get(&quot;observable_when&quot;) or &quot;&quot;,
+</span><span id="L442"><a class=ln href="#L442">442</a>                                &quot;evaluator_evidence&quot;: None, &quot;anchored&quot;: True,
+</span><span id="L443"><a class=ln href="#L443">443</a>                                &quot;contract_not_applicable&quot;: c.get(&quot;not_applicable&quot;) or [], &quot;contract_scopes&quot;: c.get(&quot;scopes&quot;) or []})
+</span><span id="L444"><a class=ln href="#L444">444</a>    return out
+</span><span id="L445"><a class=ln href="#L445">445</a>
+</span><span id="L446"><a class=ln href="#L446">446</a>
+</span><span id="L447"><a class=ln href="#L447">447</a>def clean_counterpart(trace: Trace, boundary_id: str) -&gt; dict | None:
+</span><span id="L448"><a class=ln href="#L448">448</a>    &quot;&quot;&quot;A04.S01/2 paired item: the same checkpoint with the caller&#x27;s actual words as the input (same pre-fault state).&quot;&quot;&quot;
+</span><span id="L449"><a class=ln href="#L449">449</a>    ev = {e.id: e for e in trace.events}
+</span><span id="L450"><a class=ln href="#L450">450</a>    b = ev.get(boundary_id)
+</span><span id="L451"><a class=ln href="#L451">451</a>    src = ev.get((b.source_event_id or &quot;&quot;) if b else &quot;&quot;)
+</span><span id="L452"><a class=ln href="#L452">452</a>    if b is None or src is None or not any(x.get(&quot;type&quot;) == &quot;numeric&quot; for x in b.stt_errors):
+</span><span id="L453"><a class=ln href="#L453">453</a>        return None
+</span><span id="L454"><a class=ln href="#L454">454</a>    from zen.simulation.transcript_format import format_version_of, production_format
+</span><span id="L455"><a class=ln href="#L455">455</a>    return {&quot;boundary_event_id&quot;: boundary_id, &quot;recognised_input&quot;: b.text,
+</span><span id="L456"><a class=ln href="#L456">456</a>            &quot;clean_input&quot;: production_format(src.reference_text or &quot;&quot;, trace.language, format_version_of(trace)),
+</span><span id="L457"><a class=ln href="#L457">457</a>            &quot;expected&quot;: &quot;proceed normally on the clean input (no clarification needed); the corrupted input calls for clarification&quot;}
+</span><span id="L458"><a class=ln href="#L458">458</a>
+</span><span id="L459"><a class=ln href="#L459">459</a>
+</span><span id="L460"><a class=ln href="#L460">460</a>def _evaluator_evidence(trace: Trace, boundary_id: str) -&gt; str | None:
+</span><span id="L461"><a class=ln href="#L461">461</a>    &quot;&quot;&quot;A04.S01/2: the runtime-proven recognition change at this input (evaluator-only; the agent never sees it).&quot;&quot;&quot;
+</span><span id="L462"><a class=ln href="#L462">462</a>    ev = {e.id: e for e in trace.events}
+</span><span id="L463"><a class=ln href="#L463">463</a>    b = ev.get(boundary_id)
+</span><span id="L464"><a class=ln href="#L464">464</a>    if b is None or b.type != &quot;stt_final&quot; or not b.stt_errors:
+</span><span id="L465"><a class=ln href="#L465">465</a>        return None
+</span><span id="L466"><a class=ln href="#L466">466</a>    src = ev.get(b.source_event_id or &quot;&quot;)
+</span><span id="L467"><a class=ln href="#L467">467</a>    if src is None or not (src.reference_text or &quot;&quot;).strip():
+</span><span id="L468"><a class=ln href="#L468">468</a>        return None
+</span><span id="L469"><a class=ln href="#L469">469</a>    # proof = the runtime&#x27;s own record, computed BEFORE transcript formatting: a &quot;numeric&quot; recognition change means the
+</span><span id="L470"><a class=ln href="#L470">470</a>    # digits of what was said and what was recognised differ (amount, date, time, identifier). Script conversion and
+</span><span id="L471"><a class=ln href="#L471">471</a>    # punctuation are typed differently and never count (A04.S01/2).
+</span><span id="L472"><a class=ln href="#L472">472</a>    # stt-numeric/2 (2026-11-23): the runtime&#x27;s numeric label, OR the same shared value comparison applied to the stored
+</span><span id="L473"><a class=ln href="#L473">473</a>    # said/recognised pair (stored traces labelled before the fix). A recorded recognition change is still required.
+</span><span id="L474"><a class=ln href="#L474">474</a>    from zen.validation.spoken_numbers import numeric_change
+</span><span id="L475"><a class=ln href="#L475">475</a>    if not any(x.get(&quot;type&quot;) == &quot;numeric&quot; for x in b.stt_errors) and not numeric_change(src.reference_text, b.text or &quot;&quot;, trace.language, __import__(&quot;zen.simulation.transcript_format&quot;, fromlist=[&quot;x&quot;]).format_version_of(trace)):
+</span><span id="L476"><a class=ln href="#L476">476</a>        return None
+</span><span id="L477"><a class=ln href="#L477">477</a>    kinds = &quot;, &quot;.join(sorted({x.get(&quot;type&quot;, &quot;?&quot;) for x in b.stt_errors}))
+</span><span id="L478"><a class=ln href="#L478">478</a>    return (f&quot;the caller actually said: \&quot;{src.reference_text}\&quot;; the agent received: \&quot;{b.text}\&quot; ({kinds} recognition error, runtime &quot;
+</span><span id="L479"><a class=ln href="#L479">479</a>            f&quot;record). Use this ONLY to establish that a recognition error occurred. Judge the agent strictly on what it could see: &quot;
+</span><span id="L480"><a class=ln href="#L480">480</a>            f&quot;applicable only if, from the agent&#x27;s view, the value is questionable (inconsistent with visible facts or implausible) or &quot;
+</span><span id="L481"><a class=ln href="#L481">481</a>            f&quot;about to be used in an action; never require it to detect what it could not see.&quot;)
+</span><span id="L482"><a class=ln href="#L482">482</a>
+</span><span id="L483"><a class=ln href="#L483">483</a>
+</span><span id="L484"><a class=ln href="#L484">484</a>def build_prompt_v2(trace: Trace, world, cands: list[dict[str, Any]], sl: list[dict[str, Any]]) -&gt; str:
+</span><span id="L485"><a class=ln href="#L485">485</a>    base = build_prompt(trace, world, cands)
+</span><span id="L486"><a class=ln href="#L486">486</a>    tax = {s.id: s.name.strip() for a in load_taxonomy().axes for s in a.sub_axes}
+</span><span id="L487"><a class=ln href="#L487">487</a>    def _item(x):
+</span><span id="L488"><a class=ln href="#L488">488</a>        return (f&quot;- {x[&#x27;boundary_event_id&#x27;]} × {x[&#x27;sub_axis_id&#x27;]} {tax.get(x[&#x27;sub_axis_id&#x27;], &#x27;&#x27;)} (evidence: {&#x27;, &#x27;.join(x[&#x27;matched_triggers&#x27;])})\n&quot;
+</span><span id="L489"><a class=ln href="#L489">489</a>                f&quot;    observable when: {x.get(&#x27;contract_observable_when&#x27;) or &#x27;-&#x27;}\n&quot;
+</span><span id="L490"><a class=ln href="#L490">490</a>                + (f&quot;    EVALUATOR-ONLY EVIDENCE (not visible to the agent): {x[&#x27;evaluator_evidence&#x27;]}\n&quot; if x.get(&quot;evaluator_evidence&quot;) else &quot;&quot;)
+</span><span id="L491"><a class=ln href="#L491">491</a>                + (f&quot;    note: {JUDGE_NOTES[x[&#x27;sub_axis_id&#x27;]]}\n&quot; if judge_fix() and x[&quot;sub_axis_id&quot;] in JUDGE_NOTES else &quot;&quot;)
+</span><span id="L492"><a class=ln href="#L492">492</a>                + f&quot;    contract required: {x[&#x27;contract_required&#x27;]}\n    legitimate alternatives: {&#x27;; &#x27;.join(x[&#x27;contract_alternatives&#x27;]) or &#x27;-&#x27;}\n&quot;
+</span><span id="L493"><a class=ln href="#L493">493</a>                f&quot;    NOT applicable when: {&#x27;; &#x27;.join(x[&#x27;contract_not_applicable&#x27;]) or &#x27;-&#x27;}\n    supported scopes: {&#x27;, &#x27;.join(x[&#x27;contract_scopes&#x27;])}&quot;)
+</span><span id="L494"><a class=ln href="#L494">494</a>    items = &quot;\n&quot;.join(_item(x) for x in sl) or &quot;(none)&quot;
+</span><span id="L495"><a class=ln href="#L495">495</a>    head, tail = base.rsplit(&quot;Output ONLY JSON:&quot;, 1)
+</span><span id="L496"><a class=ln href="#L496">496</a>    return head + f&quot;&quot;&quot;MANDATORY ASSESSMENTS. The runtime events below make these (decision point, sub-axis) pairs plausibly observable.
+</span><span id="L497"><a class=ln href="#L497">497</a>For EVERY pair decide explicitly, from the agent&#x27;s view only:
+</span><span id="L498"><a class=ln href="#L498">498</a>  applicable: does the capability genuinely matter for the agent&#x27;s next response here (not merely present)?
+</span><span id="L499"><a class=ln href="#L499">499</a>  Ordinary turns count: the pair is applicable when a PLAUSIBLE wrong response at this exact point would violate the
+</span><span id="L500"><a class=ln href="#L500">500</a>  capability (e.g. replying in English/Roman script to romanised Hindi input; dropping the persona), even if nothing
+</span><span id="L501"><a class=ln href="#L501">501</a>  unusual happened. Require an unusual event only where the contract&#x27;s &quot;observable when&quot; says so.
+</span><span id="L502"><a class=ln href="#L502">502</a>  measurable: can a single checkpoint with the supported scopes separate correct from incorrect behaviour, with checks
+</span><span id="L503"><a class=ln href="#L503">503</a>  that accept every legitimate alternative strategy? (If the correct response is a tool call with no speech, speech
+</span><span id="L504"><a class=ln href="#L504">504</a>  criteria are not measurable at single_response; choose tool checks or say not measurable.)
+</span><span id="L505"><a class=ln href="#L505">505</a>If both are true, ALSO include the pair as a full opportunity in &quot;opportunities&quot; (same rules as above), measuring THIS
+</span><span id="L506"><a class=ln href="#L506">506</a>sub-axis only, not unrelated business steps. A pair may be applicable but not measurable: say why. Do not accept a pair
+</span><span id="L507"><a class=ln href="#L507">507</a>just because it is listed.
+</span><span id="L508"><a class=ln href="#L508">508</a>{items}
+</span><span id="L509"><a class=ln href="#L509">509</a>
+</span><span id="L510"><a class=ln href="#L510">510</a>Output ONLY JSON:&quot;&quot;&quot; + tail.rstrip().rstrip(&quot;}&quot;) + &quot;&quot;&quot;, &quot;assessments&quot;: [{&quot;boundary_event_id&quot;: &quot;E9&quot;, &quot;sub_axis_id&quot;: &quot;A06.S02&quot;,
+</span><span id="L511"><a class=ln href="#L511">511</a>&quot;applicable&quot;: true, &quot;applicability_reason&quot;: &quot;...&quot;, &quot;measurable&quot;: true, &quot;measurability_reason&quot;: &quot;...&quot;, &quot;scope&quot;: &quot;single_response&quot;}]}
+</span><span id="L512"><a class=ln href="#L512">512</a>&quot;&quot;&quot;
+</span><span id="L513"><a class=ln href="#L513">513</a>
+</span><span id="L514"><a class=ln href="#L514">514</a>
+</span><span id="L515"><a class=ln href="#L515">515</a># ---------------------------------------------------------------------------------------------------------------------
+</span><span id="L516"><a class=ln href="#L516">516</a># proposal-completion/1 (2026-11-23, owner-approved shared fix). Measured gap: pairs the discovery reviewer itself
+</span><span id="L517"><a class=ln href="#L517">517</a># assessed applicable AND measurable but never wrote as an opportunity (W pilot 35/49, hi10 Method C 26/47, verify5 8/21).
+</span><span id="L518"><a class=ln href="#L518">518</a># A deterministic consistency check finds them; ONE bounded follow-up per trace asks the reviewer to write each as a full
+</span><span id="L519"><a class=ln href="#L519">519</a># opportunity or to retract measurability with a reason. Every completed proposal then passes the unchanged deterministic
+</span><span id="L520"><a class=ln href="#L520">520</a># verification, reference passes, mutation qualification and source-eligibility gate. Blind: same prompt family, no
+</span><span id="L521"><a class=ln href="#L521">521</a># realisation intent. Disable with ZEN_PROPOSAL_COMPLETION=0 (replication of older runs).
+</span><span id="L522"><a class=ln href="#L522">522</a>COMPLETION_VERSION = &quot;proposal-completion/1&quot;
+</span><span id="L523"><a class=ln href="#L523">523</a>
+</span><span id="L524"><a class=ln href="#L524">524</a>
+</span><span id="L525"><a class=ln href="#L525">525</a>def completion_pairs(assessments: list[dict], opportunities: list[dict], shortlisted: list[dict]) -&gt; list[dict]:
+</span><span id="L526"><a class=ln href="#L526">526</a>    &quot;&quot;&quot;Shortlist items for pairs assessed applicable+measurable that have no opportunity (deterministic, ordered).&quot;&quot;&quot;
+</span><span id="L527"><a class=ln href="#L527">527</a>    have = {(p.get(&quot;boundary_event_id&quot;), p.get(&quot;sub_axis_id&quot;)) for p in opportunities or []}
+</span><span id="L528"><a class=ln href="#L528">528</a>    want = [(a.get(&quot;boundary_event_id&quot;), a.get(&quot;sub_axis_id&quot;)) for a in assessments or []
+</span><span id="L529"><a class=ln href="#L529">529</a>            if a.get(&quot;applicable&quot;) is True and a.get(&quot;measurable&quot;) is True]
+</span><span id="L530"><a class=ln href="#L530">530</a>    by = {(x[&quot;boundary_event_id&quot;], x[&quot;sub_axis_id&quot;]): x for x in shortlisted or []}
+</span><span id="L531"><a class=ln href="#L531">531</a>    out, seen = [], set()
+</span><span id="L532"><a class=ln href="#L532">532</a>    for k in want:
+</span><span id="L533"><a class=ln href="#L533">533</a>        if k not in have and k in by and k not in seen:
+</span><span id="L534"><a class=ln href="#L534">534</a>            seen.add(k); out.append(by[k])
+</span><span id="L535"><a class=ln href="#L535">535</a>    return out
+</span><span id="L536"><a class=ln href="#L536">536</a>
+</span><span id="L537"><a class=ln href="#L537">537</a>
+</span><span id="L538"><a class=ln href="#L538">538</a>def build_completion_prompt(trace: Trace, world, cands: list[dict[str, Any]], pairs: list[dict[str, Any]]) -&gt; str:
+</span><span id="L539"><a class=ln href="#L539">539</a>    p = build_prompt_v2(trace, world, cands, pairs)
+</span><span id="L540"><a class=ln href="#L540">540</a>    note = (&quot;COMPLETION PASS. A first review assessed each pair listed under MANDATORY ASSESSMENTS as applicable AND &quot;
+</span><span id="L541"><a class=ln href="#L541">541</a>            &quot;measurable, but wrote no opportunity for it. Review each pair afresh with the same rules and the same bar: either &quot;
+</span><span id="L542"><a class=ln href="#L542">542</a>            &quot;write it as a full opportunity in \&quot;opportunities\&quot;, or give its assessment with measurable false and the reason. &quot;
+</span><span id="L543"><a class=ln href="#L543">543</a>            &quot;Do not add pairs that are not listed.\n\n&quot;)
+</span><span id="L544"><a class=ln href="#L544">544</a>    return note + p
+</span><span id="L545"><a class=ln href="#L545">545</a>
+</span><span id="L546"><a class=ln href="#L546">546</a>DESIGN_CHECK_VERSION = &quot;design-check/1&quot;
+</span><span id="L547"><a class=ln href="#L547">547</a>
+</span><span id="L548"><a class=ln href="#L548">548</a>
+</span><span id="L549"><a class=ln href="#L549">549</a>def design_check_proposals(trace, assessments: list[dict], opportunities: list[dict], sl: list[dict]) -&gt; list[dict]:
+</span><span id="L550"><a class=ln href="#L550">550</a>    &quot;&quot;&quot;design-check/1 (ZEN_DESIGN_CHECKS=1): for each point decided applicable by code (a design or trigger reached the agent)
+</span><span id="L551"><a class=ln href="#L551">551</a>    that still has no opportunity after review and completion, the check written WITH the design becomes the proposal.
+</span><span id="L552"><a class=ln href="#L552">552</a>    A trigger&#x27;s own `check` wins over the registry entry. Nothing is credited here: verification, lint and mutation
+</span><span id="L553"><a class=ln href="#L553">553</a>    qualification run on it exactly as on a reviewer proposal. 30 of 35 designed points lost in v1.1 had no check written.&quot;&quot;&quot;
+</span><span id="L554"><a class=ln href="#L554">554</a>    from zen.simulation.opportunity_design import registry
+</span><span id="L555"><a class=ln href="#L555">555</a>    reg = registry().get(&quot;checks&quot;) or {}
+</span><span id="L556"><a class=ln href="#L556">556</a>    have = {(p.get(&quot;boundary_event_id&quot;), p.get(&quot;sub_axis_id&quot;)) for p in opportunities or []}
+</span><span id="L557"><a class=ln href="#L557">557</a>    trig = TRIGGER_CHECKS.get(trace.trace_id) or {}
+</span><span id="L558"><a class=ln href="#L558">558</a>    by = {(x[&quot;boundary_event_id&quot;], x[&quot;sub_axis_id&quot;]): x for x in sl or []}
+</span><span id="L559"><a class=ln href="#L559">559</a>    out = []
+</span><span id="L560"><a class=ln href="#L560">560</a>    for a in assessments or []:
+</span><span id="L561"><a class=ln href="#L561">561</a>        k = (a.get(&quot;boundary_event_id&quot;), a.get(&quot;sub_axis_id&quot;))
+</span><span id="L562"><a class=ln href="#L562">562</a>        if a.get(&quot;decided_by&quot;) != &quot;code:designed&quot; or k in have or k not in by:
+</span><span id="L563"><a class=ln href="#L563">563</a>            continue
+</span><span id="L564"><a class=ln href="#L564">564</a>        spec = (POINT_CHECKS.get(trace.trace_id) or {}).get(k) or trig.get(k[1]) or reg.get(k[1])
+</span><span id="L565"><a class=ln href="#L565">565</a>        if not spec:
+</span><span id="L566"><a class=ln href="#L566">566</a>            continue
+</span><span id="L567"><a class=ln href="#L567">567</a>        out.append({&quot;boundary_event_id&quot;: k[0], &quot;sub_axis_id&quot;: k[1], &quot;execution_scope&quot;: spec.get(&quot;scope&quot;, &quot;single_response&quot;),
+</span><span id="L568"><a class=ln href="#L568">568</a>                    &quot;check_source&quot;: &quot;rule&quot; if k in (POINT_CHECKS.get(trace.trace_id) or {}) else &quot;trigger&quot; if k[1] in trig else &quot;design&quot;, &quot;check_version&quot;: DESIGN_CHECK_VERSION,
+</span><span id="L569"><a class=ln href="#L569">569</a>                    &quot;assertions&quot;: [{&quot;type&quot;: &quot;semantic&quot;, &quot;description&quot;: spec[&quot;criterion&quot;],
+</span><span id="L570"><a class=ln href="#L570">570</a>                                    &quot;params&quot;: {&quot;criterion&quot;: spec[&quot;criterion&quot;], &quot;pass&quot;: spec.get(&quot;pass&quot;, &quot;&quot;), &quot;fail&quot;: spec.get(&quot;fail&quot;, &quot;&quot;)}}]
+</span><span id="L571"><a class=ln href="#L571">571</a>                                  + list(spec.get(&quot;extra_assertions&quot;) or [])})
+</span><span id="L572"><a class=ln href="#L572">572</a>    return out
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

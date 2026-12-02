@@ -1,0 +1,156 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/v2_freeze.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/v2_freeze.py</h1><div class=mut>142 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;v2-freeze/1 (FINAL PLAN A4 addition + B3). Production-weighted score, manifest datasheet and the code checks before freeze.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Production weight of an item = w(use case x direction) * w(condition):
+</span><span id="L4"><a class=ln href="#L4">4</a>  use case x direction: zen.engine.frame.cell_weights() (production aggregates; floors where unknown -- recorded)
+</span><span id="L5"><a class=ln href="#L5">5</a>  condition (per-call rate of the condition in production, registries/knowledge/voice_runtime_priors.yaml):
+</span><span id="L6"><a class=ln href="#L6">6</a>    call_event:barge_in   0.234 empirical (169/723 calls)
+</span><span id="L7"><a class=ln href="#L7">7</a>    call_event:no_input   0.418 empirical
+</span><span id="L8"><a class=ln href="#L8">8</a>    stt_confusion         0.107 ASSUMED (proxy: the empirical &#x27;inaudible&#x27; rate; entity confusions are not measured)
+</span><span id="L9"><a class=ln href="#L9">9</a>    tool_fault            0.05  ASSUMED (no production measure; production agents are tool-light)
+</span><span id="L10"><a class=ln href="#L10">10</a>    caller_act            1.0   (an ordinary caller move, not a disturbance)
+</span><span id="L11"><a class=ln href="#L11">11</a>    clean                 1.0
+</span><span id="L12"><a class=ln href="#L12">12</a>The headline (validated macro-average, stress view) is unchanged; this score is reported NEXT to it.&quot;&quot;&quot;
+</span><span id="L13"><a class=ln href="#L13">13</a>from __future__ import annotations
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>import collections
+</span><span id="L16"><a class=ln href="#L16">16</a>from typing import Any
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>VERSION = &quot;v2-freeze/1&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>CONDITION_WEIGHTS = {&quot;call_event:barge_in&quot;: (0.234, &quot;empirical&quot;), &quot;call_event:no_input&quot;: (0.418, &quot;empirical&quot;),
+</span><span id="L20"><a class=ln href="#L20">20</a>                     &quot;stt_confusion&quot;: (0.107, &quot;assumed: proxy = production &#x27;inaudible&#x27; rate&quot;), &quot;tool_fault&quot;: (0.05, &quot;assumed: not measured&quot;),
+</span><span id="L21"><a class=ln href="#L21">21</a>                     &quot;caller_act&quot;: (1.0, &quot;ordinary caller move&quot;), &quot;clean&quot;: (1.0, &quot;no planted condition&quot;)}
+</span><span id="L22"><a class=ln href="#L22">22</a>CLEAN_TARGET, CLEAN_TOL = 0.30, 0.05
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>def condition_of(call: dict, item: dict) -&gt; str:
+</span><span id="L26"><a class=ln href="#L26">26</a>    &quot;&quot;&quot;&#x27;clean&#x27; unless the item&#x27;s boundary is the assigned boundary of a planted condition.&quot;&quot;&quot;
+</span><span id="L27"><a class=ln href="#L27">27</a>    ab = call.get(&quot;assigned_boundaries&quot;) or {}
+</span><span id="L28"><a class=ln href="#L28">28</a>    for c in call.get(&quot;conditions&quot;) or []:
+</span><span id="L29"><a class=ln href="#L29">29</a>        if ab.get(c[&quot;sub_axis&quot;]) == item[&quot;boundary&quot;] and c[&quot;sub_axis&quot;] == item[&quot;sub_axis&quot;]:
+</span><span id="L30"><a class=ln href="#L30">30</a>            return c[&quot;condition&quot;]
+</span><span id="L31"><a class=ln href="#L31">31</a>    return &quot;clean&quot;
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def condition_weight(cond: str) -&gt; float:
+</span><span id="L35"><a class=ln href="#L35">35</a>    if cond in CONDITION_WEIGHTS: return CONDITION_WEIGHTS[cond][0]
+</span><span id="L36"><a class=ln href="#L36">36</a>    return CONDITION_WEIGHTS.get(cond.split(&quot;:&quot;)[0], (1.0, &quot;&quot;))[0]
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>def item_weight(call: dict, item: dict) -&gt; float:
+</span><span id="L40"><a class=ln href="#L40">40</a>    from zen.engine.frame import cell_weights
+</span><span id="L41"><a class=ln href="#L41">41</a>    cw = cell_weights()[&quot;weights&quot;]; uc = (call.get(&quot;frame_unit&quot;) or {}).get(&quot;use_case&quot;)
+</span><span id="L42"><a class=ln href="#L42">42</a>    return cw.get(f&quot;{uc}|{call.get(&#x27;direction&#x27;)}&quot;, 0.0) * condition_weight(condition_of(call, item))
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>def production_weighted(results: list[dict]) -&gt; dict[str, Any]:
+</span><span id="L46"><a class=ln href="#L46">46</a>    &quot;&quot;&quot;results: [{call, item, pass: bool}] for VALIDATED sub-axes. Weighted pass rate; also the weight table.&quot;&quot;&quot;
+</span><span id="L47"><a class=ln href="#L47">47</a>    from zen.evaluation.tiers import tier_of
+</span><span id="L48"><a class=ln href="#L48">48</a>    rs = [r for r in results if tier_of(r[&quot;item&quot;][&quot;sub_axis&quot;]) == &quot;validated&quot;]
+</span><span id="L49"><a class=ln href="#L49">49</a>    w = [(item_weight(r[&quot;call&quot;], r[&quot;item&quot;]), bool(r[&quot;pass&quot;])) for r in rs]; z = sum(x for x, _ in w)
+</span><span id="L50"><a class=ln href="#L50">50</a>    from zen.engine.frame import cell_weights
+</span><span id="L51"><a class=ln href="#L51">51</a>    return {&quot;score&quot;: (sum(x for x, p in w if p) / z) if z else None, &quot;items&quot;: len(rs),
+</span><span id="L52"><a class=ln href="#L52">52</a>            &quot;weights&quot;: {&quot;condition&quot;: {k: {&quot;weight&quot;: v, &quot;provenance&quot;: p} for k, (v, p) in CONDITION_WEIGHTS.items()}, &quot;use_case_x_direction&quot;: cell_weights()}}
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>def datasheet(ledger: dict) -&gt; dict[str, Any]:
+</span><span id="L56"><a class=ln href="#L56">56</a>    from zen.engine.frame import frame
+</span><span id="L57"><a class=ln href="#L57">57</a>    calls = ledger.get(&quot;calls&quot;) or []; f = frame()
+</span><span id="L58"><a class=ln href="#L58">58</a>    m = {d: collections.defaultdict(collections.Counter) for d in (&quot;use_case&quot;, &quot;direction&quot;, &quot;language&quot;)}
+</span><span id="L59"><a class=ln href="#L59">59</a>    cond = collections.Counter(); comp = collections.Counter(); scen = collections.Counter()
+</span><span id="L60"><a class=ln href="#L60">60</a>    for c in calls:
+</span><span id="L61"><a class=ln href="#L61">61</a>        fu = c.get(&quot;frame_unit&quot;) or {}
+</span><span id="L62"><a class=ln href="#L62">62</a>        (comp if fu.get(&quot;kind&quot;) == &quot;composite&quot; else scen)[fu.get(&quot;unit&quot;)] += 1
+</span><span id="L63"><a class=ln href="#L63">63</a>        for i in c.get(&quot;items&quot;, []):
+</span><span id="L64"><a class=ln href="#L64">64</a>            m[&quot;use_case&quot;][i[&quot;sub_axis&quot;]][fu.get(&quot;use_case&quot;)] += 1; m[&quot;direction&quot;][i[&quot;sub_axis&quot;]][c.get(&quot;direction&quot;)] += 1
+</span><span id="L65"><a class=ln href="#L65">65</a>            m[&quot;language&quot;][i[&quot;sub_axis&quot;]][c[&quot;language&quot;]] += 1; cond[&quot;clean&quot; if condition_of(c, i) == &quot;clean&quot; else &quot;faulted&quot;] += 1
+</span><span id="L66"><a class=ln href="#L66">66</a>    below = []
+</span><span id="L67"><a class=ln href="#L67">67</a>    for u in f[&quot;units&quot;]:
+</span><span id="L68"><a class=ln href="#L68">68</a>        have = (comp if u[&quot;kind&quot;] == &quot;composite&quot; else scen)[u[&quot;unit&quot;]]
+</span><span id="L69"><a class=ln href="#L69">69</a>        if have &lt; u[&quot;floor&quot;]: below.append({&quot;unit&quot;: u[&quot;unit&quot;], &quot;kind&quot;: u[&quot;kind&quot;], &quot;have&quot;: have, &quot;floor&quot;: u[&quot;floor&quot;], &quot;reason&quot;: &quot;not yet sampled / rejected by gates&quot;})
+</span><span id="L70"><a class=ln href="#L70">70</a>    n = sum(cond.values())
+</span><span id="L71"><a class=ln href="#L71">71</a>    return {&quot;version&quot;: VERSION, &quot;coverage_statement&quot;: coverage_statement(), &quot;frame&quot;: f[&quot;counts&quot;], &quot;blocked_units&quot;: f[&quot;blocked&quot;],
+</span><span id="L72"><a class=ln href="#L72">72</a>            &quot;coverage&quot;: {d: {s: dict(v) for s, v in mm.items()} for d, mm in m.items()},
+</span><span id="L73"><a class=ln href="#L73">73</a>            &quot;composite_counts&quot;: dict(comp), &quot;scenario_counts&quot;: dict(scen),
+</span><span id="L74"><a class=ln href="#L74">74</a>            &quot;clean_vs_faulted&quot;: {**dict(cond), &quot;clean_share&quot;: cond[&quot;clean&quot;] / n if n else None},
+</span><span id="L75"><a class=ln href="#L75">75</a>            &quot;cells_below_floor&quot;: below}
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>def freeze_checks(ledger: dict, seed: int = 1) -&gt; list[str]:
+</span><span id="L79"><a class=ln href="#L79">79</a>    &quot;&quot;&quot;Problems blocking the freeze (empty = ok). Floors met or a reason; clean share 30% +/- 5; faults only where eligible
+</span><span id="L80"><a class=ln href="#L80">80</a>    (gate-enforced: accepted calls carry no planted-gate reason); no composite or move outside the catalog.&quot;&quot;&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>    from zen.engine.frame import frame
+</span><span id="L82"><a class=ln href="#L82">82</a>    ds = datasheet(ledger); out = []
+</span><span id="L83"><a class=ln href="#L83">83</a>    for b in ds[&quot;cells_below_floor&quot;]:
+</span><span id="L84"><a class=ln href="#L84">84</a>        if not b.get(&quot;reason&quot;): out.append(f&quot;floor not met without reason: {b[&#x27;unit&#x27;]}&quot;)
+</span><span id="L85"><a class=ln href="#L85">85</a>    cs = select_items(ledger, seed)[&quot;clean_share&quot;]                     # after freeze-time selection (select_items)
+</span><span id="L86"><a class=ln href="#L86">86</a>    if cs is None or abs(cs - CLEAN_TARGET) &gt; CLEAN_TOL: out.append(f&quot;clean share {cs} outside {CLEAN_TARGET} +/- {CLEAN_TOL} after selection&quot;)
+</span><span id="L87"><a class=ln href="#L87">87</a>    units = {u[&quot;unit&quot;] for u in frame()[&quot;units&quot;]}
+</span><span id="L88"><a class=ln href="#L88">88</a>    for c in ledger.get(&quot;calls&quot;) or []:
+</span><span id="L89"><a class=ln href="#L89">89</a>        fu = (c.get(&quot;frame_unit&quot;) or {}).get(&quot;unit&quot;)
+</span><span id="L90"><a class=ln href="#L90">90</a>        if fu not in units: out.append(f&quot;{c.get(&#x27;trace_id&#x27;)}: frame unit {fu} is not an executable catalog unit&quot;)
+</span><span id="L91"><a class=ln href="#L91">91</a>        if c.get(&quot;gate_reasons&quot;): out.append(f&quot;{c.get(&#x27;trace_id&#x27;)}: accepted with gate reasons&quot;)
+</span><span id="L92"><a class=ln href="#L92">92</a>    return out
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>def select_items(ledger: dict, seed: int, target: float = CLEAN_TARGET) -&gt; dict[str, Any]:
+</span><span id="L96"><a class=ln href="#L96">96</a>    &quot;&quot;&quot;Freeze-time checkpoint selection for the clean share (L2: ~30% clean). Every faulted (planted) item is kept; clean
+</span><span id="L97"><a class=ln href="#L97">97</a>    items are kept in a seeded order (sha256 of seed|trace|boundary|sub_axis) until clean / total = target. Deterministic and
+</span><span id="L98"><a class=ln href="#L98">98</a>    recorded in the manifest; dropped clean items are listed by id, never deleted from the calls.&quot;&quot;&quot;
+</span><span id="L99"><a class=ln href="#L99">99</a>    import hashlib
+</span><span id="L100"><a class=ln href="#L100">100</a>    faulted, clean = [], []
+</span><span id="L101"><a class=ln href="#L101">101</a>    for c in ledger.get(&quot;calls&quot;) or []:
+</span><span id="L102"><a class=ln href="#L102">102</a>        for i in c.get(&quot;items&quot;, []):
+</span><span id="L103"><a class=ln href="#L103">103</a>            (clean if condition_of(c, i) == &quot;clean&quot; else faulted).append((c[&quot;trace_id&quot;], i))
+</span><span id="L104"><a class=ln href="#L104">104</a>    k = round(target * len(faulted) / (1 - target)) if faulted else 0
+</span><span id="L105"><a class=ln href="#L105">105</a>    key = lambda x: hashlib.sha256(f&quot;{seed}|{x[0]}|{x[1][&#x27;boundary&#x27;]}|{x[1][&#x27;sub_axis&#x27;]}&quot;.encode()).hexdigest()
+</span><span id="L106"><a class=ln href="#L106">106</a>    clean.sort(key=key); keep = clean[:k]
+</span><span id="L107"><a class=ln href="#L107">107</a>    sel = faulted + keep; n = len(sel)
+</span><span id="L108"><a class=ln href="#L108">108</a>    return {&quot;seed&quot;: seed, &quot;target_clean_share&quot;: target, &quot;faulted&quot;: len(faulted), &quot;clean_available&quot;: len(clean), &quot;clean_kept&quot;: len(keep),
+</span><span id="L109"><a class=ln href="#L109">109</a>            &quot;clean_share&quot;: (len(keep) / n) if n else None, &quot;selected&quot;: [{&quot;trace_id&quot;: t, **i} for t, i in sel],
+</span><span id="L110"><a class=ln href="#L110">110</a>            &quot;dropped_clean&quot;: [{&quot;trace_id&quot;: t, **i} for t, i in clean[k:]],
+</span><span id="L111"><a class=ln href="#L111">111</a>            &quot;note&quot;: &quot;clean items exceed the target (every caller turn yields ordinary checkpoints; &lt;= 3 planted per call)&quot;
+</span><span id="L112"><a class=ln href="#L112">112</a>                    if len(clean) &gt; k else &quot;clean items below target: all kept&quot;}
+</span><span id="L113"><a class=ln href="#L113">113</a>
+</span><span id="L114"><a class=ln href="#L114">114</a>
+</span><span id="L115"><a class=ln href="#L115">115</a>def cost_report(ledger_files: list, accepted: int, attempted: int) -&gt; dict[str, Any]:
+</span><span id="L116"><a class=ln href="#L116">116</a>    &quot;&quot;&quot;A8: spend from the API ledger (every request, failures included), by stage, in USD and INR; per attempted call and per
+</span><span id="L117"><a class=ln href="#L117">117</a>    accepted trace. INR rate: zen.providers.costs.inr_rate() (ZEN_INR_PER_USD).&quot;&quot;&quot;
+</span><span id="L118"><a class=ln href="#L118">118</a>    from zen.providers.costs import inr_rate, role_of, rows
+</span><span id="L119"><a class=ln href="#L119">119</a>    by = collections.defaultdict(lambda: {&quot;usd&quot;: 0.0, &quot;requests&quot;: 0, &quot;input_tokens&quot;: 0, &quot;output_tokens&quot;: 0})
+</span><span id="L120"><a class=ln href="#L120">120</a>    for r in rows(*ledger_files):
+</span><span id="L121"><a class=ln href="#L121">121</a>        b = by[role_of(r.get(&quot;stage&quot;) or &quot;&quot;)]
+</span><span id="L122"><a class=ln href="#L122">122</a>        b[&quot;usd&quot;] += r.get(&quot;cost_usd&quot;) or 0.0; b[&quot;requests&quot;] += 1
+</span><span id="L123"><a class=ln href="#L123">123</a>        b[&quot;input_tokens&quot;] += r.get(&quot;input_tokens&quot;) or 0; b[&quot;output_tokens&quot;] += r.get(&quot;output_tokens&quot;) or 0
+</span><span id="L124"><a class=ln href="#L124">124</a>    import os
+</span><span id="L125"><a class=ln href="#L125">125</a>    rate = inr_rate(); tot = sum(v[&quot;usd&quot;] for v in by.values())
+</span><span id="L126"><a class=ln href="#L126">126</a>    return {&quot;inr_per_usd&quot;: rate, &quot;inr_rate_source&quot;: os.environ.get(&quot;ZEN_INR_RATE_NOTE&quot;, &quot;ZEN_INR_PER_USD&quot; if os.environ.get(&quot;ZEN_INR_PER_USD&quot;) else &quot;default constant&quot;),
+</span><span id="L127"><a class=ln href="#L127">127</a>            &quot;inr_rate_date&quot;: os.environ.get(&quot;ZEN_INR_RATE_DATE&quot;),
+</span><span id="L128"><a class=ln href="#L128">128</a>            &quot;note_stages&quot;: &quot;situation = situation synthesis (fresh ta-IN / missing situations); author = Engine W whole-call author&quot;, &quot;total_usd&quot;: round(tot, 4), &quot;total_inr&quot;: round(tot * rate, 2), &quot;attempted_calls&quot;: attempted, &quot;accepted_traces&quot;: accepted,
+</span><span id="L129"><a class=ln href="#L129">129</a>            &quot;per_attempted_inr&quot;: round(tot * rate / attempted, 2) if attempted else None,
+</span><span id="L130"><a class=ln href="#L130">130</a>            &quot;per_accepted_inr&quot;: round(tot * rate / accepted, 2) if accepted else None,
+</span><span id="L131"><a class=ln href="#L131">131</a>            &quot;by_stage&quot;: {k: {**v, &quot;usd&quot;: round(v[&quot;usd&quot;], 4), &quot;inr&quot;: round(v[&quot;usd&quot;] * rate, 2),
+</span><span id="L132"><a class=ln href="#L132">132</a>                             &quot;per_accepted_inr&quot;: round(v[&quot;usd&quot;] * rate / accepted, 2) if accepted else None} for k, v in sorted(by.items())}}
+</span><span id="L133"><a class=ln href="#L133">133</a>
+</span><span id="L134"><a class=ln href="#L134">134</a>
+</span><span id="L135"><a class=ln href="#L135">135</a>
+</span><span id="L136"><a class=ln href="#L136">136</a>def coverage_statement() -&gt; str:
+</span><span id="L137"><a class=ln href="#L137">137</a>    &quot;&quot;&quot;Plain coverage scope, for the budget-stop report and the v2 datasheet.&quot;&quot;&quot;
+</span><span id="L138"><a class=ln href="#L138">138</a>    from zen.engine.frame import frame
+</span><span id="L139"><a class=ln href="#L139">139</a>    c = frame()[&quot;counts&quot;]
+</span><span id="L140"><a class=ln href="#L140">140</a>    return (f&quot;Executable: {c[&#x27;scenarios_executable&#x27;]} of {c[&#x27;scenarios_total&#x27;]} catalog scenarios and {c[&#x27;composites_executable&#x27;]} of &quot;
+</span><span id="L141"><a class=ln href="#L141">141</a>            f&quot;{c[&#x27;composites_total&#x27;]} catalog composites (the rest are blocked: no executable archetype, or only the other direction). &quot;
+</span><span id="L142"><a class=ln href="#L142">142</a>            &quot;AUT-03 (insurance) is not covered: it has no executable archetype. Languages: hi-IN and ta-IN only.&quot;)
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

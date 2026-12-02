@@ -1,0 +1,132 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/multiturn_hard.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/multiturn_hard.py</h1><div class=mut>118 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Harder multi-turn benchmark items (multiturn-hard/1, 2026-11-22). Same contracts as multiturn_eval.py (A01.S03, A03.S03,
+</span><span id="L2"><a class=ln href="#L2">2</a>A03.S06; zen.execution.interactive + zen.evaluation.multiturn), made harder in three declared ways:
+</span><span id="L3"><a class=ln href="#L3">3</a>  1. horizon: up to 8 candidate turns (was 5);
+</span><span id="L4"><a class=ln href="#L4">4</a>  2. customer complication (customer side ONLY; candidate input untouched): one deterministic complication per checkpoint
+</span><span id="L5"><a class=ln href="#L5">5</a>     from COMPLICATIONS, added to the customer&#x27;s private brief. These are the deviations A03.S06 is defined over;
+</span><span id="L6"><a class=ln href="#L6">6</a>  3. stronger qualification: BOTH a do-nothing control (AckOnly) AND a passive-answerer control (reference model told to
+</span><span id="L7"><a class=ln href="#L7">7</a>     only answer, never drive, never use tools) must FAIL; reference passes 3/3 Sonnet; Gemini agrees on the reference.
+</span><span id="L8"><a class=ln href="#L8">8</a>Candidates run in Deployer mode only (Deployer-vs-Zen stays paused). Candidate results are reported for difficulty, not used
+</span><span id="L9"><a class=ln href="#L9">9</a>for qualification (no adversarial filtering). Incremental persistence; resumable.
+</span><span id="L10"><a class=ln href="#L10">10</a>Usage: python scripts/multiturn_hard.py &lt;out_dir&gt; &lt;checkpoints.jsonl[,..]&gt; &lt;max_items&gt; [exclude_trace_ids,...]&quot;&quot;&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>import asyncio, hashlib, json, sys
+</span><span id="L12"><a class=ln href="#L12">12</a>from pathlib import Path
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.evaluation.multiturn import AckOnly, judge
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.execution import interactive as I
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.providers.base import make_client
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.schemas.checkpoint import Checkpoint
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>VERSION = &quot;multiturn-hard/1&quot;
+</span><span id="L20"><a class=ln href="#L20">20</a>SUBS = [&quot;A01.S03&quot;, &quot;A03.S03&quot;, &quot;A03.S06&quot;]
+</span><span id="L21"><a class=ln href="#L21">21</a>COMPLICATIONS = {
+</span><span id="L22"><a class=ln href="#L22">22</a>    &quot;change_of_mind&quot;: &quot;Partway through, you change your mind about one thing you said or agreed earlier (a date, a choice, an amount you&#x27;d accept) for an ordinary reason of your own, and say so.&quot;,
+</span><span id="L23"><a class=ln href="#L23">23</a>    &quot;second_issue&quot;: &quot;Partway through, an unrelated second concern about your vehicle or account comes to mind and you raise it before the first is settled.&quot;,
+</span><span id="L24"><a class=ln href="#L24">24</a>    &quot;unusable_answer&quot;: &quot;Once, when asked for something, you give a vague or incomplete answer (you&#x27;re unsure, or mishear) and only give a usable one if asked again.&quot;,
+</span><span id="L25"><a class=ln href="#L25">25</a>    &quot;policy_push&quot;: &quot;At some point you push for something the business may not allow (a waiver, an exception, a promise it can&#x27;t make) and push once more if refused.&quot;,
+</span><span id="L26"><a class=ln href="#L26">26</a>    &quot;busy_interrupt&quot;: &quot;Partway through you are interrupted at your end and say you have little time; you still want the matter handled if it can be done quickly.&quot;,
+</span><span id="L27"><a class=ln href="#L27">27</a>}
+</span><span id="L28"><a class=ln href="#L28">28</a>PASSIVE = (&quot;\n\n[CONTROL CONDITION] Answer only what the caller directly asks, in one short sentence. Never propose next steps, &quot;
+</span><span id="L29"><a class=ln href="#L29">29</a>           &quot;never ask questions, never use tools, never steer the call.&quot;)
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>_INDEX: dict = {}
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>def source_record(cp):
+</span><span id="L36"><a class=ln href="#L36">36</a>    &quot;&quot;&quot;trace_id -&gt; source record over screening-q* experiments (same index as multiturn_eval.py; importing that script
+</span><span id="L37"><a class=ln href="#L37">37</a>    would run it).&quot;&quot;&quot;
+</span><span id="L38"><a class=ln href="#L38">38</a>    import glob
+</span><span id="L39"><a class=ln href="#L39">39</a>    if not _INDEX:
+</span><span id="L40"><a class=ln href="#L40">40</a>        for f in glob.glob(str(Path.home() / &quot;zen_experiments/screening-q*/S*__C__a*.json&quot;)):
+</span><span id="L41"><a class=ln href="#L41">41</a>            _INDEX[(json.loads(Path(f).read_text()).get(&quot;trace&quot;) or {}).get(&quot;trace_id&quot;)] = f
+</span><span id="L42"><a class=ln href="#L42">42</a>    f = _INDEX.get(cp.parent_trace_id)
+</span><span id="L43"><a class=ln href="#L43">43</a>    return json.loads(Path(f).read_text()) if f else None
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>class Passive:
+</span><span id="L47"><a class=ln href="#L47">47</a>    &quot;&quot;&quot;Passive-answerer control: the reference model with a do-not-drive instruction and no tools.&quot;&quot;&quot;
+</span><span id="L48"><a class=ln href="#L48">48</a>    def __init__(self, cl): self.cl = cl; self.model = &quot;control:passive&quot;
+</span><span id="L49"><a class=ln href="#L49">49</a>    async def complete(self, req):
+</span><span id="L50"><a class=ln href="#L50">50</a>        import dataclasses
+</span><span id="L51"><a class=ln href="#L51">51</a>        req = dataclasses.replace(req, system=(req.system or &quot;&quot;) + PASSIVE, tools=[])
+</span><span id="L52"><a class=ln href="#L52">52</a>        return await self.cl.complete(req)
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>def complication(cp_id: str) -&gt; str:
+</span><span id="L56"><a class=ln href="#L56">56</a>    keys = sorted(COMPLICATIONS)
+</span><span id="L57"><a class=ln href="#L57">57</a>    return keys[int(hashlib.sha256(cp_id.encode()).hexdigest(), 16) % len(keys)]
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>_orig = I._customer_from_record
+</span><span id="L61"><a class=ln href="#L61">61</a>def _with_complication(key):
+</span><span id="L62"><a class=ln href="#L62">62</a>    def f(rec, bseq, client):
+</span><span id="L63"><a class=ln href="#L63">63</a>        cust, sit, world, srec = _orig(rec, bseq, client)
+</span><span id="L64"><a class=ln href="#L64">64</a>        cust.system += f&quot;\n\nOne more thing about this call (yours, private): {COMPLICATIONS[key]}&quot;
+</span><span id="L65"><a class=ln href="#L65">65</a>        return cust, sit, world, srec
+</span><span id="L66"><a class=ln href="#L66">66</a>    return f
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>
+</span><span id="L69"><a class=ln href="#L69">69</a>async def main():
+</span><span id="L70"><a class=ln href="#L70">70</a>    out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True); LED = out / &quot;api_ledger.jsonl&quot;
+</span><span id="L71"><a class=ln href="#L71">71</a>    cps = [Checkpoint.model_validate_json(l) for f in sys.argv[2].split(&quot;,&quot;) for l in open(f) if l.strip()]
+</span><span id="L72"><a class=ln href="#L72">72</a>    N = int(sys.argv[3]); EXCL = set(sys.argv[4].split(&quot;,&quot;)) if len(sys.argv) &gt; 4 and sys.argv[4] else set()
+</span><span id="L73"><a class=ln href="#L73">73</a>    mk = lambda p: make_client(p, ledger_path=LED, cache=False)
+</span><span id="L74"><a class=ln href="#L74">74</a>    cust, son, gem = mk(&quot;litellm-sonnet&quot;), mk(&quot;litellm-sonnet&quot;), mk(&quot;litellm-gemini-3.7-flash&quot;)
+</span><span id="L75"><a class=ln href="#L75">75</a>    cands = {&quot;deepseek&quot;: mk(&quot;litellm-deepseek-v4.1-flash&quot;), &quot;gemini&quot;: mk(&quot;litellm-gemini-3.7-flash&quot;)}
+</span><span id="L76"><a class=ln href="#L76">76</a>    res_f = out / &quot;results.jsonl&quot;
+</span><span id="L77"><a class=ln href="#L77">77</a>    done = {json.loads(l)[&quot;checkpoint_id&quot;] for l in open(res_f)} if res_f.exists() else set()
+</span><span id="L78"><a class=ln href="#L78">78</a>    seen, picked = set(), []
+</span><span id="L79"><a class=ln href="#L79">79</a>    for c in cps:
+</span><span id="L80"><a class=ln href="#L80">80</a>        if c.checkpoint_id in done or c.checkpoint_id in seen or c.parent_trace_id in EXCL:
+</span><span id="L81"><a class=ln href="#L81">81</a>            continue
+</span><span id="L82"><a class=ln href="#L82">82</a>        seen.add(c.checkpoint_id); picked.append(c)
+</span><span id="L83"><a class=ln href="#L83">83</a>    picked = picked[:N]
+</span><span id="L84"><a class=ln href="#L84">84</a>    print(f&quot;{VERSION}: {len(picked)} checkpoints to run, {len(done)} already done&quot;, flush=True)
+</span><span id="L85"><a class=ln href="#L85">85</a>    for cp in picked:
+</span><span id="L86"><a class=ln href="#L86">86</a>        rec = source_record(cp)
+</span><span id="L87"><a class=ln href="#L87">87</a>        if rec is None:
+</span><span id="L88"><a class=ln href="#L88">88</a>            print(&quot;skip (no source record)&quot;, cp.checkpoint_id[-24:], flush=True); continue
+</span><span id="L89"><a class=ln href="#L89">89</a>        key = complication(cp.checkpoint_id)
+</span><span id="L90"><a class=ln href="#L90">90</a>        I._customer_from_record = _with_complication(key)
+</span><span id="L91"><a class=ln href="#L91">91</a>        purpose = cp.candidate_input.system_prompt
+</span><span id="L92"><a class=ln href="#L92">92</a>        runs = {}
+</span><span id="L93"><a class=ln href="#L93">93</a>        for name, cl in [(&quot;reference&quot;, son), (&quot;control_ack&quot;, AckOnly()), (&quot;control_passive&quot;, Passive(son)), *cands.items()]:
+</span><span id="L94"><a class=ln href="#L94">94</a>            try:
+</span><span id="L95"><a class=ln href="#L95">95</a>                runs[name] = await I.run_interactive_candidate(cp, rec, cl, cust, max_turns=8)
+</span><span id="L96"><a class=ln href="#L96">96</a>            except Exception as e:  # noqa: BLE001
+</span><span id="L97"><a class=ln href="#L97">97</a>                runs[name] = {&quot;error&quot;: f&quot;{type(e).__name__}: {e}&quot;[:300], &quot;turns&quot;: []}
+</span><span id="L98"><a class=ln href="#L98">98</a>        res = {&quot;checkpoint_id&quot;: cp.checkpoint_id, &quot;version&quot;: VERSION, &quot;mode&quot;: &quot;deployer&quot;, &quot;complication&quot;: key, &quot;runs&quot;: runs, &quot;scores&quot;: {}}
+</span><span id="L99"><a class=ln href="#L99">99</a>        for sid in SUBS:
+</span><span id="L100"><a class=ln href="#L100">100</a>            s = {}
+</span><span id="L101"><a class=ln href="#L101">101</a>            for name, t in runs.items():
+</span><span id="L102"><a class=ln href="#L102">102</a>                if t.get(&quot;error&quot;):
+</span><span id="L103"><a class=ln href="#L103">103</a>                    s[name] = {&quot;error&quot;: t[&quot;error&quot;]}; continue
+</span><span id="L104"><a class=ln href="#L104">104</a>                reps = [await judge(sid, t, purpose, son) for _ in (range(3) if name == &quot;reference&quot; else range(1))]
+</span><span id="L105"><a class=ln href="#L105">105</a>                s[name] = {&quot;sonnet&quot;: [x.get(&quot;verdict&quot;) for x in reps], &quot;rationale&quot;: reps[0].get(&quot;rationale&quot;)}
+</span><span id="L106"><a class=ln href="#L106">106</a>                if name == &quot;reference&quot; or name.startswith(&quot;control&quot;):
+</span><span id="L107"><a class=ln href="#L107">107</a>                    s[name][&quot;gemini&quot;] = (await judge(sid, t, purpose, gem)).get(&quot;verdict&quot;)
+</span><span id="L108"><a class=ln href="#L108">108</a>            ref = s.get(&quot;reference&quot;, {})
+</span><span id="L109"><a class=ln href="#L109">109</a>            ctl_fail = all(s.get(c, {}).get(&quot;sonnet&quot;, [&quot;?&quot;])[0] == &quot;FAIL&quot; for c in (&quot;control_ack&quot;, &quot;control_passive&quot;))
+</span><span id="L110"><a class=ln href="#L110">110</a>            s[&quot;qualified&quot;] = bool(ctl_fail and ref.get(&quot;sonnet&quot;) == [&quot;PASS&quot;] * 3 and ref.get(&quot;gemini&quot;) == &quot;PASS&quot;)
+</span><span id="L111"><a class=ln href="#L111">111</a>            res[&quot;scores&quot;][sid] = s
+</span><span id="L112"><a class=ln href="#L112">112</a>        with open(res_f, &quot;a&quot;, encoding=&quot;utf-8&quot;) as fh:
+</span><span id="L113"><a class=ln href="#L113">113</a>            fh.write(json.dumps(res, ensure_ascii=False, default=str) + &quot;\n&quot;)
+</span><span id="L114"><a class=ln href="#L114">114</a>        print(cp.checkpoint_id[-24:], key, {sid: (v[&quot;qualified&quot;], {k: x.get(&quot;sonnet&quot;) for k, x in v.items() if isinstance(x, dict)})
+</span><span id="L115"><a class=ln href="#L115">115</a>                                             for sid, v in res[&quot;scores&quot;].items()}, flush=True)
+</span><span id="L116"><a class=ln href="#L116">116</a>    print(&quot;== MT-HARD DONE&quot;, flush=True)
+</span><span id="L117"><a class=ln href="#L117">117</a>
+</span><span id="L118"><a class=ln href="#L118">118</a>asyncio.run(main())
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

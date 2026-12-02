@@ -1,0 +1,39 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/spec_recheck.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/spec_recheck.py</h1><div class=mut>25 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;STOP 1 queue item 1: re-run the spec-rule gate offline on a batch&#x27;s stored traces with spec-lines/1 added to the zen part of the
+</span><span id="L2"><a class=ln href="#L2">2</a>prompt. Read-only on the batch. Usage: spec_recheck.py &lt;batch_dir&gt;&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>import json, os, sys
+</span><span id="L4"><a class=ln href="#L4">4</a>from pathlib import Path
+</span><span id="L5"><a class=ln href="#L5">5</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L6"><a class=ln href="#L6">6</a>os.environ.update({&quot;ZEN_PROFILE&quot;: &quot;zen-v2&quot;, &quot;ZEN_DOMAIN_CONTRACTS&quot;: &quot;3&quot;, &quot;ZEN_EVAL_CONTRACTS&quot;: &quot;2&quot;, &quot;ZEN_ANCHOR_FIX&quot;: &quot;1&quot;, &quot;ZEN_ANCHOR_MODE&quot;: &quot;persistent&quot;,
+</span><span id="L7"><a class=ln href="#L7">7</a>                   &quot;ZEN_VALIDATOR_FIX&quot;: &quot;1&quot;, &quot;ZEN_CHECK_LINT&quot;: &quot;1&quot;})
+</span><span id="L8"><a class=ln href="#L8">8</a>from zen.engine.spec_lines import block
+</span><span id="L9"><a class=ln href="#L9">9</a>from zen.engine.v2_gates import spec_rule_issues
+</span><span id="L10"><a class=ln href="#L10">10</a>from zen.evaluation import designed_items as DI
+</span><span id="L11"><a class=ln href="#L11">11</a>from zen.evaluation.tiers import tier_of
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.schemas.trace import Trace
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.simulation.engine import COACHING_MARKER
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>out = {&quot;traces&quot;: 0, &quot;before&quot;: 0, &quot;after&quot;: 0, &quot;missing_before&quot;: [], &quot;missing_after&quot;: []}
+</span><span id="L16"><a class=ln href="#L16">16</a>for f in sorted((Path(sys.argv[1]) / &quot;calls&quot;).glob(&quot;*.json&quot;)):
+</span><span id="L17"><a class=ln href="#L17">17</a>    d = json.loads(f.read_text()); tr = d[&quot;trace&quot;]; t = Trace.model_validate(tr)
+</span><span id="L18"><a class=ln href="#L18">18</a>    rd = {&quot;trace&quot;: tr, &quot;runtime_decisions&quot;: [], &quot;ended_by&quot;: None}
+</span><span id="L19"><a class=ln href="#L19">19</a>    items = [x for x in DI.derive(rd, t) if tier_of(x[&quot;sub_axis_id&quot;]) != &quot;out&quot;]
+</span><span id="L20"><a class=ln href="#L20">20</a>    zen, _, rest = tr[&quot;agent_system_prompt&quot;].partition(COACHING_MARKER)
+</span><span id="L21"><a class=ln href="#L21">21</a>    b = spec_rule_issues(tr, items)
+</span><span id="L22"><a class=ln href="#L22">22</a>    a = spec_rule_issues({**tr, &quot;agent_system_prompt&quot;: zen + block(list(tr.get(&quot;tools&quot;) or [])) + (COACHING_MARKER + rest if rest else &quot;&quot;)}, items)
+</span><span id="L23"><a class=ln href="#L23">23</a>    out[&quot;traces&quot;] += 1; out[&quot;before&quot;] += bool(b); out[&quot;after&quot;] += bool(a)
+</span><span id="L24"><a class=ln href="#L24">24</a>    out[&quot;missing_before&quot;] += [f&quot;{f.stem}: {x}&quot; for x in b]; out[&quot;missing_after&quot;] += [f&quot;{f.stem}: {x}&quot; for x in a]
+</span><span id="L25"><a class=ln href="#L25">25</a>print(json.dumps(out, indent=1, ensure_ascii=False))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

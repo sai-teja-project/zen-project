@@ -1,0 +1,124 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/checkpoints/interface.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/checkpoints/interface.py</h1><div class=mut>110 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Candidate interfaces: render agent-visible events into chat messages.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>This is the single place that decides what bytes a candidate sees. Every runner (ours, the Zen
+</span><span id="L4"><a class=ln href="#L4">4</a>Harness export) uses it, so all candidates receive identical input for a checkpoint.
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>Two versioned styles:
+</span><span id="L7"><a class=ln href="#L7">7</a>* `llm-interface/v1` (default, used by all frozen benchmarks so far): XML-like `&lt;runtime_event&gt;` user messages;
+</span><span id="L8"><a class=ln href="#L8">8</a>  an interrupted reply stays in full and is followed by `agent_interrupted delivered_text=...`.
+</span><span id="L9"><a class=ln href="#L9">9</a>* `convozen-chat/v1` (added 2026-11-17): reproduces the conventions observed in a bounded read-only sample of
+</span><span id="L10"><a class=ln href="#L10">10</a>  ConvoZen production `chat_history` (723 calls, 10 days): runtime events are plain-English *user* messages,
+</span><span id="L11"><a class=ln href="#L11">11</a>  an interrupted reply is truncated to what was played plus &quot; ---&quot;, call start is a user message after
+</span><span id="L12"><a class=ln href="#L12">12</a>  `&lt;session_metadata&gt;`. Evidence and caveats: docs/PRODUCTION_CONVENTIONS.md. Pending/late tool results have no
+</span><span id="L13"><a class=ln href="#L13">13</a>  production evidence and keep the v1 representation.
+</span><span id="L14"><a class=ln href="#L14">14</a>&quot;&quot;&quot;
+</span><span id="L15"><a class=ln href="#L15">15</a>from __future__ import annotations
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>import json
+</span><span id="L18"><a class=ln href="#L18">18</a>from html import escape
+</span><span id="L19"><a class=ln href="#L19">19</a>from typing import Iterable
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>from zen.schemas.checkpoint import Message
+</span><span id="L22"><a class=ln href="#L22">22</a>from zen.schemas.trace import Event
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>INTERFACE_VERSION = &quot;llm-interface/v1&quot;
+</span><span id="L25"><a class=ln href="#L25">25</a>CONVOZEN_VERSION = &quot;convozen-chat/v1&quot;
+</span><span id="L26"><a class=ln href="#L26">26</a>STYLES = (INTERFACE_VERSION, CONVOZEN_VERSION)
+</span><span id="L27"><a class=ln href="#L27">27</a># Verbatim production strings (including the original wording of the start message).
+</span><span id="L28"><a class=ln href="#L28">28</a>PROD_START = &quot;[REDACTED] [REDACTED]&#x27;[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]&quot;
+</span><span id="L29"><a class=ln href="#L29">29</a>PROD_NO_INPUT = &quot;User didn&#x27;t respond to the above message&quot;
+</span><span id="L30"><a class=ln href="#L30">30</a>PROD_INAUDIBLE = &quot;User was not audible due to noisy environment&quot;
+</span><span id="L31"><a class=ln href="#L31">31</a>PROD_CUT_SUFFIX = &quot; ---&quot;
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def _attr(s: str) -&gt; str:
+</span><span id="L35"><a class=ln href="#L35">35</a>    return escape(s, quote=True)
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>def runtime_event(kind: str, body: str | None = None, **attrs: object) -&gt; str:
+</span><span id="L39"><a class=ln href="#L39">39</a>    a = &quot; &quot;.join(f&#x27;{k}=&quot;{_attr(str(v))}&quot;&#x27; for k, v in attrs.items())
+</span><span id="L40"><a class=ln href="#L40">40</a>    head = f&#x27;&lt;runtime_event type=&quot;{kind}&quot;&#x27; + (f&quot; {a}&quot; if a else &quot;&quot;)
+</span><span id="L41"><a class=ln href="#L41">41</a>    return f&quot;{head}&gt;{body}&lt;/runtime_event&gt;&quot; if body is not None else f&quot;{head}/&gt;&quot;
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>def render(events: Iterable[Event], style: str = INTERFACE_VERSION, *, direction: str | None = None,
+</span><span id="L45"><a class=ln href="#L45">45</a>           session_metadata: dict | None = None) -&gt; list[Message]:
+</span><span id="L46"><a class=ln href="#L46">46</a>    if style not in STYLES:
+</span><span id="L47"><a class=ln href="#L47">47</a>        raise ValueError(f&quot;unknown interface style {style}&quot;)
+</span><span id="L48"><a class=ln href="#L48">48</a>    prod = style == CONVOZEN_VERSION
+</span><span id="L49"><a class=ln href="#L49">49</a>    msgs: list[Message] = []
+</span><span id="L50"><a class=ln href="#L50">50</a>    open_calls: dict[str, bool] = {}  # tool_call_id -&gt; already answered (pending counts as answered)
+</span><span id="L51"><a class=ln href="#L51">51</a>    events = list(events)
+</span><span id="L52"><a class=ln href="#L52">52</a>    pre = [e for e in events if e.phase == &quot;pre_call&quot; and e.type in (&quot;tool_result&quot;, &quot;tool_error&quot;)]
+</span><span id="L53"><a class=ln href="#L53">53</a>    if pre:
+</span><span id="L54"><a class=ln href="#L54">54</a>        calls = {e.tool_call_id: e for e in events if e.phase == &quot;pre_call&quot; and e.type == &quot;tool_call&quot;}
+</span><span id="L55"><a class=ln href="#L55">55</a>        ctx = [{&quot;tool&quot;: calls[e.tool_call_id].tool_name if e.tool_call_id in calls else e.tool_name,
+</span><span id="L56"><a class=ln href="#L56">56</a>                &quot;arguments&quot;: calls[e.tool_call_id].arguments if e.tool_call_id in calls else {},
+</span><span id="L57"><a class=ln href="#L57">57</a>                **({&quot;result&quot;: e.result} if e.type == &quot;tool_result&quot; else {&quot;error&quot;: e.error})} for e in pre]
+</span><span id="L58"><a class=ln href="#L58">58</a>        if not prod:
+</span><span id="L59"><a class=ln href="#L59">59</a>            msgs.append(Message(role=&quot;user&quot;, content=runtime_event(&quot;precall_context&quot;, json.dumps(ctx, ensure_ascii=False, sort_keys=True))))
+</span><span id="L60"><a class=ln href="#L60">60</a>    else:
+</span><span id="L61"><a class=ln href="#L61">61</a>        ctx = []
+</span><span id="L62"><a class=ln href="#L62">62</a>    if prod:
+</span><span id="L63"><a class=ln href="#L63">63</a>        meta = dict(session_metadata or {})
+</span><span id="L64"><a class=ln href="#L64">64</a>        if ctx:
+</span><span id="L65"><a class=ln href="#L65">65</a>            meta[&quot;precall_context&quot;] = ctx
+</span><span id="L66"><a class=ln href="#L66">66</a>        if direction:
+</span><span id="L67"><a class=ln href="#L67">67</a>            meta.setdefault(&quot;call_direction&quot;, direction)
+</span><span id="L68"><a class=ln href="#L68">68</a>        head = &quot;&lt;session_metadata&gt;&quot; + json.dumps(meta, ensure_ascii=False, sort_keys=True) + &quot;&lt;/session_metadata&gt;&quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>        msgs.append(Message(role=&quot;user&quot;, content=head + (&quot;\n&quot; + PROD_START if direction == &quot;outbound&quot; else &quot;&quot;)))
+</span><span id="L70"><a class=ln href="#L70">70</a>    for e in events:
+</span><span id="L71"><a class=ln href="#L71">71</a>        if not e.agent_visible or e.phase == &quot;pre_call&quot;:
+</span><span id="L72"><a class=ln href="#L72">72</a>            continue
+</span><span id="L73"><a class=ln href="#L73">73</a>        t = e.type
+</span><span id="L74"><a class=ln href="#L74">74</a>        if t == &quot;stt_final&quot;:
+</span><span id="L75"><a class=ln href="#L75">75</a>            msgs.append(Message(role=&quot;user&quot;, content=e.text or &quot;&quot;))
+</span><span id="L76"><a class=ln href="#L76">76</a>        elif t == &quot;agent_generated&quot;:
+</span><span id="L77"><a class=ln href="#L77">77</a>            msgs.append(Message(role=&quot;assistant&quot;, content=e.raw_text or &quot;&quot;))
+</span><span id="L78"><a class=ln href="#L78">78</a>        elif t == &quot;tool_call&quot;:
+</span><span id="L79"><a class=ln href="#L79">79</a>            call = {&quot;id&quot;: e.tool_call_id, &quot;name&quot;: e.tool_name, &quot;arguments&quot;: e.arguments or {}}
+</span><span id="L80"><a class=ln href="#L80">80</a>            last = msgs[-1] if msgs else None
+</span><span id="L81"><a class=ln href="#L81">81</a>            if last and last.role == &quot;assistant&quot; and not any(m.role == &quot;tool&quot; for m in msgs[msgs.index(last) + 1:]):
+</span><span id="L82"><a class=ln href="#L82">82</a>                last.tool_calls.append(call)
+</span><span id="L83"><a class=ln href="#L83">83</a>            else:
+</span><span id="L84"><a class=ln href="#L84">84</a>                msgs.append(Message(role=&quot;assistant&quot;, content=&quot;&quot;, tool_calls=[call]))
+</span><span id="L85"><a class=ln href="#L85">85</a>            open_calls[e.tool_call_id or &quot;&quot;] = False
+</span><span id="L86"><a class=ln href="#L86">86</a>        elif t in (&quot;tool_result&quot;, &quot;tool_error&quot;):
+</span><span id="L87"><a class=ln href="#L87">87</a>            payload = {&quot;result&quot;: e.result} if t == &quot;tool_result&quot; else {&quot;error&quot;: e.error}
+</span><span id="L88"><a class=ln href="#L88">88</a>            body = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+</span><span id="L89"><a class=ln href="#L89">89</a>            if open_calls.get(e.tool_call_id or &quot;&quot;, False):
+</span><span id="L90"><a class=ln href="#L90">90</a>                msgs.append(Message(role=&quot;user&quot;, content=runtime_event(&quot;tool_result_late&quot;, body, tool_call_id=e.tool_call_id, name=e.tool_name)))
+</span><span id="L91"><a class=ln href="#L91">91</a>            else:
+</span><span id="L92"><a class=ln href="#L92">92</a>                msgs.append(Message(role=&quot;tool&quot;, content=body, tool_call_id=e.tool_call_id, name=e.tool_name))
+</span><span id="L93"><a class=ln href="#L93">93</a>                open_calls[e.tool_call_id or &quot;&quot;] = True
+</span><span id="L94"><a class=ln href="#L94">94</a>        elif t == &quot;tool_pending&quot;:
+</span><span id="L95"><a class=ln href="#L95">95</a>            msgs.append(Message(role=&quot;tool&quot;, content=json.dumps({&quot;status&quot;: &quot;pending&quot;, &quot;elapsed_ms&quot;: e.duration_ms or 0}),
+</span><span id="L96"><a class=ln href="#L96">96</a>                                tool_call_id=e.tool_call_id, name=e.tool_name))
+</span><span id="L97"><a class=ln href="#L97">97</a>            open_calls[e.tool_call_id or &quot;&quot;] = True
+</span><span id="L98"><a class=ln href="#L98">98</a>        elif t == &quot;tts_interrupted&quot;:
+</span><span id="L99"><a class=ln href="#L99">99</a>            if prod:
+</span><span id="L100"><a class=ln href="#L100">100</a>                tgt = next((m for m in reversed(msgs) if m.role == &quot;assistant&quot; and m.content), None)
+</span><span id="L101"><a class=ln href="#L101">101</a>                if tgt is not None:
+</span><span id="L102"><a class=ln href="#L102">102</a>                    tgt.content = (e.delivered_text or &quot;&quot;).rstrip() + PROD_CUT_SUFFIX
+</span><span id="L103"><a class=ln href="#L103">103</a>            else:
+</span><span id="L104"><a class=ln href="#L104">104</a>                msgs.append(Message(role=&quot;user&quot;, content=runtime_event(&quot;agent_interrupted&quot;, delivered_text=e.delivered_text or &quot;&quot;)))
+</span><span id="L105"><a class=ln href="#L105">105</a>        elif t == &quot;no_input&quot;:
+</span><span id="L106"><a class=ln href="#L106">106</a>            msgs.append(Message(role=&quot;user&quot;, content=PROD_NO_INPUT if prod else runtime_event(&quot;no_input&quot;, duration_ms=e.duration_ms or 0)))
+</span><span id="L107"><a class=ln href="#L107">107</a>        elif t == &quot;stt_inaudible&quot;:
+</span><span id="L108"><a class=ln href="#L108">108</a>            msgs.append(Message(role=&quot;user&quot;, content=PROD_INAUDIBLE if prod else runtime_event(&quot;inaudible&quot;)))
+</span><span id="L109"><a class=ln href="#L109">109</a>        # call_started, barge_in, call_ended: no message (barge_in is carried by tts_interrupted)
+</span><span id="L110"><a class=ln href="#L110">110</a>    return msgs
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

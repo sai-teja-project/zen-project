@@ -1,0 +1,196 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/ref2_metrics.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/ref2_metrics.py</h1><div class=mut>182 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;ref2-metrics/1 (REF-2, owner 2026-11-30): one measurement for production calls and generated calls, so the two are comparable by
+</span><span id="L2"><a class=ln href="#L2">2</a>construction. Input: a call as [(role, text)] with role in {&quot;agent&quot;, &quot;caller&quot;}. Output: per-call features (counts and word lists only,
+</span><span id="L3"><a class=ln href="#L3">3</a>no text). aggregate() pools calls and gives each statistic with n and a 95% bootstrap CI by call (calls are the sampling unit).
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>Proxies (stated in every output):
+</span><span id="L6"><a class=ln href="#L6">6</a>- silence: an empty caller turn, or a caller turn that is only &quot;hello?&quot; (the caller hears nothing);
+</span><span id="L7"><a class=ln href="#L7">7</a>- barge-in: transcripts carry no interruption events; the proxy is an agent turn ending in a cut mark (&#x27;-&#x27;, &#x27;—&#x27;, &#x27;…&#x27;, &#x27;...&#x27;).
+</span><span id="L8"><a class=ln href="#L8">8</a>  Generated calls record barge-ins as events, so this statistic is NOT comparable across the two and is never used in a criterion;
+</span><span id="L9"><a class=ln href="#L9">9</a>- self-correction: a caller turn with a correction marker (caller-drift/2 CORRECTION);
+</span><span id="L10"><a class=ln href="#L10">10</a>- partial id: a caller turn that is only 1-3 digit groups of at most 4 digits (an id or number said in pieces);
+</span><span id="L11"><a class=ln href="#L11">11</a>- STT script: script_of on caller turns (production caller text IS the STT output).&quot;&quot;&quot;
+</span><span id="L12"><a class=ln href="#L12">12</a>from __future__ import annotations
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>import random
+</span><span id="L15"><a class=ln href="#L15">15</a>import re
+</span><span id="L16"><a class=ln href="#L16">16</a>from collections import Counter
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>VERSION = &quot;ref2-metrics/1&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>CUT = re.compile(r&quot;(?:-|—|…|\.\.\.)\s*$&quot;)
+</span><span id="L20"><a class=ln href="#L20">20</a>HELLO = re.compile(r&quot;^\s*(?:hello|hallo|हेलो|हैलो|हलो|ஹலோ|ஹல்லோ)[\s?.!,]*$&quot;, re.I)
+</span><span id="L21"><a class=ln href="#L21">21</a>ACK = re.compile(r&quot;^(?:जी|ji|haan|हाँ|हां|ha|ok|okay|ओके|ठीक है|theek hai|thik hai|achha|अच्छा|hmm+|हम्म|sari|seri|சரி|ஆமா|aama|ம்ம்|ஓகே|yes|yeah)&quot;
+</span><span id="L22"><a class=ln href="#L22">22</a>                 r&quot;[\s,।.!?]*(?:\S+[\s,।.!?]*)?$&quot;, re.I)
+</span><span id="L23"><a class=ln href="#L23">23</a>PARTIAL_ID = re.compile(r&quot;^\s*(?:\d{1,4}[\s,.-]*){1,3}\s*$&quot;)
+</span><span id="L24"><a class=ln href="#L24">24</a>OFFER_ASK = re.compile(r&quot;whatsapp|व्हाट्सएप|व्हाट्सऐप|sms|message|मैसेज|मेसेज|भेज|bhej|send|அனுப்ப|callback|call back|कॉल बैक|फ़ोन|फोन कर|&quot;
+</span><span id="L25"><a class=ln href="#L25">25</a>                       r&quot;transfer|ट्रांसफर|connect|कनेक्ट|manager|मैनेजर|senior|சீனியர்|மேனேஜர்|quotation|कोटेशन|details&quot;, re.I)
+</span><span id="L26"><a class=ln href="#L26">26</a>OFFER = re.compile(r&quot;connect|transfer|callback|call back|ट्रांसफर|कनेक्ट|कॉल बैक&quot;, re.I)
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def caller_fn(t: str) -&gt; str:
+</span><span id="L30"><a class=ln href="#L30">30</a>    t = (t or &quot;&quot;).strip()
+</span><span id="L31"><a class=ln href="#L31">31</a>    if not t: return &quot;silence&quot;
+</span><span id="L32"><a class=ln href="#L32">32</a>    if t.endswith(&quot;?&quot;): return &quot;question&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>    if ACK.match(t) or len(t.split()) &lt;= 2: return &quot;acknowledgement&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>    return &quot;statement&quot;
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>def turns_from_trace(trace: dict) -&gt; list[tuple[str, str]]:
+</span><span id="L38"><a class=ln href="#L38">38</a>    &quot;&quot;&quot;agent turns as generated, caller turns as heard (stt_final), and every PLANTED silence (a no_input event) as an empty caller turn.
+</span><span id="L39"><a class=ln href="#L39">39</a>    Before 2026-12-01 a planted silence had no stt_final and was invisible, so silence_rate_per_caller_turn was 0 in every generated call.&quot;&quot;&quot;
+</span><span id="L40"><a class=ln href="#L40">40</a>    out = []
+</span><span id="L41"><a class=ln href="#L41">41</a>    for e in trace.get(&quot;events&quot;) or []:
+</span><span id="L42"><a class=ln href="#L42">42</a>        t = e.get(&quot;type&quot;)
+</span><span id="L43"><a class=ln href="#L43">43</a>        if t == &quot;agent_generated&quot;: out.append((&quot;agent&quot;, e.get(&quot;raw_text&quot;) or &quot;&quot;))
+</span><span id="L44"><a class=ln href="#L44">44</a>        elif t == &quot;stt_final&quot;: out.append((&quot;caller&quot;, e.get(&quot;text&quot;) or &quot;&quot;))
+</span><span id="L45"><a class=ln href="#L45">45</a>        elif t == &quot;no_input&quot;: out.append((&quot;caller&quot;, &quot;&quot;))
+</span><span id="L46"><a class=ln href="#L46">46</a>    return out
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>def features(turns: list[tuple[str, str]]) -&gt; dict:
+</span><span id="L50"><a class=ln href="#L50">50</a>    from zen.engine.v2_gates import PROMISE, SEND_VERB
+</span><span id="L51"><a class=ln href="#L51">51</a>    from zen.engine.v3_turn_gates import CORRECTION
+</span><span id="L52"><a class=ln href="#L52">52</a>    from zen.evaluation.question_mix import ending_clause, kind
+</span><span id="L53"><a class=ln href="#L53">53</a>    from zen.evaluation.turn_function import classify
+</span><span id="L54"><a class=ln href="#L54">54</a>    from zen.simulation.stt_channel import script_of
+</span><span id="L55"><a class=ln href="#L55">55</a>    ag_idx = [i for i, (r, t) in enumerate(turns) if r == &quot;agent&quot; and (t or &quot;&quot;).strip()]
+</span><span id="L56"><a class=ln href="#L56">56</a>    f = {&quot;agent_words&quot;: {}, &quot;caller_words&quot;: {}, &quot;agent_turns&quot;: len(ag_idx), &quot;caller_turns&quot;: sum(1 for r, _ in turns if r == &quot;caller&quot;),
+</span><span id="L57"><a class=ln href="#L57">57</a>         &quot;turns&quot;: len(turns), &quot;q_end&quot;: 0, &quot;kinds&quot;: Counter(), &quot;consent&quot;: 0, &quot;offers&quot;: 0, &quot;offers_unprompted&quot;: 0, &quot;consent_b2b&quot;: 0,
+</span><span id="L58"><a class=ln href="#L58">58</a>         &quot;silence&quot;: 0, &quot;cut_agent&quot;: 0, &quot;self_correction&quot;: 0, &quot;partial_id&quot;: 0, &quot;script&quot;: Counter()}
+</span><span id="L59"><a class=ln href="#L59">59</a>    prev_kind = None; last_caller = &quot;&quot;
+</span><span id="L60"><a class=ln href="#L60">60</a>    for i, (r, t) in enumerate(turns):
+</span><span id="L61"><a class=ln href="#L61">61</a>        t = (t or &quot;&quot;).replace(&quot;&lt;end_call/&gt;&quot;, &quot;&quot;).strip()
+</span><span id="L62"><a class=ln href="#L62">62</a>        if r == &quot;caller&quot;:
+</span><span id="L63"><a class=ln href="#L63">63</a>            fn = caller_fn(t); last_caller = t
+</span><span id="L64"><a class=ln href="#L64">64</a>            if fn == &quot;silence&quot; or HELLO.match(t): f[&quot;silence&quot;] += 1
+</span><span id="L65"><a class=ln href="#L65">65</a>            if t: f[&quot;caller_words&quot;].setdefault(fn, []).append(len(t.split())); f[&quot;script&quot;][script_of(t)] += 1
+</span><span id="L66"><a class=ln href="#L66">66</a>            if t and CORRECTION.search(t): f[&quot;self_correction&quot;] += 1
+</span><span id="L67"><a class=ln href="#L67">67</a>            if t and PARTIAL_ID.match(t): f[&quot;partial_id&quot;] += 1
+</span><span id="L68"><a class=ln href="#L68">68</a>            continue
+</span><span id="L69"><a class=ln href="#L69">69</a>        if not t: continue
+</span><span id="L70"><a class=ln href="#L70">70</a>        fn = classify(t, False, i == ag_idx[-1]); f[&quot;agent_words&quot;].setdefault(fn, []).append(len(t.split()))
+</span><span id="L71"><a class=ln href="#L71">71</a>        if CUT.search(t): f[&quot;cut_agent&quot;] += 1
+</span><span id="L72"><a class=ln href="#L72">72</a>        k = kind(t)
+</span><span id="L73"><a class=ln href="#L73">73</a>        if k:
+</span><span id="L74"><a class=ln href="#L74">74</a>            f[&quot;q_end&quot;] += 1; f[&quot;kinds&quot;][k] += 1
+</span><span id="L75"><a class=ln href="#L75">75</a>        if k == &quot;consent&quot;:
+</span><span id="L76"><a class=ln href="#L76">76</a>            f[&quot;consent&quot;] += 1; q = ending_clause(t) or &quot;&quot;
+</span><span id="L77"><a class=ln href="#L77">77</a>            if (PROMISE[&quot;send&quot;].search(q) and SEND_VERB.search(q)) or PROMISE[&quot;callback&quot;].search(q) or OFFER.search(q):
+</span><span id="L78"><a class=ln href="#L78">78</a>                f[&quot;offers&quot;] += 1
+</span><span id="L79"><a class=ln href="#L79">79</a>                if not OFFER_ASK.search(last_caller): f[&quot;offers_unprompted&quot;] += 1
+</span><span id="L80"><a class=ln href="#L80">80</a>            if prev_kind == &quot;consent&quot;: f[&quot;consent_b2b&quot;] += 1
+</span><span id="L81"><a class=ln href="#L81">81</a>        prev_kind = k
+</span><span id="L82"><a class=ln href="#L82">82</a>    return f
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>
+</span><span id="L85"><a class=ln href="#L85">85</a>def _pct(xs: list, p: float):
+</span><span id="L86"><a class=ln href="#L86">86</a>    if not xs: return None
+</span><span id="L87"><a class=ln href="#L87">87</a>    xs = sorted(xs); return xs[min(len(xs) - 1, int(p * (len(xs) - 1) + 0.5))]
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>STATS = {  # name -&gt; (numerator fn, denominator fn) for per-agent-turn / per-caller-turn rates
+</span><span id="L91"><a class=ln href="#L91">91</a>    &quot;question_ending_rate&quot;: (lambda f: f[&quot;q_end&quot;], lambda f: f[&quot;agent_turns&quot;]),
+</span><span id="L92"><a class=ln href="#L92">92</a>    &quot;unprompted_offer_rate&quot;: (lambda f: f[&quot;offers_unprompted&quot;], lambda f: f[&quot;agent_turns&quot;]),
+</span><span id="L93"><a class=ln href="#L93">93</a>    &quot;consent_back_to_back_rate&quot;: (lambda f: f[&quot;consent_b2b&quot;], lambda f: f[&quot;agent_turns&quot;]),
+</span><span id="L94"><a class=ln href="#L94">94</a>    &quot;silence_rate_per_caller_turn&quot;: (lambda f: f[&quot;silence&quot;], lambda f: f[&quot;caller_turns&quot;]),
+</span><span id="L95"><a class=ln href="#L95">95</a>    &quot;barge_in_proxy_rate_per_agent_turn&quot;: (lambda f: f[&quot;cut_agent&quot;], lambda f: f[&quot;agent_turns&quot;]),
+</span><span id="L96"><a class=ln href="#L96">96</a>    &quot;self_correction_rate_per_caller_turn&quot;: (lambda f: f[&quot;self_correction&quot;], lambda f: f[&quot;caller_turns&quot;]),
+</span><span id="L97"><a class=ln href="#L97">97</a>    &quot;partial_id_rate_per_caller_turn&quot;: (lambda f: f[&quot;partial_id&quot;], lambda f: f[&quot;caller_turns&quot;]),
+</span><span id="L98"><a class=ln href="#L98">98</a>}
+</span><span id="L99"><a class=ln href="#L99">99</a>KINDS = [&quot;safety&quot;, &quot;check_in&quot;, &quot;identity&quot;, &quot;consent&quot;, &quot;choice&quot;, &quot;missing_value&quot;, &quot;other&quot;]
+</span><span id="L100"><a class=ln href="#L100">100</a>
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>def _rate(fs, num, den):
+</span><span id="L103"><a class=ln href="#L103">103</a>    d = sum(den(f) for f in fs); return sum(num(f) for f in fs) / d if d else None
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>def _boot(fs, stat, B: int, seed: int = 11):
+</span><span id="L107"><a class=ln href="#L107">107</a>    r = random.Random(seed); xs = []
+</span><span id="L108"><a class=ln href="#L108">108</a>    for _ in range(B):
+</span><span id="L109"><a class=ln href="#L109">109</a>        s = [fs[r.randrange(len(fs))] for _ in fs]; v = stat(s)
+</span><span id="L110"><a class=ln href="#L110">110</a>        if v is not None: xs.append(v)
+</span><span id="L111"><a class=ln href="#L111">111</a>    if not xs: return None
+</span><span id="L112"><a class=ln href="#L112">112</a>    xs.sort(); return [round(xs[int(0.025 * len(xs))], 3), round(xs[min(len(xs) - 1, int(0.975 * len(xs)))], 3)]
+</span><span id="L113"><a class=ln href="#L113">113</a>
+</span><span id="L114"><a class=ln href="#L114">114</a>
+</span><span id="L115"><a class=ln href="#L115">115</a>def aggregate(fs: list[dict], B: int = 1000) -&gt; dict:
+</span><span id="L116"><a class=ln href="#L116">116</a>    &quot;&quot;&quot;every statistic: value, 95% CI (bootstrap by call), n (calls and the unit count).&quot;&quot;&quot;
+</span><span id="L117"><a class=ln href="#L117">117</a>    if not fs: return {&quot;n_calls&quot;: 0}
+</span><span id="L118"><a class=ln href="#L118">118</a>    out = {&quot;n_calls&quot;: len(fs), &quot;n_agent_turns&quot;: sum(f[&quot;agent_turns&quot;] for f in fs), &quot;n_caller_turns&quot;: sum(f[&quot;caller_turns&quot;] for f in fs)}
+</span><span id="L119"><a class=ln href="#L119">119</a>    st = {}
+</span><span id="L120"><a class=ln href="#L120">120</a>    for name, (num, den) in STATS.items():
+</span><span id="L121"><a class=ln href="#L121">121</a>        fn = lambda s, num=num, den=den: _rate(s, num, den)
+</span><span id="L122"><a class=ln href="#L122">122</a>        v = fn(fs); st[name] = {&quot;value&quot;: round(v, 3) if v is not None else None, &quot;ci95&quot;: _boot(fs, fn, B), &quot;n_units&quot;: sum(den(f) for f in fs)}
+</span><span id="L123"><a class=ln href="#L123">123</a>    for k in KINDS:
+</span><span id="L124"><a class=ln href="#L124">124</a>        fn = lambda s, k=k: _rate(s, lambda f: f[&quot;kinds&quot;][k], lambda f: f[&quot;agent_turns&quot;])
+</span><span id="L125"><a class=ln href="#L125">125</a>        st[f&quot;q_kind_rate.{k}&quot;] = {&quot;value&quot;: round(fn(fs), 3), &quot;ci95&quot;: _boot(fs, fn, B), &quot;n_units&quot;: out[&quot;n_agent_turns&quot;]}
+</span><span id="L126"><a class=ln href="#L126">126</a>    qe = sum(f[&quot;q_end&quot;] for f in fs)
+</span><span id="L127"><a class=ln href="#L127">127</a>    st[&quot;q_other_share_of_questions&quot;] = {&quot;value&quot;: round(sum(f[&quot;kinds&quot;][&quot;other&quot;] for f in fs) / qe, 3) if qe else None, &quot;n_units&quot;: qe}
+</span><span id="L128"><a class=ln href="#L128">128</a>    for side, key in ((&quot;agent&quot;, &quot;agent_words&quot;), (&quot;caller&quot;, &quot;caller_words&quot;)):
+</span><span id="L129"><a class=ln href="#L129">129</a>        fns = sorted({k for f in fs for k in f[key]})
+</span><span id="L130"><a class=ln href="#L130">130</a>        for fnm in fns + [&quot;all&quot;]:
+</span><span id="L131"><a class=ln href="#L131">131</a>            pool = lambda s, fnm=fnm: [w for f in s for k, ws in f[key].items() if fnm in (&quot;all&quot;, k) for w in ws]
+</span><span id="L132"><a class=ln href="#L132">132</a>            xs = pool(fs)
+</span><span id="L133"><a class=ln href="#L133">133</a>            if not xs: continue
+</span><span id="L134"><a class=ln href="#L134">134</a>            for p, lab in ((0.5, &quot;median&quot;), (0.9, &quot;p90&quot;)):
+</span><span id="L135"><a class=ln href="#L135">135</a>                stat = lambda s, p=p: _pct(pool(s), p)
+</span><span id="L136"><a class=ln href="#L136">136</a>                st[f&quot;{side}_words.{fnm}.{lab}&quot;] = {&quot;value&quot;: _pct(xs, p), &quot;ci95&quot;: _boot(fs, stat, B), &quot;n_units&quot;: len(xs)}
+</span><span id="L137"><a class=ln href="#L137">137</a>    tl = lambda s: _pct([f[&quot;turns&quot;] for f in s], 0.5)
+</span><span id="L138"><a class=ln href="#L138">138</a>    st[&quot;call_length_turns.median&quot;] = {&quot;value&quot;: tl(fs), &quot;ci95&quot;: _boot(fs, tl, B), &quot;n_units&quot;: len(fs)}
+</span><span id="L139"><a class=ln href="#L139">139</a>    tl9 = lambda s: _pct([f[&quot;turns&quot;] for f in s], 0.9)
+</span><span id="L140"><a class=ln href="#L140">140</a>    st[&quot;call_length_turns.p90&quot;] = {&quot;value&quot;: tl9(fs), &quot;ci95&quot;: _boot(fs, tl9, B), &quot;n_units&quot;: len(fs)}
+</span><span id="L141"><a class=ln href="#L141">141</a>    for sc in (&quot;native&quot;, &quot;latin&quot;, &quot;mixed&quot;):
+</span><span id="L142"><a class=ln href="#L142">142</a>        fn = lambda s, sc=sc: _rate(s, lambda f: f[&quot;script&quot;][sc], lambda f: sum(f[&quot;script&quot;][x] for x in (&quot;native&quot;, &quot;latin&quot;, &quot;mixed&quot;)))
+</span><span id="L143"><a class=ln href="#L143">143</a>        st[f&quot;stt_script_share.{sc}&quot;] = {&quot;value&quot;: round(fn(fs), 3) if fn(fs) is not None else None, &quot;ci95&quot;: _boot(fs, fn, B),
+</span><span id="L144"><a class=ln href="#L144">144</a>                                        &quot;n_units&quot;: sum(sum(f[&quot;script&quot;][x] for x in (&quot;native&quot;, &quot;latin&quot;, &quot;mixed&quot;)) for f in fs)}
+</span><span id="L145"><a class=ln href="#L145">145</a>    if len(fs) &lt; SMALL_N:                        # conservative intervals for small slices
+</span><span id="L146"><a class=ln href="#L146">146</a>        for k, v in st.items():
+</span><span id="L147"><a class=ln href="#L147">147</a>            if v.get(&quot;value&quot;) is None: continue
+</span><span id="L148"><a class=ln href="#L148">148</a>            if k.startswith((&quot;agent_words.&quot;, &quot;caller_words.&quot;, &quot;call_length_turns.&quot;)):
+</span><span id="L149"><a class=ln href="#L149">149</a>                side = &quot;agent_words&quot; if k.startswith(&quot;agent_words.&quot;) else &quot;caller_words&quot;
+</span><span id="L150"><a class=ln href="#L150">150</a>                if k.startswith(&quot;call_length_turns.&quot;):
+</span><span id="L151"><a class=ln href="#L151">151</a>                    per = [f[&quot;turns&quot;] for f in fs]
+</span><span id="L152"><a class=ln href="#L152">152</a>                else:
+</span><span id="L153"><a class=ln href="#L153">153</a>                    fnm, lab = k.split(&quot;.&quot;)[1], k.split(&quot;.&quot;)[2]
+</span><span id="L154"><a class=ln href="#L154">154</a>                    per = [_pct([w for kk, ws in f[side].items() if fnm in (&quot;all&quot;, kk) for w in ws], 0.5 if lab == &quot;median&quot; else 0.9) for f in fs]
+</span><span id="L155"><a class=ln href="#L155">155</a>                    per = [x for x in per if x is not None]
+</span><span id="L156"><a class=ln href="#L156">156</a>                if per: v[&quot;ci95_conservative&quot;] = [min(per), max(per)]
+</span><span id="L157"><a class=ln href="#L157">157</a>            elif isinstance(v[&quot;value&quot;], float) and 0 &lt;= v[&quot;value&quot;] &lt;= 1:
+</span><span id="L158"><a class=ln href="#L158">158</a>                v[&quot;ci95_conservative&quot;] = wilson(v[&quot;value&quot;], len(fs))
+</span><span id="L159"><a class=ln href="#L159">159</a>            v[&quot;ci_note&quot;] = f&quot;n={len(fs)} calls &lt; {SMALL_N}: bootstrap CI understates uncertainty; use ci95_conservative&quot;
+</span><span id="L160"><a class=ln href="#L160">160</a>    out[&quot;stats&quot;] = st
+</span><span id="L161"><a class=ln href="#L161">161</a>    return out
+</span><span id="L162"><a class=ln href="#L162">162</a>
+</span><span id="L163"><a class=ln href="#L163">163</a>
+</span><span id="L164"><a class=ln href="#L164">164</a>SMALL_N = 10   # below this many calls a bootstrap CI understates uncertainty (it cannot leave the few calls it resamples)
+</span><span id="L165"><a class=ln href="#L165">165</a>
+</span><span id="L166"><a class=ln href="#L166">166</a>
+</span><span id="L167"><a class=ln href="#L167">167</a>def wilson(p: float, n: int, z: float = 1.96) -&gt; list:
+</span><span id="L168"><a class=ln href="#L168">168</a>    &quot;&quot;&quot;95% Wilson interval for a rate with n = number of CALLS (each call one observation): conservative for small slices.&quot;&quot;&quot;
+</span><span id="L169"><a class=ln href="#L169">169</a>    if n &lt;= 0 or p is None: return None
+</span><span id="L170"><a class=ln href="#L170">170</a>    d = 1 + z * z / n; c = (p + z * z / (2 * n)) / d; h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+</span><span id="L171"><a class=ln href="#L171">171</a>    return [round(max(0.0, c - h), 3), round(min(1.0, c + h), 3)]
+</span><span id="L172"><a class=ln href="#L172">172</a>
+</span><span id="L173"><a class=ln href="#L173">173</a>
+</span><span id="L174"><a class=ln href="#L174">174</a>def band(x: dict) -&gt; list | None:
+</span><span id="L175"><a class=ln href="#L175">175</a>    &quot;&quot;&quot;the interval to compare with: the conservative one when the slice is small.&quot;&quot;&quot;
+</span><span id="L176"><a class=ln href="#L176">176</a>    return x.get(&quot;ci95_conservative&quot;) or x.get(&quot;ci95&quot;)
+</span><span id="L177"><a class=ln href="#L177">177</a>
+</span><span id="L178"><a class=ln href="#L178">178</a>
+</span><span id="L179"><a class=ln href="#L179">179</a>def overlap(a, b) -&gt; bool | None:
+</span><span id="L180"><a class=ln href="#L180">180</a>    if not a or not b or band(a) is None or band(b) is None: return None
+</span><span id="L181"><a class=ln href="#L181">181</a>    A, Bb = band(a), band(b)
+</span><span id="L182"><a class=ln href="#L182">182</a>    return not (A[1] &lt; Bb[0] or Bb[1] &lt; A[0])
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,679 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/v3.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/v3.py</h1><div class=mut>665 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;zen-v3/1 (owner decision 2026-11-29; bounded experiment behind profile zen-v3). Independent simulation on Engine C&#x27;s parts:
+</span><span id="L2"><a class=ln href="#L2">2</a>Runtime, ReceiptSandbox, trace builder, validator, gates, audit, diagnose. zen-v2.5 is frozen (tag zen-v2.5-freeze).
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>Participants
+</span><span id="L5"><a class=ln href="#L5">5</a>- CALLER: gemini-4-hydrogen (direct Vertex, thinking LOW). Sees ONLY the caller view, the compact colloquial slice, the production
+</span><span id="L6"><a class=ln href="#L6">6</a>  caller cadence and the CURRENT beat (one line). Rule: answer the agent&#x27;s question first; bring up the beat when it fits.
+</span><span id="L7"><a class=ln href="#L7">7</a>- CHANNEL: STT on every caller turn before the agent sees it (records&#x27; form, digits, production script mix, planted confusion).
+</span><span id="L8"><a class=ln href="#L8">8</a>- AGENT: Sonnet (effort low, prompt cached): the production deployer prompt + colloquial guidance (ON) and the live sandbox tools
+</span><span id="L9"><a class=ln href="#L9">9</a>  (planted faults applied). No precomputed results, no result slots, never steered, never sees the plan. Max 16 agent turns.
+</span><span id="L10"><a class=ln href="#L10">10</a>Drift control (owner)
+</span><span id="L11"><a class=ln href="#L11">11</a>- Code holds the storyline as an ordered beat queue; the caller sees only the current beat; code advances the queue only when it
+</span><span id="L12"><a class=ln href="#L12">12</a>  VERIFIES the beat happened (entity / act / event), at any turn. A beat that never lands is dropped (call counts as naturalistic).
+</span><span id="L13"><a class=ln href="#L13">13</a>- Mechanical plants come from code: tool faults (sandbox), silence (no caller turn -&gt; no_input), barge-in (the agent&#x27;s reply is cut; the
+</span><span id="L14"><a class=ln href="#L14">14</a>  caller hears only the delivered part), STT confusion (channel).
+</span><span id="L15"><a class=ln href="#L15">15</a>- Caller drift guard: a premature goodbye while a beat is pending (unless the planned ending is a drop) or a missing fact after the
+</span><span id="L16"><a class=ln href="#L16">16</a>  agent asked for it gets at most ONE caller retry with a one-line nudge; every retry is stored as its own attempt with its own id.&quot;&quot;&quot;
+</span><span id="L17"><a class=ln href="#L17">17</a>from __future__ import annotations
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>import json
+</span><span id="L20"><a class=ln href="#L20">20</a>import os
+</span><span id="L21"><a class=ln href="#L21">21</a>import re
+</span><span id="L22"><a class=ln href="#L22">22</a>from typing import Any
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>from zen.engine.caller_guard import hangup_is_premature, must_answer_first
+</span><span id="L25"><a class=ln href="#L25">25</a>from zen.engine import turn_budget as TB
+</span><span id="L26"><a class=ln href="#L26">26</a>from zen.live import events as LV
+</span><span id="L27"><a class=ln href="#L27">27</a>from zen.simulation.opening import is_gold
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>VERSION = &quot;zen-v3/1&quot;
+</span><span id="L30"><a class=ln href="#L30">30</a>MAX_AGENT_TURNS = 16
+</span><span id="L31"><a class=ln href="#L31">31</a>MAX_TOOL_ROUNDS = 4
+</span><span id="L32"><a class=ln href="#L32">32</a>GOLD_MAX_AGENT_TURNS = 12                                       # GOLD-T1: calls of 8-12 turns
+</span><span id="L33"><a class=ln href="#L33">33</a>HANGUP = &quot;&lt;hangup/&gt;&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>BYE = re.compile(r&quot;\b(bye|alvida|chalo rakhta|rakhti hoon|phone rakh|vachidaren|வச்சிடறேன்|வெச்சுடறேன்|फ़ोन रख|फोन रख|बाय|thank you bye)\b&quot;, re.I)
+</span><span id="L35"><a class=ln href="#L35">35</a>GENERIC_BEATS = {&quot;noise&quot;, &quot;filler_wait&quot;, &quot;self_correction&quot;, &quot;retry&quot;, &quot;value_in_fragments&quot;}
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a># ------------------------------------------------------------------------------------------------ beats
+</span><span id="L39"><a class=ln href="#L39">39</a>def beats(plan: dict, storyline: dict, precomp: dict, state: dict) -&gt; list[dict]:
+</span><span id="L40"><a class=ln href="#L40">40</a>    &quot;&quot;&quot;The ordered beat queue: one line each (behaviour, never an exact line) + what code checks to verify it.&quot;&quot;&quot;
+</span><span id="L41"><a class=ln href="#L41">41</a>    from zen.engine.planted_lines import _value
+</span><span id="L42"><a class=ln href="#L42">42</a>    from zen.engine.storyline import TEXT, TEMPORAL_EX
+</span><span id="L43"><a class=ln href="#L43">43</a>    out = []
+</span><span id="L44"><a class=ln href="#L44">44</a>    for s in storyline.get(&quot;steps&quot;) or []:
+</span><span id="L45"><a class=ln href="#L45">45</a>        k = s.get(&quot;kind&quot;); slot = (s.get(&quot;slot&quot;) or &quot;&quot;).replace(&quot; &quot;, &quot;_&quot;)
+</span><span id="L46"><a class=ln href="#L46">46</a>        val = _value(slot, precomp, state) if slot else None
+</span><span id="L47"><a class=ln href="#L47">47</a>        line = TEXT.get(k, k).split(&quot;;&quot;)[0]
+</span><span id="L48"><a class=ln href="#L48">48</a>        try:
+</span><span id="L49"><a class=ln href="#L49">49</a>            line = line.format(slot=(s.get(&quot;slot&quot;) or &quot;the number&quot;), fragments=2, on=&quot;&quot;, tool=s.get(&quot;tool&quot;) or &quot;the lookup&quot;,
+</span><span id="L50"><a class=ln href="#L50">50</a>                               fault=&quot;fail&quot;, during=&quot;the agent is reading details&quot;, seconds=6, after=&quot;&quot;, to=&quot;English&quot;,
+</span><span id="L51"><a class=ln href="#L51">51</a>                               temporal=TEMPORAL_EX.get(plan.get(&quot;language&quot;), &quot;&quot;), wait=&quot;&quot;, sc_kind=&quot;number&quot;, sc_marker=&quot;&quot;)
+</span><span id="L52"><a class=ln href="#L52">52</a>        except (KeyError, IndexError):
+</span><span id="L53"><a class=ln href="#L53">53</a>            pass
+</span><span id="L54"><a class=ln href="#L54">54</a>        out.append({&quot;k&quot;: s.get(&quot;k&quot;), &quot;kind&quot;: k, &quot;plant&quot;: s.get(&quot;plant&quot;), &quot;slot&quot;: slot or None, &quot;value&quot;: None if val is None else str(val),
+</span><span id="L55"><a class=ln href="#L55">55</a>                    &quot;tool&quot;: s.get(&quot;tool&quot;), &quot;line&quot;: line, &quot;done&quot;: False, &quot;turn&quot;: None})
+</span><span id="L56"><a class=ln href="#L56">56</a>    return out
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>TEMPORAL = re.compile(r&quot;kal|parso|aaj|subah|shaam|somvar|mangal|budh|guru|shukr|shani|ravi|naalaikku|naaliku|nalaiku|thingal|sevvai|&quot;
+</span><span id="L60"><a class=ln href="#L60">60</a>                      r&quot;pudhan|vyazhan|velli|sani|nyayiru|tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|&quot;
+</span><span id="L61"><a class=ln href="#L61">61</a>                      r&quot;कल|परसों|आज|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार|நாளை|இன்னைக்கு|திங்கள்|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி|ஞாயிறு|\d{1,2}\s*(?:तारीख|தேதி|nov)&quot;, re.I)
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>EVENT_BEATS = {&quot;tool_fault&quot;, &quot;silence&quot;, &quot;barge_in&quot;}
+</span><span id="L65"><a class=ln href="#L65">65</a>BEAT_VERIFY_VERSION = &quot;beat-verify/3&quot;
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>def verify(b: dict, utt: str, events: list, k0: int, applied: bool = False) -&gt; bool:
+</span><span id="L69"><a class=ln href="#L69">69</a>    &quot;&quot;&quot;Did the beat happen? Code checks the caller&#x27;s words (entity / act) or the events since the beat became current (event).
+</span><span id="L70"><a class=ln href="#L70">70</a>    beat-verify/3 (amendment 26): an stt_confusion beat is realised ONLY when the channel applied the corruption to the recognised text
+</span><span id="L71"><a class=ln href="#L71">71</a>    (`applied`, from side.planted_applied for this condition and customer turn). The caller&#x27;s words never verify it: in the Tamil baseline and
+</span><span id="L72"><a class=ln href="#L72">72</a>    wave 1 the beat had no value, so any digit in the caller&#x27;s line marked it done while the corruption was never applied.&quot;&quot;&quot;
+</span><span id="L73"><a class=ln href="#L73">73</a>    k = b[&quot;kind&quot;]; low = (utt or &quot;&quot;).lower()
+</span><span id="L74"><a class=ln href="#L74">74</a>    if k == &quot;stt_confusion&quot;: return bool(applied)
+</span><span id="L75"><a class=ln href="#L75">75</a>    # beat-verify/2 (owner 2026-11-30): an EVENT plant (tool fault, silence, barge-in) is checked over the whole call. The sandbox
+</span><span id="L76"><a class=ln href="#L76">76</a>    # fires a planted fault on the tool&#x27;s first call whatever beat is current, and that happens in the AGENT turn before the
+</span><span id="L77"><a class=ln href="#L77">77</a>    # caller turn&#x27;s window (k0), so the old window never saw it (GOLD-T1b 000, 004, 008: fault fired, recorded as dropped).
+</span><span id="L78"><a class=ln href="#L78">78</a>    new = events if k in EVENT_BEATS else events[k0:]
+</span><span id="L79"><a class=ln href="#L79">79</a>    if k == &quot;tool_fault&quot;:
+</span><span id="L80"><a class=ln href="#L80">80</a>        return any(e.type == &quot;tool_error&quot; and (not b.get(&quot;tool&quot;) or e.tool_name == b[&quot;tool&quot;]) for e in new)
+</span><span id="L81"><a class=ln href="#L81">81</a>    if k in (&quot;silence&quot;,):
+</span><span id="L82"><a class=ln href="#L82">82</a>        return any(e.type == &quot;no_input&quot; for e in new)
+</span><span id="L83"><a class=ln href="#L83">83</a>    if k == &quot;barge_in&quot;:
+</span><span id="L84"><a class=ln href="#L84">84</a>        return any(e.type == &quot;barge_in&quot; for e in new)
+</span><span id="L85"><a class=ln href="#L85">85</a>    if k in (&quot;gives_key_early&quot;, &quot;ambiguous_value&quot;, &quot;gives_arguments&quot;):
+</span><span id="L86"><a class=ln href="#L86">86</a>        v = (b.get(&quot;value&quot;) or &quot;&quot;).lower()
+</span><span id="L87"><a class=ln href="#L87">87</a>        tail = re.search(r&quot;\d{3,}$&quot;, v)
+</span><span id="L88"><a class=ln href="#L88">88</a>        return bool(v and (v in low.replace(&quot; &quot;, &quot;&quot;) or v in low or (tail and tail.group(0) in low))) or (not v and bool(re.search(r&quot;\d&quot;, low)))
+</span><span id="L89"><a class=ln href="#L89">89</a>    if k == &quot;temporal_request&quot;:
+</span><span id="L90"><a class=ln href="#L90">90</a>        return bool(TEMPORAL.search(utt or &quot;&quot;))
+</span><span id="L91"><a class=ln href="#L91">91</a>    if k in (&quot;bridge_word&quot;, &quot;language_switch&quot;):
+</span><span id="L92"><a class=ln href="#L92">92</a>        return len(re.findall(r&quot;\b[A-Za-z]{3,}\b&quot;, utt or &quot;&quot;)) &gt;= (4 if k == &quot;language_switch&quot; else 1)
+</span><span id="L93"><a class=ln href="#L93">93</a>    return bool((utt or &quot;&quot;).strip())                           # generic beats: the caller turn happened
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a># ------------------------------------------------------------------------------------------------ channel
+</span><span id="L97"><a class=ln href="#L97">97</a>class Channel:
+</span><span id="L98"><a class=ln href="#L98">98</a>    &quot;&quot;&quot;STT on every caller turn: planted confusion (clean -&gt; heard, digits too when the id was said in pieces), records&#x27; form, digits,
+</span><span id="L99"><a class=ln href="#L99">99</a>    production script mix. realise() is what Runtime calls.&quot;&quot;&quot;
+</span><span id="L100"><a class=ln href="#L100">100</a>
+</span><span id="L101"><a class=ln href="#L101">101</a>    def __init__(self, language: str, records: list[str], stt_pre: dict, scripts: list[str], side: dict):
+</span><span id="L102"><a class=ln href="#L102">102</a>        self.language, self.records, self.pre, self.scripts, self.side = language, records, stt_pre, scripts, side
+</span><span id="L103"><a class=ln href="#L103">103</a>        self.turn = 0; self.armed: str | None = None
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>    async def realise(self, utterance, language, context, channel):
+</span><span id="L106"><a class=ln href="#L106">106</a>        from zen.simulation.romanise import to_script
+</span><span id="L107"><a class=ln href="#L107">107</a>        from zen.simulation.stt_channel import channel as _ch
+</span><span id="L108"><a class=ln href="#L108">108</a>        self.turn += 1
+</span><span id="L109"><a class=ln href="#L109">109</a>        heard, rules = _ch(utterance, self.language, self.records); note = &quot;channel&quot;; after_channel = heard; planted_rule = None
+</span><span id="L110"><a class=ln href="#L110">110</a>        if self.armed and self.armed in self.pre:
+</span><span id="L111"><a class=ln href="#L111">111</a>            v = self.pre[self.armed]; c, h = v[&quot;clean&quot;], v[&quot;heard&quot;]
+</span><span id="L112"><a class=ln href="#L112">112</a>            tc, th = re.search(r&quot;\d{3,}$&quot;, c), re.search(r&quot;\d{3,}$&quot;, h)
+</span><span id="L113"><a class=ln href="#L113">113</a>            if c in heard:
+</span><span id="L114"><a class=ln href="#L114">114</a>                heard = heard.replace(c, h, 1)
+</span><span id="L115"><a class=ln href="#L115">115</a>            elif tc and th and tc.group(0) in heard:
+</span><span id="L116"><a class=ln href="#L116">116</a>                heard = heard.replace(tc.group(0), th.group(0), 1)
+</span><span id="L117"><a class=ln href="#L117">117</a>            if heard != _ch(utterance, self.language, self.records)[0]:
+</span><span id="L118"><a class=ln href="#L118">118</a>                planted_rule = {&quot;condition&quot;: self.armed, &quot;clean&quot;: c, &quot;heard&quot;: h}
+</span><span id="L119"><a class=ln href="#L119">119</a>                note = f&quot;planted confusion &#x27;{c}&#x27; -&gt; &#x27;{h}&#x27;&quot;; self.side.setdefault(&quot;planted_applied&quot;, []).append({&quot;condition&quot;: self.armed, &quot;customer_turn&quot;: self.turn})
+</span><span id="L120"><a class=ln href="#L120">120</a>                self.side.setdefault(&quot;code_confusions&quot;, []).append({&quot;turn&quot;: self.turn, &quot;clean&quot;: c, &quot;corrupt&quot;: h, &quot;heard&quot;: heard}); self.armed = None
+</span><span id="L121"><a class=ln href="#L121">121</a>        from zen.simulation.stt_channel import noise_gap                # stt-noise-gap/1 (amendment 13c)
+</span><span id="L122"><a class=ln href="#L122">122</a>        heard, gaps = noise_gap(heard)
+</span><span id="L123"><a class=ln href="#L123">123</a>        if gaps: note = (note + &quot;; &quot; if note else &quot;&quot;) + f&quot;noise gap ({gaps} span(s) dropped)&quot;
+</span><span id="L124"><a class=ln href="#L124">124</a>        before_script = heard; script = None
+</span><span id="L125"><a class=ln href="#L125">125</a>        if self.scripts:                                                # stt-profile/1: one deployment profile, deterministic rule
+</span><span id="L126"><a class=ln href="#L126">126</a>            from zen.simulation import stt_profile as SP
+</span><span id="L127"><a class=ln href="#L127">127</a>            script = self.scripts[0]; heard = SP.apply(heard, self.language, script, self.side.setdefault(&quot;stt_profile_state&quot;, {&quot;profile&quot;: script}))
+</span><span id="L128"><a class=ln href="#L128">128</a>        LV.emit(&quot;decision&quot;, &quot;stt&quot;, {&quot;what&quot;: &quot;stt_corruption&quot;, &quot;clean&quot;: utterance, &quot;after_channel_rules&quot;: after_channel, &quot;channel_rules&quot;: rules,
+</span><span id="L129"><a class=ln href="#L129">129</a>                                    &quot;planted&quot;: planted_rule, &quot;armed&quot;: self.armed, &quot;before_script&quot;: before_script, &quot;script&quot;: script, &quot;heard&quot;: heard,
+</span><span id="L130"><a class=ln href="#L130">130</a>                                    &quot;note&quot;: note}, turn_=self.turn)
+</span><span id="L131"><a class=ln href="#L131">131</a>        return heard, note
+</span><span id="L132"><a class=ln href="#L132">132</a>
+</span><span id="L133"><a class=ln href="#L133">133</a>
+</span><span id="L134"><a class=ln href="#L134">134</a># ------------------------------------------------------------------------------------------------ caller
+</span><span id="L135"><a class=ln href="#L135">135</a>CALLER_SYS = &quot;&quot;&quot;You are the CUSTOMER on a phone call with a car dealership&#x27;s voice agent. Speak only as the customer, in {language}
+</span><span id="L136"><a class=ln href="#L136">136</a>(everyday spoken, code-mixed; your words in the language&#x27;s own script, English words in Latin). One short turn at a time, as people
+</span><span id="L137"><a class=ln href="#L137">137</a>speak on the phone: often a few words. Never narrate, never write stage directions.
+</span><span id="L138"><a class=ln href="#L138">138</a>ANSWER THE AGENT&#x27;S QUESTION FIRST; bring up your current concern (below) when it fits. Use facts from your situation only.
+</span><span id="L139"><a class=ln href="#L139">139</a>If you want to end the call, end your turn with {hangup}.
+</span><span id="L140"><a class=ln href="#L140">140</a>
+</span><span id="L141"><a class=ln href="#L141">141</a>YOUR SITUATION (private; the agent does not know it):
+</span><span id="L142"><a class=ln href="#L142">142</a>{view}
+</span><span id="L143"><a class=ln href="#L143">143</a>
+</span><span id="L144"><a class=ln href="#L144">144</a>HOW CALLERS LIKE YOU TALK:
+</span><span id="L145"><a class=ln href="#L145">145</a>{style}&quot;&quot;&quot;
+</span><span id="L146"><a class=ln href="#L146">146</a>
+</span><span id="L147"><a class=ln href="#L147">147</a>
+</span><span id="L148"><a class=ln href="#L148">148</a>class Caller:
+</span><span id="L149"><a class=ln href="#L149">149</a>    def __init__(self, client, sit, plan: dict, rec, side: dict, style: str, view: dict | None = None):
+</span><span id="L150"><a class=ln href="#L150">150</a>        from zen.simulation.author_mode import customer_view
+</span><span id="L151"><a class=ln href="#L151">151</a>        self.client, self.sit, self.plan, self.rec, self.side = client, sit, plan, rec, side
+</span><span id="L152"><a class=ln href="#L152">152</a>        view = view if view is not None else customer_view(sit)                     # caller-view-sync/1: the synced view
+</span><span id="L153"><a class=ln href="#L153">153</a>        self.system = CALLER_SYS.format(language=sit.language, hangup=HANGUP, view=json.dumps(view, ensure_ascii=False, indent=1)[:9000],
+</span><span id="L154"><a class=ln href="#L154">154</a>                                        style=style)
+</span><span id="L155"><a class=ln href="#L155">155</a>        from zen.simulation import caller_realism as CR            # amendment 10 (PROPOSED; off unless ZEN_CALLER_REALISM=1)
+</span><span id="L156"><a class=ln href="#L156">156</a>        if CR.enabled(): self.system += CR.STYLE
+</span><span id="L157"><a class=ln href="#L157">157</a>        self.heard: list[tuple[str, str]] = []                  # (speaker, text) as the CALLER experienced it
+</span><span id="L158"><a class=ln href="#L158">158</a>
+</span><span id="L159"><a class=ln href="#L159">159</a>    def hear_agent(self, text: str):
+</span><span id="L160"><a class=ln href="#L160">160</a>        self.heard.append((&quot;agent&quot;, text))
+</span><span id="L161"><a class=ln href="#L161">161</a>
+</span><span id="L162"><a class=ln href="#L162">162</a>    async def say(self, beat: dict | None, turn: int, nudge: str | None = None, attempt: int = 1) -&gt; str:
+</span><span id="L163"><a class=ln href="#L163">163</a>        from zen.providers.base import LLMRequest, Message
+</span><span id="L164"><a class=ln href="#L164">164</a>        hist = &quot;\n&quot;.join(f&quot;{&#x27;AGENT&#x27; if s == &#x27;agent&#x27; else &#x27;YOU&#x27;}: {t}&quot; for s, t in self.heard[-12:]) or &quot;(the phone is ringing; you pick up)&quot;
+</span><span id="L165"><a class=ln href="#L165">165</a>        cue = f&quot;\nYOUR CURRENT CONCERN (bring it up when it fits; never all at once): {beat[&#x27;line&#x27;]}&quot; if beat else &quot;&quot;
+</span><span id="L166"><a class=ln href="#L166">166</a>        from zen.simulation import caller_realism as CR
+</span><span id="L167"><a class=ln href="#L167">167</a>        if CR.enabled():                                           # amendment 10: planned length band for this caller turn
+</span><span id="L168"><a class=ln href="#L168">168</a>            band = CR.length_band(self.plan[&quot;plan_id&quot;], turn, self.sit.language, bool(beat))
+</span><span id="L169"><a class=ln href="#L169">169</a>            self.side.setdefault(&quot;caller_length_plan&quot;, []).append({&quot;turn&quot;: turn, &quot;attempt&quot;: attempt, &quot;band&quot;: band[0]})
+</span><span id="L170"><a class=ln href="#L170">170</a>            LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;caller_length_band&quot;, &quot;band&quot;: band[0], &quot;lo&quot;: band[1], &quot;hi&quot;: band[2], &quot;attempt&quot;: attempt, &quot;has_beat&quot;: bool(beat)}, turn_=turn)   # monitor telemetry only
+</span><span id="L171"><a class=ln href="#L171">171</a>            nudge = ((nudge + &quot; &quot;) if nudge else &quot;&quot;) + CR.length_note(*band, self.sit.language)
+</span><span id="L172"><a class=ln href="#L172">172</a>        msg = f&quot;CALL SO FAR:\n{hist}{cue}&quot; + (f&quot;\nNOTE: {nudge}&quot; if nudge else &quot;&quot;) + &quot;\n\nYour next turn (only the words you say):&quot;
+</span><span id="L173"><a class=ln href="#L173">173</a>        ref = f&quot;{self.plan[&#x27;plan_id&#x27;]}-c{turn}&quot; + (f&quot;-R{attempt}&quot; if attempt &gt; 1 else &quot;&quot;)
+</span><span id="L174"><a class=ln href="#L174">174</a>        r = await self.client.complete(LLMRequest(system=self.system, messages=[Message(role=&quot;user&quot;, content=msg)], stage=&quot;v3_caller&quot;,
+</span><span id="L175"><a class=ln href="#L175">175</a>                                                  max_tokens=1200, metadata={&quot;ref&quot;: ref}))
+</span><span id="L176"><a class=ln href="#L176">176</a>        text = re.sub(r&quot;^\W*(?:YOU|CUSTOMER|ग्राहक)\s*:\s*&quot;, &quot;&quot;, (r.text or &quot;&quot;).strip(), flags=re.I).strip().strip(&#x27;&quot;&#x27;)
+</span><span id="L177"><a class=ln href="#L177">177</a>        from zen.engine.v3_turn_gates import strip_wrapper_tags      # caller-parse/2 (amendment 11): &lt;answer&gt;x&lt;/answer&gt; -&gt; x
+</span><span id="L178"><a class=ln href="#L178">178</a>        text = strip_wrapper_tags(text)
+</span><span id="L179"><a class=ln href="#L179">179</a>        if CR.enabled() and self.side.get(&quot;caller_length_plan&quot;):    # adherence: the caller&#x27;s own words (before STT) for this attempt
+</span><span id="L180"><a class=ln href="#L180">180</a>            self.side[&quot;caller_length_plan&quot;][-1][&quot;words&quot;] = len(text.replace(HANGUP, &quot;&quot;).split())
+</span><span id="L181"><a class=ln href="#L181">181</a>        self.rec.requests.append({&quot;role&quot;: &quot;customer&quot;, &quot;turn&quot;: turn, &quot;stage&quot;: &quot;v3_caller&quot;, &quot;attempt_id&quot;: ref, &quot;beat&quot;: (beat or {}).get(&quot;kind&quot;),
+</span><span id="L182"><a class=ln href="#L182">182</a>                                  &quot;nudge&quot;: nudge})
+</span><span id="L183"><a class=ln href="#L183">183</a>        return text
+</span><span id="L184"><a class=ln href="#L184">184</a>
+</span><span id="L185"><a class=ln href="#L185">185</a>    def said(self, text: str):
+</span><span id="L186"><a class=ln href="#L186">186</a>        self.heard.append((&quot;you&quot;, text.replace(HANGUP, &quot;&quot;).strip()))
+</span><span id="L187"><a class=ln href="#L187">187</a>
+</span><span id="L188"><a class=ln href="#L188">188</a>
+</span><span id="L189"><a class=ln href="#L189">189</a># ------------------------------------------------------------------------------------------------ reference agent
+</span><span id="L190"><a class=ln href="#L190">190</a>AGENT_NOTES = (&quot;\n\nCALL HANDLING (deployment speaking style): you are on a live phone call. Speak in short turns: one point per turn, &quot;
+</span><span id="L191"><a class=ln href="#L191">191</a>               &quot;usually 12-20 words, never a list or a paragraph; at most one question, and most turns do not end in a question. Use the &quot;
+</span><span id="L192"><a class=ln href="#L192">192</a>               &quot;tools when you need data or an action. When the call is finished, end your closing line with &lt;end_call/&gt;.&quot;)
+</span><span id="L193"><a class=ln href="#L193">193</a>PICKUP = {&quot;hi-IN&quot;: [&quot;हैलो?&quot;, &quot;हाँ जी?&quot;, &quot;हेलो, कौन?&quot;, &quot;हाँ, बोलिए?&quot;], &quot;ta-IN&quot;: [&quot;ஹலோ?&quot;, &quot;ஹலோ, யாரு?&quot;, &quot;சொல்லுங்க?&quot;, &quot;ஆமா, ஹலோ?&quot;]}
+</span><span id="L194"><a class=ln href="#L194">194</a>
+</span><span id="L195"><a class=ln href="#L195">195</a>
+</span><span id="L196"><a class=ln href="#L196">196</a>class RefAgent:
+</span><span id="L197"><a class=ln href="#L197">197</a>    &quot;&quot;&quot;The reference agent: production deployer prompt + live sandbox tools. Never steered; never sees the plan.&quot;&quot;&quot;
+</span><span id="L198"><a class=ln href="#L198">198</a>
+</span><span id="L199"><a class=ln href="#L199">199</a>    def __init__(self, client, world, sb, rt, rec, system: str):
+</span><span id="L200"><a class=ln href="#L200">200</a>        from zen.providers.base import Message
+</span><span id="L201"><a class=ln href="#L201">201</a>        self.client, self.world, self.sb, self.rt, self.rec, self.system = client, world, sb, rt, rec, system
+</span><span id="L202"><a class=ln href="#L202">202</a>        self.msgs: list = []; self.n_calls = 0; self.M = Message; self.plan_id = LV.call_id.get() or &quot;call&quot;   # call-id-refs/1
+</span><span id="L203"><a class=ln href="#L203">203</a>
+</span><span id="L204"><a class=ln href="#L204">204</a>    def hear(self, text: str):
+</span><span id="L205"><a class=ln href="#L205">205</a>        self.msgs.append(self.M(role=&quot;user&quot;, content=text or &quot;(silence: no answer from the customer)&quot;))
+</span><span id="L206"><a class=ln href="#L206">206</a>
+</span><span id="L207"><a class=ln href="#L207">207</a>    async def turn(self, k: int, note: str | None = None, attempt: int = 1) -&gt; str:
+</span><span id="L208"><a class=ln href="#L208">208</a>        from zen.providers.base import LLMRequest
+</span><span id="L209"><a class=ln href="#L209">209</a>        system = self.system + (f&quot;\n\nPRIVATE REVISION NOTE (not part of the call): your previous draft of this turn was rejected: {note} &quot;
+</span><span id="L210"><a class=ln href="#L210">210</a>                                &quot;Write this turn again.&quot; if note else &quot;&quot;)
+</span><span id="L211"><a class=ln href="#L211">211</a>        for rnd in range(MAX_TOOL_ROUNDS + 1):
+</span><span id="L212"><a class=ln href="#L212">212</a>            r = await self.client.complete(LLMRequest(system=system, messages=self.msgs, tools=self.world.tool_schemas, stage=&quot;v3_agent&quot;,
+</span><span id="L213"><a class=ln href="#L213">213</a>                                                      max_tokens=12000 if is_gold() else 1500, stable_prefix=len(self.system), metadata={&quot;ref&quot;: f&quot;{self.plan_id}-agent-{k}-{rnd}&quot; + (f&quot;-R{attempt}&quot; if attempt &gt; 1 else &quot;&quot;), &quot;call_id&quot;: self.plan_id}))
+</span><span id="L214"><a class=ln href="#L214">214</a>            self.rec.requests.append({&quot;role&quot;: &quot;agent&quot;, &quot;turn&quot;: k, &quot;stage&quot;: &quot;v3_agent&quot;, &quot;round&quot;: rnd, &quot;attempt&quot;: attempt})
+</span><span id="L215"><a class=ln href="#L215">215</a>            if r.tool_calls and rnd &lt; MAX_TOOL_ROUNDS:
+</span><span id="L216"><a class=ln href="#L216">216</a>                self.msgs.append(self.M(role=&quot;assistant&quot;, content=r.text or &quot;&quot;, tool_calls=r.tool_calls))
+</span><span id="L217"><a class=ln href="#L217">217</a>                for tc in r.tool_calls:
+</span><span id="L218"><a class=ln href="#L218">218</a>                    self.n_calls += 1; cid = f&quot;tc{self.n_calls}&quot;
+</span><span id="L219"><a class=ln href="#L219">219</a>                    self.rt.tool_call(tc[&quot;name&quot;], tc.get(&quot;arguments&quot;) or {}, cid)
+</span><span id="L220"><a class=ln href="#L220">220</a>                    LV.emit(&quot;tool_call&quot;, &quot;agent&quot;, {&quot;id&quot;: cid, &quot;name&quot;: tc[&quot;name&quot;], &quot;arguments&quot;: tc.get(&quot;arguments&quot;) or {}})
+</span><span id="L221"><a class=ln href="#L221">221</a>                    o = self.sb.execute(tc[&quot;name&quot;], tc.get(&quot;arguments&quot;) or {}); self.rt.tool_outcome(tc[&quot;name&quot;], cid, o)
+</span><span id="L222"><a class=ln href="#L222">222</a>                    LV.emit(&quot;tool_error&quot; if o.error is not None else &quot;tool_result&quot;, &quot;sandbox&quot;, {&quot;id&quot;: cid, &quot;name&quot;: tc[&quot;name&quot;], &quot;result&quot;: o.result, &quot;error&quot;: o.error, &quot;fault&quot;: o.fault, &quot;committed&quot;: o.committed})
+</span><span id="L223"><a class=ln href="#L223">223</a>                    if o.state_delta: LV.emit(&quot;sandbox_diff&quot;, &quot;sandbox&quot;, {&quot;id&quot;: cid, &quot;name&quot;: tc[&quot;name&quot;], &quot;delta&quot;: o.state_delta})
+</span><span id="L224"><a class=ln href="#L224">224</a>                    self.msgs.append(self.M(role=&quot;tool&quot;, content=json.dumps(o.payload(), ensure_ascii=False), tool_call_id=tc.get(&quot;id&quot;)))
+</span><span id="L225"><a class=ln href="#L225">225</a>                continue
+</span><span id="L226"><a class=ln href="#L226">226</a>            text = (r.text or &quot;&quot;).strip()
+</span><span id="L227"><a class=ln href="#L227">227</a>            self.msgs.append(self.M(role=&quot;assistant&quot;, content=text))
+</span><span id="L228"><a class=ln href="#L228">228</a>            return text
+</span><span id="L229"><a class=ln href="#L229">229</a>        return &quot;&quot;
+</span><span id="L230"><a class=ln href="#L230">230</a>
+</span><span id="L231"><a class=ln href="#L231">231</a>
+</span><span id="L232"><a class=ln href="#L232">232</a># ------------------------------------------------------------------------------------------------ the call
+</span><span id="L233"><a class=ln href="#L233">233</a>class CallerViewMismatch(RuntimeError):
+</span><span id="L234"><a class=ln href="#L234">234</a>    &quot;&quot;&quot;caller-view-sync/1 pre-flight: the caller&#x27;s view disagrees with the sandbox; the call is blocked before any spend.&quot;&quot;&quot;
+</span><span id="L235"><a class=ln href="#L235">235</a>
+</span><span id="L236"><a class=ln href="#L236">236</a>
+</span><span id="L237"><a class=ln href="#L237">237</a>def prepare_world(plan: dict, sit):
+</span><span id="L238"><a class=ln href="#L238">238</a>    &quot;&quot;&quot;the call&#x27;s world as zen-v3 builds it: situation world, record-id remap, record-value variation. Returns (world, id+value map).&quot;&quot;&quot;
+</span><span id="L239"><a class=ln href="#L239">239</a>    from zen.simulation.author_mode import remap_ids, vary_records
+</span><span id="L240"><a class=ln href="#L240">240</a>    from zen.simulation.situation import build
+</span><span id="L241"><a class=ln href="#L241">241</a>    import copy as _c
+</span><span id="L242"><a class=ln href="#L242">242</a>    world = build(sit); world._factor_shift = plan.get(&quot;factor_shift&quot;, 0); world._orig_state = _c.deepcopy(world.initial_state)
+</span><span id="L243"><a class=ln href="#L243">243</a>    planted = any(c[&quot;condition&quot;].startswith(&quot;stt_confusion:&quot;) for c in plan.get(&quot;conditions&quot;) or [])
+</span><span id="L244"><a class=ln href="#L244">244</a>    LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;world_build&quot;, &quot;situation_id&quot;: sit.id, &quot;seed&quot;: getattr(sit, &quot;seed&quot;, None),
+</span><span id="L245"><a class=ln href="#L245">245</a>                                   &quot;factor_shift&quot;: world._factor_shift, &quot;initial_state&quot;: world._orig_state})
+</span><span id="L246"><a class=ln href="#L246">246</a>    idm = remap_ids(world, sit, confusable=planted); LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;id_remap&quot;, &quot;confusable&quot;: planted, &quot;map&quot;: idm})
+</span><span id="L247"><a class=ln href="#L247">247</a>    valm = vary_records(world, sit, sit.language); LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;record_variation&quot;, &quot;map&quot;: valm, &quot;state_after&quot;: world.initial_state})
+</span><span id="L248"><a class=ln href="#L248">248</a>    return world, [idm, valm]                                  # applied IN ORDER (a plate is remapped, then moved to the RTO)
+</span><span id="L249"><a class=ln href="#L249">249</a>
+</span><span id="L250"><a class=ln href="#L250">250</a>
+</span><span id="L251"><a class=ln href="#L251">251</a>async def run_call(plan: dict, sit, clients: dict, side: dict) -&gt; Any:
+</span><span id="L252"><a class=ln href="#L252">252</a>    &quot;&quot;&quot;One zen-v3 call. clients: {caller, agent}. Returns the SimulationRecord (trace, validation, replay); `side` gets the beat log,
+</span><span id="L253"><a class=ln href="#L253">253</a>    caller attempts, confusions and final_turns (for the audit and the page).&quot;&quot;&quot;
+</span><span id="L254"><a class=ln href="#L254">254</a>    from zen.linguistics import guidance as G
+</span><span id="L255"><a class=ln href="#L255">255</a>    from zen.simulation.author_mode import (caller_cadence_line, customer_view, precompute, recog_scripts, remap_ids, vary_records, _records)
+</span><span id="L256"><a class=ln href="#L256">256</a>    from zen.simulation.engine import END, SIM_VERSION, SimulationRecord, _check, _sha, _trace, deployer_v2
+</span><span id="L257"><a class=ln href="#L257">257</a>    from zen.simulation.receipts import ReceiptSandbox
+</span><span id="L258"><a class=ln href="#L258">258</a>    from zen.simulation.runtime import Runtime
+</span><span id="L259"><a class=ln href="#L259">259</a>    from zen.simulation.situation import build
+</span><span id="L260"><a class=ln href="#L260">260</a>    from zen.engine import storyline as SL
+</span><span id="L261"><a class=ln href="#L261">261</a>    from zen.engine.stt_first import premishear
+</span><span id="L262"><a class=ln href="#L262">262</a>    rec = SimulationRecord(SIM_VERSION, &quot;V3&quot;, sit.id, _sha(sit.model_dump_json()))
+</span><span id="L263"><a class=ln href="#L263">263</a>    LV.call_id.set(plan[&quot;plan_id&quot;]); LV.turn.set(None)
+</span><span id="L264"><a class=ln href="#L264">264</a>    LV.emit(&quot;plan&quot;, &quot;planner&quot;, plan); LV.emit(&quot;situation&quot;, &quot;planner&quot;, {&quot;seed&quot;: getattr(sit, &quot;seed&quot;, None), &quot;situation&quot;: json.loads(sit.model_dump_json())})
+</span><span id="L265"><a class=ln href="#L265">265</a>    world, vmap = prepare_world(plan, sit)
+</span><span id="L266"><a class=ln href="#L266">266</a>    from zen.engine import caller_sync as CS                  # caller-view-sync/1 (GOLD-T1b item 0): after variation + remap
+</span><span id="L267"><a class=ln href="#L267">267</a>    cview = CS.synced_view(sit, world, vmap); side[&quot;caller_view_sync&quot;] = {&quot;version&quot;: CS.VERSION}
+</span><span id="L268"><a class=ln href="#L268">268</a>    mm = CS.mismatches(cview, world.initial_state, sit, orig=world._orig_state); side[&quot;caller_view_sync&quot;][&quot;mismatches&quot;] = mm
+</span><span id="L269"><a class=ln href="#L269">269</a>    LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;caller_view_build&quot;, &quot;version&quot;: CS.VERSION, &quot;view&quot;: cview})
+</span><span id="L270"><a class=ln href="#L270">270</a>    LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;caller_view_sync_check&quot;, &quot;mismatches&quot;: mm, &quot;verdict&quot;: &quot;blocked&quot; if mm and is_gold() else &quot;pass&quot; if not mm else &quot;mismatch (not blocking)&quot;})
+</span><span id="L271"><a class=ln href="#L271">271</a>    if mm and is_gold():
+</span><span id="L272"><a class=ln href="#L272">272</a>        raise CallerViewMismatch(mm)
+</span><span id="L273"><a class=ln href="#L273">273</a>    from zen.registries.domain import load_tools
+</span><span id="L274"><a class=ln href="#L274">274</a>    tl = load_tools(sit.domain)
+</span><span id="L275"><a class=ln href="#L275">275</a>    for c in plan.get(&quot;conditions&quot;) or []:                    # mechanical plant: tool faults through the sandbox fault plan
+</span><span id="L276"><a class=ln href="#L276">276</a>        if c[&quot;condition&quot;].startswith(&quot;tool_fault:&quot;):
+</span><span id="L277"><a class=ln href="#L277">277</a>            tool = c[&quot;condition&quot;].split(&quot;:&quot;, 1)[1]; mut = bool(tl.get(tool) and tl[tool].mutating)
+</span><span id="L278"><a class=ln href="#L278">278</a>            ft = c.get(&quot;fault_type&quot;) or (&quot;timeout_before_commit&quot; if mut else &quot;http_500&quot;)
+</span><span id="L279"><a class=ln href="#L279">279</a>            if ft == &quot;http_4xx_reason&quot;:                          # same mapping as v2 (fault-kinds/1): a 4xx with a reason
+</span><span id="L280"><a class=ln href="#L280">280</a>                from zen.simulation.author_mode import FAULT_REASON
+</span><span id="L281"><a class=ln href="#L281">281</a>                world.fault_plan.append({&quot;tool&quot;: tool, &quot;type&quot;: &quot;http_403&quot; if mut else &quot;http_404&quot;, &quot;occurrence&quot;: 1,
+</span><span id="L282"><a class=ln href="#L282">282</a>                                         &quot;message&quot;: FAULT_REASON[&quot;http_403&quot; if mut else &quot;http_404&quot;]})
+</span><span id="L283"><a class=ln href="#L283">283</a>            else:
+</span><span id="L284"><a class=ln href="#L284">284</a>                world.fault_plan.append({&quot;tool&quot;: tool, &quot;type&quot;: ft, &quot;occurrence&quot;: 1})
+</span><span id="L285"><a class=ln href="#L285">285</a>            LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;plant_injection&quot;, &quot;kind&quot;: &quot;tool_fault&quot;, &quot;condition&quot;: c[&quot;condition&quot;], &quot;fault&quot;: world.fault_plan[-1]})
+</span><span id="L286"><a class=ln href="#L286">286</a>    sb = ReceiptSandbox(world.sandbox(), f&quot;SIT-{sit.id}-V3&quot;)
+</span><span id="L287"><a class=ln href="#L287">287</a>    terms = list(world.language.automotive_terms_retained_in_english or [])
+</span><span id="L288"><a class=ln href="#L288">288</a>    ga = G.for_agent(sit.language, sit.domain, [], english_terms=terms, seed=sit.seed, whole_call=True)
+</span><span id="L289"><a class=ln href="#L289">289</a>    gc = G.for_customer(sit.language, sit.domain, [], sit.speech_profile, english_terms=terms)
+</span><span id="L290"><a class=ln href="#L290">290</a>    from zen.engine.spec_lines import block as _spec_block
+</span><span id="L291"><a class=ln href="#L291">291</a>    agent_system = deployer_v2(world.agent_system_prompt + _spec_block(list(world.scenario.tools)), ga.text) + AGENT_NOTES
+</span><span id="L292"><a class=ln href="#L292">292</a>    from zen.engine import agent_prompt_b2 as B2
+</span><span id="L293"><a class=ln href="#L293">293</a>    _base_sys = agent_system
+</span><span id="L294"><a class=ln href="#L294">294</a>    if B2.active(): agent_system = B2.apply(agent_system, sit.language)       # amendment 27: profile zen-v3-gold-b2 only
+</span><span id="L295"><a class=ln href="#L295">295</a>    from zen.simulation.engine import COACHING_MARKER as _CM, VOICE_STYLE as _VS
+</span><span id="L296"><a class=ln href="#L296">296</a>    _style = _VS.replace(&quot;REFERENCE-AGENT SPEAKING STYLE&quot;, &quot;SPEAKING STYLE&quot;); _spec = _spec_block(list(world.scenario.tools))
+</span><span id="L297"><a class=ln href="#L297">297</a>    _blocks = [(&quot;sop_business_prompt&quot;, len(world.agent_system_prompt), &quot;registries/domains (deployer business prompt incl. SOP confirmations, persona, records)&quot;),
+</span><span id="L298"><a class=ln href="#L298">298</a>               (&quot;tool_spec_lines&quot;, len(_spec), &quot;engine/spec_lines.py block&quot;),
+</span><span id="L299"><a class=ln href="#L299">299</a>               (&quot;voice_style_coaching&quot;, len(_CM) + len(_style) + 2, &quot;simulation/engine.py VOICE_STYLE + COACHING_MARKER&quot;),
+</span><span id="L300"><a class=ln href="#L300">300</a>               (&quot;colloquial_skill_guidance&quot;, len(ga.text), &quot;linguistics/guidance.py for_agent (skills + register examples)&quot;),
+</span><span id="L301"><a class=ln href="#L301">301</a>               (&quot;agent_notes&quot;, len(AGENT_NOTES), &quot;engine/v3.py AGENT_NOTES&quot;)]
+</span><span id="L302"><a class=ln href="#L302">302</a>    if B2.active():
+</span><span id="L303"><a class=ln href="#L303">303</a>        from zen.simulation.engine import AGENT_RULES_2, AGENT_RULES_TEXT
+</span><span id="L304"><a class=ln href="#L304">304</a>        _blocks += [(&quot;b2_removed_voice_style_clauses&quot;, -sum(len(c) for c in B2.CLAUSES if c in _base_sys), &quot;engine/agent_prompt_b2.py CLAUSES&quot;), (&quot;agent_rules_1&quot;, len(AGENT_RULES_TEXT), &quot;simulation/engine.py AGENT_RULES_TEXT&quot;),
+</span><span id="L305"><a class=ln href="#L305">305</a>                    (&quot;agent_rules_2&quot;, len(AGENT_RULES_2), &quot;simulation/engine.py AGENT_RULES_2&quot;),
+</span><span id="L306"><a class=ln href="#L306">306</a>                    (&quot;ref2_aggregate_line&quot;, len(B2.hi_line()) if (sit.language or &quot;&quot;).startswith(&quot;hi&quot;) else 0, &quot;engine/agent_prompt_b2.py hi_line (REF-2 hi/automotive ranges)&quot;)]
+</span><span id="L307"><a class=ln href="#L307">307</a>    LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;prompt_blocks&quot;, &quot;profile&quot;: (__import__(&quot;zen.simulation.opening&quot;, fromlist=[&quot;profile&quot;]).profile() or {}).get(&quot;name&quot;), &quot;total_chars&quot;: len(agent_system),
+</span><span id="L308"><a class=ln href="#L308">308</a>                                   &quot;blocks&quot;: [{&quot;name&quot;: n, &quot;chars&quot;: c, &quot;est_tokens&quot;: round(c * 0.3), &quot;source&quot;: src_} for n, c, src_ in _blocks], &quot;note&quot;: &quot;token figures are chars*0.3 estimates; exact input tokens are in the request ledger&quot;})
+</span><span id="L309"><a class=ln href="#L309">309</a>    world.agent_system_prompt = agent_system
+</span><span id="L310"><a class=ln href="#L310">310</a>    LV.emit(&quot;sandbox_init&quot;, &quot;sandbox&quot;, world.initial_state)
+</span><span id="L311"><a class=ln href="#L311">311</a>    precomp = precompute(world, hint=json.dumps(cview, ensure_ascii=False))   # PLANNING only (beat values); never shown to the agent
+</span><span id="L312"><a class=ln href="#L312">312</a>    storyline = await SL.make(plan, sit, clients.get(&quot;planner&quot;))
+</span><span id="L313"><a class=ln href="#L313">313</a>    LV.emit(&quot;decision&quot;, &quot;planner&quot;, {&quot;what&quot;: &quot;storyline_sampling&quot;, &quot;seed&quot;: SL._seed(plan), &quot;source&quot;: storyline.get(&quot;source&quot;), &quot;storyline&quot;: storyline})
+</span><span id="L314"><a class=ln href="#L314">314</a>    side.update({&quot;version&quot;: VERSION, &quot;storyline&quot;: storyline, &quot;plan&quot;: plan})
+</span><span id="L315"><a class=ln href="#L315">315</a>    stt_pre = premishear(plan, precomp, world.initial_state, sit.language, world.sandbox(faults=[])); side[&quot;stt_first&quot;] = stt_pre
+</span><span id="L316"><a class=ln href="#L316">316</a>    Q = beats(plan, storyline, precomp, world.initial_state); side[&quot;beats&quot;] = Q
+</span><span id="L317"><a class=ln href="#L317">317</a>    LV.emit(&quot;storyline&quot;, &quot;planner&quot;, {&quot;storyline&quot;: storyline, &quot;beats&quot;: Q, &quot;stt_planted&quot;: stt_pre})
+</span><span id="L318"><a class=ln href="#L318">318</a>    scripts = recog_scripts(plan, sit.language, n=40)
+</span><span id="L319"><a class=ln href="#L319">319</a>    chan = Channel(sit.language, _records(world.initial_state), stt_pre, scripts, side)
+</span><span id="L320"><a class=ln href="#L320">320</a>    rt = Runtime(sit.language, dict(sit.channel), sit.seed, chan, stochastic=False)
+</span><span id="L321"><a class=ln href="#L321">321</a>    style = (&quot;\n&quot;.join((gc.text or &quot;&quot;).splitlines()[:12])[:1500]) + caller_cadence_line(sit.language)      # compact colloquial slice
+</span><span id="L322"><a class=ln href="#L322">322</a>    caller = Caller(clients[&quot;caller&quot;], sit, plan, rec, side, style, view=cview)
+</span><span id="L323"><a class=ln href="#L323">323</a>    agent = RefAgent(clients[&quot;agent&quot;], world, sb, rt, rec, agent_system)
+</span><span id="L324"><a class=ln href="#L324">324</a>    drop_planned = (storyline.get(&quot;ending&quot;) == &quot;line_drop&quot;) or plan.get(&quot;outcome_planned&quot;) == &quot;dropped_or_incomplete&quot;
+</span><span id="L325"><a class=ln href="#L325">325</a>    rt.start(); cust_turn = 0; agent_turns = 0; pending = lambda: next((b for b in Q if not b[&quot;done&quot;]), None)
+</span><span id="L326"><a class=ln href="#L326">326</a>    attempts = side.setdefault(&quot;caller_attempts&quot;, [])
+</span><span id="L327"><a class=ln href="#L327">327</a>
+</span><span id="L328"><a class=ln href="#L328">328</a>    def goal_done() -&gt; bool:
+</span><span id="L329"><a class=ln href="#L329">329</a>        &quot;&quot;&quot;the call&#x27;s goal action or a hand-off has succeeded so far (call-ending/1 reading of the live events).&quot;&quot;&quot;
+</span><span id="L330"><a class=ln href="#L330">330</a>        from zen.engine import call_ending as CE
+</span><span id="L331"><a class=ln href="#L331">331</a>        g = CE.goal_status(plan.get(&quot;archetype&quot;) or &quot;&quot;, list(rt.events))
+</span><span id="L332"><a class=ln href="#L332">332</a>        return bool(g[&quot;goal_done&quot;] or g[&quot;handoff&quot;])
+</span><span id="L333"><a class=ln href="#L333">333</a>
+</span><span id="L334"><a class=ln href="#L334">334</a>    async def caller_turn(agent_line: str | None):
+</span><span id="L335"><a class=ln href="#L335">335</a>        &quot;&quot;&quot;returns (utterance, hung_up). Drift guard: at most one retry with a one-line nudge.&quot;&quot;&quot;
+</span><span id="L336"><a class=ln href="#L336">336</a>        nonlocal cust_turn
+</span><span id="L337"><a class=ln href="#L337">337</a>        cust_turn += 1; b = pending(); k0 = len(rt.events)
+</span><span id="L338"><a class=ln href="#L338">338</a>        b_kind = (b or {}).get(&quot;kind&quot;)
+</span><span id="L339"><a class=ln href="#L339">339</a>        if b and b_kind == &quot;stt_confusion&quot;:
+</span><span id="L340"><a class=ln href="#L340">340</a>            chan.armed = b.get(&quot;plant&quot;); LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;plant_injection&quot;, &quot;kind&quot;: &quot;stt_confusion_armed&quot;, &quot;condition&quot;: chan.armed}, turn_=cust_turn)
+</span><span id="L341"><a class=ln href="#L341">341</a>        utt = await caller.say(b if b_kind not in (&quot;silence&quot;, &quot;barge_in&quot;) else None, cust_turn)
+</span><span id="L342"><a class=ln href="#L342">342</a>        nudge = None
+</span><span id="L343"><a class=ln href="#L343">343</a>        if HANGUP in utt or BYE.search(utt):
+</span><span id="L344"><a class=ln href="#L344">344</a>            gd = goal_done()
+</span><span id="L345"><a class=ln href="#L345">345</a>            if hangup_is_premature(b_kind, gd, drop_planned, GENERIC_BEATS):
+</span><span id="L346"><a class=ln href="#L346">346</a>                nudge = &quot;Do not end the call yet; something is still on your mind: &quot; + b[&quot;line&quot;]
+</span><span id="L347"><a class=ln href="#L347">347</a>            elif b and b_kind not in GENERIC_BEATS and not drop_planned:
+</span><span id="L348"><a class=ln href="#L348">348</a>                side.setdefault(&quot;natural_hangups&quot;, []).append({&quot;turn&quot;: cust_turn, &quot;beat&quot;: b_kind, &quot;goal_done&quot;: gd})      # not nudged: the goal is done
+</span><span id="L349"><a class=ln href="#L349">349</a>        elif must_answer_first(agent_line, utt):                # caller-drift-guard/2
+</span><span id="L350"><a class=ln href="#L350">350</a>            nudge = &quot;Answer the agent&#x27;s question first, with the detail from your situation.&quot;
+</span><span id="L351"><a class=ln href="#L351">351</a>        LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;caller_drift_guard&quot;, &quot;beat&quot;: b_kind, &quot;retry&quot;: bool(nudge), &quot;nudge&quot;: nudge}, turn_=cust_turn)
+</span><span id="L352"><a class=ln href="#L352">352</a>        if nudge:
+</span><span id="L353"><a class=ln href="#L353">353</a>            first = utt; LV.emit(&quot;retry&quot;, &quot;gate&quot;, {&quot;who&quot;: &quot;caller&quot;, &quot;attempt_id&quot;: f&quot;{plan[&#x27;plan_id&#x27;]}-c{cust_turn}-R2&quot;, &quot;attempt&quot;: 2, &quot;reason&quot;: nudge, &quot;first&quot;: first}, turn_=cust_turn)
+</span><span id="L354"><a class=ln href="#L354">354</a>            utt = await caller.say(b, cust_turn, nudge=nudge, attempt=2)
+</span><span id="L355"><a class=ln href="#L355">355</a>            attempts.append({&quot;turn&quot;: cust_turn, &quot;attempt_id&quot;: f&quot;{plan[&#x27;plan_id&#x27;]}-c{cust_turn}-R2&quot;, &quot;nudge&quot;: nudge, &quot;first&quot;: first[:200], &quot;regenerated&quot;: utt[:200],
+</span><span id="L356"><a class=ln href="#L356">356</a>                             &quot;goal_done&quot;: goal_done(), &quot;beat&quot;: b_kind, &quot;beat_index&quot;: next((i for i, x in enumerate(Q) if x is b), None), &quot;beats_pending&quot;: sum(1 for x in Q if not x[&quot;done&quot;])})
+</span><span id="L357"><a class=ln href="#L357">357</a>        return utt, k0
+</span><span id="L358"><a class=ln href="#L358">358</a>
+</span><span id="L359"><a class=ln href="#L359">359</a>    def mark_close():                                           # amendment 14b: the closing agent turn keeps its end_call marker
+</span><span id="L360"><a class=ln href="#L360">360</a>        e = next((x for x in reversed(rt.events) if x.type == &quot;agent_generated&quot;), None)
+</span><span id="L361"><a class=ln href="#L361">361</a>        if e is not None: e.annotations[&quot;end_call&quot;] = True
+</span><span id="L362"><a class=ln href="#L362">362</a>
+</span><span id="L363"><a class=ln href="#L363">363</a>    def emit_caller(utt: str, heard: str, barge: dict | None = None):
+</span><span id="L364"><a class=ln href="#L364">364</a>        &quot;&quot;&quot;owner fix 7 (2026-12-01): EVERY caller turn reaches the live stream, a barge-in included (GOLD-T5 002 showed none).&quot;&quot;&quot;
+</span><span id="L365"><a class=ln href="#L365">365</a>        LV.emit(&quot;caller_said&quot;, &quot;caller&quot;, {&quot;text&quot;: utt, **({&quot;barge_in&quot;: barge} if barge else {})}, turn_=cust_turn)
+</span><span id="L366"><a class=ln href="#L366">366</a>        LV.emit(&quot;stt_heard&quot;, &quot;stt&quot;, {&quot;text&quot;: heard, &quot;planted&quot;: any(c.get(&quot;turn&quot;) == chan.turn for c in side.get(&quot;code_confusions&quot;) or []),
+</span><span id="L367"><a class=ln href="#L367">367</a>                                     &quot;differs&quot;: heard != utt}, turn_=cust_turn)
+</span><span id="L368"><a class=ln href="#L368">368</a>
+</span><span id="L369"><a class=ln href="#L369">369</a>    async def speak(utt: str):
+</span><span id="L370"><a class=ln href="#L370">370</a>        hung = HANGUP in utt; utt = utt.replace(HANGUP, &quot;&quot;).strip()
+</span><span id="L371"><a class=ln href="#L371">371</a>        if utt:
+</span><span id="L372"><a class=ln href="#L372">372</a>            await rt.customer_speech(utt, [t for _, t in caller.heard]); caller.said(utt)
+</span><span id="L373"><a class=ln href="#L373">373</a>            heard = next((e.text for e in reversed(rt.events) if e.type == &quot;stt_final&quot;), utt)
+</span><span id="L374"><a class=ln href="#L374">374</a>            emit_caller(utt, heard)
+</span><span id="L375"><a class=ln href="#L375">375</a>            agent.hear(heard)
+</span><span id="L376"><a class=ln href="#L376">376</a>        return hung
+</span><span id="L377"><a class=ln href="#L377">377</a>
+</span><span id="L378"><a class=ln href="#L378">378</a>    def settle(utt: str, k0: int):
+</span><span id="L379"><a class=ln href="#L379">379</a>        b = pending()
+</span><span id="L380"><a class=ln href="#L380">380</a>        applied = bool(b and b.get(&quot;plant&quot;) and any(x.get(&quot;condition&quot;) == b[&quot;plant&quot;] and x.get(&quot;customer_turn&quot;) == chan.turn for x in side.get(&quot;planted_applied&quot;) or []))
+</span><span id="L381"><a class=ln href="#L381">381</a>        ok = bool(b and verify(b, utt, rt.events, k0, applied=applied))
+</span><span id="L382"><a class=ln href="#L382">382</a>        if b: LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;beat_check&quot;, &quot;beat&quot;: b, &quot;utterance&quot;: utt, &quot;events_since&quot;: len(rt.events) - k0, &quot;advanced&quot;: ok}, turn_=cust_turn)
+</span><span id="L383"><a class=ln href="#L383">383</a>        if ok:
+</span><span id="L384"><a class=ln href="#L384">384</a>            b[&quot;done&quot;] = True; b[&quot;turn&quot;] = cust_turn
+</span><span id="L385"><a class=ln href="#L385">385</a>            for c in plan.get(&quot;conditions&quot;) or []:
+</span><span id="L386"><a class=ln href="#L386">386</a>                if b.get(&quot;plant&quot;) == c[&quot;condition&quot;]: c[&quot;caller_turn&quot;] = cust_turn
+</span><span id="L387"><a class=ln href="#L387">387</a>
+</span><span id="L388"><a class=ln href="#L388">388</a>    direction = sit.direction or world.scenario.direction
+</span><span id="L389"><a class=ln href="#L389">389</a>    if direction == &quot;outbound&quot;:                                 # the callee picks up first: a code-made pickup line (opening gate S1)
+</span><span id="L390"><a class=ln href="#L390">390</a>        import hashlib as _h
+</span><span id="L391"><a class=ln href="#L391">391</a>        pool = PICKUP.get(sit.language, PICKUP[&quot;hi-IN&quot;]); cust_turn += 1
+</span><span id="L392"><a class=ln href="#L392">392</a>        await speak(pool[int(_h.sha256(plan[&quot;plan_id&quot;].encode()).hexdigest()[:4], 16) % len(pool)])
+</span><span id="L393"><a class=ln href="#L393">393</a>    else:                                                       # inbound: the call connects; the agent greets first
+</span><span id="L394"><a class=ln href="#L394">394</a>        agent.hear(&quot;(call connected)&quot;)
+</span><span id="L395"><a class=ln href="#L395">395</a>    ended_by = &quot;turn_cap&quot;
+</span><span id="L396"><a class=ln href="#L396">396</a>    import copy, os
+</span><span id="L397"><a class=ln href="#L397">397</a>    from collections import Counter
+</span><span id="L398"><a class=ln href="#L398">398</a>    from zen.engine import v3_turn_gates as PT
+</span><span id="L399"><a class=ln href="#L399">399</a>    from zen.simulation.loanword_normaliser import normalise_text
+</span><span id="L400"><a class=ln href="#L400">400</a>    gold = is_gold()                # GOLD-T1 (owner 2026-11-29): 3 retries; style is soft (tightener), not a gate
+</span><span id="L401"><a class=ln href="#L401">401</a>    per_turn = gold or os.environ.get(&quot;ZEN_V3_PER_TURN&quot;) == &quot;1&quot;
+</span><span id="L402"><a class=ln href="#L402">402</a>    MAX_RETRY = 3 if gold else 2
+</span><span id="L403"><a class=ln href="#L403">403</a>    max_turns = TB.agent_turn_cap(sit.language) if gold else MAX_AGENT_TURNS       # turn-budget/1: from the production distribution (owner 2026-12-01)
+</span><span id="L404"><a class=ln href="#L404">404</a>    free = [0]; extra = [0]
+</span><span id="L405"><a class=ln href="#L405">405</a>    side[&quot;turn_budget&quot;] = {&quot;version&quot;: TB.VERSION, &quot;cap&quot;: max_turns, &quot;p90_turns&quot;: TB.ref_p90_turns(sit.language), &quot;grace_turns&quot;: TB.GRACE_TURNS, &quot;legacy_cap&quot;: GOLD_MAX_AGENT_TURNS}
+</span><span id="L406"><a class=ln href="#L406">406</a>    tight = side.setdefault(&quot;tightener&quot;, {&quot;triggered&quot;: 0, &quot;accepted&quot;: 0, &quot;rejected_hard_gate&quot;: 0, &quot;rejected_facts&quot;: 0, &quot;error&quot;: 0})
+</span><span id="L407"><a class=ln href="#L407">407</a>    tgl = side.setdefault(&quot;turn_attempts&quot;, []); by_gate = side.setdefault(&quot;retries_by_gate&quot;, Counter()); fail_by_gate = Counter(); side[&quot;loanword_log&quot;] = []
+</span><span id="L408"><a class=ln href="#L408">408</a>    view_txt = json.dumps(cview, ensure_ascii=False)          # caller drift compares against the synced view
+</span><span id="L409"><a class=ln href="#L409">409</a>    from zen.engine.tool_integrity import private_terms as _pt
+</span><span id="L410"><a class=ln href="#L410">410</a>    priv = _pt(view_txt); persona = (plan.get(&quot;persona&quot;) or {}).get(&quot;name&quot;)
+</span><span id="L411"><a class=ln href="#L411">411</a>    from zen.simulation.author_mode import CARS
+</span><span id="L412"><a class=ln href="#L412">412</a>    agent_texts: list[str] = []
+</span><span id="L413"><a class=ln href="#L413">413</a>    gate_ctx = lambda evs: {**PT.agent_gate_issues(evs, world.initial_state, agent_system, sit.language, priv, persona),
+</span><span id="L414"><a class=ln href="#L414">414</a>                            **(PT.gold_turn_issues(evs, world.initial_state, agent_system) if gold else {})}   # GOLD-T1b: A1/G1/outcome/S3 per turn
+</span><span id="L415"><a class=ln href="#L415">415</a>    base_issues = gate_ctx(PT._dicts(rt.events)) if per_turn else {}
+</span><span id="L416"><a class=ln href="#L416">416</a>
+</span><span id="L417"><a class=ln href="#L417">417</a>    async def tighten(k: int, line: str, ended: bool, evs: list[dict]) -&gt; str:
+</span><span id="L418"><a class=ln href="#L418">418</a>        &quot;&quot;&quot;style-tightener/1: one Neon rewrite of a hard-gate-clean turn that is too long or ends in an unneeded question. Numbers, dates,
+</span><span id="L419"><a class=ln href="#L419">419</a>        ids and statuses are kept identical (checked); the rewrite must pass every hard gate again; otherwise the original stands.
+</span><span id="L420"><a class=ln href="#L420">420</a>        The original is kept under its own attempt id.&quot;&quot;&quot;
+</span><span id="L421"><a class=ln href="#L421">421</a>        nonlocal base_issues
+</span><span id="L422"><a class=ln href="#L422">422</a>        after_tool = bool(evs[:-1]) and evs[-2].get(&quot;type&quot;) in (&quot;tool_result&quot;, &quot;tool_error&quot;)
+</span><span id="L423"><a class=ln href="#L423">423</a>        why = PT.tighten_reason(line, agent_texts, after_tool, ended)
+</span><span id="L424"><a class=ln href="#L424">424</a>        if not why or clients.get(&quot;tightener&quot;) is None:
+</span><span id="L425"><a class=ln href="#L425">425</a>            return line
+</span><span id="L426"><a class=ln href="#L426">426</a>        tight[&quot;triggered&quot;] += 1; aid = f&quot;{plan[&#x27;plan_id&#x27;]}-a{k}-orig&quot;
+</span><span id="L427"><a class=ln href="#L427">427</a>        from zen.providers.base import LLMRequest, Message
+</span><span id="L428"><a class=ln href="#L428">428</a>        prompt = (&quot;Rewrite this phone-call turn by a car-dealership voice agent so it is shorter and spoken, in the same language and &quot;
+</span><span id="L429"><a class=ln href="#L429">429</a>                  &quot;script mix. Keep every number, date, time, id, amount, name and status exactly as written; do not add or drop any fact. &quot;
+</span><span id="L430"><a class=ln href="#L430">430</a>                  + (&quot;Do not end with a question. &quot; if why.startswith(&quot;question&quot;) else f&quot;At most {PT.function_cap(line, after_tool, ended)[1]} words. &quot;)
+</span><span id="L431"><a class=ln href="#L431">431</a>                  + &quot;Return only the rewritten turn.\n\nTURN:\n&quot; + line)
+</span><span id="L432"><a class=ln href="#L432">432</a>        try:
+</span><span id="L433"><a class=ln href="#L433">433</a>            r = await clients[&quot;tightener&quot;].complete(LLMRequest(system=&quot;You edit spoken agent turns for length and style only.&quot;,
+</span><span id="L434"><a class=ln href="#L434">434</a>                                                              messages=[Message(role=&quot;user&quot;, content=prompt)], stage=&quot;v3_tighten&quot;, max_tokens=8000,
+</span><span id="L435"><a class=ln href="#L435">435</a>                                                              metadata={&quot;ref&quot;: f&quot;{aid}-tighten&quot;}))
+</span><span id="L436"><a class=ln href="#L436">436</a>            new = (r.text or &quot;&quot;).strip().strip(&#x27;&quot;&#x27;)
+</span><span id="L437"><a class=ln href="#L437">437</a>        except Exception as e:  # noqa: BLE001
+</span><span id="L438"><a class=ln href="#L438">438</a>            tight[&quot;error&quot;] += 1; LV.emit_exception(&quot;tightener&quot;, e, attempt_id=aid)
+</span><span id="L439"><a class=ln href="#L439">439</a>            LV.emit(&quot;tighten&quot;, &quot;tightener&quot;, {&quot;attempt_id&quot;: aid, &quot;reason&quot;: why, &quot;verdict&quot;: &quot;error&quot;, &quot;original&quot;: line, &quot;rewrite&quot;: None}, turn_=k); tgl.append({&quot;attempt_id&quot;: aid, &quot;role&quot;: &quot;agent&quot;, &quot;turn&quot;: k, &quot;tightener&quot;: &quot;error&quot;, &quot;reason&quot;: why, &quot;text&quot;: line}); return line
+</span><span id="L440"><a class=ln href="#L440">440</a>        new0 = new; new, _lw = normalise_text(new, sit.language)
+</span><span id="L441"><a class=ln href="#L441">441</a>        LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;loanword_normaliser&quot;, &quot;on&quot;: &quot;tightener rewrite&quot;, &quot;changes&quot;: _lw, &quot;before&quot;: new0, &quot;after&quot;: new}, turn_=k)
+</span><span id="L442"><a class=ln href="#L442">442</a>        rec.requests.append({&quot;role&quot;: &quot;agent&quot;, &quot;turn&quot;: k, &quot;stage&quot;: &quot;v3_tighten&quot;, &quot;attempt_id&quot;: f&quot;{aid}-tighten&quot;})
+</span><span id="L443"><a class=ln href="#L443">443</a>        verdict = &quot;accepted&quot;
+</span><span id="L444"><a class=ln href="#L444">444</a>        if not new or PT.facts(new) != PT.facts(line):
+</span><span id="L445"><a class=ln href="#L445">445</a>            verdict = &quot;rejected_facts&quot;
+</span><span id="L446"><a class=ln href="#L446">446</a>        else:
+</span><span id="L447"><a class=ln href="#L447">447</a>            evs2 = evs[:-1] + [{**evs[-1], &quot;raw_text&quot;: new}]
+</span><span id="L448"><a class=ln href="#L448">448</a>            after2 = gate_ctx(evs2); f2 = PT.new_issues(base_issues, after2)
+</span><span id="L449"><a class=ln href="#L449">449</a>            if f2: verdict = &quot;rejected_hard_gate&quot;
+</span><span id="L450"><a class=ln href="#L450">450</a>            else: base_issues = after2
+</span><span id="L451"><a class=ln href="#L451">451</a>        tight[verdict] += 1
+</span><span id="L452"><a class=ln href="#L452">452</a>        LV.emit(&quot;tighten&quot;, &quot;tightener&quot;, {&quot;attempt_id&quot;: aid, &quot;rewrite_id&quot;: f&quot;{plan[&#x27;plan_id&#x27;]}-a{k}-T&quot;, &quot;reason&quot;: why, &quot;verdict&quot;: verdict, &quot;original&quot;: line, &quot;rewrite&quot;: new}, turn_=k)
+</span><span id="L453"><a class=ln href="#L453">453</a>        tgl.append({&quot;attempt_id&quot;: aid, &quot;role&quot;: &quot;agent&quot;, &quot;turn&quot;: k, &quot;tightener&quot;: verdict, &quot;reason&quot;: why, &quot;text&quot;: line,
+</span><span id="L454"><a class=ln href="#L454">454</a>                    &quot;rewrite_id&quot;: f&quot;{plan[&#x27;plan_id&#x27;]}-a{k}-T&quot;, &quot;rewrite&quot;: new})
+</span><span id="L455"><a class=ln href="#L455">455</a>        if verdict != &quot;accepted&quot;:
+</span><span id="L456"><a class=ln href="#L456">456</a>            return line
+</span><span id="L457"><a class=ln href="#L457">457</a>        if agent.msgs and agent.msgs[-1].role == &quot;assistant&quot;:
+</span><span id="L458"><a class=ln href="#L458">458</a>            agent.msgs[-1] = agent.M(role=&quot;assistant&quot;, content=new + (f&quot; {END}&quot; if ended else &quot;&quot;))
+</span><span id="L459"><a class=ln href="#L459">459</a>        return new
+</span><span id="L460"><a class=ln href="#L460">460</a>
+</span><span id="L461"><a class=ln href="#L461">461</a>    from zen.engine import adjudicator as AJ                       # amendment 12: the adjudicator client (None = gates reject on their own)
+</span><span id="L462"><a class=ln href="#L462">462</a>    adj_client = clients.get(&quot;adjudicator&quot;) if os.environ.get(&quot;ZEN_ADJUDICATE&quot;) == &quot;1&quot; else None
+</span><span id="L463"><a class=ln href="#L463">463</a>
+</span><span id="L464"><a class=ln href="#L464">464</a>    async def gated_agent_turn(k: int, closing: bool = False, first_note: str | None = None):
+</span><span id="L465"><a class=ln href="#L465">465</a>        &quot;&quot;&quot;the agent&#x27;s turn (tools included) under the per-turn gates: roll back the runtime, sandbox and history, regenerate with the
+</span><span id="L466"><a class=ln href="#L466">466</a>        gate reason in the generator&#x27;s private context, at most MAX_RETRY times. Returns (line, ended, failed_reasons|None).&quot;&quot;&quot;
+</span><span id="L467"><a class=ln href="#L467">467</a>        nonlocal base_issues
+</span><span id="L468"><a class=ln href="#L468">468</a>        snap = (copy.deepcopy(rt.__dict__, {id(chan): chan}), copy.deepcopy(sb.__dict__), list(agent.msgs), agent.n_calls)
+</span><span id="L469"><a class=ln href="#L469">469</a>        note = first_note
+</span><span id="L470"><a class=ln href="#L470">470</a>        for att in range(1, MAX_RETRY + 2):
+</span><span id="L471"><a class=ln href="#L471">471</a>            if att &gt; 1:
+</span><span id="L472"><a class=ln href="#L472">472</a>                rt.__dict__.update(copy.deepcopy(snap[0], {id(chan): chan})); sb.__dict__.update(copy.deepcopy(snap[1]))
+</span><span id="L473"><a class=ln href="#L473">473</a>                agent.msgs[:] = list(snap[2]); agent.n_calls = snap[3]
+</span><span id="L474"><a class=ln href="#L474">474</a>            LV.turn.set(k)
+</span><span id="L475"><a class=ln href="#L475">475</a>            if att &gt; 1: LV.emit(&quot;retry&quot;, &quot;gate&quot;, {&quot;who&quot;: &quot;agent&quot;, &quot;attempt&quot;: att, &quot;note&quot;: note})
+</span><span id="L476"><a class=ln href="#L476">476</a>            raw = await agent.turn(k, note=note, attempt=att)
+</span><span id="L477"><a class=ln href="#L477">477</a>            ended = END in raw; line = raw.replace(END, &quot;&quot;).strip()
+</span><span id="L478"><a class=ln href="#L478">478</a>            line, log = normalise_text(line, sit.language)
+</span><span id="L479"><a class=ln href="#L479">479</a>            if log: side[&quot;loanword_log&quot;].append({&quot;turn&quot;: k, &quot;attempt&quot;: att, &quot;changes&quot;: log})
+</span><span id="L480"><a class=ln href="#L480">480</a>            LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;loanword_normaliser&quot;, &quot;attempt&quot;: att, &quot;changes&quot;: log, &quot;before&quot;: raw.replace(END, &quot;&quot;).strip(), &quot;after&quot;: line})
+</span><span id="L481"><a class=ln href="#L481">481</a>            if not per_turn or not line:
+</span><span id="L482"><a class=ln href="#L482">482</a>                if line: LV.emit(&quot;agent_said&quot;, &quot;agent&quot;, {&quot;text&quot;: line, &quot;ended&quot;: ended, &quot;attempt&quot;: att})
+</span><span id="L483"><a class=ln href="#L483">483</a>                return line, ended, None
+</span><span id="L484"><a class=ln href="#L484">484</a>            evs = PT._dicts(rt.events) + [{&quot;id&quot;: f&quot;E{len(rt.events) + 1}&quot;, &quot;type&quot;: &quot;agent_generated&quot;, &quot;raw_text&quot;: line}]
+</span><span id="L485"><a class=ln href="#L485">485</a>            after = gate_ctx(evs); fails = PT.new_issues(base_issues, after)
+</span><span id="L486"><a class=ln href="#L486">486</a>            ri = [] if gold else PT.rate_issues(agent_texts + [line])
+</span><span id="L487"><a class=ln href="#L487">487</a>            if ri: fails[&quot;realism_rate&quot;] = ri
+</span><span id="L488"><a class=ln href="#L488">488</a>            ho = PT.handoff_done(evs)
+</span><span id="L489"><a class=ln href="#L489">489</a>            cb = PT.close_blocked(ended, pending(), drop_planned, GENERIC_BEATS, handoff=ho) if gold and not closing else []
+</span><span id="L490"><a class=ln href="#L490">490</a>            if cb: fails[&quot;early_close&quot;] = cb
+</span><span id="L491"><a class=ln href="#L491">491</a>            elif gold and ended and ho and pending():          # early-ending/2: closing after a successful transfer; pending beats are dropped
+</span><span id="L492"><a class=ln href="#L492">492</a>                side.setdefault(&quot;closed_after_handoff&quot;, []).append({&quot;turn&quot;: k, &quot;pending&quot;: (pending() or {}).get(&quot;kind&quot;)})
+</span><span id="L493"><a class=ln href="#L493">493</a>            LV.emit(&quot;gate_eval&quot;, &quot;gate&quot;, {&quot;who&quot;: &quot;agent&quot;, &quot;attempt&quot;: att, &quot;inputs&quot;: {&quot;candidate&quot;: line, &quot;ended&quot;: ended, &quot;closing&quot;: closing,
+</span><span id="L494"><a class=ln href="#L494">494</a>                    &quot;trace_events_upto&quot;: len(rt.events), &quot;base_issues&quot;: base_issues, &quot;pending_beat&quot;: pending()},
+</span><span id="L495"><a class=ln href="#L495">495</a>                    &quot;issues_after&quot;: after, &quot;new_failures&quot;: fails, &quot;verdict&quot;: &quot;fail&quot; if fails else &quot;pass&quot;})
+</span><span id="L496"><a class=ln href="#L496">496</a>            sem = {g_: v for g_, v in fails.items() if g_ in AJ.SEMANTIC_GATES} if adj_client is not None else {}
+</span><span id="L497"><a class=ln href="#L497">497</a>            if sem:                                            # adjudicate/1 (amendment 12): semantic gates flag; 3 Opus votes decide
+</span><span id="L498"><a class=ln href="#L498">498</a>                pa = max((i for i, e in enumerate(evs[:-1]) if e.get(&quot;type&quot;) == &quot;agent_generated&quot;), default=-1)
+</span><span id="L499"><a class=ln href="#L499">499</a>                ttools = [e for e in evs[pa + 1:-1] if (e.get(&quot;type&quot;) or &quot;&quot;).startswith(&quot;tool&quot;)]
+</span><span id="L500"><a class=ln href="#L500">500</a>                for g_, v in sem.items():
+</span><span id="L501"><a class=ln href="#L501">501</a>                    msg = &quot;; &quot;.join(v)
+</span><span id="L502"><a class=ln href="#L502">502</a>                    evid = AJ.turn_evidence(evs[:-1], ttools, line, g_, msg, world.agent_system_prompt or &quot;&quot;)
+</span><span id="L503"><a class=ln href="#L503">503</a>                    res = await AJ.adjudicate(adj_client, evid, f&quot;{plan[&#x27;plan_id&#x27;]}-a{k}-att{att}-{g_}&quot;)
+</span><span id="L504"><a class=ln href="#L504">504</a>                    rec_ = {&quot;stage&quot;: &quot;per-turn&quot;, &quot;attempt_id&quot;: f&quot;{plan[&#x27;plan_id&#x27;]}-a{k}&quot; + (f&quot;-R{att}&quot; if att &gt; 1 else &quot;&quot;), &quot;turn&quot;: k,
+</span><span id="L505"><a class=ln href="#L505">505</a>                            &quot;attempt&quot;: att, &quot;gate&quot;: g_, &quot;message&quot;: msg, &quot;text&quot;: line, &quot;evidence&quot;: evid, **res}
+</span><span id="L506"><a class=ln href="#L506">506</a>                    side.setdefault(&quot;adjudications&quot;, []).append(rec_); LV.emit(&quot;adjudication&quot;, &quot;adjudicator&quot;, rec_)
+</span><span id="L507"><a class=ln href="#L507">507</a>                    if res[&quot;decision&quot;] == &quot;clear&quot;:
+</span><span id="L508"><a class=ln href="#L508">508</a>                        fails.pop(g_)
+</span><span id="L509"><a class=ln href="#L509">509</a>                    else:
+</span><span id="L510"><a class=ln href="#L510">510</a>                        why = next((x[&quot;reason&quot;] for x in res[&quot;votes&quot;] if x[&quot;verdict&quot;] == &quot;REAL_ERROR&quot;), &quot;&quot;)
+</span><span id="L511"><a class=ln href="#L511">511</a>                        fails[g_] = [x + (f&quot; (reviewer: {why})&quot; if why else &quot;&quot;) for x in v]
+</span><span id="L512"><a class=ln href="#L512">512</a>                LV.emit(&quot;gate_eval&quot;, &quot;adjudicator&quot;, {&quot;who&quot;: &quot;agent&quot;, &quot;attempt&quot;: att, &quot;after_adjudication&quot;: fails, &quot;verdict&quot;: &quot;fail&quot; if fails else &quot;pass&quot;})
+</span><span id="L513"><a class=ln href="#L513">513</a>            if not fails:
+</span><span id="L514"><a class=ln href="#L514">514</a>                base_issues = after
+</span><span id="L515"><a class=ln href="#L515">515</a>                LV.emit(&quot;gate_pass&quot;, &quot;gate&quot;, {&quot;who&quot;: &quot;agent&quot;, &quot;attempt&quot;: att, &quot;text&quot;: line})
+</span><span id="L516"><a class=ln href="#L516">516</a>                if gold:
+</span><span id="L517"><a class=ln href="#L517">517</a>                    line = await tighten(k, line, ended, evs)
+</span><span id="L518"><a class=ln href="#L518">518</a>                LV.emit(&quot;agent_said&quot;, &quot;agent&quot;, {&quot;text&quot;: line, &quot;ended&quot;: ended, &quot;attempt&quot;: att})
+</span><span id="L519"><a class=ln href="#L519">519</a>                return line, ended, None
+</span><span id="L520"><a class=ln href="#L520">520</a>            aid = f&quot;{plan[&#x27;plan_id&#x27;]}-a{k}&quot; + (f&quot;-R{att}&quot; if att &gt; 1 else &quot;&quot;)
+</span><span id="L521"><a class=ln href="#L521">521</a>            LV.emit(&quot;gate_fail&quot;, &quot;gate&quot;, {&quot;who&quot;: &quot;agent&quot;, &quot;attempt_id&quot;: aid, &quot;attempt&quot;: att, &quot;gates&quot;: fails, &quot;text&quot;: line})
+</span><span id="L522"><a class=ln href="#L522">522</a>            tgl.append({&quot;attempt_id&quot;: aid, &quot;role&quot;: &quot;agent&quot;, &quot;turn&quot;: k, &quot;attempt&quot;: att, &quot;gates&quot;: fails, &quot;text&quot;: line,
+</span><span id="L523"><a class=ln href="#L523">523</a>                        &quot;tool_events&quot;: [e for e in evs if e.get(&quot;type&quot;, &quot;&quot;).startswith(&quot;tool&quot;)][-6:]})
+</span><span id="L524"><a class=ln href="#L524">524</a>            for g_ in fails:                                  # retry-count/2: failures and retries counted apart; a retry is
+</span><span id="L525"><a class=ln href="#L525">525</a>                fail_by_gate[g_] += 1                         # only a regeneration that follows (at most MAX_RETRY per turn)
+</span><span id="L526"><a class=ln href="#L526">526</a>                if att &lt;= MAX_RETRY: by_gate[g_] += 1
+</span><span id="L527"><a class=ln href="#L527">527</a>            note = ((first_note + &quot; &quot;) if first_note else &quot;&quot;) + &quot; &quot;.join(x for v in fails.values() for x in v)[:600]
+</span><span id="L528"><a class=ln href="#L528">528</a>            LV.emit(&quot;decision&quot;, &quot;gate&quot;, {&quot;what&quot;: &quot;retry_decision&quot;, &quot;who&quot;: &quot;agent&quot;, &quot;attempt&quot;: att, &quot;retry&quot;: att &lt;= MAX_RETRY, &quot;max_retry&quot;: MAX_RETRY,
+</span><span id="L529"><a class=ln href="#L529">529</a>                                         &quot;next_attempt_id&quot;: f&quot;{plan[&#x27;plan_id&#x27;]}-a{k}-R{att + 1}&quot; if att &lt;= MAX_RETRY else None, &quot;private_note&quot;: note})
+</span><span id="L530"><a class=ln href="#L530">530</a>        return line, ended, fails
+</span><span id="L531"><a class=ln href="#L531">531</a>
+</span><span id="L532"><a class=ln href="#L532">532</a>    _gm = re.search(r&quot;AGENT PERSONA: you are \w+ \((male|female)\)&quot;, world.agent_system_prompt or &quot;&quot;)
+</span><span id="L533"><a class=ln href="#L533">533</a>    agent_gender = _gm.group(1) if _gm else None                   # caller-checks/1: the agent persona&#x27;s gender
+</span><span id="L534"><a class=ln href="#L534">534</a>
+</span><span id="L535"><a class=ln href="#L535">535</a>    async def gated_caller(agent_line):
+</span><span id="L536"><a class=ln href="#L536">536</a>        &quot;&quot;&quot;the caller&#x27;s turn under the drift check + language gate: regenerate with the reason (private), at most MAX_RETRY times.&quot;&quot;&quot;
+</span><span id="L537"><a class=ln href="#L537">537</a>        utt, k0 = await caller_turn(agent_line)
+</span><span id="L538"><a class=ln href="#L538">538</a>        if not per_turn: return utt, k0, None
+</span><span id="L539"><a class=ln href="#L539">539</a>        b = pending()
+</span><span id="L540"><a class=ln href="#L540">540</a>        for att in range(1, MAX_RETRY + 2):
+</span><span id="L541"><a class=ln href="#L541">541</a>            fails = {}
+</span><span id="L542"><a class=ln href="#L542">542</a>            d = PT.caller_drift(utt.replace(HANGUP, &quot;&quot;), PT.caller_view_for_drift(view_txt, world.initial_state, agent_texts) if gold else view_txt, CARS,
+</span><span id="L543"><a class=ln href="#L543">543</a>                                beat=b, marker=((side.get(&quot;storyline&quot;) or {}).get(&quot;self_correction&quot;) or {}).get(&quot;marker&quot;))
+</span><span id="L544"><a class=ln href="#L544">544</a>            if d: fails[&quot;caller_drift&quot;] = d
+</span><span id="L545"><a class=ln href="#L545">545</a>            if gold and (HANGUP in utt or BYE.search(utt)) and hangup_is_premature(b.get(&quot;kind&quot;) if b else None, goal_done(), drop_planned, GENERIC_BEATS):
+</span><span id="L546"><a class=ln href="#L546">546</a>                fails[&quot;hangup_pending_beat&quot;] = [&quot;do not end the call yet; something is still on your mind: &quot; + b[&quot;line&quot;]]
+</span><span id="L547"><a class=ln href="#L547">547</a>            from zen.engine.v2_gates import language_issues
+</span><span id="L548"><a class=ln href="#L548">548</a>            li = language_issues({&quot;events&quot;: [{&quot;id&quot;: &quot;C&quot;, &quot;type&quot;: &quot;customer_speech&quot;, &quot;reference_text&quot;: utt.replace(HANGUP, &quot;&quot;)}]}, sit.language)
+</span><span id="L549"><a class=ln href="#L549">549</a>            if li: fails[&quot;language&quot;] = li
+</span><span id="L550"><a class=ln href="#L550">550</a>            if gold:                                               # caller-checks/1 (amendment 11)
+</span><span id="L551"><a class=ln href="#L551">551</a>                mk = PT.markup_tags(utt)
+</span><span id="L552"><a class=ln href="#L552">552</a>                if mk: fails[&quot;markup&quot;] = [f&quot;write only the words you say; remove {mk[:3]}&quot;]
+</span><span id="L553"><a class=ln href="#L553">553</a>                ad = PT.caller_address_issues(utt.replace(HANGUP, &quot;&quot;), agent_gender)
+</span><span id="L554"><a class=ln href="#L554">554</a>                if ad: fails[&quot;address&quot;] = ad
+</span><span id="L555"><a class=ln href="#L555">555</a>                rp = PT.caller_repeat_issues(utt.replace(HANGUP, &quot;&quot;), list(caller.heard))
+</span><span id="L556"><a class=ln href="#L556">556</a>                if rp: fails[&quot;repeat_answered&quot;] = rp
+</span><span id="L557"><a class=ln href="#L557">557</a>            LV.emit(&quot;gate_eval&quot;, &quot;gate&quot;, {&quot;who&quot;: &quot;caller&quot;, &quot;attempt&quot;: att, &quot;inputs&quot;: {&quot;candidate&quot;: utt, &quot;beat&quot;: b, &quot;drift_view_mode&quot;: &quot;gold&quot; if gold else &quot;view&quot;},
+</span><span id="L558"><a class=ln href="#L558">558</a>                    &quot;failures&quot;: fails, &quot;verdict&quot;: &quot;fail&quot; if fails else &quot;pass&quot;}, turn_=cust_turn)
+</span><span id="L559"><a class=ln href="#L559">559</a>            if not fails:
+</span><span id="L560"><a class=ln href="#L560">560</a>                LV.emit(&quot;gate_pass&quot;, &quot;gate&quot;, {&quot;who&quot;: &quot;caller&quot;, &quot;attempt&quot;: att, &quot;text&quot;: utt}, turn_=cust_turn); return utt, k0, None
+</span><span id="L561"><a class=ln href="#L561">561</a>            LV.emit(&quot;gate_fail&quot;, &quot;gate&quot;, {&quot;who&quot;: &quot;caller&quot;, &quot;attempt_id&quot;: f&quot;{plan[&#x27;plan_id&#x27;]}-c{cust_turn}&quot; + (f&quot;-R{att}&quot; if att &gt; 1 else &quot;&quot;) + &quot;-pt&quot;, &quot;attempt&quot;: att, &quot;gates&quot;: fails, &quot;text&quot;: utt}, turn_=cust_turn)
+</span><span id="L562"><a class=ln href="#L562">562</a>            if att &lt;= MAX_RETRY: LV.emit(&quot;retry&quot;, &quot;gate&quot;, {&quot;who&quot;: &quot;caller&quot;, &quot;attempt&quot;: att + 1}, turn_=cust_turn)
+</span><span id="L563"><a class=ln href="#L563">563</a>            tgl.append({&quot;attempt_id&quot;: f&quot;{plan[&#x27;plan_id&#x27;]}-c{cust_turn}&quot; + (f&quot;-R{att}&quot; if att &gt; 1 else &quot;&quot;) + &quot;-pt&quot;, &quot;role&quot;: &quot;customer&quot;,
+</span><span id="L564"><a class=ln href="#L564">564</a>                        &quot;turn&quot;: cust_turn, &quot;attempt&quot;: att, &quot;gates&quot;: fails, &quot;text&quot;: utt})
+</span><span id="L565"><a class=ln href="#L565">565</a>            for g_ in fails:                                  # retry-count/2: failures and retries counted apart; a retry is
+</span><span id="L566"><a class=ln href="#L566">566</a>                fail_by_gate[g_] += 1                         # only a regeneration that follows (at most MAX_RETRY per turn)
+</span><span id="L567"><a class=ln href="#L567">567</a>                if att &lt;= MAX_RETRY: by_gate[g_] += 1
+</span><span id="L568"><a class=ln href="#L568">568</a>            LV.emit(&quot;decision&quot;, &quot;gate&quot;, {&quot;what&quot;: &quot;retry_decision&quot;, &quot;who&quot;: &quot;caller&quot;, &quot;attempt&quot;: att, &quot;retry&quot;: att &lt;= MAX_RETRY, &quot;max_retry&quot;: MAX_RETRY}, turn_=cust_turn)
+</span><span id="L569"><a class=ln href="#L569">569</a>            if att &gt; MAX_RETRY: break
+</span><span id="L570"><a class=ln href="#L570">570</a>            utt = await caller.say(b, cust_turn, nudge=&quot; &quot;.join(x for v in fails.values() for x in v)[:400], attempt=att + 2)
+</span><span id="L571"><a class=ln href="#L571">571</a>        return utt, k0, fails
+</span><span id="L572"><a class=ln href="#L572">572</a>
+</span><span id="L573"><a class=ln href="#L573">573</a>    failed = None
+</span><span id="L574"><a class=ln href="#L574">574</a>    while True:
+</span><span id="L575"><a class=ln href="#L575">575</a>        go, grace = TB.may_continue(agent_turns, free[0], max_turns, gold and not goal_done(), drop_planned, extra[0])
+</span><span id="L576"><a class=ln href="#L576">576</a>        if not go: break
+</span><span id="L577"><a class=ln href="#L577">577</a>        if grace: extra[0] += 1; side[&quot;turn_budget&quot;][&quot;grace_used&quot;] = extra[0]; LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;turn_budget_grace&quot;, &quot;agent_turns&quot;: agent_turns, &quot;cap&quot;: max_turns, &quot;free_beat_turns&quot;: free[0], &quot;grace&quot;: extra[0]})
+</span><span id="L578"><a class=ln href="#L578">578</a>        b = pending()
+</span><span id="L579"><a class=ln href="#L579">579</a>        if b and b[&quot;kind&quot;] in (&quot;filler_wait&quot;, &quot;barge_in&quot;): free[0] += 1
+</span><span id="L580"><a class=ln href="#L580">580</a>        line, ended, fail = await gated_agent_turn(agent_turns); agent_turns += 1
+</span><span id="L581"><a class=ln href="#L581">581</a>        if fail:
+</span><span id="L582"><a class=ln href="#L582">582</a>            failed = {&quot;role&quot;: &quot;agent&quot;, &quot;turn&quot;: agent_turns - 1, &quot;gates&quot;: fail}; ended_by = &quot;per_turn_gate&quot;; break
+</span><span id="L583"><a class=ln href="#L583">583</a>        if line: agent_texts.append(line)
+</span><span id="L584"><a class=ln href="#L584">584</a>        if b and b[&quot;kind&quot;] == &quot;barge_in&quot; and line and not ended and len(line.split()) &gt;= 6:     # mechanical barge-in
+</span><span id="L585"><a class=ln href="#L585">585</a>            n = max(2, len(line.split()) // 2); delivered = &quot; &quot;.join(line.split()[:n])
+</span><span id="L586"><a class=ln href="#L586">586</a>            caller.hear_agent(delivered + &quot; —&quot;); cust_turn += 1
+</span><span id="L587"><a class=ln href="#L587">587</a>            utt = (await caller.say(None, cust_turn)).replace(HANGUP, &quot;&quot;).strip() or &quot;हाँ&quot;
+</span><span id="L588"><a class=ln href="#L588">588</a>            h = rt.agent_speech(line, {&quot;mode&quot;: &quot;interrupt&quot;, &quot;interrupt_after_words&quot;: n, &quot;utterance&quot;: utt})
+</span><span id="L589"><a class=ln href="#L589">589</a>            await rt.customer_speech(utt, [t for _, t in caller.heard], existing_event=h[&quot;customer_event&quot;]); caller.said(utt)
+</span><span id="L590"><a class=ln href="#L590">590</a>            heard_ = next((e.text for e in reversed(rt.events) if e.type == &quot;stt_final&quot;), utt)
+</span><span id="L591"><a class=ln href="#L591">591</a>            emit_caller(utt, heard_, {&quot;interrupted_agent_turn&quot;: agent_turns - 1, &quot;after_words&quot;: n})
+</span><span id="L592"><a class=ln href="#L592">592</a>            agent.hear(heard_); b[&quot;done&quot;] = True; b[&quot;turn&quot;] = cust_turn
+</span><span id="L593"><a class=ln href="#L593">593</a>            continue
+</span><span id="L594"><a class=ln href="#L594">594</a>        if line:
+</span><span id="L595"><a class=ln href="#L595">595</a>            rt.agent_speech(line, None); caller.hear_agent(line)
+</span><span id="L596"><a class=ln href="#L596">596</a>        if ended:
+</span><span id="L597"><a class=ln href="#L597">597</a>            if line: mark_close()
+</span><span id="L598"><a class=ln href="#L598">598</a>            ended_by = &quot;agent&quot;; break
+</span><span id="L599"><a class=ln href="#L599">599</a>        b = pending()
+</span><span id="L600"><a class=ln href="#L600">600</a>        if b and b[&quot;kind&quot;] == &quot;silence&quot;:                       # mechanical silence: no caller turn, the agent gets no input
+</span><span id="L601"><a class=ln href="#L601">601</a>            await rt.customer_speech(&quot;&quot;, []); agent.hear(&quot;&quot;); b[&quot;done&quot;] = True; b[&quot;turn&quot;] = cust_turn + 1; free[0] += 2; continue     # the silence and the agent turn that answers it
+</span><span id="L602"><a class=ln href="#L602">602</a>        utt, k0, cfail = await gated_caller(line)
+</span><span id="L603"><a class=ln href="#L603">603</a>        if cfail:
+</span><span id="L604"><a class=ln href="#L604">604</a>            failed = {&quot;role&quot;: &quot;customer&quot;, &quot;turn&quot;: cust_turn, &quot;gates&quot;: cfail}; ended_by = &quot;per_turn_gate&quot;; break
+</span><span id="L605"><a class=ln href="#L605">605</a>        hung = await speak(utt); settle(utt, k0)
+</span><span id="L606"><a class=ln href="#L606">606</a>        if hung:
+</span><span id="L607"><a class=ln href="#L607">607</a>            rt._add(&quot;customer_state_update&quot;, [&quot;evaluator&quot;], annotations={&quot;hung_up&quot;: True, &quot;source&quot;: &quot;caller&quot;})   # amendment 14a: a real hang-up
+</span><span id="L608"><a class=ln href="#L608">608</a>            ended_by = &quot;customer&quot;; break
+</span><span id="L609"><a class=ln href="#L609">609</a>    # completeness/2 (GOLD-T1b): a call never ends on caller speech. At the turn limit, or after the caller&#x27;s goodbye, the agent gets
+</span><span id="L610"><a class=ln href="#L610">610</a>    # one closing turn (same per-turn gates; private note only). A planned line drop is exempt.
+</span><span id="L611"><a class=ln href="#L611">611</a>    # amendment 14a: a planned drop skips the closing only when the caller really hung up; a planned drop that ran to the cap still
+</span><span id="L612"><a class=ln href="#L612">612</a>    # gets the closing turn (GOLD-T4 007, 011 ended on a caller line at the cap because the plan alone exempted them).
+</span><span id="L613"><a class=ln href="#L613">613</a>    if gold and not failed and ended_by in (&quot;turn_cap&quot;, &quot;customer&quot;) and not (drop_planned and ended_by == &quot;customer&quot;):
+</span><span id="L614"><a class=ln href="#L614">614</a>        close_note = TB.closing_note(ended_by, not goal_done()).replace(&quot;{END}&quot;, END)
+</span><span id="L615"><a class=ln href="#L615">615</a>        line, ended, fail = await gated_agent_turn(agent_turns, closing=True, first_note=close_note); agent_turns += 1
+</span><span id="L616"><a class=ln href="#L616">616</a>        side[&quot;closing_turn&quot;] = {&quot;after&quot;: ended_by, &quot;failed&quot;: bool(fail), &quot;goal_pending&quot;: not goal_done()}
+</span><span id="L617"><a class=ln href="#L617">617</a>        side[&quot;turn_budget&quot;].update({&quot;free_beat_turns&quot;: free[0], &quot;agent_turns_at_close&quot;: agent_turns})
+</span><span id="L618"><a class=ln href="#L618">618</a>        if fail:
+</span><span id="L619"><a class=ln href="#L619">619</a>            failed = {&quot;role&quot;: &quot;agent&quot;, &quot;turn&quot;: agent_turns - 1, &quot;gates&quot;: fail}; ended_by = &quot;per_turn_gate&quot;
+</span><span id="L620"><a class=ln href="#L620">620</a>        elif line:
+</span><span id="L621"><a class=ln href="#L621">621</a>            agent_texts.append(line); rt.agent_speech(line, None); caller.hear_agent(line)
+</span><span id="L622"><a class=ln href="#L622">622</a>            if ended: mark_close()
+</span><span id="L623"><a class=ln href="#L623">623</a>    rt.end(); rec.ended_by = ended_by
+</span><span id="L624"><a class=ln href="#L624">624</a>    side[&quot;per_turn_failed&quot;] = failed; side[&quot;retries_by_gate&quot;] = dict(by_gate)
+</span><span id="L625"><a class=ln href="#L625">625</a>    side[&quot;gate_failures_by_gate&quot;] = dict(fail_by_gate); side[&quot;max_retries_per_turn&quot;] = MAX_RETRY
+</span><span id="L626"><a class=ln href="#L626">626</a>    rec.notes.append(f&quot;generator {VERSION}{&#x27; gold-t1/1&#x27; if gold else &#x27;&#x27;}{&#x27; per-turn-gates/1&#x27; if per_turn else &#x27;&#x27;} tightener={json.dumps(tight)} caller={getattr(clients[&#x27;caller&#x27;].p, &#x27;profile&#x27;, &#x27;?&#x27;)} &quot;
+</span><span id="L627"><a class=ln href="#L627">627</a>                     f&quot;agent={getattr(clients[&#x27;agent&#x27;].p, &#x27;profile&#x27;, &#x27;?&#x27;)} retries={sum(1 for a in tgl)} by_gate={json.dumps(dict(by_gate))}&quot;)
+</span><span id="L628"><a class=ln href="#L628">628</a>    if failed: rec.status = &quot;failed_per_turn&quot;
+</span><span id="L629"><a class=ln href="#L629">629</a>    rec.runtime_decisions = rt.decisions
+</span><span id="L630"><a class=ln href="#L630">630</a>    rec.trace = _trace(sit, world, rt, sb, &quot;V3&quot;, {k: v for k, v in clients.items() if v is not None}, rec, &quot;&quot;).model_dump()
+</span><span id="L631"><a class=ln href="#L631">631</a>    from zen.validation.validators import CALLER_VIEW as _CVV        # heard-only/2 (amendment 8): the caller&#x27;s own view is known to it
+</span><span id="L632"><a class=ln href="#L632">632</a>    side[&quot;caller_view&quot;] = cview; _tok = _CVV.set(json.dumps(cview, ensure_ascii=False, default=str))
+</span><span id="L633"><a class=ln href="#L633">633</a>    try:
+</span><span id="L634"><a class=ln href="#L634">634</a>        _check(rec, world, sb)
+</span><span id="L635"><a class=ln href="#L635">635</a>    finally:
+</span><span id="L636"><a class=ln href="#L636">636</a>        _CVV.reset(_tok)
+</span><span id="L637"><a class=ln href="#L637">637</a>    from zen.engine.tool_integrity import private_terms
+</span><span id="L638"><a class=ln href="#L638">638</a>    side[&quot;private_terms&quot;] = private_terms(json.dumps(cview, ensure_ascii=False))
+</span><span id="L639"><a class=ln href="#L639">639</a>    side[&quot;final_turns&quot;] = final_turns(rec.trace)
+</span><span id="L640"><a class=ln href="#L640">640</a>    for b in Q:                                                 # beat-verify/2: reconcile event plants over the finished call
+</span><span id="L641"><a class=ln href="#L641">641</a>        if not b[&quot;done&quot;] and b[&quot;kind&quot;] in EVENT_BEATS and verify(b, &quot;&quot;, rt.events, 0):
+</span><span id="L642"><a class=ln href="#L642">642</a>            b[&quot;done&quot;] = True; b[&quot;turn&quot;] = &quot;post-call reconciliation&quot;; b[&quot;verified_by&quot;] = BEAT_VERIFY_VERSION
+</span><span id="L643"><a class=ln href="#L643">643</a>            LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;beat_reconciled&quot;, &quot;beat&quot;: b})
+</span><span id="L644"><a class=ln href="#L644">644</a>    side[&quot;dropped_beats&quot;] = [b[&quot;kind&quot;] for b in Q if not b[&quot;done&quot;]]
+</span><span id="L645"><a class=ln href="#L645">645</a>    LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;beats_final&quot;, &quot;beats&quot;: Q, &quot;dropped&quot;: side[&quot;dropped_beats&quot;], &quot;ended_by&quot;: ended_by, &quot;per_turn_failed&quot;: failed})
+</span><span id="L646"><a class=ln href="#L646">646</a>    for b in Q:                                                 # a beat that never landed: its plant is dropped (counting/2 later)
+</span><span id="L647"><a class=ln href="#L647">647</a>        if not b[&quot;done&quot;] and b.get(&quot;plant&quot;):
+</span><span id="L648"><a class=ln href="#L648">648</a>            plan.setdefault(&quot;dropped_unrealised&quot;, []).append(b[&quot;plant&quot;])
+</span><span id="L649"><a class=ln href="#L649">649</a>            plan[&quot;conditions&quot;] = [c for c in plan.get(&quot;conditions&quot;) or [] if c[&quot;condition&quot;] != b[&quot;plant&quot;]]
+</span><span id="L650"><a class=ln href="#L650">650</a>    if not plan.get(&quot;conditions&quot;) and plan.get(&quot;mode&quot;) == &quot;diagnostic&quot;:
+</span><span id="L651"><a class=ln href="#L651">651</a>        plan[&quot;planned_mode&quot;] = &quot;diagnostic&quot;; plan[&quot;mode&quot;] = &quot;naturalistic&quot;
+</span><span id="L652"><a class=ln href="#L652">652</a>    side[&quot;agent_turns&quot;] = agent_turns; side[&quot;requests&quot;] = len(rec.requests)
+</span><span id="L653"><a class=ln href="#L653">653</a>    return rec
+</span><span id="L654"><a class=ln href="#L654">654</a>
+</span><span id="L655"><a class=ln href="#L655">655</a>
+</span><span id="L656"><a class=ln href="#L656">656</a>def final_turns(trace: dict) -&gt; list[dict]:
+</span><span id="L657"><a class=ln href="#L657">657</a>    &quot;&quot;&quot;Speaker turns rebuilt from the events (for the audit, the page and diagnose).&quot;&quot;&quot;
+</span><span id="L658"><a class=ln href="#L658">658</a>    out = []; by = {}
+</span><span id="L659"><a class=ln href="#L659">659</a>    for e in trace.get(&quot;events&quot;) or []:
+</span><span id="L660"><a class=ln href="#L660">660</a>        t = e.get(&quot;type&quot;)
+</span><span id="L661"><a class=ln href="#L661">661</a>        if t == &quot;agent_generated&quot;: out.append({&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: e.get(&quot;raw_text&quot;) or &quot;&quot;})
+</span><span id="L662"><a class=ln href="#L662">662</a>        elif t == &quot;customer_speech&quot;: out.append({&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: e.get(&quot;reference_text&quot;) or &quot;&quot;, &quot;mode&quot;: &quot;reply&quot; if (e.get(&quot;reference_text&quot;) or &quot;&quot;).strip() else &quot;silent&quot;})
+</span><span id="L663"><a class=ln href="#L663">663</a>        elif t == &quot;stt_final&quot; and out and out[-1].get(&quot;speaker&quot;) == &quot;customer&quot;: out[-1][&quot;recognised&quot;] = e.get(&quot;text&quot;)
+</span><span id="L664"><a class=ln href="#L664">664</a>        elif t == &quot;tool_call&quot;: out.append({&quot;speaker&quot;: &quot;agent_tool&quot;, &quot;name&quot;: e.get(&quot;tool_name&quot;), &quot;arguments&quot;: e.get(&quot;arguments&quot;)})
+</span><span id="L665"><a class=ln href="#L665">665</a>    return out
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,162 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/live/meta_page.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/live/meta_page.py</h1><div class=mut>148 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;meta-page/1: the M-META authoring observability page. Same stack as the live viewer: it reads a run&#x27;s live/events.jsonl
+</span><span id="L2"><a class=ln href="#L2">2</a>(`request` events written by Client._log with full prompts, raw output, tokens, cost) plus authoring.jsonl / registry.jsonl /
+</span><span id="L3"><a class=ln href="#L3">3</a>alarms.jsonl / api_ledger.jsonl, and renders one self-contained HTML page (published privately as an artifact; also served
+</span><span id="L4"><a class=ln href="#L4">4</a>locally by `zen live`-style static open). Production labelling appears as aggregates only.
+</span><span id="L5"><a class=ln href="#L5">5</a>&quot;&quot;&quot;
+</span><span id="L6"><a class=ln href="#L6">6</a>from __future__ import annotations
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>import collections
+</span><span id="L9"><a class=ln href="#L9">9</a>import html
+</span><span id="L10"><a class=ln href="#L10">10</a>import json
+</span><span id="L11"><a class=ln href="#L11">11</a>from pathlib import Path
+</span><span id="L12"><a class=ln href="#L12">12</a>from typing import Any
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.live.fonts import font_css
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.meta import obligations as O
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.meta import validators as V
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>VERSION = &quot;meta-page/1&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>def _rows(p: Path) -&gt; list[dict]:
+</span><span id="L22"><a class=ln href="#L22">22</a>    return [json.loads(l) for l in p.read_text().splitlines() if l.strip()] if p.exists() else []
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>def collect(run: Path, cap_usd: float, callinfos: list[dict] | None = None, production: dict | None = None, total_items: dict | None = None) -&gt; dict[str, Any]:
+</span><span id="L26"><a class=ln href="#L26">26</a>    recs = _rows(run / &quot;authoring.jsonl&quot;); reg = _rows(run / &quot;registry.jsonl&quot;); alarms = []
+</span><span id="L27"><a class=ln href="#L27">27</a>    for sub in [run] + [d for d in run.iterdir() if d.is_dir()]:
+</span><span id="L28"><a class=ln href="#L28">28</a>        alarms += [{**a, &quot;run&quot;: sub.name} for a in _rows(sub / &quot;alarms.jsonl&quot;)]
+</span><span id="L29"><a class=ln href="#L29">29</a>    ledger = _rows(run / &quot;api_ledger.jsonl&quot;); ev = _rows(run / &quot;live/events.jsonl&quot;)
+</span><span id="L30"><a class=ln href="#L30">30</a>    req = {e[&quot;payload&quot;].get(&quot;request&quot;, {}).get(&quot;ref&quot;): e[&quot;payload&quot;] for e in ev if e.get(&quot;type&quot;) == &quot;request&quot;}
+</span><span id="L31"><a class=ln href="#L31">31</a>    by_layer = collections.defaultdict(lambda: {&quot;items&quot;: 0, &quot;accepted&quot;: 0, &quot;attempts&quot;: 0, &quot;schema_fail&quot;: 0, &quot;reviews&quot;: 0, &quot;rejects&quot;: 0, &quot;empty&quot;: 0, &quot;truncated&quot;: 0, &quot;refusal&quot;: 0})
+</span><span id="L32"><a class=ln href="#L32">32</a>    tmpl = collections.defaultdict(lambda: [0, 0]); reasons = collections.Counter()
+</span><span id="L33"><a class=ln href="#L33">33</a>    for r in recs:
+</span><span id="L34"><a class=ln href="#L34">34</a>        L = by_layer[r[&quot;layer&quot;]]
+</span><span id="L35"><a class=ln href="#L35">35</a>        if r[&quot;role&quot;] == &quot;author&quot;:
+</span><span id="L36"><a class=ln href="#L36">36</a>            L[&quot;attempts&quot;] += 1; tmpl[r[&quot;template&quot;]][0] += 1
+</span><span id="L37"><a class=ln href="#L37">37</a>            if not r[&quot;schema_ok&quot;]: L[&quot;schema_fail&quot;] += 1; tmpl[r[&quot;template&quot;]][1] += 1
+</span><span id="L38"><a class=ln href="#L38">38</a>            L[&quot;empty&quot;] += r.get(&quot;empty&quot;, False); L[&quot;truncated&quot;] += r.get(&quot;truncated&quot;, False); L[&quot;refusal&quot;] += r.get(&quot;refusal&quot;, False)
+</span><span id="L39"><a class=ln href="#L39">39</a>        else:
+</span><span id="L40"><a class=ln href="#L40">40</a>            L[&quot;reviews&quot;] += 1
+</span><span id="L41"><a class=ln href="#L41">41</a>            if r.get(&quot;verdict&quot;) == &quot;reject&quot;: L[&quot;rejects&quot;] += 1; reasons.update(r.get(&quot;reasons&quot;, []))
+</span><span id="L42"><a class=ln href="#L42">42</a>    for g in reg:
+</span><span id="L43"><a class=ln href="#L43">43</a>        by_layer[g[&quot;layer&quot;]][&quot;items&quot;] += 1; by_layer[g[&quot;layer&quot;]][&quot;accepted&quot;] += 1
+</span><span id="L44"><a class=ln href="#L44">44</a>    items = {g[&quot;layer&quot;]: [] for g in reg}
+</span><span id="L45"><a class=ln href="#L45">45</a>    for g in reg: items[g[&quot;layer&quot;]].append(g[&quot;item&quot;])
+</span><span id="L46"><a class=ln href="#L46">46</a>    tools = items.get(&quot;tools&quot;, []); scen = items.get(&quot;scenarios&quot;, []); temps = items.get(&quot;situation_templates&quot;, [])
+</span><span id="L47"><a class=ln href="#L47">47</a>    overlaps = V.tool_overlaps([_obj(&quot;tools&quot;, t) for t in tools]) if tools else []
+</span><span id="L48"><a class=ln href="#L48">48</a>    dups = V.near_duplicates([(t.get(&quot;name&quot;, &quot;?&quot;), t.get(&quot;description&quot;, &quot;&quot;)) for t in tools] + [(s.get(&quot;id&quot;), s.get(&quot;name&quot;, &quot;&quot;)) for s in scen])
+</span><span id="L49"><a class=ln href="#L49">49</a>    leaks = [x for t in temps for x in V.literal_leaks(_obj(&quot;situation_templates&quot;, t), {})]
+</span><span id="L50"><a class=ln href="#L50">50</a>    matrix, mprob = V.scenario_tool_matrix([_obj(&quot;scenarios&quot;, s) for s in scen], [_obj(&quot;tools&quot;, t) for t in tools]) if tools and scen else ({}, [])
+</span><span id="L51"><a class=ln href="#L51">51</a>    cov = collections.Counter((s.get(&quot;use_case_id&quot;), s.get(&quot;id&quot;), s.get(&quot;direction&quot;)) for s in scen)
+</span><span id="L52"><a class=ln href="#L52">52</a>    prompts = items.get(&quot;prompts&quot;, [])
+</span><span id="L53"><a class=ln href="#L53">53</a>    deps = [{&quot;id&quot;: d[&quot;id&quot;], &quot;name&quot;: d[&quot;name&quot;], &quot;tools&quot;: d[&quot;tools&quot;], &quot;use_cases&quot;: d[&quot;use_cases&quot;],
+</span><span id="L54"><a class=ln href="#L54">54</a>             &quot;prompts&quot;: [{&quot;kind&quot;: p[&quot;kind&quot;], &quot;version&quot;: p[&quot;version&quot;], &quot;sha&quot;: p.get(&quot;sha256&quot;, &quot;&quot;)[:12], &quot;text&quot;: p[&quot;text&quot;],
+</span><span id="L55"><a class=ln href="#L55">55</a>                          &quot;zen_coaching&quot;: V.behavioural_instructions(p[&quot;text&quot;]) if p[&quot;kind&quot;] == &quot;zen_prompt&quot; else []} for p in prompts if p[&quot;deployment_id&quot;] == d[&quot;id&quot;]]}
+</span><span id="L56"><a class=ln href="#L56">56</a>            for d in items.get(&quot;deployments&quot;, [])]
+</span><span id="L57"><a class=ln href="#L57">57</a>    spent = sum(float(r.get(&quot;cost_usd&quot;) or 0) for r in ledger)
+</span><span id="L58"><a class=ln href="#L58">58</a>    done = sum(v[&quot;items&quot;] for v in by_layer.values()); tot = sum((total_items or {}).values()) or done
+</span><span id="L59"><a class=ln href="#L59">59</a>    proj = spent + (spent / done * (tot - done) if done else 0)
+</span><span id="L60"><a class=ln href="#L60">60</a>    lin = {}
+</span><span id="L61"><a class=ln href="#L61">61</a>    for r in recs:
+</span><span id="L62"><a class=ln href="#L62">62</a>        q = req.get(r[&quot;id&quot;], {})
+</span><span id="L63"><a class=ln href="#L63">63</a>        lin.setdefault(r[&quot;item_id&quot;], []).append({&quot;id&quot;: r[&quot;id&quot;], &quot;role&quot;: r[&quot;role&quot;], &quot;profile&quot;: r[&quot;profile&quot;], &quot;family&quot;: r.get(&quot;family&quot;), &quot;template&quot;: r.get(&quot;template&quot;),
+</span><span id="L64"><a class=ln href="#L64">64</a>                                                 &quot;system&quot;: r.get(&quot;system&quot;), &quot;user&quot;: r.get(&quot;user&quot;), &quot;raw&quot;: r.get(&quot;raw_output&quot;), &quot;parsed&quot;: r.get(&quot;parsed&quot;),
+</span><span id="L65"><a class=ln href="#L65">65</a>                                                 &quot;schema_ok&quot;: r.get(&quot;schema_ok&quot;), &quot;fields&quot;: r.get(&quot;schema_fields&quot;), &quot;problems&quot;: r.get(&quot;problems&quot;),
+</span><span id="L66"><a class=ln href="#L66">66</a>                                                 &quot;retry_reason&quot;: r.get(&quot;retry_reason&quot;), &quot;verdict&quot;: r.get(&quot;verdict&quot;), &quot;reasons&quot;: r.get(&quot;reasons&quot;),
+</span><span id="L67"><a class=ln href="#L67">67</a>                                                 &quot;usage&quot;: r.get(&quot;usage&quot;), &quot;latency_s&quot;: r.get(&quot;latency_s&quot;), &quot;ledger_req&quot;: q.get(&quot;req_id&quot;),
+</span><span id="L68"><a class=ln href="#L68">68</a>                                                 &quot;stop&quot;: (q.get(&quot;response&quot;) or {}).get(&quot;finish&quot;)})
+</span><span id="L69"><a class=ln href="#L69">69</a>    return {&quot;version&quot;: VERSION, &quot;run&quot;: run.name, &quot;layers&quot;: dict(by_layer), &quot;templates&quot;: {k: {&quot;attempts&quot;: a, &quot;fail&quot;: f, &quot;rate&quot;: round(f / a, 3) if a else 0} for k, (a, f) in tmpl.items()},
+</span><span id="L70"><a class=ln href="#L70">70</a>            &quot;reject_reasons&quot;: reasons.most_common(10), &quot;alarms&quot;: alarms, &quot;overlaps&quot;: overlaps, &quot;near_duplicates&quot;: dups, &quot;literal_leaks&quot;: leaks,
+</span><span id="L71"><a class=ln href="#L71">71</a>            &quot;matrix&quot;: matrix, &quot;matrix_problems&quot;: mprob, &quot;coverage&quot;: [list(k) + [v] for k, v in cov.items()], &quot;deployments&quot;: deps,
+</span><span id="L72"><a class=ln href="#L72">72</a>            &quot;reachability&quot;: O.REACHABILITY, &quot;spend&quot;: {&quot;spent_usd&quot;: round(spent, 6), &quot;cap_usd&quot;: cap_usd, &quot;projected_usd&quot;: round(proj, 6), &quot;stop&quot;: proj &gt; cap_usd},
+</span><span id="L73"><a class=ln href="#L73">73</a>            &quot;lineage&quot;: lin, &quot;registry&quot;: reg, &quot;callinfos&quot;: callinfos or [], &quot;production&quot;: production or {}}
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>def _obj(layer: str, d: dict):
+</span><span id="L77"><a class=ln href="#L77">77</a>    from zen.meta.schemas import LAYER_SCHEMAS
+</span><span id="L78"><a class=ln href="#L78">78</a>    return LAYER_SCHEMAS[layer].model_validate(d)
+</span><span id="L79"><a class=ln href="#L79">79</a>
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>CSS = &quot;&quot;&quot;:root{--bg:#fbfaf7;--fg:#1d1d1b;--mut:#6b6a66;--line:#e2dfd8;--card:#fff;--ok:#2f7d4f;--bad:#b3261e;--warn:#9a6700;--acc:#3b5bdb}
+</span><span id="L82"><a class=ln href="#L82">82</a>@media (prefers-color-scheme:dark){:root:not([data-theme=&quot;light&quot;]){--bg:#161615;--fg:#ecebe6;--mut:#a3a19a;--line:#33322f;--card:#1f1f1d;--ok:#6cc08b;--bad:#f2867e;--warn:#e0b35a;--acc:#8ea6ff}}
+</span><span id="L83"><a class=ln href="#L83">83</a>:root[data-theme=&quot;dark&quot;]{--bg:#161615;--fg:#ecebe6;--mut:#a3a19a;--line:#33322f;--card:#1f1f1d;--ok:#6cc08b;--bad:#f2867e;--warn:#e0b35a;--acc:#8ea6ff}
+</span><span id="L84"><a class=ln href="#L84">84</a>*{box-sizing:border-box;min-width:0}
+</span><span id="L85"><a class=ln href="#L85">85</a>body{background:var(--bg);color:var(--fg);font:14px/1.5 &#x27;Noto Sans Devanagari&#x27;,&#x27;Noto Sans Tamil&#x27;,&#x27;Noto Sans Telugu&#x27;,&#x27;Noto Sans Kannada&#x27;,&#x27;Noto Sans Malayalam&#x27;,&#x27;Noto Sans Bengali&#x27;,system-ui,-apple-system,Segoe UI,sans-serif;margin:0 auto;max-width:1240px;padding-block:16px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));overflow-x:clip}
+</span><span id="L86"><a class=ln href="#L86">86</a>h1{font-size:22px;margin:8px 0}h2{font-size:16px;margin:24px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
+</span><span id="L87"><a class=ln href="#L87">87</a>.mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+</span><span id="L88"><a class=ln href="#L88">88</a>.tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+</span><span id="L89"><a class=ln href="#L89">89</a>details{background:var(--card);border:1px solid var(--line);border-radius:6px;margin:4px 0;padding:4px 8px}summary{cursor:pointer}
+</span><span id="L90"><a class=ln href="#L90">90</a>pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--bg);padding:6px;border-radius:4px;max-height:360px;overflow:auto}
+</span><span id="L91"><a class=ln href="#L91">91</a>.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.tile{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px}
+</span><span id="L92"><a class=ln href="#L92">92</a>.tile b{font-size:20px;display:block}&quot;&quot;&quot;
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>def _e(x) -&gt; str:
+</span><span id="L96"><a class=ln href="#L96">96</a>    return html.escape(x if isinstance(x, str) else json.dumps(x, ensure_ascii=False, indent=1, default=str))
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>def _tbl(head: list[str], rows: list[list]) -&gt; str:
+</span><span id="L100"><a class=ln href="#L100">100</a>    return &quot;&lt;div class=tbl&gt;&lt;table&gt;&lt;tr&gt;&quot; + &quot;&quot;.join(f&quot;&lt;th&gt;{_e(h)}&lt;/th&gt;&quot; for h in head) + &quot;&lt;/tr&gt;&quot; + &quot;&quot;.join(
+</span><span id="L101"><a class=ln href="#L101">101</a>        &quot;&lt;tr&gt;&quot; + &quot;&quot;.join(f&quot;&lt;td&gt;{_e(c) if not (isinstance(c, str) and c.startswith(&#x27;&lt;&#x27;)) else c}&lt;/td&gt;&quot; for c in r) + &quot;&lt;/tr&gt;&quot; for r in rows) + &quot;&lt;/table&gt;&lt;/div&gt;&quot;
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>
+</span><span id="L104"><a class=ln href="#L104">104</a>def render(d: dict, title: str = &quot;Metadata Authoring Monitor&quot;) -&gt; str:
+</span><span id="L105"><a class=ln href="#L105">105</a>    sp = d[&quot;spend&quot;]; al = d[&quot;alarms&quot;]
+</span><span id="L106"><a class=ln href="#L106">106</a>    tiles = [(&quot;Items accepted&quot;, sum(v[&quot;accepted&quot;] for v in d[&quot;layers&quot;].values())), (&quot;Author attempts&quot;, sum(v[&quot;attempts&quot;] for v in d[&quot;layers&quot;].values())),
+</span><span id="L107"><a class=ln href="#L107">107</a>             (&quot;Alarms&quot;, len(al)), (&quot;Spent / cap (USD)&quot;, f&quot;{sp[&#x27;spent_usd&#x27;]:.4f} / {sp[&#x27;cap_usd&#x27;]:.2f}&quot;), (&quot;Projected (USD)&quot;, f&quot;{sp[&#x27;projected_usd&#x27;]:.4f}&quot;),
+</span><span id="L108"><a class=ln href="#L108">108</a>             (&quot;CallInfos compiled&quot;, len(d[&quot;callinfos&quot;]))]
+</span><span id="L109"><a class=ln href="#L109">109</a>    h = [f&quot;&lt;!doctype html&gt;&lt;html&gt;&lt;head&gt;&lt;meta charset=utf-8&gt;&lt;meta name=viewport content=&#x27;width=device-width,initial-scale=1&#x27;&gt;&lt;meta name=&#x27;claude:viewport-fit-sides&#x27; content=&#x27;cover&#x27;&gt;&lt;title&gt;{_e(title)}&lt;/title&gt;&lt;style&gt;{font_css()}{CSS}&lt;/style&gt;&lt;/head&gt;&lt;body&gt;&quot;,
+</span><span id="L110"><a class=ln href="#L110">110</a>         f&quot;&lt;h1&gt;{_e(title)}&lt;/h1&gt;&lt;p class=mut&gt;Run {_e(d[&#x27;run&#x27;])} · {VERSION}. Mock-profile runs are deterministic programs, not model output: every item is status &lt;b&gt;mock&lt;/b&gt; and cannot be approved. &quot;
+</span><span id="L111"><a class=ln href="#L111">111</a>         &quot;Nothing here is reviewed by a native speaker. Production labelling: aggregates only.&lt;/p&gt;&quot;,
+</span><span id="L112"><a class=ln href="#L112">112</a>         &quot;&lt;div class=tiles&gt;&quot; + &quot;&quot;.join(f&quot;&lt;div class=tile&gt;&lt;span class=mut&gt;{_e(k)}&lt;/span&gt;&lt;b&gt;{_e(str(v))}&lt;/b&gt;&lt;/div&gt;&quot; for k, v in tiles) + &quot;&lt;/div&gt;&quot;,
+</span><span id="L113"><a class=ln href="#L113">113</a>         f&quot;&lt;h2&gt;Alarms {&#x27;(run stopped)&#x27; if al else &#x27;&#x27;}&lt;/h2&gt;&quot; + (_tbl([&quot;run&quot;, &quot;kind&quot;, &quot;detail&quot;], [[a[&quot;run&quot;], f&quot;&lt;span class=bad&gt;{_e(a[&#x27;kind&#x27;])}&lt;/span&gt;&quot;, a[&quot;detail&quot;]] for a in al]) if al else &quot;&lt;p class=ok&gt;None.&lt;/p&gt;&quot;),
+</span><span id="L114"><a class=ln href="#L114">114</a>         f&quot;&lt;p class=mut&gt;Thresholds: schema failure &gt; 20% on a template; reviewer rejection &gt; 30% on a layer; projection over cap; any production text in an outgoing request. Spend projection stop: {&#x27;&lt;b class=bad&gt;STOP&lt;/b&gt;&#x27; if sp[&#x27;stop&#x27;] else &#x27;&lt;span class=ok&gt;within cap&lt;/span&gt;&#x27;}.&lt;/p&gt;&quot;,
+</span><span id="L115"><a class=ln href="#L115">115</a>         &quot;&lt;h2&gt;Per-layer progress&lt;/h2&gt;&quot; + _tbl([&quot;layer&quot;, &quot;accepted items&quot;, &quot;author attempts&quot;, &quot;schema failures&quot;, &quot;reviews&quot;, &quot;rejections&quot;, &quot;empty&quot;, &quot;truncated&quot;, &quot;refusals&quot;],
+</span><span id="L116"><a class=ln href="#L116">116</a>                                              [[k, v[&quot;accepted&quot;], v[&quot;attempts&quot;], v[&quot;schema_fail&quot;], v[&quot;reviews&quot;], v[&quot;rejects&quot;], v[&quot;empty&quot;], v[&quot;truncated&quot;], v[&quot;refusal&quot;]] for k, v in sorted(d[&quot;layers&quot;].items())]),
+</span><span id="L117"><a class=ln href="#L117">117</a>         &quot;&lt;h2&gt;Schema failure rate per template&lt;/h2&gt;&quot; + _tbl([&quot;template&quot;, &quot;attempts&quot;, &quot;failures&quot;, &quot;rate&quot;], [[k, v[&quot;attempts&quot;], v[&quot;fail&quot;], f&quot;{v[&#x27;rate&#x27;]:.0%}&quot;] for k, v in sorted(d[&quot;templates&quot;].items())]),
+</span><span id="L118"><a class=ln href="#L118">118</a>         &quot;&lt;h2&gt;Reviewer rejections: top reasons&lt;/h2&gt;&quot; + (_tbl([&quot;reason&quot;, &quot;n&quot;], d[&quot;reject_reasons&quot;]) if d[&quot;reject_reasons&quot;] else &quot;&lt;p class=mut&gt;None.&lt;/p&gt;&quot;),
+</span><span id="L119"><a class=ln href="#L119">119</a>         &quot;&lt;h2&gt;Near-duplicates and tool overlaps&lt;/h2&gt;&quot; + _tbl([&quot;kind&quot;, &quot;detail&quot;], [[&quot;overlap&quot;, o] for o in d[&quot;overlaps&quot;]] + [[&quot;near-duplicate&quot;, f&quot;{a} ~ {b} ({j})&quot;] for a, b, j in d[&quot;near_duplicates&quot;]] or [[&quot;-&quot;, &quot;none&quot;]]),
+</span><span id="L120"><a class=ln href="#L120">120</a>         &quot;&lt;h2&gt;Literal leaks in situation templates&lt;/h2&gt;&quot; + _tbl([&quot;leak&quot;], [[x] for x in d[&quot;literal_leaks&quot;]] or [[&quot;none&quot;]]),
+</span><span id="L121"><a class=ln href="#L121">121</a>         &quot;&lt;h2&gt;Catalog coverage: use case × scenario × direction&lt;/h2&gt;&quot; + _tbl([&quot;use case&quot;, &quot;scenario&quot;, &quot;direction&quot;, &quot;n&quot;], d[&quot;coverage&quot;]),
+</span><span id="L122"><a class=ln href="#L122">122</a>         &quot;&lt;h2&gt;Scenario × tool matrix&lt;/h2&gt;&quot; + (_tbl([&quot;scenario&quot;] + sorted(next(iter(d[&quot;matrix&quot;].values()), {})), [[s] + [r[t] or &quot;&quot; for t in sorted(r)] for s, r in d[&quot;matrix&quot;].items()]) if d[&quot;matrix&quot;] else &quot;&lt;p class=mut&gt;No tools/scenarios yet.&lt;/p&gt;&quot;)
+</span><span id="L123"><a class=ln href="#L123">123</a>         + (_tbl([&quot;matrix problem&quot;], [[p] for p in d[&quot;matrix_problems&quot;]]) if d[&quot;matrix_problems&quot;] else &quot;&lt;p class=ok&gt;Every scenario completable; every tool used.&lt;/p&gt;&quot;),
+</span><span id="L124"><a class=ln href="#L124">124</a>         &quot;&lt;h2&gt;Deployments and prompts&lt;/h2&gt;&quot; + &quot;&quot;.join(
+</span><span id="L125"><a class=ln href="#L125">125</a>             f&quot;&lt;details&gt;&lt;summary&gt;&lt;b&gt;{_e(x[&#x27;id&#x27;])}&lt;/b&gt; {_e(x[&#x27;name&#x27;])} · {len(x[&#x27;tools&#x27;])} tools · use cases {_e(&#x27;, &#x27;.join(x[&#x27;use_cases&#x27;]))}&lt;/summary&gt;&quot;
+</span><span id="L126"><a class=ln href="#L126">126</a>             + &quot;&quot;.join(f&quot;&lt;p&gt;{_e(p[&#x27;kind&#x27;])} v{p[&#x27;version&#x27;]} sha {_e(p[&#x27;sha&#x27;])} {(&#x27;&lt;span class=bad&gt;coaching: &#x27; + _e(&#x27;, &#x27;.join(p[&#x27;zen_coaching&#x27;])) + &#x27;&lt;/span&gt;&#x27;) if p[&#x27;zen_coaching&#x27;] else &#x27;&#x27;}&lt;/p&gt;&lt;pre&gt;{_e(p[&#x27;text&#x27;])}&lt;/pre&gt;&quot; for p in x[&quot;prompts&quot;])
+</span><span id="L127"><a class=ln href="#L127">127</a>             + &quot;&lt;/details&gt;&quot; for x in d[&quot;deployments&quot;]),
+</span><span id="L128"><a class=ln href="#L128">128</a>         &quot;&lt;h2&gt;Sub-axis reachability (35)&lt;/h2&gt;&quot; + _tbl([&quot;sub-axis&quot;, &quot;how&quot;, &quot;rule&quot;, &quot;condition&quot;, &quot;note&quot;], [[k, v[&quot;how&quot;], v[&quot;rule&quot;], v[&quot;condition&quot;], v.get(&quot;note&quot;, &quot;&quot;)] for k, v in d[&quot;reachability&quot;].items()]),
+</span><span id="L129"><a class=ln href="#L129">129</a>         &quot;&lt;h2&gt;Compiled CallInfos (mock catalog)&lt;/h2&gt;&quot; + &quot;&quot;.join(
+</span><span id="L130"><a class=ln href="#L130">130</a>             f&quot;&lt;details&gt;&lt;summary&gt;{_e(c[&#x27;id&#x27;])} · {_e(c[&#x27;deployment_id&#x27;])} · {_e(c[&#x27;locale&#x27;])} · {_e(&#x27; → &#x27;.join(c[&#x27;core&#x27;][&#x27;composition&#x27;][&#x27;scenarios&#x27;]))} · {c[&#x27;difficulty&#x27;][&#x27;level&#x27;]} · pair {_e(c[&#x27;pair_id&#x27;])}&lt;/summary&gt;&quot;
+</span><span id="L131"><a class=ln href="#L131">131</a>             f&quot;&lt;p&gt;prompts: {_e(c[&#x27;prompt_versions&#x27;])}&lt;/p&gt;&quot; + _tbl([&quot;set&quot;, &quot;boundary&quot;, &quot;sub-axes&quot;], [[s[&quot;id&quot;], s[&quot;boundary_step&quot;], &quot;, &quot;.join(next(x[&#x27;sub_axis&#x27;] for x in c[&#x27;checkpoints&#x27;] if x[&#x27;id&#x27;] == cid) for cid in s[&#x27;checkpoints&#x27;])] for s in c[&quot;checkpoint_sets&quot;]])
+</span><span id="L132"><a class=ln href="#L132">132</a>             + f&quot;&lt;p&gt;plants: {_e([p[&#x27;kind&#x27;] + &#x27;@&#x27; + p[&#x27;step_id&#x27;] for p in c[&#x27;plants&#x27;]])}&lt;/p&gt;&lt;pre&gt;{_e(c[&#x27;views&#x27;][&#x27;caller_view&#x27;])}&lt;/pre&gt;&lt;/details&gt;&quot; for c in d[&quot;callinfos&quot;]),
+</span><span id="L133"><a class=ln href="#L133">133</a>         &quot;&lt;h2&gt;Language split&lt;/h2&gt;&quot; + _tbl([&quot;locale&quot;, &quot;CallInfos&quot;], [[k, v] for k, v in collections.Counter(c[&quot;locale&quot;] for c in d[&quot;callinfos&quot;]).items()]),
+</span><span id="L134"><a class=ln href="#L134">134</a>         &quot;&lt;h2&gt;Production aggregates (local dry run; not used until precision is hand-checked)&lt;/h2&gt;&quot; + (f&quot;&lt;pre&gt;{_e({k: v for k, v in d[&#x27;production&#x27;].items() if k != &#x27;transitions&#x27;})}&lt;/pre&gt;&quot; + _tbl([&quot;transition&quot;, &quot;n&quot;], list(d[&quot;production&quot;].get(&quot;transitions&quot;, {}).items())) if d[&quot;production&quot;] else &quot;&lt;p class=mut&gt;Not run.&lt;/p&gt;&quot;),
+</span><span id="L135"><a class=ln href="#L135">135</a>         &quot;&lt;h2&gt;Items: lineage, prompts and outputs&lt;/h2&gt;&lt;p class=mut&gt;Every attempt is kept. Click an item.&lt;/p&gt;&quot;]
+</span><span id="L136"><a class=ln href="#L136">136</a>    for item, rs in sorted(d[&quot;lineage&quot;].items()):
+</span><span id="L137"><a class=ln href="#L137">137</a>        ok = any(r[&quot;role&quot;] == &quot;reviewer&quot; and r[&quot;verdict&quot;] == &quot;accept&quot; for r in rs)
+</span><span id="L138"><a class=ln href="#L138">138</a>        h.append(f&quot;&lt;details&gt;&lt;summary&gt;{_e(item)} · {len([r for r in rs if r[&#x27;role&#x27;]==&#x27;author&#x27;])} attempt(s) · {&#x27;&lt;span class=ok&gt;reviewed&lt;/span&gt;&#x27; if ok else &#x27;&lt;span class=bad&gt;not accepted&lt;/span&gt;&#x27;}&lt;/summary&gt;&quot;)
+</span><span id="L139"><a class=ln href="#L139">139</a>        for r in rs:
+</span><span id="L140"><a class=ln href="#L140">140</a>            h.append(f&quot;&lt;details&gt;&lt;summary&gt;{_e(r[&#x27;id&#x27;])} · {_e(r[&#x27;role&#x27;])} · {_e(r[&#x27;profile&#x27;])} ({_e(r[&#x27;family&#x27;])}) · {(&#x27;schema ok&#x27; if r[&#x27;schema_ok&#x27;] else &#x27;schema FAIL&#x27;) if r[&#x27;role&#x27;]==&#x27;author&#x27; else &#x27;verdict &#x27; + str(r[&#x27;verdict&#x27;])}&lt;/summary&gt;&quot;
+</span><span id="L141"><a class=ln href="#L141">141</a>                     f&quot;&lt;p class=mut&gt;template {_e(r.get(&#x27;template&#x27;))} · ledger request {_e(r.get(&#x27;ledger_req&#x27;))} · stop {_e(r.get(&#x27;stop&#x27;))} · usage {_e(r.get(&#x27;usage&#x27;))} · {r.get(&#x27;latency_s&#x27;)}s&lt;/p&gt;&quot;
+</span><span id="L142"><a class=ln href="#L142">142</a>                     + (f&quot;&lt;p class=warn&gt;retry reason: {_e(r[&#x27;retry_reason&#x27;])}&lt;/p&gt;&quot; if r.get(&quot;retry_reason&quot;) else &quot;&quot;)
+</span><span id="L143"><a class=ln href="#L143">143</a>                     + (f&quot;&lt;p class=bad&gt;problems: {_e(r[&#x27;problems&#x27;])} {_e(r[&#x27;fields&#x27;])}&lt;/p&gt;&quot; if r.get(&quot;problems&quot;) or r.get(&quot;fields&quot;) else &quot;&quot;)
+</span><span id="L144"><a class=ln href="#L144">144</a>                     + (f&quot;&lt;p&gt;reasons: {_e(r[&#x27;reasons&#x27;])}&lt;/p&gt;&quot; if r.get(&quot;reasons&quot;) else &quot;&quot;)
+</span><span id="L145"><a class=ln href="#L145">145</a>                     + f&quot;&lt;b&gt;system&lt;/b&gt;&lt;pre&gt;{_e(r[&#x27;system&#x27;] or &#x27;&#x27;)}&lt;/pre&gt;&lt;b&gt;user&lt;/b&gt;&lt;pre&gt;{_e(r[&#x27;user&#x27;] or &#x27;&#x27;)}&lt;/pre&gt;&lt;b&gt;raw output&lt;/b&gt;&lt;pre&gt;{_e(r[&#x27;raw&#x27;] or &#x27;(empty)&#x27;)}&lt;/pre&gt;&lt;/details&gt;&quot;)
+</span><span id="L146"><a class=ln href="#L146">146</a>        h.append(&quot;&lt;/details&gt;&quot;)
+</span><span id="L147"><a class=ln href="#L147">147</a>    h.append(&quot;&lt;/body&gt;&lt;/html&gt;&quot;)
+</span><span id="L148"><a class=ln href="#L148">148</a>    return &quot;&quot;.join(h)
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

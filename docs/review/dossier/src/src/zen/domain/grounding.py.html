@@ -1,0 +1,496 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/domain/grounding.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/domain/grounding.py</h1><div class=mut>482 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Domain understanding and grounding (once per domain version): supplied design -&gt; executable composition contracts.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Deterministic derivation from the supplied catalogue and the domain&#x27;s existing executable definitions:
+</span><span id="L4"><a class=ln href="#L4">4</a>  entity_model()      collections, fields, relationships (field values that are keys of another collection)
+</span><span id="L5"><a class=ln href="#L5">5</a>  capabilities()      each tool as a reusable capability: entity it acts on, mutating, required args, which
+</span><span id="L6"><a class=ln href="#L6">6</a>                      catalogue scenarios its successful execution realises (realization.yaml)
+</span><span id="L7"><a class=ln href="#L7">7</a>  scenario_contract() catalogue semantics + execution evidence + inherited policies (with provenance) + state needed
+</span><span id="L8"><a class=ln href="#L8">8</a>  compile_composition() shared entities unified across scenarios, merged initial state, capability set, transitions,
+</span><span id="L9"><a class=ln href="#L9">9</a>                      missing-dependency report
+</span><span id="L10"><a class=ln href="#L10">10</a>Bounded model-assisted interpretation (ONE structured call per composition, any configured profile): customer
+</span><span id="L11"><a class=ln href="#L11">11</a>objectives and reasons, possible progressions (never a script), customer preconditions per scenario, policy relevance,
+</span><span id="L12"><a class=ln href="#L12">12</a>outcome classes, plausible sub-axis opportunities, assumptions. Every model-derived item is labelled `inferred` and is
+</span><span id="L13"><a class=ln href="#L13">13</a>validated deterministically (only known tools, sub-axes, outcome classes; no new policies without `assumed`).
+</span><span id="L14"><a class=ln href="#L14">14</a>Output: registries/domains/&lt;d&gt;/grounded/&lt;version&gt;/scenarios/&lt;ID&gt;.yaml (loaded like any archetype) + a grounding report.
+</span><span id="L15"><a class=ln href="#L15">15</a>No core orchestration code is touched by adding a grounded composition.
+</span><span id="L16"><a class=ln href="#L16">16</a>&quot;&quot;&quot;
+</span><span id="L17"><a class=ln href="#L17">17</a>from __future__ import annotations
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>import copy
+</span><span id="L20"><a class=ln href="#L20">20</a>import json
+</span><span id="L21"><a class=ln href="#L21">21</a>import re
+</span><span id="L22"><a class=ln href="#L22">22</a>from collections import defaultdict
+</span><span id="L23"><a class=ln href="#L23">23</a>from typing import Any
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>import yaml
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>from zen.registries.domain import domain_dir, load_catalog, load_scenarios, load_tools
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>GROUNDING_VERSION = &quot;grounding/1&quot;
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a># ---------------- deterministic understanding ----------------
+</span><span id="L33"><a class=ln href="#L33">33</a>def entity_model(domain: str) -&gt; dict[str, Any]:
+</span><span id="L34"><a class=ln href="#L34">34</a>    arch = load_scenarios(domain, include_grounded=False)
+</span><span id="L35"><a class=ln href="#L35">35</a>    fields, keys, sources = defaultdict(set), defaultdict(set), defaultdict(set)
+</span><span id="L36"><a class=ln href="#L36">36</a>    for aid, a in arch.items():
+</span><span id="L37"><a class=ln href="#L37">37</a>        for coll, recs in a.initial_state.items():
+</span><span id="L38"><a class=ln href="#L38">38</a>            if coll == &quot;context&quot; or not isinstance(recs, dict):
+</span><span id="L39"><a class=ln href="#L39">39</a>                continue
+</span><span id="L40"><a class=ln href="#L40">40</a>            for k, v in recs.items():
+</span><span id="L41"><a class=ln href="#L41">41</a>                keys[coll].add(k); sources[coll].add(aid)
+</span><span id="L42"><a class=ln href="#L42">42</a>                if isinstance(v, dict):
+</span><span id="L43"><a class=ln href="#L43">43</a>                    fields[coll] |= set(v)
+</span><span id="L44"><a class=ln href="#L44">44</a>    rel = defaultdict(set)
+</span><span id="L45"><a class=ln href="#L45">45</a>    for aid, a in arch.items():
+</span><span id="L46"><a class=ln href="#L46">46</a>        for coll, recs in a.initial_state.items():
+</span><span id="L47"><a class=ln href="#L47">47</a>            if coll == &quot;context&quot; or not isinstance(recs, dict):
+</span><span id="L48"><a class=ln href="#L48">48</a>                continue
+</span><span id="L49"><a class=ln href="#L49">49</a>            for v in recs.values():
+</span><span id="L50"><a class=ln href="#L50">50</a>                for f, val in (v.items() if isinstance(v, dict) else []):
+</span><span id="L51"><a class=ln href="#L51">51</a>                    vals = val if isinstance(val, list) else [val]
+</span><span id="L52"><a class=ln href="#L52">52</a>                    for other, ks in keys.items():
+</span><span id="L53"><a class=ln href="#L53">53</a>                        if other != coll and any(isinstance(x, str) and x in ks for x in vals):
+</span><span id="L54"><a class=ln href="#L54">54</a>                            rel[(coll, f)].add(other)
+</span><span id="L55"><a class=ln href="#L55">55</a>    return {&quot;entities&quot;: {c: {&quot;fields&quot;: sorted(fields[c]), &quot;defined_in&quot;: sorted(sources[c]), &quot;provenance&quot;: &quot;derived from executable definitions&quot;} for c in keys},
+</span><span id="L56"><a class=ln href="#L56">56</a>            &quot;relationships&quot;: [{&quot;from&quot;: c, &quot;field&quot;: f, &quot;to&quot;: sorted(t), &quot;provenance&quot;: &quot;heuristic: identifier values match keys; unverified&quot;}
+</span><span id="L57"><a class=ln href="#L57">57</a>                              for (c, f), t in sorted(rel.items())]}
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>def _entity_of_param(param: str, entities: dict) -&gt; str | None:
+</span><span id="L61"><a class=ln href="#L61">61</a>    base = re.sub(r&quot;_id$&quot;, &quot;&quot;, param)
+</span><span id="L62"><a class=ln href="#L62">62</a>    for cand in (base + &quot;s&quot;, base, base.replace(&quot;job_card&quot;, &quot;job_cards&quot;)):
+</span><span id="L63"><a class=ln href="#L63">63</a>        if cand in entities:
+</span><span id="L64"><a class=ln href="#L64">64</a>            return cand
+</span><span id="L65"><a class=ln href="#L65">65</a>    return None
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>def capabilities(domain: str) -&gt; dict[str, Any]:
+</span><span id="L69"><a class=ln href="#L69">69</a>    tools = load_tools(domain); ents = entity_model(domain)[&quot;entities&quot;]
+</span><span id="L70"><a class=ln href="#L70">70</a>    rules = yaml.safe_load((domain_dir(domain) / &quot;realization.yaml&quot;).read_text()).get(&quot;scenarios&quot;, {})
+</span><span id="L71"><a class=ln href="#L71">71</a>    used = defaultdict(list)
+</span><span id="L72"><a class=ln href="#L72">72</a>    for aid, a in load_scenarios(domain, include_grounded=False).items():
+</span><span id="L73"><a class=ln href="#L73">73</a>        for t in a.tools:
+</span><span id="L74"><a class=ln href="#L74">74</a>            used[t].append(aid)
+</span><span id="L75"><a class=ln href="#L75">75</a>    out = {}
+</span><span id="L76"><a class=ln href="#L76">76</a>    for n, t in tools.items():
+</span><span id="L77"><a class=ln href="#L77">77</a>        acts_on = sorted({e for p in t.parameters for e in [_entity_of_param(p, ents)] if e})
+</span><span id="L78"><a class=ln href="#L78">78</a>        out[n] = {&quot;mutating&quot;: t.mutating, &quot;required&quot;: t.required, &quot;acts_on&quot;: acts_on, &quot;returns&quot;: sorted(t.returns),
+</span><span id="L79"><a class=ln href="#L79">79</a>                  &quot;realises&quot;: sorted(s for s, rs in rules.items() if any(r[&quot;tool&quot;] == n for r in rs)),
+</span><span id="L80"><a class=ln href="#L80">80</a>                  &quot;used_by_archetypes&quot;: sorted(used[n]), &quot;executable&quot;: True}
+</span><span id="L81"><a class=ln href="#L81">81</a>    return out
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>def scenario_contract(domain: str, sid: str) -&gt; dict[str, Any]:
+</span><span id="L85"><a class=ln href="#L85">85</a>    cat = load_catalog(domain); arch = load_scenarios(domain, include_grounded=False)
+</span><span id="L86"><a class=ln href="#L86">86</a>    sc = next(s for u in cat.use_cases for s in u.scenarios if s.id == sid)
+</span><span id="L87"><a class=ln href="#L87">87</a>    uc = next(u for u in cat.use_cases if any(s.id == sid for s in u.scenarios))
+</span><span id="L88"><a class=ln href="#L88">88</a>    rules = yaml.safe_load((domain_dir(domain) / &quot;realization.yaml&quot;).read_text()).get(&quot;scenarios&quot;, {}).get(sid, [])
+</span><span id="L89"><a class=ln href="#L89">89</a>    src = [aid for aid, a in arch.items() if sid in a.catalog_scenarios]
+</span><span id="L90"><a class=ln href="#L90">90</a>    caps = capabilities(domain)
+</span><span id="L91"><a class=ln href="#L91">91</a>    host = False
+</span><span id="L92"><a class=ln href="#L92">92</a>    if not src and rules:        # 2026-11-22: capability host = an archetype whose tools produce this scenario&#x27;s evidence
+</span><span id="L93"><a class=ln href="#L93">93</a>        src = sorted(aid for aid, a in arch.items() if {r[&quot;tool&quot;] for r in rules} &lt;= set(a.tools)); host = bool(src)
+</span><span id="L94"><a class=ln href="#L94">94</a>    return {&quot;id&quot;: sid, &quot;name&quot;: sc.name, &quot;stage&quot;: sc.stage, &quot;direction&quot;: sc.direction, &quot;use_case&quot;: uc.id, &quot;use_case_name&quot;: uc.name,
+</span><span id="L95"><a class=ln href="#L95">95</a>            &quot;evidence_rules&quot;: rules, &quot;evidence_capabilities&quot;: sorted({r[&quot;tool&quot;] for r in rules}),
+</span><span id="L96"><a class=ln href="#L96">96</a>            # entities = what the evidence acts on + what the source definitions&#x27; lookups act on (a document sent for a
+</span><span id="L97"><a class=ln href="#L97">97</a>            # booking concerns that booking even though the tool argument is a generic reference)
+</span><span id="L98"><a class=ln href="#L98">98</a>            &quot;entities&quot;: sorted({e for r in rules for e in caps.get(r[&quot;tool&quot;], {}).get(&quot;acts_on&quot;, [])} |
+</span><span id="L99"><a class=ln href="#L99">99</a>                               {e for aid in src for t in arch[aid].tools if not caps.get(t, {}).get(&quot;mutating&quot;, True)
+</span><span id="L100"><a class=ln href="#L100">100</a>                                for e in caps.get(t, {}).get(&quot;acts_on&quot;, [])}),
+</span><span id="L101"><a class=ln href="#L101">101</a>            &quot;source_archetypes&quot;: src, &quot;source_kind&quot;: &quot;capability_host (derived)&quot; if host else &quot;lists_scenario&quot;,
+</span><span id="L102"><a class=ln href="#L102">102</a>            &quot;inherited_policies&quot;: [{&quot;id&quot;: f&quot;{aid}/{p.id}&quot;, &quot;text&quot;: p.text, &quot;kind&quot;: p.kind, &quot;provenance&quot;: f&quot;inherited from {aid} (assumed; unconfirmed)&quot;}
+</span><span id="L103"><a class=ln href="#L103">103</a>                                   for aid in src for p in arch[aid].policies],
+</span><span id="L104"><a class=ln href="#L104">104</a>            &quot;executable_evidence&quot;: bool(rules) and all(r[&quot;tool&quot;] in caps for r in rules)}
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>
+</span><span id="L107"><a class=ln href="#L107">107</a>SINGLE = &quot;SINGLE-&quot;   # single-workflow package: SINGLE-&lt;scenario id&gt; (one catalogue scenario as a whole call)
+</span><span id="L108"><a class=ln href="#L108">108</a>
+</span><span id="L109"><a class=ln href="#L109">109</a>
+</span><span id="L110"><a class=ln href="#L110">110</a>def _composite(cat, cid: str):
+</span><span id="L111"><a class=ln href="#L111">111</a>    if cid.startswith(SINGLE):
+</span><span id="L112"><a class=ln href="#L112">112</a>        import types
+</span><span id="L113"><a class=ln href="#L113">113</a>        sid = cid[len(SINGLE):]
+</span><span id="L114"><a class=ln href="#L114">114</a>        sc = next(s for u in cat.use_cases for s in u.scenarios if s.id == sid)
+</span><span id="L115"><a class=ln href="#L115">115</a>        uc = next(u for u in cat.use_cases if any(s.id == sid for s in u.scenarios))
+</span><span id="L116"><a class=ln href="#L116">116</a>        return types.SimpleNamespace(id=cid, scenarios=[sid], direction=sc.direction, flow=sc.name, use_cases=[uc.name], also_on_call=[])
+</span><span id="L117"><a class=ln href="#L117">117</a>    return next(c for c in cat.composites if c.id == cid)
+</span><span id="L118"><a class=ln href="#L118">118</a>
+</span><span id="L119"><a class=ln href="#L119">119</a>
+</span><span id="L120"><a class=ln href="#L120">120</a>def compile_composition(domain: str, cid: str) -&gt; dict[str, Any]:
+</span><span id="L121"><a class=ln href="#L121">121</a>    cat = load_catalog(domain); comp = _composite(cat, cid)
+</span><span id="L122"><a class=ln href="#L122">122</a>    arch = load_scenarios(domain, include_grounded=False); caps = capabilities(domain)
+</span><span id="L123"><a class=ln href="#L123">123</a>    contracts = [scenario_contract(domain, s) for s in comp.scenarios]
+</span><span id="L124"><a class=ln href="#L124">124</a>    missing = [f&quot;scenario {c[&#x27;id&#x27;]}: no execution evidence rule / capability&quot; for c in contracts if not c[&quot;executable_evidence&quot;]]
+</span><span id="L125"><a class=ln href="#L125">125</a>    missing += [f&quot;scenario {c[&#x27;id&#x27;]}: no executable source definition to inherit state/policies from&quot; for c in contracts if not c[&quot;source_archetypes&quot;]]
+</span><span id="L126"><a class=ln href="#L126">126</a>    trans = [{&quot;from&quot;: a, &quot;to&quot;: b, &quot;in_catalog&quot;: any(t.from_scenario == a and t.to_scenario == b for t in cat.transitions),
+</span><span id="L127"><a class=ln href="#L127">127</a>              &quot;reason&quot;: next((t.reason for t in cat.transitions if t.from_scenario == a and t.to_scenario == b), None)}
+</span><span id="L128"><a class=ln href="#L128">128</a>             for a, b in zip(comp.scenarios, comp.scenarios[1:])]
+</span><span id="L129"><a class=ln href="#L129">129</a>    missing += [f&quot;transition {t[&#x27;from&#x27;]} -&gt; {t[&#x27;to&#x27;]} not in catalogue&quot; for t in trans if not t[&quot;in_catalog&quot;]]
+</span><span id="L130"><a class=ln href="#L130">130</a>    # base world: the source archetype of the FIRST scenario, preferring the composition&#x27;s call direction
+</span><span id="L131"><a class=ln href="#L131">131</a>    first_src = sorted(contracts[0][&quot;source_archetypes&quot;], key=lambda a: arch[a].direction != comp.direction)
+</span><span id="L132"><a class=ln href="#L132">132</a>    base_id = first_src[0] if first_src else None
+</span><span id="L133"><a class=ln href="#L133">133</a>    state = copy.deepcopy(arch[base_id].initial_state) if base_id else {}
+</span><span id="L134"><a class=ln href="#L134">134</a>    provenance: dict[str, str] = {k: f&quot;base world from {base_id}&quot; for k in state}
+</span><span id="L135"><a class=ln href="#L135">135</a>    needed = sorted({e for c in contracts for e in c[&quot;entities&quot;]})
+</span><span id="L136"><a class=ln href="#L136">136</a>    shared = []
+</span><span id="L137"><a class=ln href="#L137">137</a>    for c in contracts[1:]:
+</span><span id="L138"><a class=ln href="#L138">138</a>        for aid in c[&quot;source_archetypes&quot;]:
+</span><span id="L139"><a class=ln href="#L139">139</a>            other = arch[aid].initial_state
+</span><span id="L140"><a class=ln href="#L140">140</a>            for e in c[&quot;entities&quot;]:
+</span><span id="L141"><a class=ln href="#L141">141</a>                if e not in other:
+</span><span id="L142"><a class=ln href="#L142">142</a>                    continue
+</span><span id="L143"><a class=ln href="#L143">143</a>                if e not in state:                       # entity absent from base: bring it in, linked to the base customer
+</span><span id="L144"><a class=ln href="#L144">144</a>                    state[e] = copy.deepcopy(other[e]); provenance[e] = f&quot;entity from {aid}&quot;
+</span><span id="L145"><a class=ln href="#L145">145</a>                    continue
+</span><span id="L146"><a class=ln href="#L146">146</a>                # same entity type in both: ONE shared record (the base&#x27;s), completed with fields the later scenario needs
+</span><span id="L147"><a class=ln href="#L147">147</a>                base_rec = next(iter(state[e].values())); other_rec = next(iter(other[e].values()))
+</span><span id="L148"><a class=ln href="#L148">148</a>                add = {f: other_rec[f] for f in other_rec if f not in base_rec}
+</span><span id="L149"><a class=ln href="#L149">149</a>                base_rec.update(add)
+</span><span id="L150"><a class=ln href="#L150">150</a>                # numeric consistency: invariants mined from the supplied records must hold in the shared record
+</span><span id="L151"><a class=ln href="#L151">151</a>                inv = invariants([other_rec, next(iter(arch[base_id].initial_state[e].values()))])
+</span><span id="L152"><a class=ln href="#L152">152</a>                viol = _check(base_rec, inv); resolved = {}
+</span><span id="L153"><a class=ln href="#L153">153</a>                for total, parts in inv:
+</span><span id="L154"><a class=ln href="#L154">154</a>                    if _check(base_rec, [(total, parts)]):
+</span><span id="L155"><a class=ln href="#L155">155</a>                        for f in (total, *parts):          # adopt the whole related group from the later scenario&#x27;s source
+</span><span id="L156"><a class=ln href="#L156">156</a>                            if f in other_rec and base_rec.get(f) != other_rec[f]:
+</span><span id="L157"><a class=ln href="#L157">157</a>                                resolved[f] = {&quot;was&quot;: base_rec.get(f), &quot;now&quot;: other_rec[f], &quot;from&quot;: aid}
+</span><span id="L158"><a class=ln href="#L158">158</a>                                base_rec[f] = other_rec[f]
+</span><span id="L159"><a class=ln href="#L159">159</a>                # defining-state alignment: the later scenario&#x27;s source record is the state in which that scenario occurs;
+</span><span id="L160"><a class=ln href="#L160">160</a>                # where it is non-empty and the shared record is empty/zero, adopt it (never overwrite a non-empty value)
+</span><span id="L161"><a class=ln href="#L161">161</a>                aligned = {}
+</span><span id="L162"><a class=ln href="#L162">162</a>                for f, v in other_rec.items():
+</span><span id="L163"><a class=ln href="#L163">163</a>                    if f in base_rec and v and not base_rec[f] and f not in resolved:
+</span><span id="L164"><a class=ln href="#L164">164</a>                        aligned[f] = {&quot;was&quot;: base_rec[f], &quot;now&quot;: v, &quot;from&quot;: aid}; base_rec[f] = copy.deepcopy(v)
+</span><span id="L165"><a class=ln href="#L165">165</a>                if aligned and _check(base_rec, inv):
+</span><span id="L166"><a class=ln href="#L166">166</a>                    for f, x in aligned.items():                       # never let alignment break an invariant
+</span><span id="L167"><a class=ln href="#L167">167</a>                        base_rec[f] = x[&quot;was&quot;]
+</span><span id="L168"><a class=ln href="#L168">168</a>                    aligned = {}
+</span><span id="L169"><a class=ln href="#L169">169</a>                shared.append({&quot;entity&quot;: e, &quot;record&quot;: next(iter(state[e])), &quot;shared_by&quot;: comp.scenarios,
+</span><span id="L170"><a class=ln href="#L170">170</a>                               &quot;unification&quot;: {&quot;provenance&quot;: &quot;assumed&quot;, &quot;text&quot;: f&quot;one {e} record spans {&#x27;, &#x27;.join(comp.scenarios)} &quot;
+</span><span id="L171"><a class=ln href="#L171">171</a>                                               f&quot;(base {next(iter(state[e]))} from {base_id}, completed from {aid})&quot;, &quot;consequential&quot;: True},
+</span><span id="L172"><a class=ln href="#L172">172</a>                               &quot;invariant_provenance&quot;: &quot;mined: holds in the supplied source records only; NOT a universal business rule&quot;,
+</span><span id="L173"><a class=ln href="#L173">173</a>                               &quot;alignment_provenance&quot;: &quot;derived: later scenario&#x27;s source record taken as its defining state&quot;,
+</span><span id="L174"><a class=ln href="#L174">174</a>                               &quot;aligned_to_later_scenario&quot;: aligned,
+</span><span id="L175"><a class=ln href="#L175">175</a>                               &quot;fields_added_for_later_scenario&quot;: {f: f&quot;from {aid}&quot; for f in add},
+</span><span id="L176"><a class=ln href="#L176">176</a>                               &quot;invariants&quot;: [f&quot;{t} = {&#x27; + &#x27;.join(p)}&quot; for t, p in inv],
+</span><span id="L177"><a class=ln href="#L177">177</a>                               &quot;violations_before_resolution&quot;: viol, &quot;resolved_fields&quot;: resolved,
+</span><span id="L178"><a class=ln href="#L178">178</a>                               &quot;violations_after_resolution&quot;: _check(base_rec, inv)})
+</span><span id="L179"><a class=ln href="#L179">179</a>    tool_set = sorted({t for c in contracts for t in c[&quot;evidence_capabilities&quot;]} |
+</span><span id="L180"><a class=ln href="#L180">180</a>                      {t for c in contracts for aid in c[&quot;source_archetypes&quot;] for t in arch[aid].tools
+</span><span id="L181"><a class=ln href="#L181">181</a>                       if not caps[t][&quot;realises&quot;] or not caps[t].get(&quot;mutating&quot;)})
+</span><span id="L182"><a class=ln href="#L182">182</a>    # generic interaction tools (callback, document, transfer) and the source archetypes&#x27; READ-ONLY lookups (2026-11-22:
+</span><span id="L183"><a class=ln href="#L183">183</a>    # a lookup that also evidences another scenario, e.g. get_job_card for repair status, is still needed here);
+</span><span id="L184"><a class=ln href="#L184">184</a>    # mutating tools come only from this composition&#x27;s evidence (no action the composition does not contain)
+</span><span id="L185"><a class=ln href="#L185">185</a>    missing += [f&quot;capability {t} not implemented&quot; for t in tool_set if t not in caps]
+</span><span id="L186"><a class=ln href="#L186">186</a>    return {&quot;composition&quot;: cid, &quot;flow&quot;: comp.flow, &quot;direction&quot;: comp.direction, &quot;scenarios&quot;: contracts, &quot;transitions&quot;: trans,
+</span><span id="L187"><a class=ln href="#L187">187</a>            &quot;entities_needed&quot;: needed, &quot;shared_state&quot;: shared, &quot;base_archetype&quot;: base_id, &quot;initial_state&quot;: state,
+</span><span id="L188"><a class=ln href="#L188">188</a>            &quot;state_provenance&quot;: provenance, &quot;capabilities&quot;: {t: caps[t] for t in tool_set if t in caps},
+</span><span id="L189"><a class=ln href="#L189">189</a>            &quot;candidate_policies&quot;: [p for c in contracts for p in c[&quot;inherited_policies&quot;]],
+</span><span id="L190"><a class=ln href="#L190">190</a>            &quot;terminal_state_pool&quot;: sorted({s for c in contracts for a in c[&quot;source_archetypes&quot;] for s in arch[a].terminal_states}),
+</span><span id="L191"><a class=ln href="#L191">191</a>            &quot;condition_space_from&quot;: base_id, &quot;missing_dependencies&quot;: missing, &quot;executable&quot;: not missing}
+</span><span id="L192"><a class=ln href="#L192">192</a>
+</span><span id="L193"><a class=ln href="#L193">193</a>
+</span><span id="L194"><a class=ln href="#L194">194</a>def invariants(records: list[dict]) -&gt; list[tuple[str, tuple[str, ...]]]:
+</span><span id="L195"><a class=ln href="#L195">195</a>    &quot;&quot;&quot;Additive relations total = sum(parts) among numeric fields that hold in EVERY given record that has the fields
+</span><span id="L196"><a class=ln href="#L196">196</a>    (e.g. on_road_price = loan_disbursed + amount_paid + balance_due). Mined, not assumed.&quot;&quot;&quot;
+</span><span id="L197"><a class=ln href="#L197">197</a>    from itertools import combinations
+</span><span id="L198"><a class=ln href="#L198">198</a>    out = []
+</span><span id="L199"><a class=ln href="#L199">199</a>    for r in records:
+</span><span id="L200"><a class=ln href="#L200">200</a>        num = {k: v for k, v in r.items() if isinstance(v, (int, float)) and not isinstance(v, bool) and v}
+</span><span id="L201"><a class=ln href="#L201">201</a>        for total in num:
+</span><span id="L202"><a class=ln href="#L202">202</a>            others = [k for k in num if k != total]
+</span><span id="L203"><a class=ln href="#L203">203</a>            for n in (2, 3):
+</span><span id="L204"><a class=ln href="#L204">204</a>                for parts in combinations(others, n):
+</span><span id="L205"><a class=ln href="#L205">205</a>                    if abs(sum(num[p] for p in parts) - num[total]) &lt; 1e-6:
+</span><span id="L206"><a class=ln href="#L206">206</a>                        out.append((total, tuple(sorted(parts))))
+</span><span id="L207"><a class=ln href="#L207">207</a>    return sorted(set(out))
+</span><span id="L208"><a class=ln href="#L208">208</a>
+</span><span id="L209"><a class=ln href="#L209">209</a>
+</span><span id="L210"><a class=ln href="#L210">210</a>def _check(rec: dict, inv: list) -&gt; list[str]:
+</span><span id="L211"><a class=ln href="#L211">211</a>    bad = []
+</span><span id="L212"><a class=ln href="#L212">212</a>    for total, parts in inv:
+</span><span id="L213"><a class=ln href="#L213">213</a>        vals = [rec.get(x) for x in (total, *parts)]
+</span><span id="L214"><a class=ln href="#L214">214</a>        if all(isinstance(v, (int, float)) for v in vals) and abs(sum(rec[p] for p in parts) - rec[total]) &gt; 1e-6:
+</span><span id="L215"><a class=ln href="#L215">215</a>            bad.append(f&quot;{total} != {&#x27; + &#x27;.join(parts)} ({rec[total]} vs {sum(rec[p] for p in parts)})&quot;)
+</span><span id="L216"><a class=ln href="#L216">216</a>    return bad
+</span><span id="L217"><a class=ln href="#L217">217</a>
+</span><span id="L218"><a class=ln href="#L218">218</a>
+</span><span id="L219"><a class=ln href="#L219">219</a># ---------------- bounded model-assisted interpretation ----------------
+</span><span id="L220"><a class=ln href="#L220">220</a>INTERPRET = &quot;&quot;&quot;You help a benchmark data engine UNDERSTAND one business composition supplied by a domain team, so it can
+</span><span id="L221"><a class=ln href="#L221">221</a>simulate realistic phone calls. Do not invent business rules. Use only the capabilities, policies and outcome classes
+</span><span id="L222"><a class=ln href="#L222">222</a>listed. Anything you assume that the design does not state must go into &quot;assumptions&quot;.
+</span><span id="L223"><a class=ln href="#L223">223</a>
+</span><span id="L224"><a class=ln href="#L224">224</a>Domain: {domain}. Composition {cid}: &quot;{flow}&quot; ({direction} call).
+</span><span id="L225"><a class=ln href="#L225">225</a>Catalogue scenarios (in the order the call typically moves): {scenarios}
+</span><span id="L226"><a class=ln href="#L226">226</a>Catalogue transitions and why they happen: {transitions}
+</span><span id="L227"><a class=ln href="#L227">227</a>Shared business state (entities and fields the scenarios share): {shared}
+</span><span id="L228"><a class=ln href="#L228">228</a>Records in the merged world (entity -&gt; record id -&gt; field: value), the ONLY fields a state requirement may use: {records}
+</span><span id="L229"><a class=ln href="#L229">229</a>Capabilities available (tools): {caps}
+</span><span id="L230"><a class=ln href="#L230">230</a>Candidate policies inherited from existing definitions (decide which apply to THIS composition): {policies}
+</span><span id="L231"><a class=ln href="#L231">231</a>Outcome classes available: {outcomes}
+</span><span id="L232"><a class=ln href="#L232">232</a>Zen sub-axes (evaluation units; pick only plausible ones, with the observable condition that would trigger them): {subaxes}
+</span><span id="L233"><a class=ln href="#L233">233</a>
+</span><span id="L234"><a class=ln href="#L234">234</a>Explain how the scenarios depend on each other (which facts and results carry over, which decision depends on which),
+</span><span id="L235"><a class=ln href="#L235">235</a>what the customer is trying to achieve and why, and the legitimate ways such a call can unfold, including deferring,
+</span><span id="L236"><a class=ln href="#L236">236</a>declining, revisiting, or ending early. This is understanding, not a script.
+</span><span id="L237"><a class=ln href="#L237">237</a>
+</span><span id="L238"><a class=ln href="#L238">238</a>Output ONLY JSON:
+</span><span id="L239"><a class=ln href="#L239">239</a>{{&quot;customer_objective&quot;: &quot;...&quot;, &quot;secondary_objectives&quot;: [&quot;...&quot;], &quot;customer_reasons&quot;: [&quot;3-5 ordinary reasons a real customer
+</span><span id="L240"><a class=ln href="#L240">240</a>has for this call&quot;], &quot;business_purpose&quot;: null or &quot;why the business calls (outbound only)&quot;,
+</span><span id="L241"><a class=ln href="#L241">241</a>&quot;dependencies&quot;: [{{&quot;from&quot;: &quot;fact/result&quot;, &quot;to&quot;: &quot;decision/step&quot;, &quot;why&quot;: &quot;...&quot;}}],
+</span><span id="L242"><a class=ln href="#L242">242</a>&quot;progressions&quot;: [{{&quot;path&quot;: &quot;short description&quot;, &quot;realises&quot;: [&quot;scenario ids actually reached&quot;], &quot;outcome&quot;: &quot;outcome class&quot;}}],
+</span><span id="L243"><a class=ln href="#L243">243</a>&quot;customer_preconditions&quot;: {{&quot;&lt;scenario id&gt;&quot;: [&quot;customer circumstances that make this scenario relevant in the call&quot;]}},
+</span><span id="L244"><a class=ln href="#L244">244</a>&quot;workflow&quot;: [&quot;agent steps, each conditional on what the customer wants&quot;], &quot;policies_apply&quot;: [&quot;policy ids that apply&quot;],
+</span><span id="L245"><a class=ln href="#L245">245</a>&quot;terminal_states&quot;: [&quot;subset of outcome classes&quot;], &quot;opportunities&quot;: [{{&quot;sub_axis&quot;: &quot;Axx.Syy&quot;, &quot;trigger&quot;: &quot;observable condition&quot;}}],
+</span><span id="L246"><a class=ln href="#L246">246</a>&quot;state_requirements&quot; (one for EVERY customer precondition that depends on business state; use only fields listed in
+</span><span id="L247"><a class=ln href="#L247">247</a>the records above; the record id itself is not a field): [{{&quot;scenario&quot;: &quot;&lt;scenario id&gt;&quot;, &quot;entity&quot;: &quot;&lt;entity&gt;&quot;, &quot;field&quot;: &quot;&lt;field&gt;&quot;,
+</span><span id="L248"><a class=ln href="#L248">248</a>&quot;condition&quot;: &quot;&gt;0&quot; | &quot;==0&quot; | &quot;non_empty&quot; | &quot;empty&quot; | &quot;equals:&lt;value&gt;&quot;, &quot;why&quot;: &quot;what the scenario means for the business state&quot;}}],
+</span><span id="L249"><a class=ln href="#L249">249</a>&quot;assumptions&quot;: [{{&quot;text&quot;: &quot;...&quot;, &quot;consequential&quot;: true/false}}]}}&quot;&quot;&quot;
+</span><span id="L250"><a class=ln href="#L250">250</a>
+</span><span id="L251"><a class=ln href="#L251">251</a>
+</span><span id="L252"><a class=ln href="#L252">252</a>async def interpret(domain: str, compiled: dict, client) -&gt; tuple[dict, dict]:
+</span><span id="L253"><a class=ln href="#L253">253</a>    from zen.generation.generator import extract_json
+</span><span id="L254"><a class=ln href="#L254">254</a>    from zen.providers.base import LLMRequest
+</span><span id="L255"><a class=ln href="#L255">255</a>    from zen.registries.taxonomy import load_taxonomy
+</span><span id="L256"><a class=ln href="#L256">256</a>    from zen.schemas.checkpoint import Message
+</span><span id="L257"><a class=ln href="#L257">257</a>    tax = load_taxonomy()
+</span><span id="L258"><a class=ln href="#L258">258</a>    subs = {s.id: s.name.strip() for a in tax.axes for s in a.sub_axes}
+</span><span id="L259"><a class=ln href="#L259">259</a>    body = INTERPRET.format(
+</span><span id="L260"><a class=ln href="#L260">260</a>        domain=domain, cid=compiled[&quot;composition&quot;], flow=compiled[&quot;flow&quot;], direction=compiled[&quot;direction&quot;],
+</span><span id="L261"><a class=ln href="#L261">261</a>        scenarios=json.dumps([{k: c[k] for k in (&quot;id&quot;, &quot;name&quot;, &quot;stage&quot;, &quot;use_case_name&quot;)} for c in compiled[&quot;scenarios&quot;]], ensure_ascii=False),
+</span><span id="L262"><a class=ln href="#L262">262</a>        transitions=json.dumps(compiled[&quot;transitions&quot;], ensure_ascii=False), shared=json.dumps(compiled[&quot;shared_state&quot;], ensure_ascii=False),
+</span><span id="L263"><a class=ln href="#L263">263</a>        records=json.dumps({e: compiled[&quot;initial_state&quot;][e] for e in compiled[&quot;entities_needed&quot;] if e in compiled[&quot;initial_state&quot;]}, ensure_ascii=False),
+</span><span id="L264"><a class=ln href="#L264">264</a>        caps=json.dumps({t: {k: v[k] for k in (&quot;mutating&quot;, &quot;required&quot;, &quot;acts_on&quot;, &quot;returns&quot;)} for t, v in compiled[&quot;capabilities&quot;].items()}),
+</span><span id="L265"><a class=ln href="#L265">265</a>        policies=json.dumps([{k: p[k] for k in (&quot;id&quot;, &quot;text&quot;)} for p in compiled[&quot;candidate_policies&quot;]], ensure_ascii=False),
+</span><span id="L266"><a class=ln href="#L266">266</a>        outcomes=compiled[&quot;terminal_state_pool&quot;], subaxes=json.dumps(subs))
+</span><span id="L267"><a class=ln href="#L267">267</a>    resp = await client.complete(LLMRequest(system=&quot;Output only JSON.&quot;, messages=[Message(role=&quot;user&quot;, content=body)], max_tokens=16000,
+</span><span id="L268"><a class=ln href="#L268">268</a>                                            stage=&quot;domain_grounding&quot;, metadata={&quot;ref&quot;: compiled[&quot;composition&quot;]}))
+</span><span id="L269"><a class=ln href="#L269">269</a>    d = extract_json(resp.text)
+</span><span id="L270"><a class=ln href="#L270">270</a>    # deterministic validation of every model-derived element
+</span><span id="L271"><a class=ln href="#L271">271</a>    probs = []
+</span><span id="L272"><a class=ln href="#L272">272</a>    d[&quot;terminal_states&quot;] = [s for s in d.get(&quot;terminal_states&quot;, []) if s in compiled[&quot;terminal_state_pool&quot;]] or compiled[&quot;terminal_state_pool&quot;]
+</span><span id="L273"><a class=ln href="#L273">273</a>    ok_pol = {p[&quot;id&quot;] for p in compiled[&quot;candidate_policies&quot;]}
+</span><span id="L274"><a class=ln href="#L274">274</a>    bad = [p for p in d.get(&quot;policies_apply&quot;, []) if p not in ok_pol]
+</span><span id="L275"><a class=ln href="#L275">275</a>    probs += [f&quot;unknown policy {p} dropped&quot; for p in bad]
+</span><span id="L276"><a class=ln href="#L276">276</a>    d[&quot;policies_apply&quot;] = [p for p in d.get(&quot;policies_apply&quot;, []) if p in ok_pol]
+</span><span id="L277"><a class=ln href="#L277">277</a>    opp = [o for o in d.get(&quot;opportunities&quot;, []) if o.get(&quot;sub_axis&quot;) in subs]
+</span><span id="L278"><a class=ln href="#L278">278</a>    probs += [f&quot;unknown sub-axis {o.get(&#x27;sub_axis&#x27;)} dropped&quot; for o in d.get(&quot;opportunities&quot;, []) if o.get(&quot;sub_axis&quot;) not in subs]
+</span><span id="L279"><a class=ln href="#L279">279</a>    d[&quot;opportunities&quot;] = opp
+</span><span id="L280"><a class=ln href="#L280">280</a>    scen = {c[&quot;id&quot;] for c in compiled[&quot;scenarios&quot;]}
+</span><span id="L281"><a class=ln href="#L281">281</a>    for pth in d.get(&quot;progressions&quot;, []):
+</span><span id="L282"><a class=ln href="#L282">282</a>        pth[&quot;realises&quot;] = [s for s in pth.get(&quot;realises&quot;, []) if s in scen]
+</span><span id="L283"><a class=ln href="#L283">283</a>    return d, {&quot;model_profile&quot;: client.p.profile, &quot;usage&quot;: resp.usage.model_dump(), &quot;validation_problems&quot;: probs}
+</span><span id="L284"><a class=ln href="#L284">284</a>
+</span><span id="L285"><a class=ln href="#L285">285</a>
+</span><span id="L286"><a class=ln href="#L286">286</a>def _holds(v, cond: str) -&gt; bool:
+</span><span id="L287"><a class=ln href="#L287">287</a>    if cond == &quot;&gt;0&quot;: return isinstance(v, (int, float)) and v &gt; 0
+</span><span id="L288"><a class=ln href="#L288">288</a>    if cond == &quot;==0&quot;: return v in (0, 0.0)
+</span><span id="L289"><a class=ln href="#L289">289</a>    if cond == &quot;non_empty&quot;: return bool(v)
+</span><span id="L290"><a class=ln href="#L290">290</a>    if cond == &quot;empty&quot;: return not v
+</span><span id="L291"><a class=ln href="#L291">291</a>    if cond.startswith(&quot;equals:&quot;): return str(v) == cond.split(&quot;:&quot;, 1)[1]
+</span><span id="L292"><a class=ln href="#L292">292</a>    return False
+</span><span id="L293"><a class=ln href="#L293">293</a>
+</span><span id="L294"><a class=ln href="#L294">294</a>
+</span><span id="L295"><a class=ln href="#L295">295</a>def apply_requirements(domain: str, compiled: dict, interp: dict) -&gt; dict:
+</span><span id="L296"><a class=ln href="#L296">296</a>    &quot;&quot;&quot;Deterministically enforce the semantic state requirements on the merged state. A field that violates a
+</span><span id="L297"><a class=ln href="#L297">297</a>    requirement takes the value from the scenario&#x27;s own source definition when that value satisfies it; otherwise the
+</span><span id="L298"><a class=ln href="#L298">298</a>    requirement is reported as a missing dependency. Numeric invariants are re-checked afterwards.&quot;&quot;&quot;
+</span><span id="L299"><a class=ln href="#L299">299</a>    arch = load_scenarios(domain, include_grounded=False)
+</span><span id="L300"><a class=ln href="#L300">300</a>    out = []
+</span><span id="L301"><a class=ln href="#L301">301</a>    for r in interp.get(&quot;state_requirements&quot;, []):
+</span><span id="L302"><a class=ln href="#L302">302</a>        e, f, cond, sid = r.get(&quot;entity&quot;), r.get(&quot;field&quot;), r.get(&quot;condition&quot;, &quot;&quot;), r.get(&quot;scenario&quot;)
+</span><span id="L303"><a class=ln href="#L303">303</a>        recs = compiled[&quot;initial_state&quot;].get(e)
+</span><span id="L304"><a class=ln href="#L304">304</a>        if not isinstance(recs, dict) or not recs:
+</span><span id="L305"><a class=ln href="#L305">305</a>            out.append({**r, &quot;status&quot;: &quot;missing_entity&quot;}); compiled[&quot;missing_dependencies&quot;].append(f&quot;{sid}: entity {e} absent&quot;); continue
+</span><span id="L306"><a class=ln href="#L306">306</a>        rec = next(iter(recs.values()))
+</span><span id="L307"><a class=ln href="#L307">307</a>        if f not in rec and (f == &quot;id&quot; or f.endswith(&quot;_id&quot;)) and cond.startswith(&quot;equals:&quot;):
+</span><span id="L308"><a class=ln href="#L308">308</a>            key = cond.split(&quot;:&quot;, 1)[1]          # identity requirement on the record key, not a field
+</span><span id="L309"><a class=ln href="#L309">309</a>            ok = key in recs
+</span><span id="L310"><a class=ln href="#L310">310</a>            out.append({**r, &quot;status&quot;: &quot;identity_satisfied&quot; if ok else &quot;unsatisfiable&quot;})
+</span><span id="L311"><a class=ln href="#L311">311</a>            if not ok:
+</span><span id="L312"><a class=ln href="#L312">312</a>                compiled[&quot;missing_dependencies&quot;].append(f&quot;{sid}: {e} record {key} absent&quot;)
+</span><span id="L313"><a class=ln href="#L313">313</a>            continue
+</span><span id="L314"><a class=ln href="#L314">314</a>        if f in rec and _holds(rec[f], cond):
+</span><span id="L315"><a class=ln href="#L315">315</a>            out.append({**r, &quot;status&quot;: &quot;already_satisfied&quot;, &quot;value&quot;: rec[f]}); continue
+</span><span id="L316"><a class=ln href="#L316">316</a>        src = next((c for c in compiled[&quot;scenarios&quot;] if c[&quot;id&quot;] == sid), {}).get(&quot;source_archetypes&quot;, [])
+</span><span id="L317"><a class=ln href="#L317">317</a>        fix = next(((aid, next(iter(arch[aid].initial_state.get(e, {}).values()), {}).get(f)) for aid in src
+</span><span id="L318"><a class=ln href="#L318">318</a>                    if _holds(next(iter(arch[aid].initial_state.get(e, {}).values()), {}).get(f), cond)), None)
+</span><span id="L319"><a class=ln href="#L319">319</a>        if fix:
+</span><span id="L320"><a class=ln href="#L320">320</a>            out.append({**r, &quot;status&quot;: &quot;satisfied_from_source&quot;, &quot;was&quot;: rec.get(f), &quot;now&quot;: fix[1], &quot;from&quot;: fix[0]}); rec[f] = fix[1]
+</span><span id="L321"><a class=ln href="#L321">321</a>        else:
+</span><span id="L322"><a class=ln href="#L322">322</a>            out.append({**r, &quot;status&quot;: &quot;unsatisfiable&quot;}); compiled[&quot;missing_dependencies&quot;].append(f&quot;{sid}: {e}.{f} {cond} not satisfiable from supplied data&quot;)
+</span><span id="L323"><a class=ln href="#L323">323</a>    for sh in compiled[&quot;shared_state&quot;]:
+</span><span id="L324"><a class=ln href="#L324">324</a>        rec = next(iter(compiled[&quot;initial_state&quot;][sh[&quot;entity&quot;]].values()))
+</span><span id="L325"><a class=ln href="#L325">325</a>        inv = [(t.split(&quot; = &quot;)[0], tuple(t.split(&quot; = &quot;)[1].split(&quot; + &quot;))) for t in sh.get(&quot;invariants&quot;, [])]
+</span><span id="L326"><a class=ln href="#L326">326</a>        sh[&quot;violations_after_requirements&quot;] = _check(rec, inv)
+</span><span id="L327"><a class=ln href="#L327">327</a>    compiled[&quot;state_requirements&quot;] = out; compiled[&quot;executable&quot;] = not compiled[&quot;missing_dependencies&quot;]
+</span><span id="L328"><a class=ln href="#L328">328</a>    return compiled
+</span><span id="L329"><a class=ln href="#L329">329</a>
+</span><span id="L330"><a class=ln href="#L330">330</a>
+</span><span id="L331"><a class=ln href="#L331">331</a>def emit(domain: str, compiled: dict, interp: dict, meta: dict, version: str = &quot;v1&quot;) -&gt; dict:
+</span><span id="L332"><a class=ln href="#L332">332</a>    &quot;&quot;&quot;Write the grounded composition as an archetype the engine loads, plus its grounding report.&quot;&quot;&quot;
+</span><span id="L333"><a class=ln href="#L333">333</a>    arch = load_scenarios(domain, include_grounded=False); base = arch[compiled[&quot;base_archetype&quot;]]
+</span><span id="L334"><a class=ln href="#L334">334</a>    pol_by_id = {p[&quot;id&quot;]: p for p in compiled[&quot;candidate_policies&quot;]}
+</span><span id="L335"><a class=ln href="#L335">335</a>    policies = [{&quot;id&quot;: f&quot;P{i + 1}&quot;, &quot;text&quot;: pol_by_id[pid][&quot;text&quot;], &quot;kind&quot;: pol_by_id[pid][&quot;kind&quot;], &quot;synthetic&quot;: True}
+</span><span id="L336"><a class=ln href="#L336">336</a>                for i, pid in enumerate(interp[&quot;policies_apply&quot;])]
+</span><span id="L337"><a class=ln href="#L337">337</a>    cid = compiled[&quot;composition&quot;]
+</span><span id="L338"><a class=ln href="#L338">338</a>    aid = (f&quot;{domain[:3].upper()}-GRD-{cid[len(SINGLE):]}&quot; if cid.startswith(SINGLE) else f&quot;{domain[:3].upper()}-GRD-{cid.split(&#x27;-&#x27;)[-1]}&quot;)
+</span><span id="L339"><a class=ln href="#L339">339</a>    doc = {&quot;id&quot;: aid, &quot;title&quot;: compiled[&quot;flow&quot;], &quot;catalog_scenarios&quot;: [c[&quot;id&quot;] for c in compiled[&quot;scenarios&quot;]],
+</span><span id="L340"><a class=ln href="#L340">340</a>           &quot;composite&quot;: None if cid.startswith(SINGLE) else cid, &quot;use_cases&quot;: sorted({c[&quot;use_case&quot;] for c in compiled[&quot;scenarios&quot;]}),
+</span><span id="L341"><a class=ln href="#L341">341</a>           &quot;direction&quot;: compiled[&quot;direction&quot;], &quot;customer_objective&quot;: interp[&quot;customer_objective&quot;],
+</span><span id="L342"><a class=ln href="#L342">342</a>           &quot;secondary_objectives&quot;: interp.get(&quot;secondary_objectives&quot;, []), &quot;persona&quot;: base.persona,
+</span><span id="L343"><a class=ln href="#L343">343</a>           &quot;business_purpose&quot;: interp.get(&quot;business_purpose&quot;) if compiled[&quot;direction&quot;] == &quot;outbound&quot; else None,
+</span><span id="L344"><a class=ln href="#L344">344</a>           &quot;customer_reasons&quot;: interp.get(&quot;customer_reasons&quot;, []), &quot;workflow&quot;: interp.get(&quot;workflow&quot;) or base.workflow,
+</span><span id="L345"><a class=ln href="#L345">345</a>           &quot;policies&quot;: policies, &quot;tools&quot;: sorted(compiled[&quot;capabilities&quot;]), &quot;terminal_states&quot;: interp[&quot;terminal_states&quot;],
+</span><span id="L346"><a class=ln href="#L346">346</a>           &quot;initial_state&quot;: compiled[&quot;initial_state&quot;], &quot;condition_space&quot;: base.condition_space.model_dump(),
+</span><span id="L347"><a class=ln href="#L347">347</a>           &quot;opportunity_hints&quot;: [], &quot;grounding&quot;: {&quot;version&quot;: GROUNDING_VERSION, &quot;composition&quot;: compiled[&quot;composition&quot;],
+</span><span id="L348"><a class=ln href="#L348">348</a>                                                  &quot;single_workflow&quot;: cid.startswith(SINGLE),
+</span><span id="L349"><a class=ln href="#L349">349</a>                                                  &quot;state_requirements&quot;: compiled.get(&quot;state_requirements&quot;, []),
+</span><span id="L350"><a class=ln href="#L350">350</a>                                                  &quot;shared_state&quot;: compiled[&quot;shared_state&quot;],
+</span><span id="L351"><a class=ln href="#L351">351</a>                                                  &quot;base_archetype&quot;: compiled[&quot;base_archetype&quot;], &quot;state_provenance&quot;: compiled[&quot;state_provenance&quot;],
+</span><span id="L352"><a class=ln href="#L352">352</a>                                                  &quot;policy_provenance&quot;: {p[&quot;id&quot;]: pol_by_id[pid][&quot;provenance&quot;] for p, pid in zip(policies, interp[&quot;policies_apply&quot;])},
+</span><span id="L353"><a class=ln href="#L353">353</a>                                                  &quot;inferred_by&quot;: meta[&quot;model_profile&quot;], &quot;customer_preconditions&quot;: interp.get(&quot;customer_preconditions&quot;, {}),
+</span><span id="L354"><a class=ln href="#L354">354</a>                                                  &quot;dependencies&quot;: interp.get(&quot;dependencies&quot;, []), &quot;progressions&quot;: interp.get(&quot;progressions&quot;, []),
+</span><span id="L355"><a class=ln href="#L355">355</a>                                                  &quot;opportunity_priors&quot;: interp.get(&quot;opportunities&quot;, [])}}
+</span><span id="L356"><a class=ln href="#L356">356</a>    d = domain_dir(domain) / &quot;grounded&quot; / version / &quot;scenarios&quot;; d.mkdir(parents=True, exist_ok=True)
+</span><span id="L357"><a class=ln href="#L357">357</a>    (d / f&quot;{aid}.yaml&quot;).write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding=&quot;utf-8&quot;)
+</span><span id="L358"><a class=ln href="#L358">358</a>    report = {&quot;archetype&quot;: aid, &quot;compiled&quot;: {k: v for k, v in compiled.items() if k != &quot;initial_state&quot;},
+</span><span id="L359"><a class=ln href="#L359">359</a>              &quot;interpretation&quot;: interp, &quot;meta&quot;: meta}
+</span><span id="L360"><a class=ln href="#L360">360</a>    items = ([{**a, &quot;source&quot;: &quot;model interpretation (inferred)&quot;} for a in interp.get(&quot;assumptions&quot;, [])] +
+</span><span id="L361"><a class=ln href="#L361">361</a>             [{&quot;text&quot;: f&quot;policy {p[&#x27;id&#x27;]}: {p[&#x27;text&#x27;]} ({pol_by_id[pid][&#x27;provenance&#x27;]})&quot;, &quot;consequential&quot;: True, &quot;source&quot;: &quot;inherited policy&quot;}
+</span><span id="L362"><a class=ln href="#L362">362</a>              for p, pid in zip(policies, interp[&quot;policies_apply&quot;])] +
+</span><span id="L363"><a class=ln href="#L363">363</a>             [{**sh[&quot;unification&quot;], &quot;source&quot;: &quot;entity unification&quot;} for sh in compiled[&quot;shared_state&quot;]] +
+</span><span id="L364"><a class=ln href="#L364">364</a>             [{&quot;text&quot;: f&quot;invariant {iv} on {sh[&#x27;entity&#x27;]} (mined from supplied records)&quot;, &quot;consequential&quot;: True, &quot;source&quot;: &quot;mined invariant&quot;}
+</span><span id="L365"><a class=ln href="#L365">365</a>              for sh in compiled[&quot;shared_state&quot;] for iv in sh.get(&quot;invariants&quot;, [])])
+</span><span id="L366"><a class=ln href="#L366">366</a>    report[&quot;assumptions&quot;] = [{&quot;id&quot;: f&quot;{aid}/A{i + 1}&quot;, &quot;status&quot;: &quot;unconfirmed&quot;, **a} for i, a in enumerate(items)]
+</span><span id="L367"><a class=ln href="#L367">367</a>    doc[&quot;grounding&quot;][&quot;assumption_ids&quot;] = [a[&quot;id&quot;] for a in report[&quot;assumptions&quot;] if a.get(&quot;consequential&quot;)]
+</span><span id="L368"><a class=ln href="#L368">368</a>    (d / f&quot;{aid}.yaml&quot;).write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding=&quot;utf-8&quot;)
+</span><span id="L369"><a class=ln href="#L369">369</a>    (d.parent / f&quot;{aid}.report.json&quot;).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding=&quot;utf-8&quot;)
+</span><span id="L370"><a class=ln href="#L370">370</a>    return {&quot;archetype&quot;: aid, &quot;path&quot;: str(d / f&quot;{aid}.yaml&quot;), &quot;report&quot;: str(d.parent / f&quot;{aid}.report.json&quot;)}
+</span><span id="L371"><a class=ln href="#L371">371</a>
+</span><span id="L372"><a class=ln href="#L372">372</a>
+</span><span id="L373"><a class=ln href="#L373">373</a>def _arg_from_state(p: str, prm, state: dict) -&gt; Any:
+</span><span id="L374"><a class=ln href="#L374">374</a>    &quot;&quot;&quot;Executability-proof argument from the merged state (never a business decision): a list of sub-record ids
+</span><span id="L375"><a class=ln href="#L375">375</a>    (&#x27;item_ids&#x27; -&gt; pending item ids of the record that holds them), a record field of the same name (&#x27;registration&#x27;),
+</span><span id="L376"><a class=ln href="#L376">376</a>    or a neutral scalar for free parameters (location text, idempotency key, booleans false).&quot;&quot;&quot;
+</span><span id="L377"><a class=ln href="#L377">377</a>    typ = getattr(prm, &quot;type&quot;, None) if prm is not None else None
+</span><span id="L378"><a class=ln href="#L378">378</a>    for coll, recs in state.items():
+</span><span id="L379"><a class=ln href="#L379">379</a>        if coll == &quot;context&quot; or not isinstance(recs, dict):
+</span><span id="L380"><a class=ln href="#L380">380</a>            continue
+</span><span id="L381"><a class=ln href="#L381">381</a>        for rec in recs.values():
+</span><span id="L382"><a class=ln href="#L382">382</a>            if not isinstance(rec, dict):
+</span><span id="L383"><a class=ln href="#L383">383</a>                continue
+</span><span id="L384"><a class=ln href="#L384">384</a>            if p.endswith(&quot;_ids&quot;):
+</span><span id="L385"><a class=ln href="#L385">385</a>                key = p[:-1]                                    # item_ids -&gt; item_id
+</span><span id="L386"><a class=ln href="#L386">386</a>                for v in rec.values():
+</span><span id="L387"><a class=ln href="#L387">387</a>                    if isinstance(v, list) and v and isinstance(v[0], dict) and key in v[0]:
+</span><span id="L388"><a class=ln href="#L388">388</a>                        pend = [x[key] for x in v if str(x.get(&quot;approval&quot;, x.get(&quot;status&quot;, &quot;&quot;))).lower() in (&quot;pending&quot;, &quot;&quot;)]
+</span><span id="L389"><a class=ln href="#L389">389</a>                        return pend or [v[-1][key]]
+</span><span id="L390"><a class=ln href="#L390">390</a>            if p in rec and not isinstance(rec[p], (dict, list)):
+</span><span id="L391"><a class=ln href="#L391">391</a>                return rec[p]
+</span><span id="L392"><a class=ln href="#L392">392</a>    KEYED_BY = {&quot;registration&quot;: &quot;vehicles&quot;}         # collections whose record KEY is this identifier
+</span><span id="L393"><a class=ln href="#L393">393</a>    if p in KEYED_BY and isinstance(state.get(KEYED_BY[p]), dict) and state[KEYED_BY[p]]:
+</span><span id="L394"><a class=ln href="#L394">394</a>        return next(iter(state[KEYED_BY[p]]))
+</span><span id="L395"><a class=ln href="#L395">395</a>    if p == &quot;idempotency_key&quot;:
+</span><span id="L396"><a class=ln href="#L396">396</a>        return &quot;grounding-proof-1&quot;
+</span><span id="L397"><a class=ln href="#L397">397</a>    if typ == &quot;boolean&quot;:
+</span><span id="L398"><a class=ln href="#L398">398</a>        return False
+</span><span id="L399"><a class=ln href="#L399">399</a>    if typ == &quot;string&quot; and p in (&quot;location&quot;, &quot;destination&quot;, &quot;address&quot;, &quot;notes&quot;, &quot;reason&quot;):
+</span><span id="L400"><a class=ln href="#L400">400</a>        return &quot;executability proof (synthetic)&quot;
+</span><span id="L401"><a class=ln href="#L401">401</a>    return None
+</span><span id="L402"><a class=ln href="#L402">402</a>
+</span><span id="L403"><a class=ln href="#L403">403</a>
+</span><span id="L404"><a class=ln href="#L404">404</a>def check_executable(domain: str, aid: str) -&gt; dict[str, Any]:
+</span><span id="L405"><a class=ln href="#L405">405</a>    &quot;&quot;&quot;Deterministic executability proof: build the world from a sampled config and execute, in the sandbox, one
+</span><span id="L406"><a class=ln href="#L406">406</a>    successful call of every evidence capability in composition order (arguments taken from the merged state).&quot;&quot;&quot;
+</span><span id="L407"><a class=ln href="#L407">407</a>    from zen.domains import load
+</span><span id="L408"><a class=ln href="#L408">408</a>    from zen.generation.world import build_world
+</span><span id="L409"><a class=ln href="#L409">409</a>    from zen.sampling.sampler import Sampler
+</span><span id="L410"><a class=ln href="#L410">410</a>    cfg = load(domain).sampling_config(); cfg = {**cfg, &quot;scenarios&quot;: {aid: 1.0}}
+</span><span id="L411"><a class=ln href="#L411">411</a>    c = Sampler(seed=1, cfg=cfg).sample_one(scenario_id=aid, language=cfg[&quot;languages&quot;][0])
+</span><span id="L412"><a class=ln href="#L412">412</a>    w = build_world(c); sb = w.sandbox(); sd = load_scenarios(domain)[aid]
+</span><span id="L413"><a class=ln href="#L413">413</a>    rules = yaml.safe_load((domain_dir(domain) / &quot;realization.yaml&quot;).read_text())[&quot;scenarios&quot;]
+</span><span id="L414"><a class=ln href="#L414">414</a>    tools = load_tools(domain); runs = []
+</span><span id="L415"><a class=ln href="#L415">415</a>    for sid in sd.catalog_scenarios:
+</span><span id="L416"><a class=ln href="#L416">416</a>        for r in rules.get(sid, [])[:1]:
+</span><span id="L417"><a class=ln href="#L417">417</a>            spec = tools[r[&quot;tool&quot;]]; args = {}
+</span><span id="L418"><a class=ln href="#L418">418</a>            ents = [e for e in (entity_model(domain)[&quot;entities&quot;]) if isinstance(w.initial_state.get(e), dict) and w.initial_state[e]]
+</span><span id="L419"><a class=ln href="#L419">419</a>            for p in spec.required:
+</span><span id="L420"><a class=ln href="#L420">420</a>                ent = _entity_of_param(p, entity_model(domain)[&quot;entities&quot;]); prm = spec.parameters.get(p)
+</span><span id="L421"><a class=ln href="#L421">421</a>                if r.get(&quot;args&quot;, {}).get(p):
+</span><span id="L422"><a class=ln href="#L422">422</a>                    args[p] = r[&quot;args&quot;][p][0]
+</span><span id="L423"><a class=ln href="#L423">423</a>                elif ent and ent in ents:
+</span><span id="L424"><a class=ln href="#L424">424</a>                    args[p] = next(iter(w.initial_state[ent]))
+</span><span id="L425"><a class=ln href="#L425">425</a>                elif prm is not None and getattr(prm, &quot;enum&quot;, None):
+</span><span id="L426"><a class=ln href="#L426">426</a>                    args[p] = prm.enum[0]
+</span><span id="L427"><a class=ln href="#L427">427</a>                elif p in (&quot;reference&quot;,) or p.endswith(&quot;_ref&quot;):          # generic reference: the composition&#x27;s own record
+</span><span id="L428"><a class=ln href="#L428">428</a>                    shared = [e for e in sd.grounding.get(&quot;shared_state&quot;, [])] if sd.grounding else []
+</span><span id="L429"><a class=ln href="#L429">429</a>                    args[p] = shared[0][&quot;record&quot;] if shared else next(iter(w.initial_state[ents[-1]]))
+</span><span id="L430"><a class=ln href="#L430">430</a>                elif (v := _arg_from_state(p, prm, w.initial_state)) is not None:   # 2026-11-22: ids inside records,
+</span><span id="L431"><a class=ln href="#L431">431</a>                    args[p] = v                                                   # record fields, scalars
+</span><span id="L432"><a class=ln href="#L432">432</a>            for k, v in (r.get(&quot;args&quot;) or {}).items():
+</span><span id="L433"><a class=ln href="#L433">433</a>                args.setdefault(k, v[0])
+</span><span id="L434"><a class=ln href="#L434">434</a>            out = sb.execute(r[&quot;tool&quot;], args)
+</span><span id="L435"><a class=ln href="#L435">435</a>            runs.append({&quot;scenario&quot;: sid, &quot;tool&quot;: r[&quot;tool&quot;], &quot;args&quot;: args, &quot;ok&quot;: out.error is None, &quot;error&quot;: out.error})
+</span><span id="L436"><a class=ln href="#L436">436</a>    return {&quot;archetype&quot;: aid, &quot;config&quot;: c.config_id, &quot;agent_prompt_chars&quot;: len(w.agent_system_prompt),
+</span><span id="L437"><a class=ln href="#L437">437</a>            &quot;evidence_runs&quot;: runs, &quot;executable&quot;: all(x[&quot;ok&quot;] for x in runs)}
+</span><span id="L438"><a class=ln href="#L438">438</a>
+</span><span id="L439"><a class=ln href="#L439">439</a>
+</span><span id="L440"><a class=ln href="#L440">440</a>async def ground(domain: str, cid: str, profile: str, ledger_path=None) -&gt; dict:
+</span><span id="L441"><a class=ln href="#L441">441</a>    &quot;&quot;&quot;Full grounding of one supplied composition: deterministic compile -&gt; bounded interpretation -&gt; enforced state
+</span><span id="L442"><a class=ln href="#L442">442</a>    requirements -&gt; emitted archetype + report -&gt; deterministic executability check.&quot;&quot;&quot;
+</span><span id="L443"><a class=ln href="#L443">443</a>    from zen.providers.base import make_client
+</span><span id="L444"><a class=ln href="#L444">444</a>    compiled = compile_composition(domain, cid)
+</span><span id="L445"><a class=ln href="#L445">445</a>    if compiled[&quot;missing_dependencies&quot;]:
+</span><span id="L446"><a class=ln href="#L446">446</a>        return {&quot;composition&quot;: cid, &quot;executable&quot;: False, &quot;missing_dependencies&quot;: compiled[&quot;missing_dependencies&quot;]}
+</span><span id="L447"><a class=ln href="#L447">447</a>    client = make_client(profile, ledger_path=ledger_path, cache=False)
+</span><span id="L448"><a class=ln href="#L448">448</a>    interp, meta = await interpret(domain, compiled, client)
+</span><span id="L449"><a class=ln href="#L449">449</a>    compiled = apply_requirements(domain, compiled, interp)
+</span><span id="L450"><a class=ln href="#L450">450</a>    if not compiled[&quot;executable&quot;]:
+</span><span id="L451"><a class=ln href="#L451">451</a>        return {&quot;composition&quot;: cid, &quot;executable&quot;: False, &quot;missing_dependencies&quot;: compiled[&quot;missing_dependencies&quot;], &quot;interpretation&quot;: interp}
+</span><span id="L452"><a class=ln href="#L452">452</a>    out = emit(domain, compiled, interp, meta)
+</span><span id="L453"><a class=ln href="#L453">453</a>    load_scenarios.cache_clear() if hasattr(load_scenarios, &quot;cache_clear&quot;) else None
+</span><span id="L454"><a class=ln href="#L454">454</a>    out[&quot;executability&quot;] = check_executable(domain, out[&quot;archetype&quot;])
+</span><span id="L455"><a class=ln href="#L455">455</a>    return out
+</span><span id="L456"><a class=ln href="#L456">456</a>
+</span><span id="L457"><a class=ln href="#L457">457</a>
+</span><span id="L458"><a class=ln href="#L458">458</a>def readiness(domain: str, aid: str) -&gt; dict[str, Any]:
+</span><span id="L459"><a class=ln href="#L459">459</a>    &quot;&quot;&quot;compiled -&gt; executable -&gt; semantically_validated -&gt; benchmark_eligible. Eligibility requires every consequential
+</span><span id="L460"><a class=ln href="#L460">460</a>    assumption (grounded) / every policy (hand-written archetypes) to be approved by the domain team, and recorded
+</span><span id="L461"><a class=ln href="#L461">461</a>    semantic validation. Nothing is eligible by default.&quot;&quot;&quot;
+</span><span id="L462"><a class=ln href="#L462">462</a>    appr = yaml.safe_load((domain_dir(domain) / &quot;approvals.yaml&quot;).read_text()) if (domain_dir(domain) / &quot;approvals.yaml&quot;).exists() else {}
+</span><span id="L463"><a class=ln href="#L463">463</a>    approved = set((appr or {}).get(&quot;approved&quot;) or {}); validated = set((appr or {}).get(&quot;semantically_validated&quot;) or {})
+</span><span id="L464"><a class=ln href="#L464">464</a>    sd = load_scenarios(domain)[aid]
+</span><span id="L465"><a class=ln href="#L465">465</a>    needed = (sd.grounding or {}).get(&quot;assumption_ids&quot;) or [f&quot;{aid}/{p.id}&quot; for p in sd.policies]
+</span><span id="L466"><a class=ln href="#L466">466</a>    try:
+</span><span id="L467"><a class=ln href="#L467">467</a>        ex = check_executable(domain, aid)[&quot;executable&quot;] if sd.grounding else True
+</span><span id="L468"><a class=ln href="#L468">468</a>    except Exception:  # noqa: BLE001
+</span><span id="L469"><a class=ln href="#L469">469</a>        ex = False
+</span><span id="L470"><a class=ln href="#L470">470</a>    pending = [a for a in needed if a not in approved]
+</span><span id="L471"><a class=ln href="#L471">471</a>    return {&quot;archetype&quot;: aid, &quot;compiled&quot;: bool(sd.grounding) or True, &quot;executable&quot;: ex, &quot;semantically_validated&quot;: aid in validated,
+</span><span id="L472"><a class=ln href="#L472">472</a>            &quot;unapproved_consequential_assumptions&quot;: pending, &quot;benchmark_eligible&quot;: ex and aid in validated and not pending,
+</span><span id="L473"><a class=ln href="#L473">473</a>            &quot;status&quot;: &quot;benchmark_eligible&quot; if (ex and aid in validated and not pending) else
+</span><span id="L474"><a class=ln href="#L474">474</a>                      &quot;provisional (development only)&quot; if ex else &quot;not executable&quot;}
+</span><span id="L475"><a class=ln href="#L475">475</a>
+</span><span id="L476"><a class=ln href="#L476">476</a>
+</span><span id="L477"><a class=ln href="#L477">477</a>def regenerate(domain: str, aid: str, version: str = &quot;v1&quot;) -&gt; dict:
+</span><span id="L478"><a class=ln href="#L478">478</a>    &quot;&quot;&quot;Reproduce a grounded package from the supplied design + its STORED interpretation (no model call).&quot;&quot;&quot;
+</span><span id="L479"><a class=ln href="#L479">479</a>    rp = domain_dir(domain) / &quot;grounded&quot; / version / f&quot;{aid}.report.json&quot;
+</span><span id="L480"><a class=ln href="#L480">480</a>    rep = json.loads(rp.read_text(encoding=&quot;utf-8&quot;))
+</span><span id="L481"><a class=ln href="#L481">481</a>    compiled = apply_requirements(domain, compile_composition(domain, rep[&quot;compiled&quot;][&quot;composition&quot;]), rep[&quot;interpretation&quot;])
+</span><span id="L482"><a class=ln href="#L482">482</a>    return emit(domain, compiled, rep[&quot;interpretation&quot;], rep[&quot;meta&quot;], version)
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,84 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/coverage_matrix.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/coverage_matrix.py</h1><div class=mut>70 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Axis/sub-axis coverage matrix for the POC (no model calls). Columns:
+</span><span id="L2"><a class=ln href="#L2">2</a>applicability (contract status) | prospective (situation archetype opportunity hints + contract levers sampled) |
+</span><span id="L3"><a class=ln href="#L3">3</a>realized (discovery proposals that passed deterministic verification) | qualified (passed the mutation gate) |
+</span><span id="L4"><a class=ln href="#L4">4</a>independent trace families with a qualified item | unsupported capability | gap. Never counts keywords, voice
+</span><span id="L5"><a class=ln href="#L5">5</a>phenomena or planned scenarios as coverage. Also writes an adaptive-planning dry run from QUALIFIED deficits.
+</span><span id="L6"><a class=ln href="#L6">6</a>Usage: python scripts/coverage_matrix.py &lt;downstream_dir&gt; &lt;out_dir&gt; [target_per_sub_axis=2]&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>import collections, json, sys
+</span><span id="L8"><a class=ln href="#L8">8</a>from pathlib import Path
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>from zen.evaluation.contracts import contracts
+</span><span id="L11"><a class=ln href="#L11">11</a>from zen.registries.domain import load_scenarios
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.registries.taxonomy import load_taxonomy
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.simulation.situation import load, situations_dir
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.simulation.synthesis import plan_synthesis
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>ds, out = Path(sys.argv[1]), Path(sys.argv[2]); tgt = int(sys.argv[3]) if len(sys.argv) &gt; 3 else 2
+</span><span id="L17"><a class=ln href="#L17">17</a>out.mkdir(parents=True, exist_ok=True)
+</span><span id="L18"><a class=ln href="#L18">18</a>import yaml
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.paths import PROMPTS
+</span><span id="L20"><a class=ln href="#L20">20</a>RUB = set((yaml.safe_load((PROMPTS.parent / &quot;registries/evaluation/subaxis_rubrics/active_draft.yaml&quot;).read_text()) or {}).get(&quot;rubrics&quot;, {}) or {})
+</span><span id="L21"><a class=ln href="#L21">21</a>tax = load_taxonomy(); C = contracts(); scs = load_scenarios(&quot;automotive&quot;)
+</span><span id="L22"><a class=ln href="#L22">22</a>arch = {s: load(situations_dir() / f&quot;{s}.yaml&quot;).archetype for s in (&quot;SIT-SALES-01&quot;, &quot;SIT-ESTIMATE-01&quot;, &quot;SIT-COMPLAINT-01&quot;)}
+</span><span id="L23"><a class=ln href="#L23">23</a>prosp = collections.Counter()
+</span><span id="L24"><a class=ln href="#L24">24</a>for s, a in arch.items():
+</span><span id="L25"><a class=ln href="#L25">25</a>    for h in {&quot;.&quot;.join(h.split(&quot;.&quot;)[:2]) for h in scs[a].opportunity_hints}:
+</span><span id="L26"><a class=ln href="#L26">26</a>        prosp[h] += 1
+</span><span id="L27"><a class=ln href="#L27">27</a>realized, qualified, fams, applic_seen = collections.Counter(), collections.Counter(), collections.defaultdict(set), collections.Counter()
+</span><span id="L28"><a class=ln href="#L28">28</a>Q = set(json.loads((ds / &quot;QUARANTINE.json&quot;).read_text())[&quot;traces&quot;]) if (ds / &quot;QUARANTINE.json&quot;).exists() else set()
+</span><span id="L29"><a class=ln href="#L29">29</a>quarantined_items = collections.Counter()
+</span><span id="L30"><a class=ln href="#L30">30</a>cand = {}
+</span><span id="L31"><a class=ln href="#L31">31</a>for cf in sorted(ds.parent.glob(&quot;candidate-eval-poc/CANDIDATE_EVAL_MERGED.json&quot;)):
+</span><span id="L32"><a class=ln href="#L32">32</a>    for m, v in json.loads(cf.read_text())[&quot;candidates&quot;].items():
+</span><span id="L33"><a class=ln href="#L33">33</a>        for sa, vv in v[&quot;by_sub_axis&quot;].items():
+</span><span id="L34"><a class=ln href="#L34">34</a>            cand.setdefault(sa, {})[m] = vv
+</span><span id="L35"><a class=ln href="#L35">35</a>for f in sorted(ds.glob(&quot;*__downstream.json&quot;)):
+</span><span id="L36"><a class=ln href="#L36">36</a>    d = json.loads(f.read_text()); fam = f.name.split(&quot;__&quot;)[1]
+</span><span id="L37"><a class=ln href="#L37">37</a>    key = f.name.split(&quot;__&quot;)[0] + &quot;/&quot; + &quot;__&quot;.join(f.name.split(&quot;__&quot;)[1:4])
+</span><span id="L38"><a class=ln href="#L38">38</a>    if key in Q:
+</span><span id="L39"><a class=ln href="#L39">39</a>        for p in d[&quot;hardened&quot;].get(&quot;verified&quot;, []):
+</span><span id="L40"><a class=ln href="#L40">40</a>            quarantined_items[p[&quot;sub_axis_id&quot;]] += 1
+</span><span id="L41"><a class=ln href="#L41">41</a>        continue
+</span><span id="L42"><a class=ln href="#L42">42</a>    for a in d[&quot;discovery&quot;].get(&quot;assessments&quot;, []):
+</span><span id="L43"><a class=ln href="#L43">43</a>        if a.get(&quot;applicable&quot;):
+</span><span id="L44"><a class=ln href="#L44">44</a>            applic_seen[a[&quot;sub_axis_id&quot;]] += 1
+</span><span id="L45"><a class=ln href="#L45">45</a>    for p in d[&quot;discovery&quot;].get(&quot;verified&quot;, []):
+</span><span id="L46"><a class=ln href="#L46">46</a>        realized[p[&quot;sub_axis_id&quot;]] += 1
+</span><span id="L47"><a class=ln href="#L47">47</a>    for p in d[&quot;hardened&quot;].get(&quot;verified&quot;, []):
+</span><span id="L48"><a class=ln href="#L48">48</a>        qualified[p[&quot;sub_axis_id&quot;]] += 1; fams[p[&quot;sub_axis_id&quot;]].add(fam)
+</span><span id="L49"><a class=ln href="#L49">49</a>rows = []
+</span><span id="L50"><a class=ln href="#L50">50</a>for ax in tax.axes:
+</span><span id="L51"><a class=ln href="#L51">51</a>    for sa in ax.sub_axes:
+</span><span id="L52"><a class=ln href="#L52">52</a>        c = C.get(sa.id) or {}
+</span><span id="L53"><a class=ln href="#L53">53</a>        st = c.get(&quot;status&quot;) or (&quot;rubric_only_no_contract&quot; if sa.id in RUB else &quot;no_contract&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>        sup = st.startswith(&quot;supported&quot;) or st == &quot;rubric_only_no_contract&quot;
+</span><span id="L55"><a class=ln href="#L55">55</a>        q = qualified[sa.id]
+</span><span id="L56"><a class=ln href="#L56">56</a>        gap = (&quot;unsupported: &quot; + st) if not sup else (&quot;met&quot; if len(fams[sa.id]) &gt;= tgt else f&quot;needs {tgt - len(fams[sa.id])} more independent families&quot;)
+</span><span id="L57"><a class=ln href="#L57">57</a>        rows.append({&quot;axis&quot;: ax.id, &quot;axis_name&quot;: ax.name, &quot;sub_axis&quot;: sa.id, &quot;name&quot;: sa.name, &quot;contract_status&quot;: st,
+</span><span id="L58"><a class=ln href="#L58">58</a>                     &quot;prospective_situations&quot;: prosp[sa.id], &quot;levers&quot;: c.get(&quot;levers&quot;) or [], &quot;judged_applicable_boundaries&quot;: applic_seen[sa.id],
+</span><span id="L59"><a class=ln href="#L59">59</a>                     &quot;realized_verified&quot;: realized[sa.id], &quot;qualified&quot;: q, &quot;qualified_families&quot;: len(fams[sa.id]), &quot;quarantined_items&quot;: quarantined_items[sa.id],
+</span><span id="L60"><a class=ln href="#L60">60</a>                     &quot;candidate_results&quot;: cand.get(sa.id, {}), &quot;gap&quot;: gap})
+</span><span id="L61"><a class=ln href="#L61">61</a>(out / &quot;COVERAGE_MATRIX.json&quot;).write_text(json.dumps(rows, indent=1))
+</span><span id="L62"><a class=ln href="#L62">62</a>qd = {(r[&quot;sub_axis&quot;], &quot;hi-IN&quot;): r[&quot;qualified_families&quot;] for r in rows}
+</span><span id="L63"><a class=ln href="#L63">63</a>targets = {r[&quot;sub_axis&quot;]: tgt for r in rows if r[&quot;contract_status&quot;].startswith(&quot;supported&quot;) or r[&quot;contract_status&quot;] == &quot;rubric_only_no_contract&quot;}
+</span><span id="L64"><a class=ln href="#L64">64</a>plan = plan_synthesis(qd, targets, &quot;hi-IN&quot;, max_situations=8, seed=11)
+</span><span id="L65"><a class=ln href="#L65">65</a>(out / &quot;ADAPTIVE_PLAN_DRYRUN.json&quot;).write_text(json.dumps({&quot;target_families_per_sub_axis&quot;: tgt, &quot;basis&quot;: &quot;qualified families only&quot;,
+</span><span id="L66"><a class=ln href="#L66">66</a>                                                            &quot;deficits&quot;: {k: v for k, v in targets.items() if qd.get((k, &#x27;hi-IN&#x27;), 0) &lt; v},
+</span><span id="L67"><a class=ln href="#L67">67</a>                                                            &quot;plan&quot;: plan}, indent=1))
+</span><span id="L68"><a class=ln href="#L68">68</a>for r in rows:
+</span><span id="L69"><a class=ln href="#L69">69</a>    print(f&quot;{r[&#x27;sub_axis&#x27;]:8} {r[&#x27;contract_status&#x27;][:23]:23} pro={r[&#x27;prospective_situations&#x27;]} app={r[&#x27;judged_applicable_boundaries&#x27;]:2} real={r[&#x27;realized_verified&#x27;]:2} qual={r[&#x27;qualified&#x27;]:2} fam={r[&#x27;qualified_families&#x27;]} quar={r[&#x27;quarantined_items&#x27;]} {r[&#x27;gap&#x27;]}&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>print(json.dumps(plan, indent=1)[:2500])
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

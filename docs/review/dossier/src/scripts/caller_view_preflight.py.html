@@ -1,0 +1,54 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/caller_view_preflight.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/caller_view_preflight.py</h1><div class=mut>40 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;caller-view-sync/1 pre-flight (GOLD-T1b item 0). Offline, no model: rebuild each plan&#x27;s world exactly as zen-v3 does (situation,
+</span><span id="L2"><a class=ln href="#L2">2</a>remap_ids, vary_records) and compare (a) the PRE-sync caller view GOLD-T1 used (customer_view(sit), pre-remap) and (b) the synced view
+</span><span id="L3"><a class=ln href="#L3">3</a>with the sandbox. Prints counts and field kinds only, never conversation text. Exit 1 if any synced view mismatches.
+</span><span id="L4"><a class=ln href="#L4">4</a>Usage: caller_view_preflight.py &lt;run_dir_with_plans.json&gt; [--json out.json]&quot;&quot;&quot;
+</span><span id="L5"><a class=ln href="#L5">5</a>import importlib.util, json, sys
+</span><span id="L6"><a class=ln href="#L6">6</a>from pathlib import Path
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>ROOT = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(ROOT / &quot;src&quot;))
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>def world_for(plan):
+</span><span id="L12"><a class=ln href="#L12">12</a>    spec = importlib.util.spec_from_file_location(&quot;v2_run&quot;, ROOT / &quot;scripts/v2_run.py&quot;); m = importlib.util.module_from_spec(spec)
+</span><span id="L13"><a class=ln href="#L13">13</a>    spec.loader.exec_module(m)
+</span><span id="L14"><a class=ln href="#L14">14</a>    from zen.engine.v3 import prepare_world
+</span><span id="L15"><a class=ln href="#L15">15</a>    sit = m.feasible_situation(plan)
+</span><span id="L16"><a class=ln href="#L16">16</a>    return sit, *prepare_world(plan, sit)
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>def main(argv):
+</span><span id="L20"><a class=ln href="#L20">20</a>    from zen.engine import caller_sync as CS
+</span><span id="L21"><a class=ln href="#L21">21</a>    from zen.simulation.situation import customer_view
+</span><span id="L22"><a class=ln href="#L22">22</a>    plans = json.loads((Path(argv[0]) / &quot;plans.json&quot;).read_text())
+</span><span id="L23"><a class=ln href="#L23">23</a>    plans = plans.get(&quot;plans&quot;, plans) if isinstance(plans, dict) else plans
+</span><span id="L24"><a class=ln href="#L24">24</a>    rows = []
+</span><span id="L25"><a class=ln href="#L25">25</a>    for p in plans:
+</span><span id="L26"><a class=ln href="#L26">26</a>        sit, world, mp = world_for(p)
+</span><span id="L27"><a class=ln href="#L27">27</a>        old = CS.mismatches({**customer_view(sit), &quot;your_records&quot;: {}}, world.initial_state, sit, orig=world._orig_state)
+</span><span id="L28"><a class=ln href="#L28">28</a>        new = CS.mismatches(CS.synced_view(sit, world, mp), world.initial_state, sit, orig=world._orig_state)
+</span><span id="L29"><a class=ln href="#L29">29</a>        kind = lambda xs: sorted({x.split(&quot; &quot;)[0] if not x.startswith((&quot;vehicle&quot;, &quot;customer&quot;)) else &quot; &quot;.join(x.split(&quot; &quot;)[:2]) for x in xs})
+</span><span id="L30"><a class=ln href="#L30">30</a>        rows.append({&quot;plan_id&quot;: p[&quot;plan_id&quot;], &quot;archetype&quot;: p[&quot;archetype&quot;], &quot;pre_sync_mismatches&quot;: len(old), &quot;pre_sync_kinds&quot;: kind(old),
+</span><span id="L31"><a class=ln href="#L31">31</a>                     &quot;synced_mismatches&quot;: len(new), &quot;synced_kinds&quot;: kind(new)})
+</span><span id="L32"><a class=ln href="#L32">32</a>        print(f&quot;{p[&#x27;plan_id&#x27;]} {p[&#x27;archetype&#x27;]:28s} pre-sync {len(old):2d} {kind(old)}  synced {len(new)} {kind(new)}&quot;)
+</span><span id="L33"><a class=ln href="#L33">33</a>    n_old = sum(r[&quot;pre_sync_mismatches&quot;] &gt; 0 for r in rows); n_new = sum(r[&quot;synced_mismatches&quot;] &gt; 0 for r in rows)
+</span><span id="L34"><a class=ln href="#L34">34</a>    print(f&quot;caller-view pre-flight: {n_old}/{len(rows)} calls mismatched with the pre-sync view; {n_new}/{len(rows)} with the synced view&quot;)
+</span><span id="L35"><a class=ln href="#L35">35</a>    if &quot;--json&quot; in argv: Path(argv[argv.index(&quot;--json&quot;) + 1]).write_text(json.dumps(rows, indent=1))
+</span><span id="L36"><a class=ln href="#L36">36</a>    return 1 if n_new else 0
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L40"><a class=ln href="#L40">40</a>    sys.exit(main(sys.argv[1:]))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

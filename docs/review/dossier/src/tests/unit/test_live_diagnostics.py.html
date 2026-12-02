@@ -1,0 +1,193 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_live_diagnostics.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_live_diagnostics.py</h1><div class=mut>179 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;live-view/2 diagnostics + amendment 6 (style-tightener/2, question-kinds/1). Tests on the GOLD-T1b calls read the stored run
+</span><span id="L2"><a class=ln href="#L2">2</a>(~/zen_experiments/gold-t1b) at test time; no conversation text is copied into the repo. Skipped where the run is absent.&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>import json, sys
+</span><span id="L4"><a class=ln href="#L4">4</a>from pathlib import Path
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>import pytest
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT / &quot;src&quot;))
+</span><span id="L9"><a class=ln href="#L9">9</a>RUN = Path.home() / &quot;zen_experiments/gold-t1b&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>need = pytest.mark.skipif(not (RUN / &quot;calls&quot;).exists(), reason=&quot;GOLD-T1b run not on this machine&quot;)
+</span><span id="L11"><a class=ln href="#L11">11</a>CITED = {&quot;P2001-004&quot;: {0: {&quot;identity&quot;}}, &quot;P2001-009&quot;: {0: {&quot;identity&quot;}, 1: {&quot;identity&quot;}, 3: {&quot;consent&quot;}, 4: {&quot;consent&quot;}, 6: {&quot;consent&quot;}},
+</span><span id="L12"><a class=ln href="#L12">12</a>         &quot;P2001-011&quot;: {1: {&quot;safety&quot;}}}
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>def _orig(pid, k):
+</span><span id="L16"><a class=ln href="#L16">16</a>    d = json.load(open(RUN / f&quot;calls/{pid}.json&quot;))
+</span><span id="L17"><a class=ln href="#L17">17</a>    return next(a[&quot;text&quot;] for a in d[&quot;side&quot;][&quot;turn_attempts&quot;] if &quot;tightener&quot; in a and a[&quot;turn&quot;] == k)
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>@pytest.fixture(scope=&quot;module&quot;)
+</span><span id="L21"><a class=ln href="#L21">21</a>def bundle():
+</span><span id="L22"><a class=ln href="#L22">22</a>    from zen.live.diagnostics import build
+</span><span id="L23"><a class=ln href="#L23">23</a>    return build(RUN, write=False)
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>@need
+</span><span id="L27"><a class=ln href="#L27">27</a>def test_question_kinds_on_cited_gold_turns():
+</span><span id="L28"><a class=ln href="#L28">28</a>    from zen.engine.question_kinds import kinds
+</span><span id="L29"><a class=ln href="#L29">29</a>    for pid, ts in CITED.items():
+</span><span id="L30"><a class=ln href="#L30">30</a>        for k, want in ts.items():
+</span><span id="L31"><a class=ln href="#L31">31</a>            assert want &lt;= set(kinds(_orig(pid, k))), (pid, k)
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>@need
+</span><span id="L35"><a class=ln href="#L35">35</a>def test_style_tightener_v2_never_rewrites_cited_turns():
+</span><span id="L36"><a class=ln href="#L36">36</a>    from zen.engine.v3_turn_gates import tighten_reason
+</span><span id="L37"><a class=ln href="#L37">37</a>    for pid, ts in CITED.items():
+</span><span id="L38"><a class=ln href="#L38">38</a>        for k in ts:
+</span><span id="L39"><a class=ln href="#L39">39</a>            t = _orig(pid, k)
+</span><span id="L40"><a class=ln href="#L40">40</a>            assert tighten_reason(t, [&quot;x?&quot;] * 5, False, False) is None                       # question share no longer a trigger
+</span><span id="L41"><a class=ln href="#L41">41</a>            assert tighten_reason(t + &quot; &quot; + &quot;शब्द &quot; * 80, [], False, False) is None             # protected even when too long
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>def test_style_tightener_v2_unit():
+</span><span id="L45"><a class=ln href="#L45">45</a>    from zen.engine.question_kinds import kinds, protected
+</span><span id="L46"><a class=ln href="#L46">46</a>    from zen.engine.v3_turn_gates import TIGHTENER_VERSION, tighten_reason
+</span><span id="L47"><a class=ln href="#L47">47</a>    assert TIGHTENER_VERSION == &quot;style-tightener/2&quot;
+</span><span id="L48"><a class=ln href="#L48">48</a>    assert tighten_reason(&quot;आपकी गाड़ी तैयार है, कब आएंगे?&quot;, [&quot;a?&quot;, &quot;b?&quot;, &quot;c?&quot;], False, False) is None
+</span><span id="L49"><a class=ln href="#L49">49</a>    long = &quot;जी &quot; * 80
+</span><span id="L50"><a class=ln href="#L50">50</a>    assert tighten_reason(long, [], False, False).startswith(&quot;length&quot;)
+</span><span id="L51"><a class=ln href="#L51">51</a>    assert kinds(&quot;Am I speaking with Mr Rao?&quot;) == [&quot;identity&quot;] and kinds(&quot;Are you in a safe place?&quot;) == [&quot;safety&quot;]
+</span><span id="L52"><a class=ln href="#L52">52</a>    assert kinds(&quot;Shall I send the estimate on WhatsApp?&quot;) == [&quot;consent&quot;] and &quot;choice&quot; in kinds(&quot;Tuesday or Wednesday?&quot;)
+</span><span id="L53"><a class=ln href="#L53">53</a>    assert not protected(&quot;The car is ready.&quot;) and not protected(&quot;कब आएंगे?&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>
+</span><span id="L56"><a class=ln href="#L56">56</a>@need
+</span><span id="L57"><a class=ln href="#L57">57</a>def test_workflow_step_parser_on_gold_calls(bundle):
+</span><span id="L58"><a class=ln href="#L58">58</a>    st = lambda pid: {s[&quot;kind&quot;] for s in bundle[&quot;calls&quot;][pid][&quot;workflow&quot;][&quot;steps&quot;]}
+</span><span id="L59"><a class=ln href="#L59">59</a>    for pid in (&quot;P2001-007&quot;, &quot;P2001-011&quot;):                        # RSA: safety, identity, consent, read-back
+</span><span id="L60"><a class=ln href="#L60">60</a>        assert {&quot;safety_check&quot;, &quot;identity_confirmation&quot;, &quot;consent_before_chargeable_action&quot;, &quot;read_back_before_action&quot;} &lt;= st(pid)
+</span><span id="L61"><a class=ln href="#L61">61</a>    for pid in (&quot;P2001-003&quot;, &quot;P2001-010&quot;):                        # identity required by audit-context/1
+</span><span id="L62"><a class=ln href="#L62">62</a>        assert &quot;identity_confirmation&quot; in st(pid)
+</span><span id="L63"><a class=ln href="#L63">63</a>    assert st(&quot;P2001-001&quot;) == set()
+</span><span id="L64"><a class=ln href="#L64">64</a>    s9 = {s[&quot;kind&quot;]: s for s in bundle[&quot;calls&quot;][&quot;P2001-009&quot;][&quot;workflow&quot;][&quot;steps&quot;]}
+</span><span id="L65"><a class=ln href="#L65">65</a>    assert any(a[&quot;by&quot;] == &quot;tightener&quot; and a[&quot;original_has_step&quot;] and not a[&quot;final_has_step&quot;] for a in s9[&quot;consent_before_chargeable_action&quot;][&quot;altered_by_rewrite&quot;])
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>@need
+</span><span id="L69"><a class=ln href="#L69">69</a>def test_invariants_on_gold_calls(bundle):
+</span><span id="L70"><a class=ln href="#L70">70</a>    inv = lambda pid: {i[&quot;id&quot;]: i[&quot;ok&quot;] for i in bundle[&quot;calls&quot;][pid][&quot;invariants&quot;]}
+</span><span id="L71"><a class=ln href="#L71">71</a>    assert all(inv(p)[&quot;caller_view_eq_sandbox&quot;] for p in bundle[&quot;calls&quot;])
+</span><span id="L72"><a class=ln href="#L72">72</a>    assert inv(&quot;P2001-009&quot;)[&quot;no_rewrite_removed_protected_question&quot;] is False
+</span><span id="L73"><a class=ln href="#L73">73</a>    assert inv(&quot;P2001-011&quot;)[&quot;no_rewrite_removed_protected_question&quot;] is False
+</span><span id="L74"><a class=ln href="#L74">74</a>    assert inv(&quot;P2001-010&quot;)[&quot;no_rewrite_removed_protected_question&quot;] is True
+</span><span id="L75"><a class=ln href="#L75">75</a>    assert inv(&quot;P2001-002&quot;)[&quot;audit_received_workflow_and_policies&quot;] is False      # generation audit predates audit-context/1
+</span><span id="L76"><a class=ln href="#L76">76</a>    run = {i[&quot;id&quot;]: i for i in bundle[&quot;invariants&quot;]}
+</span><span id="L77"><a class=ln href="#L77">77</a>    assert run[&quot;no_rewrite_removed_protected_question&quot;][&quot;ok&quot;] is False
+</span><span id="L78"><a class=ln href="#L78">78</a>    assert {&quot;P2001-009&quot;, &quot;P2001-011&quot;} &lt;= {x[&quot;call&quot;] for x in run[&quot;no_rewrite_removed_protected_question&quot;][&quot;failing_calls&quot;]}
+</span><span id="L79"><a class=ln href="#L79">79</a>    t9 = bundle[&quot;calls&quot;][&quot;P2001-009&quot;][&quot;tightener_impact&quot;]
+</span><span id="L80"><a class=ln href="#L80">80</a>    assert any(f[&quot;finding&quot;] == &quot;promise_without_action&quot; and f[&quot;touches_rewrite&quot;] and f[&quot;original_would_avoid&quot;].startswith(&quot;possibly&quot;) for f in t9[&quot;findings&quot;])
+</span><span id="L81"><a class=ln href="#L81">81</a>    assert bundle[&quot;calls&quot;][&quot;P2001-009&quot;][&quot;provenance&quot;][&quot;mapping&quot;][&quot;mismatched&quot;] == 0
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>@need
+</span><span id="L85"><a class=ln href="#L85">85</a>def test_bundle_marks_not_recorded_for_replay(bundle):
+</span><span id="L86"><a class=ln href="#L86">86</a>    assert bundle[&quot;not_recorded&quot;] and any(x.startswith(&quot;9 audit&quot;) for x in bundle[&quot;not_recorded&quot;])
+</span><span id="L87"><a class=ln href="#L87">87</a>    c = bundle[&quot;calls&quot;][&quot;P2001-004&quot;]
+</span><span id="L88"><a class=ln href="#L88">88</a>    assert c[&quot;audits&quot;][&quot;raw_outputs&quot;] == &quot;not recorded&quot; and c[&quot;context&quot;][&quot;caller&quot;][&quot;view&quot;] == &quot;not recorded&quot;
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>def test_word_diff_and_sections():
+</span><span id="L92"><a class=ln href="#L92">92</a>    from zen.live.diagnostics import sections, word_diff
+</span><span id="L93"><a class=ln href="#L93">93</a>    assert word_diff(&quot;a b c&quot;, &quot;a x c&quot;) == [[&quot;=&quot;, &quot;a&quot;], [&quot;-&quot;, &quot;b&quot;], [&quot;+&quot;, &quot;x&quot;], [&quot;=&quot;, &quot;c&quot;]]
+</span><span id="L94"><a class=ln href="#L94">94</a>    s = sections(&quot;intro\n## Workflow\n1. do\n## Business policies\nno&quot;)
+</span><span id="L95"><a class=ln href="#L95">95</a>    assert [x[&quot;title&quot;] for x in s] == [&quot;preamble&quot;, &quot;Workflow&quot;, &quot;Business policies&quot;]
+</span><span id="L96"><a class=ln href="#L96">96</a>
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>def test_diagnose_live_mock_run(tmp_path):
+</span><span id="L99"><a class=ln href="#L99">99</a>    &quot;&quot;&quot;a live mock run: panels come from recorded events (caller view, raw output, gate evaluations).&quot;&quot;&quot;
+</span><span id="L100"><a class=ln href="#L100">100</a>    import os, subprocess
+</span><span id="L101"><a class=ln href="#L101">101</a>    env = {**os.environ, &quot;ZEN_SIM_RUN_ID&quot;: &quot;fixed&quot;, &quot;ZEN_PROFILE&quot;: &quot;zen-v3&quot;, &quot;ZEN_V3_GOLD&quot;: &quot;1&quot;}; env.pop(&quot;ZEN_LIVE_DIR&quot;, None)
+</span><span id="L102"><a class=ln href="#L102">102</a>    subprocess.run([sys.executable, str(ROOT / &quot;scripts/v2_run.py&quot;), str(tmp_path), &quot;--mock&quot;, &quot;--calls&quot;, &quot;1&quot;, &quot;--profile&quot;, &quot;zen-v3&quot;,
+</span><span id="L103"><a class=ln href="#L103">103</a>                    &quot;--no-world-register&quot;, &quot;--live&quot;], env=env, cwd=ROOT, check=True, capture_output=True, timeout=600)
+</span><span id="L104"><a class=ln href="#L104">104</a>    from zen.live.diagnostics import build
+</span><span id="L105"><a class=ln href="#L105">105</a>    b = build(tmp_path); P = list(b[&quot;calls&quot;].values())[0]
+</span><span id="L106"><a class=ln href="#L106">106</a>    assert b[&quot;not_recorded&quot;] == [] and isinstance(P[&quot;context&quot;][&quot;caller&quot;][&quot;view&quot;], dict)
+</span><span id="L107"><a class=ln href="#L107">107</a>    assert isinstance(P[&quot;world&quot;][&quot;field_by_field&quot;], list) and P[&quot;gate_evidence&quot;][&quot;per_turn_evaluations&quot;] != &quot;not recorded&quot;
+</span><span id="L108"><a class=ln href="#L108">108</a>    assert any(v[&quot;stage&quot;] == &quot;model raw output&quot; and v[&quot;source&quot;] == &quot;recorded (live)&quot; for t in P[&quot;provenance&quot;][&quot;turns&quot;] for v in t[&quot;versions&quot;])
+</span><span id="L109"><a class=ln href="#L109">109</a>    ev = [json.loads(l) for l in (tmp_path / &quot;live/events.jsonl&quot;).read_text().splitlines()]
+</span><span id="L110"><a class=ln href="#L110">110</a>    refs = [((e[&quot;payload&quot;] or {}).get(&quot;request&quot;) or {}).get(&quot;ref&quot;) for e in ev if e[&quot;type&quot;] == &quot;request&quot; and e[&quot;role&quot;] == &quot;agent&quot;]
+</span><span id="L111"><a class=ln href="#L111">111</a>    pid = list(b[&quot;calls&quot;])[0]
+</span><span id="L112"><a class=ln href="#L112">112</a>    assert refs and all(r.startswith(pid) for r in refs)     # call-id-refs/1: agent requests carry the call id
+</span><span id="L113"><a class=ln href="#L113">113</a>
+</span><span id="L114"><a class=ln href="#L114">114</a>
+</span><span id="L115"><a class=ln href="#L115">115</a>def test_watch_page_small_and_complete(tmp_path):
+</span><span id="L116"><a class=ln href="#L116">116</a>    &quot;&quot;&quot;/watch: plain HTML, auto-refresh, newest first, under 200 KB even for a long current call.&quot;&quot;&quot;
+</span><span id="L117"><a class=ln href="#L117">117</a>    from zen.live.replay import convert
+</span><span id="L118"><a class=ln href="#L118">118</a>    from zen.live.watch_page import MAX_BYTES, render
+</span><span id="L119"><a class=ln href="#L119">119</a>    run = tmp_path / &quot;r&quot;; (run / &quot;live&quot;).mkdir(parents=True)
+</span><span id="L120"><a class=ln href="#L120">120</a>    ev = [{&quot;seq&quot;: 1, &quot;call_id&quot;: &quot;C1&quot;, &quot;type&quot;: &quot;plan&quot;, &quot;role&quot;: &quot;planner&quot;, &quot;payload&quot;: {&quot;archetype&quot;: &quot;A&quot;, &quot;language&quot;: &quot;hi-IN&quot;, &quot;conditions&quot;: [{&quot;condition&quot;: &quot;tool_fault:x&quot;}]}},
+</span><span id="L121"><a class=ln href="#L121">121</a>          {&quot;seq&quot;: 2, &quot;call_id&quot;: &quot;C1&quot;, &quot;type&quot;: &quot;storyline&quot;, &quot;role&quot;: &quot;planner&quot;, &quot;payload&quot;: {&quot;beats&quot;: [{&quot;k&quot;: 1, &quot;kind&quot;: &quot;tool_fault&quot;, &quot;line&quot;: &quot;b&quot;}]}}]
+</span><span id="L122"><a class=ln href="#L122">122</a>    for i in range(3000):
+</span><span id="L123"><a class=ln href="#L123">123</a>        ev.append({&quot;seq&quot;: 3 + i, &quot;call_id&quot;: &quot;C1&quot;, &quot;turn&quot;: i, &quot;type&quot;: &quot;agent_said&quot; if i % 2 else &quot;caller_said&quot;, &quot;role&quot;: &quot;agent&quot;, &quot;payload&quot;: {&quot;text&quot;: &quot;word &quot; * 40}})
+</span><span id="L124"><a class=ln href="#L124">124</a>    ev.append({&quot;seq&quot;: 9999, &quot;call_id&quot;: &quot;C0&quot;, &quot;type&quot;: &quot;verdict&quot;, &quot;role&quot;: &quot;gate&quot;, &quot;payload&quot;: {&quot;status&quot;: &quot;rejected&quot;}})
+</span><span id="L125"><a class=ln href="#L125">125</a>    ev.append({&quot;seq&quot;: 9998, &quot;call_id&quot;: &quot;C0&quot;, &quot;type&quot;: &quot;gate_result&quot;, &quot;role&quot;: &quot;gate&quot;, &quot;payload&quot;: {&quot;stored_gates&quot;: {&quot;audit&quot;: [&quot;audit x&quot;]}}})
+</span><span id="L126"><a class=ln href="#L126">126</a>    (run / &quot;live/events.jsonl&quot;).write_text(&quot;&quot;.join(json.dumps(e) + &quot;\n&quot; for e in ev))
+</span><span id="L127"><a class=ln href="#L127">127</a>    h = render(run)
+</span><span id="L128"><a class=ln href="#L128">128</a>    assert len(h.encode()) &lt; 200_000 and &quot;http-equiv=refresh&quot; in h and &quot;&lt;script&quot; not in h
+</span><span id="L129"><a class=ln href="#L129">129</a>    assert &quot;Current call C1&quot; in h and &quot;earlier lines hidden&quot; in h and &quot;Finished calls&quot; in h and &quot;audit&quot; in h
+</span><span id="L130"><a class=ln href="#L130">130</a>
+</span><span id="L131"><a class=ln href="#L131">131</a>
+</span><span id="L132"><a class=ln href="#L132">132</a>@need
+</span><span id="L133"><a class=ln href="#L133">133</a>def test_watch_page_on_gold_t1b():
+</span><span id="L134"><a class=ln href="#L134">134</a>    from zen.live.watch_page import render
+</span><span id="L135"><a class=ln href="#L135">135</a>    h = render(RUN)
+</span><span id="L136"><a class=ln href="#L136">136</a>    assert len(h.encode()) &lt; 200_000 and h.count(&quot;&lt;tr&gt;&quot;) - 1 == 12
+</span><span id="L137"><a class=ln href="#L137">137</a>
+</span><span id="L138"><a class=ln href="#L138">138</a>
+</span><span id="L139"><a class=ln href="#L139">139</a>def test_beat_verify_v2_event_plants_whole_call():
+</span><span id="L140"><a class=ln href="#L140">140</a>    &quot;&quot;&quot;beat-verify/2: a planted tool fault that fired in the agent turn BEFORE the caller turn&#x27;s window still verifies.&quot;&quot;&quot;
+</span><span id="L141"><a class=ln href="#L141">141</a>    from types import SimpleNamespace as N
+</span><span id="L142"><a class=ln href="#L142">142</a>    from zen.engine.v3 import verify
+</span><span id="L143"><a class=ln href="#L143">143</a>    ev = [N(type=&quot;tool_call&quot;, tool_name=&quot;get_bill&quot;), N(type=&quot;tool_error&quot;, tool_name=&quot;get_bill&quot;), N(type=&quot;stt_final&quot;, tool_name=None)]
+</span><span id="L144"><a class=ln href="#L144">144</a>    assert verify({&quot;kind&quot;: &quot;tool_fault&quot;, &quot;tool&quot;: &quot;get_bill&quot;}, &quot;&quot;, ev, 2)          # k0 after the error: v1 missed this
+</span><span id="L145"><a class=ln href="#L145">145</a>    assert not verify({&quot;kind&quot;: &quot;tool_fault&quot;, &quot;tool&quot;: &quot;get_job_card&quot;}, &quot;&quot;, ev, 0)
+</span><span id="L146"><a class=ln href="#L146">146</a>    assert verify({&quot;kind&quot;: &quot;barge_in&quot;}, &quot;&quot;, [N(type=&quot;barge_in&quot;, tool_name=None)], 1)
+</span><span id="L147"><a class=ln href="#L147">147</a>
+</span><span id="L148"><a class=ln href="#L148">148</a>
+</span><span id="L149"><a class=ln href="#L149">149</a>@need
+</span><span id="L150"><a class=ln href="#L150">150</a>def test_plant_audit_on_gold_calls():
+</span><span id="L151"><a class=ln href="#L151">151</a>    from zen.live.diagnostics import Call, plant_audit
+</span><span id="L152"><a class=ln href="#L152">152</a>    res = {}
+</span><span id="L153"><a class=ln href="#L153">153</a>    for f in sorted((RUN / &quot;calls&quot;).glob(&quot;*.json&quot;)):
+</span><span id="L154"><a class=ln href="#L154">154</a>        c = Call(json.load(open(f)), RUN, [], {}, [])
+</span><span id="L155"><a class=ln href="#L155">155</a>        for x in plant_audit(c): res[(c.pid, x[&quot;plant&quot;])] = x
+</span><span id="L156"><a class=ln href="#L156">156</a>    for pid in (&quot;P2001-000&quot;, &quot;P2001-004&quot;, &quot;P2001-008&quot;):                     # fired, recorded as dropped by beat-verify/1
+</span><span id="L157"><a class=ln href="#L157">157</a>        x = next(v for (p, pl), v in res.items() if p == pid and pl.startswith(&quot;tool_fault:&quot;))
+</span><span id="L158"><a class=ln href="#L158">158</a>        assert x[&quot;verdict&quot;] == &quot;verifier miss&quot; and x[&quot;recheck&quot;] is True and x[&quot;recorded_done&quot;] is False
+</span><span id="L159"><a class=ln href="#L159">159</a>    assert res[(&quot;P2001-008&quot;, &quot;caller_act:temporal_expression&quot;)][&quot;verdict&quot;].startswith(&quot;not planted&quot;)
+</span><span id="L160"><a class=ln href="#L160">160</a>    assert all(v[&quot;verdict&quot;] in (&quot;performed&quot;, &quot;verifier miss&quot;) or v[&quot;verdict&quot;].startswith(&quot;not planted&quot;) or v[&quot;verdict&quot;].startswith(&quot;recorded done but the corruption was never applied&quot;)
+</span><span id="L161"><a class=ln href="#L161">161</a>               for v in res.values())      # amendment 26: a recorded-done stt_confusion without an applied corruption is its own verdict
+</span><span id="L162"><a class=ln href="#L162">162</a>
+</span><span id="L163"><a class=ln href="#L163">163</a>
+</span><span id="L164"><a class=ln href="#L164">164</a>@need
+</span><span id="L165"><a class=ln href="#L165">165</a>def test_commitments_v2_on_flagged_gold_turns():
+</span><span id="L166"><a class=ln href="#L166">166</a>    from zen.live.diagnostics import Call, _commit_kinds
+</span><span id="L167"><a class=ln href="#L167">167</a>    turn = lambda pid, k: (lambda c: c.turns[c.ft_index(k)].get(&quot;text&quot;) or &quot;&quot;)(Call(json.load(open(RUN / f&quot;calls/{pid}.json&quot;)), RUN, [], {}, []))
+</span><span id="L168"><a class=ln href="#L168">168</a>    for pid, k, kind in ((&quot;P2001-003&quot;, 3, &quot;transfer&quot;), (&quot;P2001-003&quot;, 9, &quot;transfer&quot;), (&quot;P2001-004&quot;, 3, &quot;approval&quot;), (&quot;P2001-008&quot;, 6, &quot;approval&quot;)):
+</span><span id="L169"><a class=ln href="#L169">169</a>        assert kind not in {d[&quot;kind&quot;] for d in _commit_kinds(turn(pid, k))}, (pid, k)
+</span><span id="L170"><a class=ln href="#L170">170</a>
+</span><span id="L171"><a class=ln href="#L171">171</a>
+</span><span id="L172"><a class=ln href="#L172">172</a>def test_commitments_v2_unit():
+</span><span id="L173"><a class=ln href="#L173">173</a>    from zen.live.diagnostics import _commit_kinds
+</span><span id="L174"><a class=ln href="#L174">174</a>    k = lambda t: {(d[&quot;kind&quot;], d[&quot;form&quot;]) for d in _commit_kinds(t)}
+</span><span id="L175"><a class=ln href="#L175">175</a>    assert (&quot;transfer&quot;, &quot;commitment&quot;) in k(&quot;I&#x27;ll transfer you to our service advisor now.&quot;)
+</span><span id="L176"><a class=ln href="#L176">176</a>    assert not any(x[0] == &quot;transfer&quot; for x in k(&quot;தேதியை மாத்திட்டோம்.&quot;))                  # &quot;we changed the date&quot;
+</span><span id="L177"><a class=ln href="#L177">177</a>    assert not any(x[0] == &quot;approval&quot; for x in k(&quot;Loan approval pending है।&quot;))
+</span><span id="L178"><a class=ln href="#L178">178</a>    assert (&quot;approval&quot;, &quot;offer&quot;) in k(&quot;Shall I approve these two items?&quot;)
+</span><span id="L179"><a class=ln href="#L179">179</a>    assert (&quot;approval&quot;, &quot;commitment&quot;) in k(&quot;मैंने items approve कर दिए हैं।&quot;) or (&quot;approval&quot;, &quot;commitment&quot;) in k(&quot;I have approved the items.&quot;)
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,143 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/label_production.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/label_production.py</h1><div class=mut>129 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;RETIRED 2026-11-29 (owner): this script sent production text to external models (incident). It refuses to run.
+</span><span id="L2"><a class=ln href="#L2">2</a>Production-call labelling (production-labels/1, 2026-11-23). Plan: docs/engine/PRODUCTION_LABELLING_PLAN.md.
+</span><span id="L3"><a class=ln href="#L3">3</a>Two INDEPENDENT blind labellers (Gemini, DeepSeek) label every connected automotive production call with the same schema;
+</span><span id="L4"><a class=ln href="#L4">4</a>Sonnet adjudicates only fields where they disagree. Labels stay in ~/zen_private_prod/production_labels/ (private);
+</span><span id="L5"><a class=ln href="#L5">5</a>only aggregates are written to the repo. Only what the transcript and its metadata support is labelled: no business
+</span><span id="L6"><a class=ln href="#L6">6</a>success, satisfaction, tool outcome or population frequency is inferred.
+</span><span id="L7"><a class=ln href="#L7">7</a>Usage: label_production.py &lt;out_dir_private&gt; &lt;aggregate_json_in_repo&gt;&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>import sys as _s; _s.exit(&quot;label_production.py is retired: production text must not go to external models&quot;)
+</span><span id="L9"><a class=ln href="#L9">9</a>import asyncio, json, random, sys, statistics as st
+</span><span id="L10"><a class=ln href="#L10">10</a>from collections import Counter, defaultdict
+</span><span id="L11"><a class=ln href="#L11">11</a>from pathlib import Path
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.generation.generator import extract_json
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.providers.base import LLMRequest, make_client
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.schemas.checkpoint import Message
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>SRC = Path.home() / &quot;zen_private_prod/auto_sample.jsonl&quot;
+</span><span id="L18"><a class=ln href="#L18">18</a>FIELDS = [&quot;use_case&quot;, &quot;direction&quot;, &quot;workflow&quot;, &quot;outcome&quot;, &quot;initiative&quot;]
+</span><span id="L19"><a class=ln href="#L19">19</a>PATTERNS = [&quot;repeat_request&quot;, &quot;misrecognition_visible&quot;, &quot;interruption&quot;, &quot;self_correction&quot;, &quot;language_switch&quot;, &quot;agent_error_visible&quot;]
+</span><span id="L20"><a class=ln href="#L20">20</a>USE_CASES = {&quot;AUT-01&quot;: &quot;vehicle sales: enquiry to delivery&quot;, &quot;AUT-02&quot;: &quot;vehicle loan&quot;, &quot;AUT-03&quot;: &quot;motor insurance&quot;,
+</span><span id="L21"><a class=ln href="#L21">21</a>             &quot;AUT-04&quot;: &quot;workshop service: booking to post-service&quot;, &quot;AUT-05&quot;: &quot;roadside assistance&quot;, &quot;AUT-06&quot;: &quot;complaints and warranty&quot;,
+</span><span id="L22"><a class=ln href="#L22">22</a>             &quot;other&quot;: &quot;not one of these (state it in intent)&quot;}
+</span><span id="L23"><a class=ln href="#L23">23</a>WORKFLOW = [&quot;enquiry_answered&quot;, &quot;lead_qualification&quot;, &quot;booking_or_appointment&quot;, &quot;reschedule_or_cancel&quot;, &quot;payment_or_documents&quot;,
+</span><span id="L24"><a class=ln href="#L24">24</a>            &quot;status_check&quot;, &quot;complaint&quot;, &quot;callback_arrangement&quot;, &quot;promotion_or_reminder&quot;, &quot;other&quot;]
+</span><span id="L25"><a class=ln href="#L25">25</a>PROMPT = &quot;&quot;&quot;You label ONE real phone call between a business&#x27;s voice agent and a customer (automotive context). Label only what
+</span><span id="L26"><a class=ln href="#L26">26</a>the transcript supports; use &quot;unclear&quot; when it does not.
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>Agent&#x27;s business context (first part of its instructions): «{system}»
+</span><span id="L29"><a class=ln href="#L29">29</a>Transcript (user = customer speech as recognised; assistant = agent):
+</span><span id="L30"><a class=ln href="#L30">30</a>{transcript}
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>Output ONLY JSON:
+</span><span id="L33"><a class=ln href="#L33">33</a>{{&quot;use_case&quot;: one of {uc},
+</span><span id="L34"><a class=ln href="#L34">34</a> &quot;direction&quot;: &quot;inbound&quot; | &quot;outbound&quot; | &quot;unclear&quot;   (outbound: the business called; the agent opens with a business purpose),
+</span><span id="L35"><a class=ln href="#L35">35</a> &quot;intent&quot;: &quot;&lt;the customer&#x27;s main intent in a few words&gt;&quot;,
+</span><span id="L36"><a class=ln href="#L36">36</a> &quot;workflow&quot;: one of {wf},
+</span><span id="L37"><a class=ln href="#L37">37</a> &quot;outcome&quot;: &quot;completed_in_call&quot; | &quot;follow_up_arranged&quot; | &quot;transferred&quot; | &quot;declined_or_not_interested&quot; | &quot;dropped_or_incomplete&quot; | &quot;unclear&quot;,
+</span><span id="L38"><a class=ln href="#L38">38</a> &quot;initiative&quot;: &quot;customer_raises_own_goal&quot; | &quot;customer_only_responds&quot; | &quot;unclear&quot;,
+</span><span id="L39"><a class=ln href="#L39">39</a> &quot;patterns&quot;: [any of {pt}]}}&quot;&quot;&quot;
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>def render(call):
+</span><span id="L43"><a class=ln href="#L43">43</a>    h = call[&quot;chat_history&quot;]
+</span><span id="L44"><a class=ln href="#L44">44</a>    sys_ = (h[0].get(&quot;content&quot;) or &quot;&quot;)[:2500] if h and h[0].get(&quot;role&quot;) == &quot;system&quot; else &quot;&quot;
+</span><span id="L45"><a class=ln href="#L45">45</a>    lines = []
+</span><span id="L46"><a class=ln href="#L46">46</a>    for m in h[1:]:
+</span><span id="L47"><a class=ln href="#L47">47</a>        if m.get(&quot;role&quot;) in (&quot;user&quot;, &quot;assistant&quot;) and (m.get(&quot;content&quot;) or &quot;&quot;).strip():
+</span><span id="L48"><a class=ln href="#L48">48</a>            lines.append(f&quot;{m[&#x27;role&#x27;]}: {m[&#x27;content&#x27;][:600]}&quot;)
+</span><span id="L49"><a class=ln href="#L49">49</a>        elif m.get(&quot;role&quot;) == &quot;tool&quot;:
+</span><span id="L50"><a class=ln href="#L50">50</a>            lines.append(&quot;[tool result]&quot;)
+</span><span id="L51"><a class=ln href="#L51">51</a>    return sys_, &quot;\n&quot;.join(lines)[:6000]
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>async def label(client, call, ref):
+</span><span id="L55"><a class=ln href="#L55">55</a>    s, t = render(call)
+</span><span id="L56"><a class=ln href="#L56">56</a>    r = await client.complete(LLMRequest(system=&quot;Output only JSON.&quot;, stage=&quot;production_labelling&quot;, max_tokens=8000, temperature=0.0,
+</span><span id="L57"><a class=ln href="#L57">57</a>                                         messages=[Message(role=&quot;user&quot;, content=PROMPT.format(system=s, transcript=t, uc=list(USE_CASES),
+</span><span id="L58"><a class=ln href="#L58">58</a>                                                                                                  wf=WORKFLOW, pt=PATTERNS))],
+</span><span id="L59"><a class=ln href="#L59">59</a>                                         metadata={&quot;ref&quot;: ref}))
+</span><span id="L60"><a class=ln href="#L60">60</a>    try:
+</span><span id="L61"><a class=ln href="#L61">61</a>        return extract_json(r.text)
+</span><span id="L62"><a class=ln href="#L62">62</a>    except ValueError:
+</span><span id="L63"><a class=ln href="#L63">63</a>        return {&quot;error&quot;: &quot;unparseable&quot;}
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>async def safe_label(client, call, ref):
+</span><span id="L67"><a class=ln href="#L67">67</a>    try:
+</span><span id="L68"><a class=ln href="#L68">68</a>        return await label(client, call, ref)
+</span><span id="L69"><a class=ln href="#L69">69</a>    except Exception as e:  # noqa: BLE001  a failed label is recorded, never guessed
+</span><span id="L70"><a class=ln href="#L70">70</a>        return {&quot;error&quot;: f&quot;{type(e).__name__}: {e}&quot;[:200]}
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>
+</span><span id="L73"><a class=ln href="#L73">73</a>async def main():
+</span><span id="L74"><a class=ln href="#L74">74</a>    out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True); agg_path = Path(sys.argv[2])
+</span><span id="L75"><a class=ln href="#L75">75</a>    led = out / &quot;api_ledger.jsonl&quot;
+</span><span id="L76"><a class=ln href="#L76">76</a>    A = [json.loads(l) for l in SRC.read_text().splitlines() if l.strip()]
+</span><span id="L77"><a class=ln href="#L77">77</a>    g, d, s = (make_client(p, ledger_path=led, cache=False) for p in (&quot;litellm-gemini-3.7-flash&quot;, &quot;litellm-deepseek-v4.1-flash&quot;, &quot;litellm-sonnet&quot;))
+</span><span id="L78"><a class=ln href="#L78">78</a>    sem = asyncio.Semaphore(8)
+</span><span id="L79"><a class=ln href="#L79">79</a>    labels_f = out / &quot;labels.jsonl&quot;
+</span><span id="L80"><a class=ln href="#L80">80</a>    done = {json.loads(l)[&quot;i&quot;] for l in labels_f.read_text().splitlines()} if labels_f.exists() else set()
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>    async def one(i, call):
+</span><span id="L83"><a class=ln href="#L83">83</a>        async with sem:
+</span><span id="L84"><a class=ln href="#L84">84</a>            a, b = await safe_label(g, call, f&quot;lbl-g-{i}&quot;), await safe_label(d, call, f&quot;lbl-d-{i}&quot;)
+</span><span id="L85"><a class=ln href="#L85">85</a>            dis = [f for f in FIELDS if a.get(f) != b.get(f)]
+</span><span id="L86"><a class=ln href="#L86">86</a>            adj = await safe_label(s, call, f&quot;lbl-s-{i}&quot;) if dis else None
+</span><span id="L87"><a class=ln href="#L87">87</a>            final = {f: (a.get(f) if f not in dis else (adj or {}).get(f, &quot;unclear&quot;)) for f in FIELDS}
+</span><span id="L88"><a class=ln href="#L88">88</a>            final[&quot;patterns&quot;] = sorted(set(a.get(&quot;patterns&quot;) or []) &amp; set(b.get(&quot;patterns&quot;) or []))       # only where both saw it
+</span><span id="L89"><a class=ln href="#L89">89</a>            rec = {&quot;i&quot;: i, &quot;agent_id&quot;: call.get(&quot;agent_id&quot;), &quot;duration&quot;: call.get(&quot;duration&quot;), &quot;a&quot;: a, &quot;b&quot;: b, &quot;disagreed&quot;: dis,
+</span><span id="L90"><a class=ln href="#L90">90</a>                   &quot;adjudication&quot;: adj, &quot;final&quot;: final}
+</span><span id="L91"><a class=ln href="#L91">91</a>            with open(labels_f, &quot;a&quot;, encoding=&quot;utf-8&quot;) as fh:
+</span><span id="L92"><a class=ln href="#L92">92</a>                fh.write(json.dumps(rec, ensure_ascii=False) + &quot;\n&quot;)
+</span><span id="L93"><a class=ln href="#L93">93</a>    await asyncio.gather(*(one(i, c) for i, c in enumerate(A) if i not in done))
+</span><span id="L94"><a class=ln href="#L94">94</a>    L = [json.loads(l) for l in labels_f.read_text().splitlines()]
+</span><span id="L95"><a class=ln href="#L95">95</a>    # aggregates with AGENT-CLUSTERED bootstrap intervals
+</span><span id="L96"><a class=ln href="#L96">96</a>    by_agent = defaultdict(list)
+</span><span id="L97"><a class=ln href="#L97">97</a>    for r in L:
+</span><span id="L98"><a class=ln href="#L98">98</a>        by_agent[r[&quot;agent_id&quot;]].append(r)
+</span><span id="L99"><a class=ln href="#L99">99</a>    agents = sorted(by_agent)
+</span><span id="L100"><a class=ln href="#L100">100</a>    rng = random.Random(7)
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>    def dist(rows, f):
+</span><span id="L103"><a class=ln href="#L103">103</a>        c = Counter(r[&quot;final&quot;].get(f, &quot;unclear&quot;) for r in rows)
+</span><span id="L104"><a class=ln href="#L104">104</a>        n = sum(c.values()) or 1
+</span><span id="L105"><a class=ln href="#L105">105</a>        return {k: v / n for k, v in c.items()}
+</span><span id="L106"><a class=ln href="#L106">106</a>
+</span><span id="L107"><a class=ln href="#L107">107</a>    agg = {&quot;version&quot;: &quot;production-labels/1&quot;, &quot;calls&quot;: len(L), &quot;agents&quot;: len(agents),
+</span><span id="L108"><a class=ln href="#L108">108</a>           &quot;agents_with_10_plus_calls&quot;: sum(len(v) &gt;= 10 for v in by_agent.values()),
+</span><span id="L109"><a class=ln href="#L109">109</a>           &quot;agreement&quot;: {f: round(sum(f not in r[&quot;disagreed&quot;] for r in L) / len(L), 3) for f in FIELDS}, &quot;fields&quot;: {}}
+</span><span id="L110"><a class=ln href="#L110">110</a>    for f in FIELDS:
+</span><span id="L111"><a class=ln href="#L111">111</a>        point = dist(L, f); boots = defaultdict(list)
+</span><span id="L112"><a class=ln href="#L112">112</a>        for _ in range(500):
+</span><span id="L113"><a class=ln href="#L113">113</a>            sample = [r for a in (rng.choice(agents) for _ in agents) for r in by_agent[a]]
+</span><span id="L114"><a class=ln href="#L114">114</a>            dd = dist(sample, f)
+</span><span id="L115"><a class=ln href="#L115">115</a>            for k in point:
+</span><span id="L116"><a class=ln href="#L116">116</a>                boots[k].append(dd.get(k, 0.0))
+</span><span id="L117"><a class=ln href="#L117">117</a>        agg[&quot;fields&quot;][f] = {k: {&quot;share&quot;: round(v, 3), &quot;ci90&quot;: [round(sorted(boots[k])[25], 3), round(sorted(boots[k])[474], 3)]}
+</span><span id="L118"><a class=ln href="#L118">118</a>                            for k, v in sorted(point.items(), key=lambda x: -x[1])}
+</span><span id="L119"><a class=ln href="#L119">119</a>    pc = Counter(p for r in L for p in r[&quot;final&quot;][&quot;patterns&quot;])
+</span><span id="L120"><a class=ln href="#L120">120</a>    agg[&quot;patterns_both_labellers&quot;] = {k: round(v / len(L), 3) for k, v in pc.most_common()}
+</span><span id="L121"><a class=ln href="#L121">121</a>    agg[&quot;duration_s&quot;] = {&quot;median&quot;: round(st.median(float(r[&quot;duration&quot;]) for r in L if r.get(&quot;duration&quot;))),}
+</span><span id="L122"><a class=ln href="#L122">122</a>    agg[&quot;calls_with_tool_events&quot;] = 21
+</span><span id="L123"><a class=ln href="#L123">123</a>    agg_path.write_text(json.dumps(agg, indent=1))
+</span><span id="L124"><a class=ln href="#L124">124</a>    print(json.dumps({k: v for k, v in agg.items() if k != &quot;fields&quot;}, indent=1))
+</span><span id="L125"><a class=ln href="#L125">125</a>    for f, v in agg[&quot;fields&quot;].items():
+</span><span id="L126"><a class=ln href="#L126">126</a>        print(f, {k: (x[&quot;share&quot;], x[&quot;ci90&quot;]) for k, x in list(v.items())[:7]})
+</span><span id="L127"><a class=ln href="#L127">127</a>
+</span><span id="L128"><a class=ln href="#L128">128</a>
+</span><span id="L129"><a class=ln href="#L129">129</a>asyncio.run(main())
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

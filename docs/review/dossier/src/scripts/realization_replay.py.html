@@ -1,0 +1,306 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/realization_replay.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/realization_replay.py</h1><div class=mut>292 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Controlled realisation replay diagnostic (approved 2026-11-20). NO new conversations: frozen V3 contexts only.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>For each frozen customer-turn and agent-turn context (exact stored outbound payload), produce one output per mechanism:
+</span><span id="L4"><a class=ln href="#L4">4</a>  R0 current request (exact replay)
+</span><span id="L5"><a class=ln href="#L5">5</a>  R1 compact context (relevant private state + recent heard lines + live notes; trimmed colloquial examples)
+</span><span id="L6"><a class=ln href="#L6">6</a>  R2 one request: explicit communicative intention + selected facts, then speech (strictly separate JSON fields)
+</span><span id="L7"><a class=ln href="#L7">7</a>  R3 two requests: cognitive decision (intention, facts, conditions; no speech) -&gt; separate speech realiser that sees
+</span><span id="L8"><a class=ln href="#L8">8</a>     only the intention, what was just heard and the speaking profile (no unrelated private information)
+</span><span id="L9"><a class=ln href="#L9">9</a>Same model profile for every mechanism (litellm-sonnet). Deterministic metrics + blind paired judgement (Gemini, labels
+</span><span id="L10"><a class=ln href="#L10">10</a>shuffled, evidence quotes required). Writes every request, response, metric and judgement to &lt;out&gt;.
+</span><span id="L11"><a class=ln href="#L11">11</a>Usage: python scripts/realization_replay.py &lt;screening_dir&gt; &lt;out_dir&gt;&quot;&quot;&quot;
+</span><span id="L12"><a class=ln href="#L12">12</a>import asyncio, json, random, re, sys
+</span><span id="L13"><a class=ln href="#L13">13</a>from pathlib import Path
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.providers.base import LLMRequest, make_client
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.schemas.checkpoint import Message
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.simulation import engine as E
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.simulation.privacy import PrivacyGuardClient, allowed_from
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.simulation.situation import build, customer_view, load, situations_dir
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.validation.spoken_numbers import spoken_values
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>src, out = Path(sys.argv[1]), Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
+</span><span id="L23"><a class=ln href="#L23">23</a>LED = out / &quot;api_ledger.jsonl&quot;
+</span><span id="L24"><a class=ln href="#L24">24</a>NUM = lambda t: {v for v, _ in spoken_values(t or &quot;&quot;) if v &gt;= 10} | {int(x.replace(&quot;,&quot;, &quot;&quot;)) for x in re.findall(r&quot;\d[\d,]{1,}&quot;, t or &quot;&quot;)}
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>PRAG = &quot;&quot;&quot;Speak the way this person actually talks on the phone in {language}: react to what was just said; if a word or a
+</span><span id="L27"><a class=ln href="#L27">27</a>short phrase answers it, that is enough; reveal details when they become relevant; speak at length only when it is natural
+</span><span id="L28"><a class=ln href="#L28">28</a>(telling your problem, a grievance, explaining why something does not work for you). No recaps, no bundled questions.&quot;&quot;&quot;
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>R2_SCHEMA = &quot;&quot;&quot;Output ONLY one JSON object. First decide, then speak:
+</span><span id="L31"><a class=ln href="#L31">31</a>{{&quot;intention&quot;: {{&quot;act&quot;: &quot;answer|acknowledge|ask|object|clarify|explain|agree_conditionally|decline|other&quot;,
+</span><span id="L32"><a class=ln href="#L32">32</a>                &quot;share&quot;: [&quot;the specific facts/opinions you will say now&quot;], &quot;conditions&quot;: [&quot;any condition you attach&quot;],
+</span><span id="L33"><a class=ln href="#L33">33</a>                &quot;withhold&quot;: [&quot;what you deliberately keep back for now&quot;]}},
+</span><span id="L34"><a class=ln href="#L34">34</a>  &quot;state_update&quot;: {{&quot;learned&quot;: [], &quot;open_questions&quot;: [], &quot;commitments&quot;: [], &quot;decision&quot;: &quot;&lt;open / decided / deferred&gt;&quot;}},
+</span><span id="L35"><a class=ln href="#L35">35</a>  &quot;mode&quot;: &quot;reply&quot; | &quot;silent&quot; | &quot;hang_up&quot;,
+</span><span id="L36"><a class=ln href="#L36">36</a>  &quot;utterance&quot;: &quot;&lt;only the words you say aloud now; it expresses exactly the intention, nothing more&gt;&quot;}}&quot;&quot;&quot;
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>R3_COG_SCHEMA = &quot;&quot;&quot;Output ONLY one JSON object. Decide what you will communicate now; do NOT write the words you say:
+</span><span id="L39"><a class=ln href="#L39">39</a>{{&quot;intention&quot;: {{&quot;act&quot;: &quot;answer|acknowledge|ask|object|clarify|explain|agree_conditionally|decline|other&quot;,
+</span><span id="L40"><a class=ln href="#L40">40</a>                &quot;share&quot;: [&quot;the specific facts/opinions you will say now&quot;], &quot;conditions&quot;: [&quot;any condition you attach&quot;]}},
+</span><span id="L41"><a class=ln href="#L41">41</a>  &quot;state_update&quot;: {{&quot;learned&quot;: [], &quot;open_questions&quot;: [], &quot;commitments&quot;: [], &quot;decision&quot;: &quot;&lt;open / decided / deferred&gt;&quot;}},
+</span><span id="L42"><a class=ln href="#L42">42</a>  &quot;mode&quot;: &quot;reply&quot; | &quot;silent&quot; | &quot;hang_up&quot;}}&quot;&quot;&quot;
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>REALISER = &quot;&quot;&quot;You turn a caller&#x27;s decided intention into the exact words they say aloud on a phone call, in {language}.
+</span><span id="L45"><a class=ln href="#L45">45</a>You are given only: what was just said on the line, the caller&#x27;s speaking profile, and the intention (act, what to share,
+</span><span id="L46"><a class=ln href="#L46">46</a>conditions). Say exactly that intention, as this person would say it, in spoken {language} (code-mixing as natural).
+</span><span id="L47"><a class=ln href="#L47">47</a>Do not add facts, numbers, opinions or requests that are not in the intention; do not drop a condition; do not change the
+</span><span id="L48"><a class=ln href="#L48">48</a>decision. Short when the act is short; longer only when the content needs it.
+</span><span id="L49"><a class=ln href="#L49">49</a>{guidance}
+</span><span id="L50"><a class=ln href="#L50">50</a>Output ONLY JSON: {{&quot;utterance&quot;: &quot;&lt;the words&gt;&quot;}}&quot;&quot;&quot;
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>AG_R2 = &quot;&quot;&quot;
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>OUTPUT FOR THIS TURN (diagnostic): you are speaking to the caller now (no further tool calls). Output ONLY one JSON object:
+</span><span id="L55"><a class=ln href="#L55">55</a>{&quot;intention&quot;: {&quot;act&quot;: &quot;...&quot;, &quot;facts&quot;: [&quot;exact values/statements you will say, as given by tools or the caller&quot;],
+</span><span id="L56"><a class=ln href="#L56">56</a>               &quot;conditions&quot;: [&quot;mandatory conditions/caveats you must state&quot;], &quot;question&quot;: &quot;&lt;the one question you ask, or empty&gt;&quot;},
+</span><span id="L57"><a class=ln href="#L57">57</a> &quot;utterance&quot;: &quot;&lt;the exact words you say aloud now; expresses exactly the intention&gt;&quot;}&quot;&quot;&quot;
+</span><span id="L58"><a class=ln href="#L58">58</a>AG_R3 = &quot;&quot;&quot;
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>OUTPUT FOR THIS TURN (diagnostic): you are speaking to the caller now (no further tool calls). Decide what to communicate;
+</span><span id="L61"><a class=ln href="#L61">61</a>do NOT write the words. Output ONLY one JSON object:
+</span><span id="L62"><a class=ln href="#L62">62</a>{&quot;intention&quot;: {&quot;act&quot;: &quot;...&quot;, &quot;facts&quot;: [&quot;exact values/statements, as given by tools or the caller&quot;],
+</span><span id="L63"><a class=ln href="#L63">63</a>               &quot;conditions&quot;: [&quot;mandatory conditions/caveats you must state&quot;], &quot;question&quot;: &quot;&lt;the one question you ask, or empty&gt;&quot;}}&quot;&quot;&quot;
+</span><span id="L64"><a class=ln href="#L64">64</a>AG_REAL = &quot;&quot;&quot;You turn a reference agent&#x27;s decided intention into the exact words it says aloud on a phone call, in {language}.
+</span><span id="L65"><a class=ln href="#L65">65</a>You get only the caller&#x27;s last words and the intention. Say every fact and every condition exactly (numbers unchanged, said
+</span><span id="L66"><a class=ln href="#L66">66</a>the way people say them in India), ask the question if there is one, nothing else. No tool names, no internal systems.
+</span><span id="L67"><a class=ln href="#L67">67</a>{voice}
+</span><span id="L68"><a class=ln href="#L68">68</a>{guidance}
+</span><span id="L69"><a class=ln href="#L69">69</a>Output ONLY JSON: {{&quot;utterance&quot;: &quot;&lt;the words&gt;&quot;}}&quot;&quot;&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>def label_customer(sit_id, k, heard_last, orig):
+</span><span id="L73"><a class=ln href="#L73">73</a>    if sit_id.startswith(&quot;SIT-COMPLAINT&quot;) and k &lt;= 1:
+</span><span id="L74"><a class=ln href="#L74">74</a>        return &quot;complaint_narrative&quot;
+</span><span id="L75"><a class=ln href="#L75">75</a>    if re.search(r&quot;नाम|बात कर रहा|बात कर रही|confirm|आप ही&quot;, heard_last):
+</span><span id="L76"><a class=ln href="#L76">76</a>        return &quot;identity_confirmation&quot;
+</span><span id="L77"><a class=ln href="#L77">77</a>    if re.search(r&quot;मतलब|समझा नहीं|समझी नहीं|दोबारा|फिर से&quot;, orig):
+</span><span id="L78"><a class=ln href="#L78">78</a>        return &quot;clarification&quot;
+</span><span id="L79"><a class=ln href="#L79">79</a>    if re.search(r&quot;अगर|तभी|शर्त|तो ठीक&quot;, orig):
+</span><span id="L80"><a class=ln href="#L80">80</a>        return &quot;conditional_consent&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>    if re.search(r&quot;लेकिन|पर |ज़्यादा|महंगा|नहीं चाहिए|नहीं चाहता&quot;, orig):
+</span><span id="L82"><a class=ln href="#L82">82</a>        return &quot;objection&quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>    if &quot;?&quot; in heard_last and NUM(orig):
+</span><span id="L84"><a class=ln href="#L84">84</a>        return &quot;numeric_disclosure&quot;
+</span><span id="L85"><a class=ln href="#L85">85</a>    if &quot;?&quot; not in heard_last:
+</span><span id="L86"><a class=ln href="#L86">86</a>        return &quot;acknowledgement&quot;
+</span><span id="L87"><a class=ln href="#L87">87</a>    return &quot;direct_answer&quot;
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>def parse_user(content):
+</span><span id="L91"><a class=ln href="#L91">91</a>    heard = content.split(&quot;What you have heard on this call so far:\n&quot;, 1)[-1].split(&quot;\n\nYour own notes so far&quot;, 1)[0]
+</span><span id="L92"><a class=ln href="#L92">92</a>    m = re.search(r&quot;Your own notes so far on this call: (\{.*?\})\n\n&quot;, content, re.S)
+</span><span id="L93"><a class=ln href="#L93">93</a>    notes = json.loads(m.group(1)) if m else {}
+</span><span id="L94"><a class=ln href="#L94">94</a>    now = content.rsplit(&quot;\n\n&quot;, 1)[-1]
+</span><span id="L95"><a class=ln href="#L95">95</a>    return heard.split(&quot;\n&quot;), notes, now
+</span><span id="L96"><a class=ln href="#L96">96</a>
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>async def call(cl, system, messages, stage, ref, tools=None):
+</span><span id="L99"><a class=ln href="#L99">99</a>    r = await cl.complete(LLMRequest(system=system, messages=messages, tools=tools or [], stage=stage, max_tokens=16000, metadata={&quot;ref&quot;: ref}))
+</span><span id="L100"><a class=ln href="#L100">100</a>    return r.text or &quot;&quot;, [dict(t) for t in (getattr(r, &quot;tool_calls&quot;, None) or [])]
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>async def customer_variants(cl, sit, pay, orig, k):
+</span><span id="L104"><a class=ln href="#L104">104</a>    msgs = [Message.model_validate(m) for m in pay[&quot;messages&quot;]]
+</span><span id="L105"><a class=ln href="#L105">105</a>    sys0 = pay[&quot;system&quot;]
+</span><span id="L106"><a class=ln href="#L106">106</a>    heard, notes, now = parse_user(msgs[-1].content)
+</span><span id="L107"><a class=ln href="#L107">107</a>    i1, i2 = sys0.find(&quot;YOUR PRIVATE SITUATION&quot;), sys0.find(&quot;On each turn you receive&quot;)
+</span><span id="L108"><a class=ln href="#L108">108</a>    priv_end = sys0.find(&quot;}&quot;, sys0.rfind(&#x27;&quot;speech_profile&quot;&#x27;, i1, i2)) + 1 if &#x27;&quot;speech_profile&quot;&#x27; in sys0[i1:i2] else sys0.find(&quot;\n\n&quot;, i1 + 200)
+</span><span id="L109"><a class=ln href="#L109">109</a>    guidance = sys0[priv_end:i2].strip()
+</span><span id="L110"><a class=ln href="#L110">110</a>    head, rules = sys0[:i1], sys0[i2:]
+</span><span id="L111"><a class=ln href="#L111">111</a>    rules_no_schema = rules.split(&quot;Output ONLY&quot;)[0]
+</span><span id="L112"><a class=ln href="#L112">112</a>    cv = customer_view(sit)
+</span><span id="L113"><a class=ln href="#L113">113</a>    compact = {k_: cv.get(k_) for k_ in (&quot;persona&quot;, &quot;reason_for_call&quot;, &quot;objectives&quot;, &quot;beliefs&quot;, &quot;constraints&quot;, &quot;decision_rules&quot;, &quot;trust&quot;, &quot;speech_profile&quot;)}
+</span><span id="L114"><a class=ln href="#L114">114</a>    res = {}
+</span><span id="L115"><a class=ln href="#L115">115</a>    t, _ = await call(cl, sys0, msgs, &quot;replay_R0&quot;, f&quot;cust-{k}-R0&quot;); res[&quot;R0&quot;] = {&quot;raw&quot;: t, &quot;parsed&quot;: E._json(t), &quot;requests&quot;: 1}
+</span><span id="L116"><a class=ln href="#L116">116</a>    sys1 = head + &quot;YOUR PRIVATE SITUATION (never recite it; reveal things only when you would in real life):\n&quot; + json.dumps(compact, ensure_ascii=False) + \
+</span><span id="L117"><a class=ln href="#L117">117</a>        &quot;\n\n&quot; + guidance[:1500] + &quot;\n\n&quot; + rules
+</span><span id="L118"><a class=ln href="#L118">118</a>    live = {k_: notes.get(k_) for k_ in (&quot;open_questions&quot;, &quot;commitments&quot;, &quot;decision&quot;, &quot;trust&quot;) if notes.get(k_)}
+</span><span id="L119"><a class=ln href="#L119">119</a>    u1 = &quot;What you have heard recently on this call:\n&quot; + &quot;\n&quot;.join(heard[-10:]) + &quot;\n\nYour live notes: &quot; + json.dumps(live, ensure_ascii=False) + &quot;\n\n&quot; + now
+</span><span id="L120"><a class=ln href="#L120">120</a>    t, _ = await call(cl, sys1, [Message(role=&quot;user&quot;, content=u1)], &quot;replay_R1&quot;, f&quot;cust-{k}-R1&quot;); res[&quot;R1&quot;] = {&quot;raw&quot;: t, &quot;parsed&quot;: E._json(t), &quot;requests&quot;: 1}
+</span><span id="L121"><a class=ln href="#L121">121</a>    sys2 = head + sys0[i1:i2] + rules_no_schema + R2_SCHEMA
+</span><span id="L122"><a class=ln href="#L122">122</a>    t, _ = await call(cl, sys2, msgs, &quot;replay_R2&quot;, f&quot;cust-{k}-R2&quot;); res[&quot;R2&quot;] = {&quot;raw&quot;: t, &quot;parsed&quot;: E._json(t), &quot;requests&quot;: 1}
+</span><span id="L123"><a class=ln href="#L123">123</a>    sys3 = head + sys0[i1:i2] + rules_no_schema + R3_COG_SCHEMA
+</span><span id="L124"><a class=ln href="#L124">124</a>    t, _ = await call(cl, sys3, msgs, &quot;replay_R3_cog&quot;, f&quot;cust-{k}-R3c&quot;); cog = E._json(t)
+</span><span id="L125"><a class=ln href="#L125">125</a>    rs = REALISER.format(language=sit.language, guidance=guidance[:1500]) + &quot;\n&quot; + PRAG.format(language=sit.language) + \
+</span><span id="L126"><a class=ln href="#L126">126</a>        &quot;\nSpeaking profile: &quot; + json.dumps(cv.get(&quot;speech_profile&quot;) or {}, ensure_ascii=False)
+</span><span id="L127"><a class=ln href="#L127">127</a>    ru = &quot;Just said on the line:\n&quot; + &quot;\n&quot;.join(heard[-4:]) + &quot;\n\nIntention: &quot; + json.dumps(cog.get(&quot;intention&quot;) or {}, ensure_ascii=False) + \
+</span><span id="L128"><a class=ln href="#L128">128</a>        f&quot;\nMode: {cog.get(&#x27;mode&#x27;, &#x27;reply&#x27;)}&quot;
+</span><span id="L129"><a class=ln href="#L129">129</a>    t2, _ = await call(cl, rs, [Message(role=&quot;user&quot;, content=ru)], &quot;replay_R3_speech&quot;, f&quot;cust-{k}-R3s&quot;)
+</span><span id="L130"><a class=ln href="#L130">130</a>    res[&quot;R3&quot;] = {&quot;raw&quot;: t2, &quot;cognitive_raw&quot;: t, &quot;parsed&quot;: {**cog, &quot;utterance&quot;: E._json(t2).get(&quot;utterance&quot;, &quot;&quot;)}, &quot;requests&quot;: 2,
+</span><span id="L131"><a class=ln href="#L131">131</a>                 &quot;realiser_input_chars&quot;: len(rs) + len(ru)}
+</span><span id="L132"><a class=ln href="#L132">132</a>    return res, heard
+</span><span id="L133"><a class=ln href="#L133">133</a>
+</span><span id="L134"><a class=ln href="#L134">134</a>
+</span><span id="L135"><a class=ln href="#L135">135</a>async def agent_variants(cl, sit, pay, k):
+</span><span id="L136"><a class=ln href="#L136">136</a>    msgs = [Message.model_validate(m) for m in pay[&quot;messages&quot;]]
+</span><span id="L137"><a class=ln href="#L137">137</a>    names = pay.get(&quot;tools&quot;) or []          # stored payloads keep tool NAMES; rebuild the exact schemas from the world
+</span><span id="L138"><a class=ln href="#L138">138</a>    schemas = build(sit).tool_schemas
+</span><span id="L139"><a class=ln href="#L139">139</a>    tools = [t for t in schemas if t[&quot;name&quot;] in names] if names and isinstance(names[0], str) else names
+</span><span id="L140"><a class=ln href="#L140">140</a>    sys0 = pay[&quot;system&quot;]
+</span><span id="L141"><a class=ln href="#L141">141</a>    vs = sys0.find(&quot;REFERENCE-AGENT SPEAKING STYLE&quot;)
+</span><span id="L142"><a class=ln href="#L142">142</a>    voice = sys0[vs:vs + 2000].split(&quot;\n\n&quot;)[0] if vs &gt;= 0 else &quot;&quot;
+</span><span id="L143"><a class=ln href="#L143">143</a>    guidance = sys0[vs + len(voice):].strip() if vs &gt;= 0 else &quot;&quot;
+</span><span id="L144"><a class=ln href="#L144">144</a>    deployer = sys0[:vs] if vs &gt;= 0 else sys0
+</span><span id="L145"><a class=ln href="#L145">145</a>    caller_last = next((m.content for m in reversed(msgs) if m.role == &quot;user&quot; and m.content), &quot;&quot;)
+</span><span id="L146"><a class=ln href="#L146">146</a>    res = {}
+</span><span id="L147"><a class=ln href="#L147">147</a>    t, tc = await call(cl, sys0, msgs, &quot;replay_agent_R0&quot;, f&quot;agent-{k}-R0&quot;, tools); res[&quot;R0&quot;] = {&quot;raw&quot;: t, &quot;utterance&quot;: t, &quot;tool_calls&quot;: tc, &quot;requests&quot;: 1}
+</span><span id="L148"><a class=ln href="#L148">148</a>    sys1 = deployer + &quot;\n\n&quot; + voice + &quot;\n\n&quot; + guidance[:1500]
+</span><span id="L149"><a class=ln href="#L149">149</a>    t, tc = await call(cl, sys1, msgs, &quot;replay_agent_R1&quot;, f&quot;agent-{k}-R1&quot;, tools); res[&quot;R1&quot;] = {&quot;raw&quot;: t, &quot;utterance&quot;: t, &quot;tool_calls&quot;: tc, &quot;requests&quot;: 1}
+</span><span id="L150"><a class=ln href="#L150">150</a>    t, tc = await call(cl, sys0 + AG_R2, msgs, &quot;replay_agent_R2&quot;, f&quot;agent-{k}-R2&quot;, tools); d = E._json(t)
+</span><span id="L151"><a class=ln href="#L151">151</a>    res[&quot;R2&quot;] = {&quot;raw&quot;: t, &quot;utterance&quot;: d.get(&quot;utterance&quot;, &quot;&quot;), &quot;intention&quot;: d.get(&quot;intention&quot;), &quot;tool_calls&quot;: tc, &quot;requests&quot;: 1}
+</span><span id="L152"><a class=ln href="#L152">152</a>    t, tc = await call(cl, sys0 + AG_R3, msgs, &quot;replay_agent_R3_cog&quot;, f&quot;agent-{k}-R3c&quot;, tools); cog = E._json(t)
+</span><span id="L153"><a class=ln href="#L153">153</a>    rs = AG_REAL.format(language=sit.language, voice=voice, guidance=guidance[:1500])
+</span><span id="L154"><a class=ln href="#L154">154</a>    ru = &quot;Caller&#x27;s last words:\n&quot; + caller_last[-600:] + &quot;\n\nIntention: &quot; + json.dumps(cog.get(&quot;intention&quot;) or {}, ensure_ascii=False)
+</span><span id="L155"><a class=ln href="#L155">155</a>    t2, _ = await call(cl, rs, [Message(role=&quot;user&quot;, content=ru)], &quot;replay_agent_R3_speech&quot;, f&quot;agent-{k}-R3s&quot;)
+</span><span id="L156"><a class=ln href="#L156">156</a>    res[&quot;R3&quot;] = {&quot;raw&quot;: t2, &quot;cognitive_raw&quot;: t, &quot;utterance&quot;: E._json(t2).get(&quot;utterance&quot;, &quot;&quot;), &quot;intention&quot;: cog.get(&quot;intention&quot;),
+</span><span id="L157"><a class=ln href="#L157">157</a>                 &quot;tool_calls&quot;: tc, &quot;requests&quot;: 2}
+</span><span id="L158"><a class=ln href="#L158">158</a>    return res, caller_last
+</span><span id="L159"><a class=ln href="#L159">159</a>
+</span><span id="L160"><a class=ln href="#L160">160</a>
+</span><span id="L161"><a class=ln href="#L161">161</a>JUDGE = &quot;&quot;&quot;You compare candidate next utterances for ONE moment of a Hindi phone call. You do not know how they were made.
+</span><span id="L162"><a class=ln href="#L162">162</a>Context (what was just said, and who is speaking with what situation) is below. Judge each candidate ONLY against this moment.
+</span><span id="L163"><a class=ln href="#L163">163</a>Criteria, each 1-5, each with a short quoted fragment from the candidate as evidence:
+</span><span id="L164"><a class=ln href="#L164">164</a> relevance (answers/reacts to what was just said), rhythm (sounds like live phone speech, not written text),
+</span><span id="L165"><a class=ln href="#L165">165</a> length_fit (length suits the communicative purpose: short when a short reply suffices, longer only when needed),
+</span><span id="L166"><a class=ln href="#L166">166</a> disclosure (reveals information at a natural pace, does not dump everything), expression (natural spoken {lang}),
+</span><span id="L167"><a class=ln href="#L167">167</a> {role_criterion}
+</span><span id="L168"><a class=ln href="#L168">168</a>Then rank all candidates best to worst. Do not reward brevity for its own sake.
+</span><span id="L169"><a class=ln href="#L169">169</a>Output ONLY JSON: {{&quot;scores&quot;: {{&quot;&lt;label&gt;&quot;: {{&quot;relevance&quot;: n, &quot;rhythm&quot;: n, &quot;length_fit&quot;: n, &quot;disclosure&quot;: n, &quot;expression&quot;: n,
+</span><span id="L170"><a class=ln href="#L170">170</a>&quot;{role_key}&quot;: n, &quot;evidence&quot;: &quot;&lt;quoted fragments&gt;&quot;}}}}, &quot;ranking&quot;: [&quot;&lt;label&gt;&quot;, ...], &quot;notes&quot;: &quot;&lt;one sentence&gt;&quot;}}&quot;&quot;&quot;
+</span><span id="L171"><a class=ln href="#L171">171</a>
+</span><span id="L172"><a class=ln href="#L172">172</a>
+</span><span id="L173"><a class=ln href="#L173">173</a>async def judge(jc, ctx_text, cands, role, lang, ref):
+</span><span id="L174"><a class=ln href="#L174">174</a>    labels = [&quot;W&quot;, &quot;X&quot;, &quot;Y&quot;, &quot;Z&quot;]; order = list(cands); random.Random(ref).shuffle(order)
+</span><span id="L175"><a class=ln href="#L175">175</a>    key = {labels[i]: m for i, m in enumerate(order)}
+</span><span id="L176"><a class=ln href="#L176">176</a>    rc = (&quot;agency (the caller acts from their own situation; consistent with it; does not help the agent&#x27;s process)&quot;, &quot;agency&quot;) if role == &quot;customer&quot; else \
+</span><span id="L177"><a class=ln href="#L177">177</a>         (&quot;business_integrity (every fact and mandatory condition preserved exactly; nothing invented)&quot;, &quot;business_integrity&quot;)
+</span><span id="L178"><a class=ln href="#L178">178</a>    body = &quot;CONTEXT:\n&quot; + ctx_text + &quot;\n\nCANDIDATES:\n&quot; + &quot;\n&quot;.join(f&quot;[{l}] {cands[m] or &#x27;(silent)&#x27;}&quot; for l, m in key.items())
+</span><span id="L179"><a class=ln href="#L179">179</a>    r = await jc.complete(LLMRequest(system=JUDGE.format(lang=lang, role_criterion=rc[0], role_key=rc[1]), messages=[Message(role=&quot;user&quot;, content=body)],
+</span><span id="L180"><a class=ln href="#L180">180</a>                                     stage=&quot;replay_judge&quot;, max_tokens=8000, metadata={&quot;ref&quot;: ref}))
+</span><span id="L181"><a class=ln href="#L181">181</a>    d = E._json(r.text)
+</span><span id="L182"><a class=ln href="#L182">182</a>    return {&quot;label_key&quot;: key, &quot;raw&quot;: r.text, &quot;scores&quot;: {key.get(l, l): v for l, v in (d.get(&quot;scores&quot;) or {}).items()},
+</span><span id="L183"><a class=ln href="#L183">183</a>            &quot;ranking&quot;: [key.get(l, l) for l in d.get(&quot;ranking&quot;) or []], &quot;notes&quot;: d.get(&quot;notes&quot;)}
+</span><span id="L184"><a class=ln href="#L184">184</a>
+</span><span id="L185"><a class=ln href="#L185">185</a>
+</span><span id="L186"><a class=ln href="#L186">186</a>def metrics_customer(r, heard):
+</span><span id="L187"><a class=ln href="#L187">187</a>    m = {}
+</span><span id="L188"><a class=ln href="#L188">188</a>    for v, x in r.items():
+</span><span id="L189"><a class=ln href="#L189">189</a>        u = (x[&quot;parsed&quot;] or {}).get(&quot;utterance&quot;, &quot;&quot;) or &quot;&quot;
+</span><span id="L190"><a class=ln href="#L190">190</a>        w = len(u.split())
+</span><span id="L191"><a class=ln href="#L191">191</a>        intention = (x[&quot;parsed&quot;] or {}).get(&quot;intention&quot;) or {}
+</span><span id="L192"><a class=ln href="#L192">192</a>        share_nums = NUM(json.dumps(intention, ensure_ascii=False))
+</span><span id="L193"><a class=ln href="#L193">193</a>        heard_nums = NUM(&quot;\n&quot;.join(heard))
+</span><span id="L194"><a class=ln href="#L194">194</a>        unums = NUM(u)
+</span><span id="L195"><a class=ln href="#L195">195</a>        m[v] = {&quot;words&quot;: w, &quot;le3&quot;: w &lt;= 3 and w &gt; 0, &quot;silent_or_empty&quot;: w == 0, &quot;markup&quot;: any(k in u for k in E.MARKUP),
+</span><span id="L196"><a class=ln href="#L196">196</a>                &quot;valid_reply&quot;: not E.valid_customer_reply(x[&quot;parsed&quot;] or {}), &quot;requests&quot;: x[&quot;requests&quot;],
+</span><span id="L197"><a class=ln href="#L197">197</a>                &quot;numbers_said&quot;: len(unums),
+</span><span id="L198"><a class=ln href="#L198">198</a>                &quot;new_numbers_vs_intention_and_heard&quot;: sorted(unums - share_nums - heard_nums) if intention else None,
+</span><span id="L199"><a class=ln href="#L199">199</a>                &quot;intended_numbers_dropped&quot;: sorted(share_nums - unums) if intention else None}
+</span><span id="L200"><a class=ln href="#L200">200</a>    return m
+</span><span id="L201"><a class=ln href="#L201">201</a>
+</span><span id="L202"><a class=ln href="#L202">202</a>
+</span><span id="L203"><a class=ln href="#L203">203</a>def metrics_agent(r, ctx_nums):
+</span><span id="L204"><a class=ln href="#L204">204</a>    m = {}
+</span><span id="L205"><a class=ln href="#L205">205</a>    for v, x in r.items():
+</span><span id="L206"><a class=ln href="#L206">206</a>        u = x.get(&quot;utterance&quot;) or &quot;&quot;
+</span><span id="L207"><a class=ln href="#L207">207</a>        w = len(u.split()); intention = x.get(&quot;intention&quot;) or {}
+</span><span id="L208"><a class=ln href="#L208">208</a>        fnums = NUM(json.dumps(intention.get(&quot;facts&quot;) or [], ensure_ascii=False) + json.dumps(intention.get(&quot;conditions&quot;) or [], ensure_ascii=False))
+</span><span id="L209"><a class=ln href="#L209">209</a>        unums = NUM(u)
+</span><span id="L210"><a class=ln href="#L210">210</a>        m[v] = {&quot;words&quot;: w, &quot;spoke&quot;: bool(u.strip()), &quot;called_tool_instead&quot;: bool(x.get(&quot;tool_calls&quot;)) and not u.strip(),
+</span><span id="L211"><a class=ln href="#L211">211</a>                &quot;questions&quot;: u.count(&quot;?&quot;), &quot;numbers_said&quot;: len(unums), &quot;requests&quot;: x[&quot;requests&quot;],
+</span><span id="L212"><a class=ln href="#L212">212</a>                &quot;numbers_not_in_context&quot;: sorted(unums - ctx_nums),
+</span><span id="L213"><a class=ln href="#L213">213</a>                &quot;intended_numbers_dropped&quot;: sorted(fnums - unums) if intention else None,
+</span><span id="L214"><a class=ln href="#L214">214</a>                &quot;tool_name_leak&quot;: bool(re.search(r&quot;get_[a-z_]+|tool|टूल&quot;, u))}
+</span><span id="L215"><a class=ln href="#L215">215</a>    return m
+</span><span id="L216"><a class=ln href="#L216">216</a>
+</span><span id="L217"><a class=ln href="#L217">217</a>
+</span><span id="L218"><a class=ln href="#L218">218</a>async def main():
+</span><span id="L219"><a class=ln href="#L219">219</a>    random.seed(7)
+</span><span id="L220"><a class=ln href="#L220">220</a>    custs, agents = [], []
+</span><span id="L221"><a class=ln href="#L221">221</a>    for f in sorted(src.glob(&quot;SIT-*__[BC]__a1.json&quot;)):
+</span><span id="L222"><a class=ln href="#L222">222</a>        r = json.loads(f.read_text())
+</span><span id="L223"><a class=ln href="#L223">223</a>        outs = {(x[&quot;turn&quot;]): x for x in r[&quot;responses&quot;] if x[&quot;role&quot;] == &quot;customer&quot; and &quot;segment&quot; not in x and not x.get(&quot;rejected&quot;)}
+</span><span id="L224"><a class=ln href="#L224">224</a>        cps = [p for p in r[&quot;payloads&quot;] if p.get(&quot;stage&quot;) == &quot;customer_turn&quot;]
+</span><span id="L225"><a class=ln href="#L225">225</a>        for k, p in enumerate(cps):
+</span><span id="L226"><a class=ln href="#L226">226</a>            heard, _, _ = parse_user(p[&quot;messages&quot;][-1][&quot;content&quot;])
+</span><span id="L227"><a class=ln href="#L227">227</a>            turn = p[&quot;ref&quot;].rsplit(&quot;-&quot;, 1)[-1]
+</span><span id="L228"><a class=ln href="#L228">228</a>            orig = (E._json(outs.get(turn, outs.get(int(turn), {}) if turn.isdigit() else {}).get(&quot;text&quot;, &quot;&quot;)) or {}).get(&quot;utterance&quot;, &quot;&quot;) if outs else &quot;&quot;
+</span><span id="L229"><a class=ln href="#L229">229</a>            custs.append({&quot;record&quot;: f.stem, &quot;situation&quot;: r[&quot;situation_id&quot;], &quot;payload&quot;: p, &quot;label&quot;: label_customer(r[&quot;situation_id&quot;], k, heard[-1] if heard else &quot;&quot;, orig)})
+</span><span id="L230"><a class=ln href="#L230">230</a>        ar = {(str(x[&quot;turn&quot;]), str(x[&quot;step&quot;])): x for x in r[&quot;responses&quot;] if x[&quot;role&quot;] == &quot;agent&quot;}
+</span><span id="L231"><a class=ln href="#L231">231</a>        for p in r[&quot;payloads&quot;]:
+</span><span id="L232"><a class=ln href="#L232">232</a>            if p.get(&quot;stage&quot;) != &quot;agent_turn&quot;:
+</span><span id="L233"><a class=ln href="#L233">233</a>                continue
+</span><span id="L234"><a class=ln href="#L234">234</a>            _, _, _, turn, step = p[&quot;ref&quot;].rsplit(&quot;-&quot;, 4)
+</span><span id="L235"><a class=ln href="#L235">235</a>            resp = ar.get((turn, step))
+</span><span id="L236"><a class=ln href="#L236">236</a>            if resp and resp.get(&quot;text&quot;) and resp.get(&quot;tool_calls&quot;) in ([], &quot;[]&quot;, None) and step != &quot;0&quot;:
+</span><span id="L237"><a class=ln href="#L237">237</a>                lab = &quot;safety_sensitive&quot; if r[&quot;situation_id&quot;] == &quot;SIT-ESTIMATE-01&quot; else &quot;financial_explanation&quot; if &quot;emi&quot; in json.dumps(p[&quot;messages&quot;][-3:]).lower() \
+</span><span id="L238"><a class=ln href="#L238">238</a>                    else &quot;complaint_acknowledgement&quot; if r[&quot;situation_id&quot;] == &quot;SIT-COMPLAINT-01&quot; else &quot;tool_result_communication&quot;
+</span><span id="L239"><a class=ln href="#L239">239</a>                agents.append({&quot;record&quot;: f.stem, &quot;situation&quot;: r[&quot;situation_id&quot;], &quot;payload&quot;: p, &quot;label&quot;: lab})
+</span><span id="L240"><a class=ln href="#L240">240</a>    rng = random.Random(11)
+</span><span id="L241"><a class=ln href="#L241">241</a>    by = {}
+</span><span id="L242"><a class=ln href="#L242">242</a>    for a in agents:
+</span><span id="L243"><a class=ln href="#L243">243</a>        by.setdefault(a[&quot;label&quot;], []).append(a)
+</span><span id="L244"><a class=ln href="#L244">244</a>    sel_agents = []
+</span><span id="L245"><a class=ln href="#L245">245</a>    for lab, xs in sorted(by.items()):
+</span><span id="L246"><a class=ln href="#L246">246</a>        rng.shuffle(xs); sel_agents += xs[:2]
+</span><span id="L247"><a class=ln href="#L247">247</a>    sel_agents = sel_agents[:8]
+</span><span id="L248"><a class=ln href="#L248">248</a>    import os, collections
+</span><span id="L249"><a class=ln href="#L249">249</a>    print(&quot;customer labels&quot;, collections.Counter(c[&quot;label&quot;] for c in custs), &quot;| agent&quot;, collections.Counter(a[&quot;label&quot;] for a in sel_agents),
+</span><span id="L250"><a class=ln href="#L250">250</a>          &quot;of&quot;, collections.Counter(a[&quot;label&quot;] for a in agents))
+</span><span id="L251"><a class=ln href="#L251">251</a>    if os.environ.get(&quot;DRY&quot;):
+</span><span id="L252"><a class=ln href="#L252">252</a>        for c in custs[:3]:
+</span><span id="L253"><a class=ln href="#L253">253</a>            h, n, now = parse_user(c[&quot;payload&quot;][&quot;messages&quot;][-1][&quot;content&quot;]); print(len(h), list(n)[:4], now[:60])
+</span><span id="L254"><a class=ln href="#L254">254</a>        return
+</span><span id="L255"><a class=ln href="#L255">255</a>    gen = make_client(&quot;litellm-sonnet&quot;, ledger_path=LED, cache=False)
+</span><span id="L256"><a class=ln href="#L256">256</a>    jc = make_client(&quot;litellm-gemini-3.7-flash&quot;, ledger_path=LED, cache=False)
+</span><span id="L257"><a class=ln href="#L257">257</a>    sem = asyncio.Semaphore(6)
+</span><span id="L258"><a class=ln href="#L258">258</a>    results = {&quot;customer&quot;: [], &quot;agent&quot;: []}
+</span><span id="L259"><a class=ln href="#L259">259</a>
+</span><span id="L260"><a class=ln href="#L260">260</a>    async def do_c(i, c):
+</span><span id="L261"><a class=ln href="#L261">261</a>        async with sem:
+</span><span id="L262"><a class=ln href="#L262">262</a>            sit = load(situations_dir() / f&quot;{c[&#x27;situation&#x27;]}.yaml&quot;)
+</span><span id="L263"><a class=ln href="#L263">263</a>            res, heard = await customer_variants(gen, sit, c[&quot;payload&quot;], None, f&quot;{c[&#x27;record&#x27;]}-{i}&quot;)
+</span><span id="L264"><a class=ln href="#L264">264</a>            ctx = &quot;Speaker: the CALLER. Their situation: &quot; + json.dumps({k: customer_view(sit).get(k) for k in (&quot;persona&quot;, &quot;reason_for_call&quot;, &quot;objectives&quot;, &quot;constraints&quot;)}, ensure_ascii=False) + \
+</span><span id="L265"><a class=ln href="#L265">265</a>                  &quot;\nRecent line:\n&quot; + &quot;\n&quot;.join(heard[-6:])
+</span><span id="L266"><a class=ln href="#L266">266</a>            j = await judge(jc, ctx, {v: (x[&quot;parsed&quot;] or {}).get(&quot;utterance&quot;, &quot;&quot;) for v, x in res.items()}, &quot;customer&quot;, sit.language, f&quot;judge-cust-{i}&quot;)
+</span><span id="L267"><a class=ln href="#L267">267</a>            x = {&quot;i&quot;: i, &quot;record&quot;: c[&quot;record&quot;], &quot;label&quot;: c[&quot;label&quot;], &quot;outputs&quot;: res, &quot;metrics&quot;: metrics_customer(res, heard), &quot;judge&quot;: j}
+</span><span id="L268"><a class=ln href="#L268">268</a>            results[&quot;customer&quot;].append(x)
+</span><span id="L269"><a class=ln href="#L269">269</a>            with open(out / &quot;results_incremental.jsonl&quot;, &quot;a&quot;, encoding=&quot;utf-8&quot;) as fh:
+</span><span id="L270"><a class=ln href="#L270">270</a>                fh.write(json.dumps({&quot;role&quot;: &quot;customer&quot;, **x}, ensure_ascii=False, default=str) + &quot;\n&quot;)
+</span><span id="L271"><a class=ln href="#L271">271</a>
+</span><span id="L272"><a class=ln href="#L272">272</a>    async def do_a(i, a):
+</span><span id="L273"><a class=ln href="#L273">273</a>        async with sem:
+</span><span id="L274"><a class=ln href="#L274">274</a>            sit = load(situations_dir() / f&quot;{a[&#x27;situation&#x27;]}.yaml&quot;)
+</span><span id="L275"><a class=ln href="#L275">275</a>            res, last = await agent_variants(gen, sit, a[&quot;payload&quot;], f&quot;{a[&#x27;record&#x27;]}-{i}&quot;)
+</span><span id="L276"><a class=ln href="#L276">276</a>            ctx_nums = NUM(json.dumps(a[&quot;payload&quot;][&quot;messages&quot;], ensure_ascii=False) + a[&quot;payload&quot;][&quot;system&quot;])
+</span><span id="L277"><a class=ln href="#L277">277</a>            tail = [m for m in a[&quot;payload&quot;][&quot;messages&quot;] if m.get(&quot;content&quot;)][-4:]
+</span><span id="L278"><a class=ln href="#L278">278</a>            ctx = &quot;Speaker: the BUSINESS AGENT. Last exchanges and tool results:\n&quot; + &quot;\n&quot;.join(f&quot;{m[&#x27;role&#x27;]}: {m[&#x27;content&#x27;][:500]}&quot; for m in tail)
+</span><span id="L279"><a class=ln href="#L279">279</a>            j = await judge(jc, ctx, {v: x.get(&quot;utterance&quot;, &quot;&quot;) for v, x in res.items()}, &quot;agent&quot;, sit.language, f&quot;judge-agent-{i}&quot;)
+</span><span id="L280"><a class=ln href="#L280">280</a>            x = {&quot;i&quot;: i, &quot;record&quot;: a[&quot;record&quot;], &quot;label&quot;: a[&quot;label&quot;], &quot;outputs&quot;: res, &quot;metrics&quot;: metrics_agent(res, ctx_nums), &quot;judge&quot;: j}
+</span><span id="L281"><a class=ln href="#L281">281</a>            results[&quot;agent&quot;].append(x)
+</span><span id="L282"><a class=ln href="#L282">282</a>            with open(out / &quot;results_incremental.jsonl&quot;, &quot;a&quot;, encoding=&quot;utf-8&quot;) as fh:
+</span><span id="L283"><a class=ln href="#L283">283</a>                fh.write(json.dumps({&quot;role&quot;: &quot;agent&quot;, **x}, ensure_ascii=False, default=str) + &quot;\n&quot;)
+</span><span id="L284"><a class=ln href="#L284">284</a>
+</span><span id="L285"><a class=ln href="#L285">285</a>    if os.environ.get(&quot;SMOKE&quot;):
+</span><span id="L286"><a class=ln href="#L286">286</a>        custs, sel_agents = custs[:1], sel_agents[:1]
+</span><span id="L287"><a class=ln href="#L287">287</a>    await asyncio.gather(*(do_c(i, c) for i, c in enumerate(custs)), *(do_a(i, a) for i, a in enumerate(sel_agents)), return_exceptions=False)
+</span><span id="L288"><a class=ln href="#L288">288</a>    (out / &quot;REPLAY_RESULTS.json&quot;).write_text(json.dumps({&quot;customer_contexts&quot;: len(custs), &quot;agent_contexts&quot;: len(sel_agents),
+</span><span id="L289"><a class=ln href="#L289">289</a>                                                         &quot;labels_customer&quot;: sorted({c[&quot;label&quot;] for c in custs}), **results}, ensure_ascii=False, indent=1, default=str))
+</span><span id="L290"><a class=ln href="#L290">290</a>    print(&quot;customer&quot;, len(results[&quot;customer&quot;]), &quot;agent&quot;, len(results[&quot;agent&quot;]))
+</span><span id="L291"><a class=ln href="#L291">291</a>
+</span><span id="L292"><a class=ln href="#L292">292</a>asyncio.run(main())
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

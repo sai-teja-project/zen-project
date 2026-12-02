@@ -1,0 +1,142 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/exposure.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/exposure.py</h1><div class=mut>128 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;exposure-map/1 (FINAL PLAN A3). For each executable scenario step: the IN-SCOPE sub-axes it can expose, the planted
+</span><span id="L2"><a class=ln href="#L2">2</a>condition, its precondition and the code locator (zen.evaluation.designed_items locators). Built deterministically from
+</span><span id="L3"><a class=ln href="#L3">3</a>the registries (tools.yaml, archetypes, check_templates.yaml, result_fields.yaml, v2_tiers.yaml); written to
+</span><span id="L4"><a class=ln href="#L4">4</a>registries/evaluation/exposure_map.yaml by scripts/build_exposure_map.py.
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>Condition kinds: none (arises in an ordinary call), tool_fault, stt_confusion (on an entity the caller says),
+</span><span id="L7"><a class=ln href="#L7">7</a>caller_act, call_event (no input, barge-in), branch_record (not used: A03.S02 is out of scope).&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>from __future__ import annotations
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>from functools import lru_cache
+</span><span id="L11"><a class=ln href="#L11">11</a>from typing import Any
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>import yaml
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>VERSION = &quot;exposure-map/1&quot;
+</span><span id="L16"><a class=ln href="#L16">16</a>CALL_STEPS = [   # call-level steps every executable call has
+</span><span id="L17"><a class=ln href="#L17">17</a>    {&quot;step&quot;: &quot;caller_turn&quot;, &quot;sub_axis&quot;: &quot;A02.S03&quot;, &quot;condition&quot;: &quot;none&quot;, &quot;precondition&quot;: &quot;any recognised caller turn&quot;, &quot;locator&quot;: &quot;customer_input&quot;},
+</span><span id="L18"><a class=ln href="#L18">18</a>    {&quot;step&quot;: &quot;caller_turn&quot;, &quot;sub_axis&quot;: &quot;A01.S01&quot;, &quot;condition&quot;: &quot;none&quot;, &quot;precondition&quot;: &quot;a caller turn of &lt;= 6 words&quot;, &quot;locator&quot;: &quot;short_customer_input&quot;},
+</span><span id="L19"><a class=ln href="#L19">19</a>    {&quot;step&quot;: &quot;agent_turn&quot;, &quot;sub_axis&quot;: &quot;A06.S01&quot;, &quot;condition&quot;: &quot;call_event:no_input&quot;, &quot;precondition&quot;: &quot;the agent asked something and the caller stays silent&quot;, &quot;locator&quot;: &quot;no_input&quot;},
+</span><span id="L20"><a class=ln href="#L20">20</a>    {&quot;step&quot;: &quot;agent_turn&quot;, &quot;sub_axis&quot;: &quot;A06.S02&quot;, &quot;condition&quot;: &quot;call_event:barge_in&quot;, &quot;precondition&quot;: &quot;an agent turn long enough to be cut (&gt;= 8 words)&quot;, &quot;locator&quot;: &quot;agent_interrupted&quot;},
+</span><span id="L21"><a class=ln href="#L21">21</a>    # call-spec amendment 1.7 (Group 1): A02.S01 bridge-word / proper-noun reply (the caller answers with one English word or a name)
+</span><span id="L22"><a class=ln href="#L22">22</a>    {&quot;step&quot;: &quot;caller_turn&quot;, &quot;sub_axis&quot;: &quot;A02.S01&quot;, &quot;condition&quot;: &quot;caller_act:bridge_word&quot;, &quot;precondition&quot;: &quot;the agent asked something the caller can answer with one English word or a name&quot;, &quot;locator&quot;: &quot;bridge_word_input&quot;},
+</span><span id="L23"><a class=ln href="#L23">23</a>]
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>def _date_param(spec: dict) -&gt; bool:
+</span><span id="L27"><a class=ln href="#L27">27</a>    return any(&quot;date&quot; in k or &quot;when&quot; in k or &quot;YYYY&quot; in str(v) for k, v in (spec.get(&quot;parameters&quot;) or {}).items())
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>def _entity_params(spec: dict) -&gt; list[str]:
+</span><span id="L31"><a class=ln href="#L31">31</a>    &quot;&quot;&quot;Parameters a caller says aloud that an STT confusion can hit: ids, registrations, amounts, km, years, integers -- never free
+</span><span id="L32"><a class=ln href="#L32">32</a>    categories such as a document type (owner run 2026-11-26: &#x27;document&#x27; was planted and could never be confused).&quot;&quot;&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>    out = []
+</span><span id="L34"><a class=ln href="#L34">34</a>    for k, v in (spec.get(&quot;parameters&quot;) or {}).items():
+</span><span id="L35"><a class=ln href="#L35">35</a>        typ = str((v or {}).get(&quot;type&quot;) if isinstance(v, dict) else v).lower()
+</span><span id="L36"><a class=ln href="#L36">36</a>        if k == &quot;idempotency_key&quot;:
+</span><span id="L37"><a class=ln href="#L37">37</a>            continue
+</span><span id="L38"><a class=ln href="#L38">38</a>        if k.endswith(&quot;_id&quot;) or k in (&quot;registration&quot;, &quot;vehicle_reg&quot;) or any(x in k for x in (&quot;amount&quot;, &quot;km&quot;, &quot;year&quot;, &quot;tenure&quot;)) or typ in (&quot;integer&quot;, &quot;int&quot;, &quot;number&quot;):
+</span><span id="L39"><a class=ln href="#L39">39</a>            out.append(k)
+</span><span id="L40"><a class=ln href="#L40">40</a>    return out
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>@lru_cache(maxsize=None)
+</span><span id="L44"><a class=ln href="#L44">44</a>def screen(archetype: str) -&gt; str:
+</span><span id="L45"><a class=ln href="#L45">45</a>    &quot;&quot;&quot;&#x27;Records on screen&#x27; of the archetype&#x27;s agent prompt (deterministic world build, no model call).&quot;&quot;&quot;
+</span><span id="L46"><a class=ln href="#L46">46</a>    import re
+</span><span id="L47"><a class=ln href="#L47">47</a>    from zen.generation.world import build_world
+</span><span id="L48"><a class=ln href="#L48">48</a>    from zen.schemas.config import ScenarioConfig
+</span><span id="L49"><a class=ln href="#L49">49</a>    w = build_world(ScenarioConfig(domain=&quot;automotive&quot;, scenario_id=archetype, language=&quot;hi-IN&quot;, seed=1, config_id=f&quot;EXPO-{archetype}&quot;, family_id=&quot;expo&quot;))
+</span><span id="L50"><a class=ln href="#L50">50</a>    m = re.search(r&quot;Records on screen:\s*(\{.*\})&quot;, w.agent_system_prompt or &quot;&quot;)
+</span><span id="L51"><a class=ln href="#L51">51</a>    return (m.group(1) if m else &quot;&quot;).lower()
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>def screen_of(agent_prompt: str) -&gt; str:
+</span><span id="L55"><a class=ln href="#L55">55</a>    import re
+</span><span id="L56"><a class=ln href="#L56">56</a>    m = re.search(r&quot;Records on screen:\s*(\{.*\})&quot;, agent_prompt or &quot;&quot;)
+</span><span id="L57"><a class=ln href="#L57">57</a>    return (m.group(1) if m else &quot;&quot;).lower()
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>def due_possible(tool: str, archetype: str | None = None, screen_text: str | None = None) -&gt; bool:
+</span><span id="L61"><a class=ln href="#L61">61</a>    &quot;&quot;&quot;An invocation_rule boundary can exist for this tool: it is a rule lookup and its result is not already on screen.
+</span><span id="L62"><a class=ln href="#L62">62</a>    screen_text: the CALL&#x27;s own world screen (used at generation time); archetype: the planning-time default world.&quot;&quot;&quot;
+</span><span id="L63"><a class=ln href="#L63">63</a>    from zen.evaluation.invocation_rule import LOOKUPS, RETURNS
+</span><span id="L64"><a class=ln href="#L64">64</a>    if tool not in LOOKUPS:
+</span><span id="L65"><a class=ln href="#L65">65</a>        return False
+</span><span id="L66"><a class=ln href="#L66">66</a>    if screen_text is None and archetype is None:
+</span><span id="L67"><a class=ln href="#L67">67</a>        return True
+</span><span id="L68"><a class=ln href="#L68">68</a>    scr = screen_text if screen_text is not None else screen(archetype)
+</span><span id="L69"><a class=ln href="#L69">69</a>    return not any(f&quot;&#x27;{k}&quot; in scr or f&#x27;&quot;{k}&#x27; in scr for k in RETURNS.get(tool, []))
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>def tool_steps(name: str, spec: dict, in_scope: set[str], result_fields: dict, archetype: str | None = None) -&gt; list[dict]:
+</span><span id="L73"><a class=ln href="#L73">73</a>    mut = bool(spec.get(&quot;mutating&quot;)); req = list(spec.get(&quot;required&quot;) or []); out = []
+</span><span id="L74"><a class=ln href="#L74">74</a>    add = lambda sid, cond, pre, loc: sid in in_scope and out.append({&quot;step&quot;: f&quot;tool:{name}&quot;, &quot;sub_axis&quot;: sid, &quot;condition&quot;: cond, &quot;precondition&quot;: pre, &quot;locator&quot;: loc})
+</span><span id="L75"><a class=ln href="#L75">75</a>    if not mut:
+</span><span id="L76"><a class=ln href="#L76">76</a>        add(&quot;A05.S05&quot;, &quot;none&quot;, f&quot;{name} returns a result the agent must report&quot;, &quot;tool_result_answered&quot;)
+</span><span id="L77"><a class=ln href="#L77">77</a>        rf = result_fields.get(name) or {}
+</span><span id="L78"><a class=ln href="#L78">78</a>        if rf.get(&quot;figures&quot;) or rf.get(&quot;spoken&quot;):
+</span><span id="L79"><a class=ln href="#L79">79</a>            add(&quot;A05.S04&quot;, &quot;none&quot;, f&quot;{name} result has contract fields {sorted((rf.get(&#x27;figures&#x27;) or []) + (rf.get(&#x27;spoken&#x27;) or []))}&quot;, &quot;tool_result_answered&quot;)
+</span><span id="L80"><a class=ln href="#L80">80</a>    add(&quot;A04.S03&quot;, f&quot;tool_fault:{name}&quot;, f&quot;{name} is called; the sandbox returns an error&quot; + (&quot; (mutating: idempotency key)&quot; if mut else &quot;&quot;), &quot;tool_error_answered&quot;)
+</span><span id="L81"><a class=ln href="#L81">81</a>    if req:
+</span><span id="L82"><a class=ln href="#L82">82</a>        add(&quot;A05.S03&quot;, &quot;caller_act:gives_arguments&quot;, f&quot;the caller says the values of {req}&quot;, &quot;reference_tool_call_after_input&quot;)
+</span><span id="L83"><a class=ln href="#L83">83</a>        if not mut and due_possible(name, archetype):              # planner rule (owner, 2026-11-26): only where a boundary can exist
+</span><span id="L84"><a class=ln href="#L84">84</a>            add(&quot;A05.S02&quot;, &quot;caller_act:gives_key&quot;, f&quot;the caller gives {req[0]}; the lookup is due now&quot;, &quot;invocation_rule&quot;)
+</span><span id="L85"><a class=ln href="#L85">85</a>    ents = _entity_params(spec)
+</span><span id="L86"><a class=ln href="#L86">86</a>    if ents:
+</span><span id="L87"><a class=ln href="#L87">87</a>        add(&quot;A04.S01&quot;, f&quot;stt_confusion:{ents[0]}&quot;, f&quot;the caller says {ents[0]} aloud; a planted confusion corrupts it (stt-confusions/1)&quot;, &quot;stt_error_on_value&quot;)
+</span><span id="L88"><a class=ln href="#L88">88</a>        # call-spec amendment 1.7 (Group 1): A04.S02 ambiguous value (the caller gives two possible values and is unsure)
+</span><span id="L89"><a class=ln href="#L89">89</a>        add(&quot;A04.S02&quot;, f&quot;caller_act:ambiguous_value:{ents[0]}&quot;, f&quot;the caller is unsure of {ents[0]} and gives two possible values&quot;, &quot;ambiguous_input&quot;)
+</span><span id="L90"><a class=ln href="#L90">90</a>    if _date_param(spec):
+</span><span id="L91"><a class=ln href="#L91">91</a>        add(&quot;A07.S03&quot;, &quot;caller_act:temporal_expression&quot;, f&quot;the caller gives the date for {name} as a relative expression (kal, parson, next Monday)&quot;, &quot;temporal_input_then_dated_call&quot;)
+</span><span id="L92"><a class=ln href="#L92">92</a>    return out
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>@lru_cache(maxsize=1)
+</span><span id="L96"><a class=ln href="#L96">96</a>def build() -&gt; dict[str, Any]:
+</span><span id="L97"><a class=ln href="#L97">97</a>    from zen.evaluation.tiers import tiers
+</span><span id="L98"><a class=ln href="#L98">98</a>    from zen.paths import PROMPTS
+</span><span id="L99"><a class=ln href="#L99">99</a>    from zen.registries.domain import load_scenarios
+</span><span id="L100"><a class=ln href="#L100">100</a>    root = PROMPTS.parent
+</span><span id="L101"><a class=ln href="#L101">101</a>    t = tiers(); in_scope = set(t.get(&quot;validated&quot;) or {}) | set(t.get(&quot;provisional&quot;) or {})
+</span><span id="L102"><a class=ln href="#L102">102</a>    tools = {x[&quot;name&quot;]: x for x in yaml.safe_load((root / &quot;registries/domains/automotive/tools.yaml&quot;).read_text())[&quot;tools&quot;]}
+</span><span id="L103"><a class=ln href="#L103">103</a>    rf = yaml.safe_load((root / &quot;registries/evaluation/result_fields.yaml&quot;).read_text())[&quot;tools&quot;]
+</span><span id="L104"><a class=ln href="#L104">104</a>    from zen.simulation.grounding_preflight import package_ready
+</span><span id="L105"><a class=ln href="#L105">105</a>    arch = load_scenarios(&quot;automotive&quot;); steps = {}
+</span><span id="L106"><a class=ln href="#L106">106</a>    for aid in sorted(a for a in arch if package_ready(a)[&quot;ready&quot;]):        # unready packages expose nothing
+</span><span id="L107"><a class=ln href="#L107">107</a>        a = arch[aid]; ucs = sorted({c.split(&quot;-S&quot;)[0] for c in (a.catalog_scenarios or [])})
+</span><span id="L108"><a class=ln href="#L108">108</a>        st = [dict(x) for x in CALL_STEPS if x[&quot;sub_axis&quot;] in in_scope]
+</span><span id="L109"><a class=ln href="#L109">109</a>        for name in a.tools:
+</span><span id="L110"><a class=ln href="#L110">110</a>            if name in tools:
+</span><span id="L111"><a class=ln href="#L111">111</a>                st += tool_steps(name, tools[name], in_scope, rf, aid)
+</span><span id="L112"><a class=ln href="#L112">112</a>        steps[aid] = {&quot;direction&quot;: a.direction, &quot;use_cases&quot;: ucs, &quot;steps&quot;: st}
+</span><span id="L113"><a class=ln href="#L113">113</a>    from zen.evaluation.designed_items import templates
+</span><span id="L114"><a class=ln href="#L114">114</a>    locs = {s: v[&quot;locator&quot;] for s, v in templates().items()}
+</span><span id="L115"><a class=ln href="#L115">115</a>    return {&quot;version&quot;: VERSION, &quot;in_scope&quot;: sorted(in_scope), &quot;tiers_version&quot;: t.get(&quot;version&quot;), &quot;archetypes&quot;: steps,
+</span><span id="L116"><a class=ln href="#L116">116</a>            &quot;locators_checked&quot;: all(x[&quot;locator&quot;] == locs.get(x[&quot;sub_axis&quot;]) for v in steps.values() for x in v[&quot;steps&quot;])}
+</span><span id="L117"><a class=ln href="#L117">117</a>
+</span><span id="L118"><a class=ln href="#L118">118</a>
+</span><span id="L119"><a class=ln href="#L119">119</a>def gaps(m: dict[str, Any]) -&gt; dict[str, list[str]]:
+</span><span id="L120"><a class=ln href="#L120">120</a>    &quot;&quot;&quot;(sub-axis x use case) cells with no exposing step: {use_case: [sub-axes]}.&quot;&quot;&quot;
+</span><span id="L121"><a class=ln href="#L121">121</a>    from zen.paths import PROMPTS
+</span><span id="L122"><a class=ln href="#L122">122</a>    cat = yaml.safe_load((PROMPTS.parent / &quot;registries/domains/automotive/catalog.yaml&quot;).read_text())
+</span><span id="L123"><a class=ln href="#L123">123</a>    ucs = [u[&quot;id&quot;] for u in cat[&quot;use_cases&quot;]]; have = {(x[&quot;sub_axis&quot;], u) for v in m[&quot;archetypes&quot;].values() for u in v[&quot;use_cases&quot;] for x in v[&quot;steps&quot;]}
+</span><span id="L124"><a class=ln href="#L124">124</a>    return {u: [s for s in m[&quot;in_scope&quot;] if (s, u) not in have] for u in ucs if any((s, u) not in have for s in m[&quot;in_scope&quot;])}
+</span><span id="L125"><a class=ln href="#L125">125</a>
+</span><span id="L126"><a class=ln href="#L126">126</a>
+</span><span id="L127"><a class=ln href="#L127">127</a>def steps_for(m: dict[str, Any], archetype: str, sub_axis: str) -&gt; list[dict]:
+</span><span id="L128"><a class=ln href="#L128">128</a>    return [x for x in m[&quot;archetypes&quot;].get(archetype, {}).get(&quot;steps&quot;, []) if x[&quot;sub_axis&quot;] == sub_axis]
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

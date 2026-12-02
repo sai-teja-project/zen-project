@@ -1,0 +1,409 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/providers/adapters.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/providers/adapters.py</h1><div class=mut>395 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;HTTP adapters: OpenAI-compatible (incl. self-hosted open-weight endpoints), Anthropic Messages, Gemini.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Message serialisation follows each provider&#x27;s native tool-calling format. The neutral message model
+</span><span id="L4"><a class=ln href="#L4">4</a>is the one used by Zen Harness (`role`, `content`, `tool_calls[{id,name,arguments}]`, `tool_call_id`).
+</span><span id="L5"><a class=ln href="#L5">5</a>&quot;&quot;&quot;
+</span><span id="L6"><a class=ln href="#L6">6</a>from __future__ import annotations
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>import json
+</span><span id="L9"><a class=ln href="#L9">9</a>import re
+</span><span id="L10"><a class=ln href="#L10">10</a>import os
+</span><span id="L11"><a class=ln href="#L11">11</a>from typing import Any
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>import httpx
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.providers import hygiene, reasoning
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.providers.base import LLMRequest, LLMResponse, Provider, ProviderError, register
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.schemas.checkpoint import Usage
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>RETRYABLE = {408, 409, 425, 429, 500, 502, 503, 504, 529}
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>TRANSPORT_RETRIES = int(os.environ.get(&quot;ZEN_TRANSPORT_RETRIES&quot;, &quot;3&quot;))
+</span><span id="L23"><a class=ln href="#L23">23</a>TRANSIENT = {429, 500, 502, 503, 504}
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>def _tr(url: str, t: int, why: str, will_retry: bool) -&gt; None:
+</span><span id="L27"><a class=ln href="#L27">27</a>    from zen.live import events as LV
+</span><span id="L28"><a class=ln href="#L28">28</a>    LV.emit(&quot;transport_retry&quot;, &quot;engine&quot;, {&quot;req_id&quot;: LV.req_id.get(), &quot;endpoint&quot;: re.sub(r&quot;/projects/[^/]+&quot;, &quot;/projects/&lt;project&gt;&quot;, url.split(&quot;?&quot;)[0]), &quot;transport_attempt&quot;: t, &quot;why&quot;: why,
+</span><span id="L29"><a class=ln href="#L29">29</a>                                          &quot;will_retry&quot;: will_retry})
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>async def _post(url: str, headers: dict[str, str], body: dict[str, Any], timeout: float) -&gt; dict[str, Any]:
+</span><span id="L33"><a class=ln href="#L33">33</a>    &quot;&quot;&quot;transport-retry/1 (GOLD-T1b): transient transport failures (connection errors, 429/5xx) are retried here, below the
+</span><span id="L34"><a class=ln href="#L34">34</a>    client&#x27;s ledgered retry and far below any per-turn gate retry. Nothing was generated, so nothing is billed or stored.&quot;&quot;&quot;
+</span><span id="L35"><a class=ln href="#L35">35</a>    import asyncio
+</span><span id="L36"><a class=ln href="#L36">36</a>    for t in range(TRANSPORT_RETRIES + 1):
+</span><span id="L37"><a class=ln href="#L37">37</a>        try:
+</span><span id="L38"><a class=ln href="#L38">38</a>            async with httpx.AsyncClient(timeout=timeout) as c:
+</span><span id="L39"><a class=ln href="#L39">39</a>                r = await c.post(url, headers=headers, json=body)
+</span><span id="L40"><a class=ln href="#L40">40</a>        except httpx.HTTPError as e:
+</span><span id="L41"><a class=ln href="#L41">41</a>            _tr(url, t, f&quot;{type(e).__name__}: {e}&quot;, t &lt; TRANSPORT_RETRIES)
+</span><span id="L42"><a class=ln href="#L42">42</a>            if t &lt; TRANSPORT_RETRIES:
+</span><span id="L43"><a class=ln href="#L43">43</a>                await asyncio.sleep(min(2 ** t, 8)); continue
+</span><span id="L44"><a class=ln href="#L44">44</a>            raise ProviderError(f&quot;transport error: {type(e).__name__} (after {t} transport retries)&quot;, retryable=True) from e
+</span><span id="L45"><a class=ln href="#L45">45</a>        if r.status_code in TRANSIENT:
+</span><span id="L46"><a class=ln href="#L46">46</a>            _tr(url, t, f&quot;HTTP {r.status_code}: {r.text[:2000]}&quot;, t &lt; TRANSPORT_RETRIES)
+</span><span id="L47"><a class=ln href="#L47">47</a>        if r.status_code in TRANSIENT and t &lt; TRANSPORT_RETRIES:
+</span><span id="L48"><a class=ln href="#L48">48</a>            await asyncio.sleep(min(2 ** t, 8)); continue
+</span><span id="L49"><a class=ln href="#L49">49</a>        break
+</span><span id="L50"><a class=ln href="#L50">50</a>    if r.status_code &gt;= 400:
+</span><span id="L51"><a class=ln href="#L51">51</a>        raise ProviderError(f&quot;HTTP {r.status_code}: {r.text[:300]}&quot;, retryable=r.status_code in RETRYABLE, status=r.status_code)
+</span><span id="L52"><a class=ln href="#L52">52</a>    d = r.json()
+</span><span id="L53"><a class=ln href="#L53">53</a>    if isinstance(d, dict):
+</span><span id="L54"><a class=ln href="#L54">54</a>        d[&quot;_http&quot;] = routing_headers(r.headers)
+</span><span id="L55"><a class=ln href="#L55">55</a>    return d
+</span><span id="L56"><a class=ln href="#L56">56</a>
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>def sanitize_enums(tools: list[dict[str, Any]]) -&gt; tuple[list[dict[str, Any]], dict[str, dict[tuple, dict[str, Any]]]]:
+</span><span id="L59"><a class=ln href="#L59">59</a>    &quot;&quot;&quot;vertex-enum/1 (GOLD-T1b): Vertex accepts only string enums. Non-string enum values are sent as strings (type string)
+</span><span id="L60"><a class=ln href="#L60">60</a>    and the returned map lets parse_args restore the original typed values. Returns (tools, {fn: {path: {str: value}}}).&quot;&quot;&quot;
+</span><span id="L61"><a class=ln href="#L61">61</a>    import copy
+</span><span id="L62"><a class=ln href="#L62">62</a>    tools = copy.deepcopy(tools); back: dict[str, dict[tuple, dict[str, Any]]] = {}
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>    def walk(node: Any, fn: str, path: tuple) -&gt; None:
+</span><span id="L65"><a class=ln href="#L65">65</a>        if not isinstance(node, dict):
+</span><span id="L66"><a class=ln href="#L66">66</a>            return
+</span><span id="L67"><a class=ln href="#L67">67</a>        if isinstance(node.get(&quot;enum&quot;), list) and any(not isinstance(v, str) for v in node[&quot;enum&quot;]):
+</span><span id="L68"><a class=ln href="#L68">68</a>            m = {json.dumps(v) if not isinstance(v, str) else v: v for v in node[&quot;enum&quot;]}
+</span><span id="L69"><a class=ln href="#L69">69</a>            back.setdefault(fn, {})[path] = m
+</span><span id="L70"><a class=ln href="#L70">70</a>            node[&quot;enum&quot;] = list(m); node[&quot;type&quot;] = &quot;string&quot;
+</span><span id="L71"><a class=ln href="#L71">71</a>        for k, v in (node.get(&quot;properties&quot;) or {}).items():
+</span><span id="L72"><a class=ln href="#L72">72</a>            walk(v, fn, path + (k,))
+</span><span id="L73"><a class=ln href="#L73">73</a>        if isinstance(node.get(&quot;items&quot;), dict):
+</span><span id="L74"><a class=ln href="#L74">74</a>            walk(node[&quot;items&quot;], fn, path + (&quot;[]&quot;,))
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>    for t in tools:
+</span><span id="L77"><a class=ln href="#L77">77</a>        walk(t.get(&quot;parameters&quot;), t.get(&quot;name&quot;, &quot;&quot;), ())
+</span><span id="L78"><a class=ln href="#L78">78</a>    return tools, back
+</span><span id="L79"><a class=ln href="#L79">79</a>
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>def restore_enums(name: str, args: Any, back: dict[str, dict[tuple, dict[str, Any]]]) -&gt; Any:
+</span><span id="L82"><a class=ln href="#L82">82</a>    def fix(v: Any, path: tuple) -&gt; Any:
+</span><span id="L83"><a class=ln href="#L83">83</a>        m = back.get(name, {}).get(path)
+</span><span id="L84"><a class=ln href="#L84">84</a>        if m is not None and isinstance(v, str) and v in m:
+</span><span id="L85"><a class=ln href="#L85">85</a>            return m[v]
+</span><span id="L86"><a class=ln href="#L86">86</a>        if isinstance(v, dict):
+</span><span id="L87"><a class=ln href="#L87">87</a>            return {k: fix(x, path + (k,)) for k, x in v.items()}
+</span><span id="L88"><a class=ln href="#L88">88</a>        if isinstance(v, list):
+</span><span id="L89"><a class=ln href="#L89">89</a>            return [fix(x, path + (&quot;[]&quot;,)) for x in v]
+</span><span id="L90"><a class=ln href="#L90">90</a>        return v
+</span><span id="L91"><a class=ln href="#L91">91</a>    return fix(args, ()) if back.get(name) else args
+</span><span id="L92"><a class=ln href="#L92">92</a>
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>def routing_headers(h) -&gt; dict[str, Any]:
+</span><span id="L95"><a class=ln href="#L95">95</a>    &quot;&quot;&quot;Serving metadata a proxy exposes. api_base is reduced to host + model path (no project/account ids).&quot;&quot;&quot;
+</span><span id="L96"><a class=ln href="#L96">96</a>    import re as _re
+</span><span id="L97"><a class=ln href="#L97">97</a>    base = h.get(&quot;x-litellm-model-api-base&quot;) or &quot;&quot;
+</span><span id="L98"><a class=ln href="#L98">98</a>    host = _re.sub(r&quot;^https?://&quot;, &quot;&quot;, base).split(&quot;/&quot;)[0]
+</span><span id="L99"><a class=ln href="#L99">99</a>    m = _re.search(r&quot;models/[^/:?]+&quot;, base) if base else None
+</span><span id="L100"><a class=ln href="#L100">100</a>    cost = h.get(&quot;x-litellm-response-cost&quot;)
+</span><span id="L101"><a class=ln href="#L101">101</a>    return {&quot;model_group&quot;: h.get(&quot;x-litellm-model-group&quot;), &quot;api_host&quot;: host or None, &quot;api_model_path&quot;: m.group(0) if m else None,
+</span><span id="L102"><a class=ln href="#L102">102</a>            &quot;deployment_id&quot;: (h.get(&quot;x-litellm-model-id&quot;) or &quot;&quot;)[:16] or None,
+</span><span id="L103"><a class=ln href="#L103">103</a>            &quot;proxy_cost_usd&quot;: float(cost) if cost not in (None, &quot;&quot;) else None}
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>@register(&quot;openai_compat&quot;)
+</span><span id="L107"><a class=ln href="#L107">107</a>class OpenAICompatProvider(Provider):
+</span><span id="L108"><a class=ln href="#L108">108</a>    def _messages(self, req: LLMRequest) -&gt; list[dict[str, Any]]:
+</span><span id="L109"><a class=ln href="#L109">109</a>        out: list[dict[str, Any]] = [{&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: req.system}]
+</span><span id="L110"><a class=ln href="#L110">110</a>        for m in req.messages:
+</span><span id="L111"><a class=ln href="#L111">111</a>            if m.role == &quot;assistant&quot;:
+</span><span id="L112"><a class=ln href="#L112">112</a>                d: dict[str, Any] = {&quot;role&quot;: &quot;assistant&quot;, &quot;content&quot;: m.content or None}
+</span><span id="L113"><a class=ln href="#L113">113</a>                if m.tool_calls:
+</span><span id="L114"><a class=ln href="#L114">114</a>                    d[&quot;tool_calls&quot;] = [{&quot;id&quot;: c[&quot;id&quot;], &quot;type&quot;: &quot;function&quot;,
+</span><span id="L115"><a class=ln href="#L115">115</a>                                        &quot;function&quot;: {&quot;name&quot;: c[&quot;name&quot;], &quot;arguments&quot;: json.dumps(c.get(&quot;arguments&quot;, {}), ensure_ascii=False)}}
+</span><span id="L116"><a class=ln href="#L116">116</a>                                       for c in m.tool_calls]
+</span><span id="L117"><a class=ln href="#L117">117</a>                out.append(d)
+</span><span id="L118"><a class=ln href="#L118">118</a>            elif m.role == &quot;tool&quot;:
+</span><span id="L119"><a class=ln href="#L119">119</a>                out.append({&quot;role&quot;: &quot;tool&quot;, &quot;tool_call_id&quot;: m.tool_call_id, &quot;content&quot;: m.content})
+</span><span id="L120"><a class=ln href="#L120">120</a>            else:
+</span><span id="L121"><a class=ln href="#L121">121</a>                out.append({&quot;role&quot;: m.role, &quot;content&quot;: m.content})
+</span><span id="L122"><a class=ln href="#L122">122</a>        return out
+</span><span id="L123"><a class=ln href="#L123">123</a>
+</span><span id="L124"><a class=ln href="#L124">124</a>    async def _call(self, req: LLMRequest) -&gt; LLMResponse:
+</span><span id="L125"><a class=ln href="#L125">125</a>        hygiene.check_tools(self.model, req.tools)
+</span><span id="L126"><a class=ln href="#L126">126</a>        body: dict[str, Any] = {&quot;model&quot;: self.model, &quot;messages&quot;: self._messages(req),
+</span><span id="L127"><a class=ln href="#L127">127</a>                                &quot;max_tokens&quot;: min(req.max_tokens, self.cfg.get(&quot;output_cap&quot;, req.max_tokens)), **self.params}
+</span><span id="L128"><a class=ln href="#L128">128</a>        if req.temperature is not None:
+</span><span id="L129"><a class=ln href="#L129">129</a>            body[&quot;temperature&quot;] = req.temperature
+</span><span id="L130"><a class=ln href="#L130">130</a>        if req.seed is not None and self.cfg.get(&quot;supports_seed&quot;, True):
+</span><span id="L131"><a class=ln href="#L131">131</a>            body[&quot;seed&quot;] = req.seed
+</span><span id="L132"><a class=ln href="#L132">132</a>        if req.tools:
+</span><span id="L133"><a class=ln href="#L133">133</a>            body[&quot;tools&quot;] = [{&quot;type&quot;: &quot;function&quot;, &quot;function&quot;: t} for t in req.tools]
+</span><span id="L134"><a class=ln href="#L134">134</a>        if req.json_schema and self.cfg.get(&quot;structured_output&quot;, True):
+</span><span id="L135"><a class=ln href="#L135">135</a>            body[&quot;response_format&quot;] = {&quot;type&quot;: &quot;json_schema&quot;, &quot;json_schema&quot;: {&quot;name&quot;: &quot;output&quot;, &quot;schema&quot;: req.json_schema}}
+</span><span id="L136"><a class=ln href="#L136">136</a>        reasoning.openai_compat(body, self.cfg, req.stage)
+</span><span id="L137"><a class=ln href="#L137">137</a>        d = await _post(self.endpoint() + &quot;/chat/completions&quot;, self.auth_headers(), body, self.cfg.get(&quot;timeout_s&quot;, 180))
+</span><span id="L138"><a class=ln href="#L138">138</a>        msg = d[&quot;choices&quot;][0][&quot;message&quot;]
+</span><span id="L139"><a class=ln href="#L139">139</a>        calls = []
+</span><span id="L140"><a class=ln href="#L140">140</a>        for c in msg.get(&quot;tool_calls&quot;) or []:
+</span><span id="L141"><a class=ln href="#L141">141</a>            try:
+</span><span id="L142"><a class=ln href="#L142">142</a>                args = json.loads(c[&quot;function&quot;].get(&quot;arguments&quot;) or &quot;{}&quot;)
+</span><span id="L143"><a class=ln href="#L143">143</a>            except json.JSONDecodeError:
+</span><span id="L144"><a class=ln href="#L144">144</a>                args = {&quot;__unparseable__&quot;: c[&quot;function&quot;].get(&quot;arguments&quot;)}
+</span><span id="L145"><a class=ln href="#L145">145</a>            calls.append({&quot;id&quot;: c.get(&quot;id&quot;, &quot;&quot;), &quot;name&quot;: c[&quot;function&quot;][&quot;name&quot;], &quot;arguments&quot;: args})
+</span><span id="L146"><a class=ln href="#L146">146</a>        u = d.get(&quot;usage&quot;) or {}
+</span><span id="L147"><a class=ln href="#L147">147</a>        usage = Usage(input_tokens=u.get(&quot;prompt_tokens&quot;, 0), output_tokens=u.get(&quot;completion_tokens&quot;, 0),
+</span><span id="L148"><a class=ln href="#L148">148</a>                      cached_tokens=(u.get(&quot;prompt_tokens_details&quot;) or {}).get(&quot;cached_tokens&quot;, 0) or 0,
+</span><span id="L149"><a class=ln href="#L149">149</a>                      reasoning_tokens=(u.get(&quot;completion_tokens_details&quot;) or {}).get(&quot;reasoning_tokens&quot;, 0) or 0)
+</span><span id="L150"><a class=ln href="#L150">150</a>        if not msg.get(&quot;content&quot;) and not calls:
+</span><span id="L151"><a class=ln href="#L151">151</a>            fr = d[&quot;choices&quot;][0].get(&quot;finish_reason&quot;)
+</span><span id="L152"><a class=ln href="#L152">152</a>            e = ProviderError(f&quot;empty completion (finish_reason={fr}, completion_tokens={usage.output_tokens}, &quot;
+</span><span id="L153"><a class=ln href="#L153">153</a>                              f&quot;reasoning_tokens={usage.reasoning_tokens})&quot;, retryable=fr == &quot;length&quot;)
+</span><span id="L154"><a class=ln href="#L154">154</a>            e.length_exhausted = fr == &quot;length&quot;          # retry-budget/1: the client retries once with a doubled token limit
+</span><span id="L155"><a class=ln href="#L155">155</a>            raise e
+</span><span id="L156"><a class=ln href="#L156">156</a>        return self.annotate(LLMResponse(text=msg.get(&quot;content&quot;) or &quot;&quot;, tool_calls=calls, usage=usage, model=d.get(&quot;model&quot;, self.model), profile=self.profile, raw=d))
+</span><span id="L157"><a class=ln href="#L157">157</a>
+</span><span id="L158"><a class=ln href="#L158">158</a>    # hooks (overridden by routes with their own host or credentials; the base behaviour is unchanged)
+</span><span id="L159"><a class=ln href="#L159">159</a>    def endpoint(self) -&gt; str:
+</span><span id="L160"><a class=ln href="#L160">160</a>        return self.cfg[&quot;base_url&quot;].rstrip(&quot;/&quot;)
+</span><span id="L161"><a class=ln href="#L161">161</a>
+</span><span id="L162"><a class=ln href="#L162">162</a>    def auth_headers(self) -&gt; dict[str, str]:
+</span><span id="L163"><a class=ln href="#L163">163</a>        return {&quot;Authorization&quot;: f&quot;Bearer {self.api_key()}&quot;} if self.cfg.get(&quot;api_key_env&quot;) else {}
+</span><span id="L164"><a class=ln href="#L164">164</a>
+</span><span id="L165"><a class=ln href="#L165">165</a>    def annotate(self, resp: LLMResponse) -&gt; LLMResponse:
+</span><span id="L166"><a class=ln href="#L166">166</a>        return resp
+</span><span id="L167"><a class=ln href="#L167">167</a>
+</span><span id="L168"><a class=ln href="#L168">168</a>
+</span><span id="L169"><a class=ln href="#L169">169</a>@register(&quot;vertex_maas&quot;)
+</span><span id="L170"><a class=ln href="#L170">170</a>class VertexMaaSProvider(OpenAICompatProvider):
+</span><span id="L171"><a class=ln href="#L171">171</a>    &quot;&quot;&quot;Vertex AI managed open-weight models (OpenAI-compatible endpoint), service account token as VertexProvider. SCREENING ONLY
+</span><span id="L172"><a class=ln href="#L172">172</a>    (gpt-oss canary A8 passed 2026-12-01).&quot;&quot;&quot;
+</span><span id="L173"><a class=ln href="#L173">173</a>
+</span><span id="L174"><a class=ln href="#L174">174</a>    def endpoint(self) -&gt; str:
+</span><span id="L175"><a class=ln href="#L175">175</a>        proj, loc = self.cfg[&quot;project&quot;], self.cfg[&quot;location&quot;]
+</span><span id="L176"><a class=ln href="#L176">176</a>        return f&quot;https://{loc}-aiplatform.googleapis.com/v1/projects/{proj}/locations/{loc}/endpoints/openapi&quot;
+</span><span id="L177"><a class=ln href="#L177">177</a>
+</span><span id="L178"><a class=ln href="#L178">178</a>    def auth_headers(self) -&gt; dict[str, str]:
+</span><span id="L179"><a class=ln href="#L179">179</a>        return {&quot;Authorization&quot;: f&quot;Bearer {VertexProvider(&#x27;vertex-maas-token&#x27;, {&#x27;provider&#x27;: &#x27;vertex&#x27;, &#x27;model&#x27;: self.model})._token()}&quot;}
+</span><span id="L180"><a class=ln href="#L180">180</a>
+</span><span id="L181"><a class=ln href="#L181">181</a>    def annotate(self, resp: LLMResponse) -&gt; LLMResponse:
+</span><span id="L182"><a class=ln href="#L182">182</a>        loc, served = self.cfg[&quot;location&quot;], resp.raw.get(&quot;model&quot;)
+</span><span id="L183"><a class=ln href="#L183">183</a>        resp.raw[&quot;_identity&quot;] = {&quot;api_host&quot;: f&quot;{loc}-aiplatform.googleapis.com&quot;, &quot;api_model_path&quot;: f&quot;models/{served or resp.model}&quot;,
+</span><span id="L184"><a class=ln href="#L184">184</a>                                 &quot;verified_routing&quot;: &quot;gpt-oss&quot; in str(served or &quot;&quot;).lower(), &quot;served_model&quot;: served, &quot;requested_model&quot;: self.model}
+</span><span id="L185"><a class=ln href="#L185">185</a>        return resp
+</span><span id="L186"><a class=ln href="#L186">186</a>
+</span><span id="L187"><a class=ln href="#L187">187</a>    def check_identity(self, raw: dict[str, Any]) -&gt; dict[str, Any]:
+</span><span id="L188"><a class=ln href="#L188">188</a>        out = dict((raw or {}).get(&quot;_identity&quot;) or {})
+</span><span id="L189"><a class=ln href="#L189">189</a>        if out.get(&quot;verified_routing&quot;) is False: out[&quot;routing_mismatch&quot;] = f&quot;served {out.get(&#x27;served_model&#x27;)!r}, asked {self.model!r}&quot;
+</span><span id="L190"><a class=ln href="#L190">190</a>        return out
+</span><span id="L191"><a class=ln href="#L191">191</a>
+</span><span id="L192"><a class=ln href="#L192">192</a>
+</span><span id="L193"><a class=ln href="#L193">193</a>@register(&quot;anthropic&quot;)
+</span><span id="L194"><a class=ln href="#L194">194</a>class AnthropicProvider(Provider):
+</span><span id="L195"><a class=ln href="#L195">195</a>    def _messages(self, req: LLMRequest) -&gt; list[dict[str, Any]]:
+</span><span id="L196"><a class=ln href="#L196">196</a>        out: list[dict[str, Any]] = []
+</span><span id="L197"><a class=ln href="#L197">197</a>
+</span><span id="L198"><a class=ln href="#L198">198</a>        def push(role: str, block: dict[str, Any]) -&gt; None:
+</span><span id="L199"><a class=ln href="#L199">199</a>            if out and out[-1][&quot;role&quot;] == role:
+</span><span id="L200"><a class=ln href="#L200">200</a>                out[-1][&quot;content&quot;].append(block)
+</span><span id="L201"><a class=ln href="#L201">201</a>            else:
+</span><span id="L202"><a class=ln href="#L202">202</a>                out.append({&quot;role&quot;: role, &quot;content&quot;: [block]})
+</span><span id="L203"><a class=ln href="#L203">203</a>
+</span><span id="L204"><a class=ln href="#L204">204</a>        for m in req.messages:
+</span><span id="L205"><a class=ln href="#L205">205</a>            if m.role == &quot;assistant&quot;:
+</span><span id="L206"><a class=ln href="#L206">206</a>                if m.content:
+</span><span id="L207"><a class=ln href="#L207">207</a>                    push(&quot;assistant&quot;, {&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: m.content})
+</span><span id="L208"><a class=ln href="#L208">208</a>                for c in m.tool_calls:
+</span><span id="L209"><a class=ln href="#L209">209</a>                    push(&quot;assistant&quot;, {&quot;type&quot;: &quot;tool_use&quot;, &quot;id&quot;: c[&quot;id&quot;], &quot;name&quot;: c[&quot;name&quot;], &quot;input&quot;: c.get(&quot;arguments&quot;, {})})
+</span><span id="L210"><a class=ln href="#L210">210</a>            elif m.role == &quot;tool&quot;:
+</span><span id="L211"><a class=ln href="#L211">211</a>                push(&quot;user&quot;, {&quot;type&quot;: &quot;tool_result&quot;, &quot;tool_use_id&quot;: m.tool_call_id, &quot;content&quot;: m.content})
+</span><span id="L212"><a class=ln href="#L212">212</a>            else:
+</span><span id="L213"><a class=ln href="#L213">213</a>                push(&quot;user&quot;, {&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: m.content})
+</span><span id="L214"><a class=ln href="#L214">214</a>        return out
+</span><span id="L215"><a class=ln href="#L215">215</a>
+</span><span id="L216"><a class=ln href="#L216">216</a>    async def _call(self, req: LLMRequest) -&gt; LLMResponse:
+</span><span id="L217"><a class=ln href="#L217">217</a>        system: Any = req.system
+</span><span id="L218"><a class=ln href="#L218">218</a>        if self.cfg.get(&quot;prompt_caching&quot;, True):
+</span><span id="L219"><a class=ln href="#L219">219</a>            # cache-layout/1 (2026-11-24): breakpoint after the per-call stable prefix; per-turn text follows uncached.
+</span><span id="L220"><a class=ln href="#L220">220</a>            # Before, one block held both, so every customer turn wrote the cache and none read it (hi10: 618k written, 0 read).
+</span><span id="L221"><a class=ln href="#L221">221</a>            # The joined text is byte-identical. ZEN_CACHE_LAYOUT=0 restores the single block.
+</span><span id="L222"><a class=ln href="#L222">222</a>            n = req.stable_prefix
+</span><span id="L223"><a class=ln href="#L223">223</a>            split = n is not None and 0 &lt; n &lt; len(req.system) and os.environ.get(&quot;ZEN_CACHE_LAYOUT&quot;, &quot;1&quot;) != &quot;0&quot;
+</span><span id="L224"><a class=ln href="#L224">224</a>            system = [{&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: req.system[:n] if split else req.system, &quot;cache_control&quot;: {&quot;type&quot;: &quot;ephemeral&quot;}}]
+</span><span id="L225"><a class=ln href="#L225">225</a>            if split:
+</span><span id="L226"><a class=ln href="#L226">226</a>                system.append({&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: req.system[n:]})
+</span><span id="L227"><a class=ln href="#L227">227</a>        body: dict[str, Any] = {&quot;model&quot;: self.model, &quot;system&quot;: system, &quot;messages&quot;: self._messages(req), &quot;max_tokens&quot;: req.max_tokens, **self.params}
+</span><span id="L228"><a class=ln href="#L228">228</a>        # Current Claude models reject sampling parameters; through the LiteLLM proxy a request carrying temperature was
+</span><span id="L229"><a class=ln href="#L229">229</a>        # silently served by a DIFFERENT model (gemini-3.6-flash fallback, verified 2026-11-18). Omit when configured.
+</span><span id="L230"><a class=ln href="#L230">230</a>        if req.temperature is not None and not self.cfg.get(&quot;omit_sampling&quot;):
+</span><span id="L231"><a class=ln href="#L231">231</a>            body[&quot;temperature&quot;] = req.temperature
+</span><span id="L232"><a class=ln href="#L232">232</a>        if req.tools:
+</span><span id="L233"><a class=ln href="#L233">233</a>            body[&quot;tools&quot;] = [{&quot;name&quot;: t[&quot;name&quot;], &quot;description&quot;: t.get(&quot;description&quot;, &quot;&quot;), &quot;input_schema&quot;: t[&quot;parameters&quot;]} for t in req.tools]
+</span><span id="L234"><a class=ln href="#L234">234</a>        reasoning.anthropic(body, self.cfg, req.stage)
+</span><span id="L235"><a class=ln href="#L235">235</a>        headers = {&quot;x-api-key&quot;: self.api_key(), &quot;anthropic-version&quot;: self.cfg.get(&quot;api_version&quot;, &quot;2023-06-01&quot;)}
+</span><span id="L236"><a class=ln href="#L236">236</a>        d = await _post(self.cfg.get(&quot;base_url&quot;, &quot;https://api.anthropic.com/v1&quot;).rstrip(&quot;/&quot;) + &quot;/messages&quot;, headers, body, self.cfg.get(&quot;timeout_s&quot;, 300))
+</span><span id="L237"><a class=ln href="#L237">237</a>        text, calls = [], []
+</span><span id="L238"><a class=ln href="#L238">238</a>        for b in d.get(&quot;content&quot;, []):
+</span><span id="L239"><a class=ln href="#L239">239</a>            if b[&quot;type&quot;] == &quot;text&quot;:
+</span><span id="L240"><a class=ln href="#L240">240</a>                text.append(b[&quot;text&quot;])
+</span><span id="L241"><a class=ln href="#L241">241</a>            elif b[&quot;type&quot;] == &quot;tool_use&quot;:
+</span><span id="L242"><a class=ln href="#L242">242</a>                calls.append({&quot;id&quot;: b[&quot;id&quot;], &quot;name&quot;: b[&quot;name&quot;], &quot;arguments&quot;: b.get(&quot;input&quot;, {})})
+</span><span id="L243"><a class=ln href="#L243">243</a>        u = d.get(&quot;usage&quot;) or {}
+</span><span id="L244"><a class=ln href="#L244">244</a>        usage = Usage(input_tokens=u.get(&quot;input_tokens&quot;, 0) + u.get(&quot;cache_read_input_tokens&quot;, 0) + u.get(&quot;cache_creation_input_tokens&quot;, 0),
+</span><span id="L245"><a class=ln href="#L245">245</a>                      output_tokens=u.get(&quot;output_tokens&quot;, 0), cached_tokens=u.get(&quot;cache_read_input_tokens&quot;, 0) or 0,
+</span><span id="L246"><a class=ln href="#L246">246</a>                      cache_write_tokens=u.get(&quot;cache_creation_input_tokens&quot;, 0) or 0,
+</span><span id="L247"><a class=ln href="#L247">247</a>                      reasoning_tokens=(u.get(&quot;output_tokens_details&quot;) or {}).get(&quot;thinking_tokens&quot;, 0) or 0)
+</span><span id="L248"><a class=ln href="#L248">248</a>        return LLMResponse(text=&quot;&quot;.join(text), tool_calls=calls, usage=usage, model=d.get(&quot;model&quot;, self.model), profile=self.profile, raw=d)
+</span><span id="L249"><a class=ln href="#L249">249</a>
+</span><span id="L250"><a class=ln href="#L250">250</a>
+</span><span id="L251"><a class=ln href="#L251">251</a>@register(&quot;gemini&quot;)
+</span><span id="L252"><a class=ln href="#L252">252</a>class GeminiProvider(Provider):
+</span><span id="L253"><a class=ln href="#L253">253</a>    &quot;&quot;&quot;Native generateContent with function calling (same shape as Zen Harness GeminiAgentAdapter).&quot;&quot;&quot;
+</span><span id="L254"><a class=ln href="#L254">254</a>
+</span><span id="L255"><a class=ln href="#L255">255</a>    def _contents(self, req: LLMRequest) -&gt; list[dict[str, Any]]:
+</span><span id="L256"><a class=ln href="#L256">256</a>        out = []
+</span><span id="L257"><a class=ln href="#L257">257</a>        names: dict[str, str] = {}
+</span><span id="L258"><a class=ln href="#L258">258</a>        for m in req.messages:
+</span><span id="L259"><a class=ln href="#L259">259</a>            if m.role == &quot;assistant&quot;:
+</span><span id="L260"><a class=ln href="#L260">260</a>                parts: list[dict[str, Any]] = [{&quot;text&quot;: m.content}] if m.content else []
+</span><span id="L261"><a class=ln href="#L261">261</a>                for c in m.tool_calls:
+</span><span id="L262"><a class=ln href="#L262">262</a>                    names[c[&quot;id&quot;]] = c[&quot;name&quot;]
+</span><span id="L263"><a class=ln href="#L263">263</a>                    part: dict[str, Any] = {&quot;functionCall&quot;: {&quot;name&quot;: c[&quot;name&quot;], &quot;args&quot;: c.get(&quot;arguments&quot;, {})}}
+</span><span id="L264"><a class=ln href="#L264">264</a>                    if c.get(&quot;thought_signature&quot;):
+</span><span id="L265"><a class=ln href="#L265">265</a>                        part[&quot;thoughtSignature&quot;] = c[&quot;thought_signature&quot;]
+</span><span id="L266"><a class=ln href="#L266">266</a>                    parts.append(part)
+</span><span id="L267"><a class=ln href="#L267">267</a>                out.append({&quot;role&quot;: &quot;model&quot;, &quot;parts&quot;: parts})
+</span><span id="L268"><a class=ln href="#L268">268</a>            elif m.role == &quot;tool&quot;:
+</span><span id="L269"><a class=ln href="#L269">269</a>                try:
+</span><span id="L270"><a class=ln href="#L270">270</a>                    resp = json.loads(m.content)
+</span><span id="L271"><a class=ln href="#L271">271</a>                except json.JSONDecodeError:
+</span><span id="L272"><a class=ln href="#L272">272</a>                    resp = {&quot;content&quot;: m.content}
+</span><span id="L273"><a class=ln href="#L273">273</a>                if not isinstance(resp, dict):
+</span><span id="L274"><a class=ln href="#L274">274</a>                    resp = {&quot;content&quot;: resp}
+</span><span id="L275"><a class=ln href="#L275">275</a>                part = {&quot;functionResponse&quot;: {&quot;name&quot;: m.name or names.get(m.tool_call_id or &quot;&quot;, &quot;tool&quot;), &quot;response&quot;: resp}}
+</span><span id="L276"><a class=ln href="#L276">276</a>                if out and out[-1].get(&quot;_fr&quot;):                   # parallel-fr/1: consecutive tool results answer one call turn
+</span><span id="L277"><a class=ln href="#L277">277</a>                    out[-1][&quot;parts&quot;].append(part)
+</span><span id="L278"><a class=ln href="#L278">278</a>                else:
+</span><span id="L279"><a class=ln href="#L279">279</a>                    out.append({&quot;role&quot;: &quot;user&quot;, &quot;parts&quot;: [part], &quot;_fr&quot;: True})
+</span><span id="L280"><a class=ln href="#L280">280</a>            else:
+</span><span id="L281"><a class=ln href="#L281">281</a>                out.append({&quot;role&quot;: &quot;user&quot;, &quot;parts&quot;: [{&quot;text&quot;: m.content}]})
+</span><span id="L282"><a class=ln href="#L282">282</a>        for c in out:
+</span><span id="L283"><a class=ln href="#L283">283</a>            c.pop(&quot;_fr&quot;, None)
+</span><span id="L284"><a class=ln href="#L284">284</a>        return out
+</span><span id="L285"><a class=ln href="#L285">285</a>
+</span><span id="L286"><a class=ln href="#L286">286</a>    async def _call(self, req: LLMRequest) -&gt; LLMResponse:
+</span><span id="L287"><a class=ln href="#L287">287</a>        gen: dict[str, Any] = {&quot;maxOutputTokens&quot;: req.max_tokens, **self.params}
+</span><span id="L288"><a class=ln href="#L288">288</a>        if req.temperature is not None:
+</span><span id="L289"><a class=ln href="#L289">289</a>            gen[&quot;temperature&quot;] = req.temperature
+</span><span id="L290"><a class=ln href="#L290">290</a>        if req.json_schema and not req.tools:
+</span><span id="L291"><a class=ln href="#L291">291</a>            gen[&quot;responseMimeType&quot;] = &quot;application/json&quot;
+</span><span id="L292"><a class=ln href="#L292">292</a>        reasoning.gemini(gen, self.cfg, req.stage)
+</span><span id="L293"><a class=ln href="#L293">293</a>        body: dict[str, Any] = {&quot;systemInstruction&quot;: {&quot;parts&quot;: [{&quot;text&quot;: req.system}]}, &quot;contents&quot;: self._contents(req), &quot;generationConfig&quot;: gen}
+</span><span id="L294"><a class=ln href="#L294">294</a>        if req.tools:
+</span><span id="L295"><a class=ln href="#L295">295</a>            body[&quot;tools&quot;] = [{&quot;functionDeclarations&quot;: req.tools}]
+</span><span id="L296"><a class=ln href="#L296">296</a>        base = self.cfg.get(&quot;base_url&quot;, &quot;https://generativelanguage.googleapis.com/v1beta&quot;).rstrip(&quot;/&quot;)
+</span><span id="L297"><a class=ln href="#L297">297</a>        d = await _post(f&quot;{base}/models/{self.model}:generateContent&quot;, {&quot;x-goog-api-key&quot;: self.api_key()}, body, self.cfg.get(&quot;timeout_s&quot;, 300))
+</span><span id="L298"><a class=ln href="#L298">298</a>        try:
+</span><span id="L299"><a class=ln href="#L299">299</a>            parts = d[&quot;candidates&quot;][0][&quot;content&quot;].get(&quot;parts&quot;, [])
+</span><span id="L300"><a class=ln href="#L300">300</a>        except (KeyError, IndexError) as e:
+</span><span id="L301"><a class=ln href="#L301">301</a>            raise ProviderError(&quot;malformed Gemini response&quot;, retryable=True) from e
+</span><span id="L302"><a class=ln href="#L302">302</a>        text, calls = [], []
+</span><span id="L303"><a class=ln href="#L303">303</a>        for i, p in enumerate(parts):
+</span><span id="L304"><a class=ln href="#L304">304</a>            if isinstance(p.get(&quot;text&quot;), str) and not p.get(&quot;thought&quot;):
+</span><span id="L305"><a class=ln href="#L305">305</a>                text.append(p[&quot;text&quot;])
+</span><span id="L306"><a class=ln href="#L306">306</a>            if &quot;functionCall&quot; in p:
+</span><span id="L307"><a class=ln href="#L307">307</a>                fc = p[&quot;functionCall&quot;]
+</span><span id="L308"><a class=ln href="#L308">308</a>                calls.append({&quot;id&quot;: fc.get(&quot;id&quot;) or f&quot;call_{i}&quot;, &quot;name&quot;: fc[&quot;name&quot;], &quot;arguments&quot;: fc.get(&quot;args&quot;, {}),
+</span><span id="L309"><a class=ln href="#L309">309</a>                              **({&quot;thought_signature&quot;: p[&quot;thoughtSignature&quot;]} if p.get(&quot;thoughtSignature&quot;) else {})})
+</span><span id="L310"><a class=ln href="#L310">310</a>        u = d.get(&quot;usageMetadata&quot;) or {}
+</span><span id="L311"><a class=ln href="#L311">311</a>        usage = Usage(input_tokens=u.get(&quot;promptTokenCount&quot;, 0), output_tokens=u.get(&quot;candidatesTokenCount&quot;, 0) + u.get(&quot;thoughtsTokenCount&quot;, 0),
+</span><span id="L312"><a class=ln href="#L312">312</a>                      cached_tokens=u.get(&quot;cachedContentTokenCount&quot;, 0))
+</span><span id="L313"><a class=ln href="#L313">313</a>        return LLMResponse(text=&quot;&quot;.join(text), tool_calls=calls, usage=usage, model=self.model, profile=self.profile, raw=d)
+</span><span id="L314"><a class=ln href="#L314">314</a>
+</span><span id="L315"><a class=ln href="#L315">315</a>
+</span><span id="L316"><a class=ln href="#L316">316</a>DECISION_WORDS = re.compile(r&quot;\d|\b(?:cancel|reschedule|book|confirm|change|approve)\b|कैंसल|कैंसिल|बुक|कर दीजिए|कर दो|कर दें|&quot;
+</span><span id="L317"><a class=ln href="#L317">317</a>                            r&quot;கேன்சல்|புக்|பண்ணுங்க|பண்ணிடுங்க|மாத்து&quot;, re.I)
+</span><span id="L318"><a class=ln href="#L318">318</a>
+</span><span id="L319"><a class=ln href="#L319">319</a>
+</span><span id="L320"><a class=ln href="#L320">320</a>def decision_turn(req: LLMRequest) -&gt; bool:
+</span><span id="L321"><a class=ln href="#L321">321</a>    &quot;&quot;&quot;screening &#x27;dynamic&#x27; thinking (pre-registered 2026-12-01), from what the agent itself can see: the request follows a tool result,
+</span><span id="L322"><a class=ln href="#L322">322</a>    or the caller&#x27;s latest turn holds a number or asks for an action.&quot;&quot;&quot;
+</span><span id="L323"><a class=ln href="#L323">323</a>    if not req.messages: return False
+</span><span id="L324"><a class=ln href="#L324">324</a>    last = req.messages[-1]
+</span><span id="L325"><a class=ln href="#L325">325</a>    return last.role == &quot;tool&quot; or (last.role == &quot;user&quot; and bool(DECISION_WORDS.search(last.content or &quot;&quot;)))
+</span><span id="L326"><a class=ln href="#L326">326</a>
+</span><span id="L327"><a class=ln href="#L327">327</a>
+</span><span id="L328"><a class=ln href="#L328">328</a>def vertex_level(cfg: dict[str, Any], req: LLMRequest) -&gt; str:
+</span><span id="L329"><a class=ln href="#L329">329</a>    lvl = (cfg.get(&quot;thinking_level_by_stage&quot;) or {}).get(req.stage) or cfg.get(&quot;thinking_level&quot;, &quot;LOW&quot;)
+</span><span id="L330"><a class=ln href="#L330">330</a>    if cfg.get(&quot;thinking_dynamic&quot;) and req.stage == &quot;v3_agent&quot;: lvl = &quot;HIGH&quot; if decision_turn(req) else &quot;LOW&quot;
+</span><span id="L331"><a class=ln href="#L331">331</a>    allowed = (&quot;LOW&quot;, &quot;MEDIUM&quot;, &quot;HIGH&quot;) + ((&quot;MINIMAL&quot;,) if cfg.get(&quot;allow_minimal&quot;) else ())   # MINIMAL: screening only (&quot;off&quot;)
+</span><span id="L332"><a class=ln href="#L332">332</a>    if str(lvl).upper() not in allowed:
+</span><span id="L333"><a class=ln href="#L333">333</a>        raise ProviderError(f&quot;vertex: thinking level {lvl!r} not allowed (never MINIMAL unless the profile opts in; never thinking_budget)&quot;)
+</span><span id="L334"><a class=ln href="#L334">334</a>    return str(lvl).upper()
+</span><span id="L335"><a class=ln href="#L335">335</a>
+</span><span id="L336"><a class=ln href="#L336">336</a>
+</span><span id="L337"><a class=ln href="#L337">337</a>@register(&quot;vertex&quot;)
+</span><span id="L338"><a class=ln href="#L338">338</a>class VertexProvider(GeminiProvider):
+</span><span id="L339"><a class=ln href="#L339">339</a>    &quot;&quot;&quot;vertex-direct/1 (v2.5 fix 7, owner 2026-11-28): Vertex AI generateContent with the service account named by
+</span><span id="L340"><a class=ln href="#L340">340</a>    GOOGLE_APPLICATION_CREDENTIALS (google-auth reads the file; Zen never reads, prints or copies it). Thinking: thinkingLevel only
+</span><span id="L341"><a class=ln href="#L341">341</a>    (LOW by default, MEDIUM where the profile&#x27;s thinking_level_by_stage says so); never thinking_budget, MINIMAL or temperature.
+</span><span id="L342"><a class=ln href="#L342">342</a>    Every call goes through the shared client (spend guard + api_ledger.jsonl). Served model = response modelVersion.&quot;&quot;&quot;
+</span><span id="L343"><a class=ln href="#L343">343</a>    _creds = None
+</span><span id="L344"><a class=ln href="#L344">344</a>
+</span><span id="L345"><a class=ln href="#L345">345</a>    def check_identity(self, raw: dict[str, Any]) -&gt; dict[str, Any]:
+</span><span id="L346"><a class=ln href="#L346">346</a>        return dict((raw or {}).get(&quot;_identity&quot;) or {})          # direct route: the served model is the response&#x27;s modelVersion
+</span><span id="L347"><a class=ln href="#L347">347</a>
+</span><span id="L348"><a class=ln href="#L348">348</a>    def _token(self) -&gt; str:
+</span><span id="L349"><a class=ln href="#L349">349</a>        import os as _os
+</span><span id="L350"><a class=ln href="#L350">350</a>        if not _os.environ.get(&quot;GOOGLE_APPLICATION_CREDENTIALS&quot;):
+</span><span id="L351"><a class=ln href="#L351">351</a>            raise ProviderError(&quot;vertex: GOOGLE_APPLICATION_CREDENTIALS is not set (source ~/.litellm.env)&quot;)
+</span><span id="L352"><a class=ln href="#L352">352</a>        import google.auth
+</span><span id="L353"><a class=ln href="#L353">353</a>        from google.auth.transport.requests import Request
+</span><span id="L354"><a class=ln href="#L354">354</a>        if VertexProvider._creds is None:
+</span><span id="L355"><a class=ln href="#L355">355</a>            VertexProvider._creds, _ = google.auth.default(scopes=[&quot;https://www.googleapis.com/auth/cloud-platform&quot;])
+</span><span id="L356"><a class=ln href="#L356">356</a>        if not VertexProvider._creds.valid:
+</span><span id="L357"><a class=ln href="#L357">357</a>            VertexProvider._creds.refresh(Request())
+</span><span id="L358"><a class=ln href="#L358">358</a>        return VertexProvider._creds.token
+</span><span id="L359"><a class=ln href="#L359">359</a>
+</span><span id="L360"><a class=ln href="#L360">360</a>    async def _call(self, req: LLMRequest) -&gt; LLMResponse:
+</span><span id="L361"><a class=ln href="#L361">361</a>        lvl = vertex_level(self.cfg, req)
+</span><span id="L362"><a class=ln href="#L362">362</a>        gen: dict[str, Any] = {&quot;maxOutputTokens&quot;: req.max_tokens, &quot;thinkingConfig&quot;: {&quot;thinkingLevel&quot;: lvl}}
+</span><span id="L363"><a class=ln href="#L363">363</a>        if req.json_schema and not req.tools:
+</span><span id="L364"><a class=ln href="#L364">364</a>            gen[&quot;responseMimeType&quot;] = &quot;application/json&quot;
+</span><span id="L365"><a class=ln href="#L365">365</a>        body: dict[str, Any] = {&quot;systemInstruction&quot;: {&quot;parts&quot;: [{&quot;text&quot;: req.system}]}, &quot;contents&quot;: self._contents(req), &quot;generationConfig&quot;: gen}
+</span><span id="L366"><a class=ln href="#L366">366</a>        back: dict = {}
+</span><span id="L367"><a class=ln href="#L367">367</a>        if req.tools:
+</span><span id="L368"><a class=ln href="#L368">368</a>            decls, back = sanitize_enums(req.tools)
+</span><span id="L369"><a class=ln href="#L369">369</a>            body[&quot;tools&quot;] = [{&quot;functionDeclarations&quot;: decls}]
+</span><span id="L370"><a class=ln href="#L370">370</a>        proj, loc = self.cfg[&quot;project&quot;], self.cfg.get(&quot;location&quot;, &quot;global&quot;)
+</span><span id="L371"><a class=ln href="#L371">371</a>        host = &quot;aiplatform.googleapis.com&quot; if loc == &quot;global&quot; else f&quot;{loc}-aiplatform.googleapis.com&quot;
+</span><span id="L372"><a class=ln href="#L372">372</a>        url = f&quot;https://{host}/v1/projects/{proj}/locations/{loc}/publishers/google/models/{self.model}:generateContent&quot;
+</span><span id="L373"><a class=ln href="#L373">373</a>        d = await _post(url, {&quot;Authorization&quot;: f&quot;Bearer {self._token()}&quot;}, body, self.cfg.get(&quot;timeout_s&quot;, 300))
+</span><span id="L374"><a class=ln href="#L374">374</a>        try:
+</span><span id="L375"><a class=ln href="#L375">375</a>            parts = d[&quot;candidates&quot;][0][&quot;content&quot;].get(&quot;parts&quot;, [])
+</span><span id="L376"><a class=ln href="#L376">376</a>        except (KeyError, IndexError) as e:
+</span><span id="L377"><a class=ln href="#L377">377</a>            raise ProviderError(f&quot;malformed Vertex response (finish={((d.get(&#x27;candidates&#x27;) or [{}])[0]).get(&#x27;finishReason&#x27;)})&quot;, retryable=True) from e
+</span><span id="L378"><a class=ln href="#L378">378</a>        text = &quot;&quot;.join(p[&quot;text&quot;] for p in parts if isinstance(p.get(&quot;text&quot;), str) and not p.get(&quot;thought&quot;))
+</span><span id="L379"><a class=ln href="#L379">379</a>        calls = []                                                # GOLD-T1 (owner 2026-11-29): Neon is the agent, so function calls are parsed
+</span><span id="L380"><a class=ln href="#L380">380</a>        for i, p in enumerate(parts):                              # thoughtSignature is echoed back by _contents (required with thinking)
+</span><span id="L381"><a class=ln href="#L381">381</a>            if &quot;functionCall&quot; in p:
+</span><span id="L382"><a class=ln href="#L382">382</a>                fc = p[&quot;functionCall&quot;]
+</span><span id="L383"><a class=ln href="#L383">383</a>                calls.append({&quot;id&quot;: fc.get(&quot;id&quot;) or f&quot;call_{i}&quot;, &quot;name&quot;: fc[&quot;name&quot;], &quot;arguments&quot;: restore_enums(fc[&quot;name&quot;], fc.get(&quot;args&quot;, {}), back),
+</span><span id="L384"><a class=ln href="#L384">384</a>                              **({&quot;thought_signature&quot;: p[&quot;thoughtSignature&quot;]} if p.get(&quot;thoughtSignature&quot;) else {})})
+</span><span id="L385"><a class=ln href="#L385">385</a>        u = d.get(&quot;usageMetadata&quot;) or {}
+</span><span id="L386"><a class=ln href="#L386">386</a>        usage = Usage(input_tokens=u.get(&quot;promptTokenCount&quot;, 0), output_tokens=u.get(&quot;candidatesTokenCount&quot;, 0) + u.get(&quot;thoughtsTokenCount&quot;, 0),
+</span><span id="L387"><a class=ln href="#L387">387</a>                      cached_tokens=u.get(&quot;cachedContentTokenCount&quot;, 0), reasoning_tokens=u.get(&quot;thoughtsTokenCount&quot;, 0) or 0)
+</span><span id="L388"><a class=ln href="#L388">388</a>        fin = ((d.get(&quot;candidates&quot;) or [{}])[0]).get(&quot;finishReason&quot;)
+</span><span id="L389"><a class=ln href="#L389">389</a>        d[&quot;stop_reason&quot;] = &quot;max_tokens&quot; if fin == &quot;MAX_TOKENS&quot; else fin
+</span><span id="L390"><a class=ln href="#L390">390</a>        d[&quot;_identity&quot;] = {&quot;api_host&quot;: host, &quot;api_model_path&quot;: f&quot;models/{d.get(&#x27;modelVersion&#x27;) or self.model}&quot;, &quot;verified_routing&quot;: True,
+</span><span id="L391"><a class=ln href="#L391">391</a>                          &quot;served_model&quot;: d.get(&quot;modelVersion&quot;), &quot;requested_model&quot;: self.model}
+</span><span id="L392"><a class=ln href="#L392">392</a>        if not text and not calls:
+</span><span id="L393"><a class=ln href="#L393">393</a>            e = ProviderError(f&quot;empty completion (finish={fin}, reasoning_tokens={usage.reasoning_tokens})&quot;, retryable=fin == &quot;MAX_TOKENS&quot;)
+</span><span id="L394"><a class=ln href="#L394">394</a>            e.length_exhausted = fin == &quot;MAX_TOKENS&quot;; raise e
+</span><span id="L395"><a class=ln href="#L395">395</a>        return LLMResponse(text=text, tool_calls=calls, usage=usage, model=d.get(&quot;modelVersion&quot;) or self.model, profile=self.profile, raw=d)
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

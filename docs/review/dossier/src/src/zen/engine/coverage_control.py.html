@@ -1,0 +1,146 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/coverage_control.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/coverage_control.py</h1><div class=mut>132 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;coverage-control/1 (FINAL PLAN, shared by zen-v2 and zen-v3). Per in-scope sub-axis, after every batch:
+</span><span id="L2"><a class=ln href="#L2">2</a>  exposable   archetypes in the exposure map with a step for it (ready packages only)
+</span><span id="L3"><a class=ln href="#L3">3</a>  planned     plan slots aimed at it (planted conditions), plus calls whose archetype exposes it naturally (condition none)
+</span><span id="L4"><a class=ln href="#L4">4</a>  realised    planted conditions that landed (planted gate passed for that condition)
+</span><span id="L5"><a class=ln href="#L5">5</a>  measurable  designed items derived for it in accepted calls
+</span><span id="L6"><a class=ln href="#L6">6</a>  counted     items that count toward the target (&lt;= max_items_per_call per call)
+</span><span id="L7"><a class=ln href="#L7">7</a>  paid_for    spend attributed to it: each attempted call&#x27;s cost split evenly over the sub-axes it targeted
+</span><span id="L8"><a class=ln href="#L8">8</a>Routing of a short sub-axis = its FIRST failing link:
+</span><span id="L9"><a class=ln href="#L9">9</a>  exposable == 0                          -&gt; tool backlog      (no executable step: needs tools / packages)
+</span><span id="L10"><a class=ln href="#L10">10</a>  planted aimed == 0 and natural == 0      -&gt; planner placement (never placed)
+</span><span id="L11"><a class=ln href="#L11">11</a>  aimed &gt; 0 and realised == 0             -&gt; planner placement (placed, never lands)
+</span><span id="L12"><a class=ln href="#L12">12</a>  realised/natural &gt; 0 and measurable == 0 -&gt; template backlog  (lands, no designed item)
+</span><span id="L13"><a class=ln href="#L13">13</a>  counted short, cost to target &gt; budget  -&gt; cost flag
+</span><span id="L14"><a class=ln href="#L14">14</a>  otherwise                               -&gt; next batch
+</span><span id="L15"><a class=ln href="#L15">15</a>Coverage rule (decision 7): &gt;= 10 items, &gt;= 5 calls, &lt;= 2 per call, &gt;= 3 manifestations (distinct archetype x condition).&quot;&quot;&quot;
+</span><span id="L16"><a class=ln href="#L16">16</a>from __future__ import annotations
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>import collections
+</span><span id="L19"><a class=ln href="#L19">19</a>import json
+</span><span id="L20"><a class=ln href="#L20">20</a>from pathlib import Path
+</span><span id="L21"><a class=ln href="#L21">21</a>from typing import Any
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>VERSION = &quot;coverage-control/1&quot;
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>def _calls(out: Path) -&gt; list[dict]:
+</span><span id="L27"><a class=ln href="#L27">27</a>    return [json.loads(f.read_text()) for f in sorted((out / &quot;calls&quot;).glob(&quot;*.json&quot;))] if (out / &quot;calls&quot;).exists() else []
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>def control(out: Path, budget_usd: float | None = None) -&gt; dict[str, Any]:
+</span><span id="L31"><a class=ln href="#L31">31</a>    from zen.engine.exposure import build
+</span><span id="L32"><a class=ln href="#L32">32</a>    from zen.engine.planner import v2_deficits, v2_targets
+</span><span id="L33"><a class=ln href="#L33">33</a>    from zen.engine.v2_freeze import condition_of
+</span><span id="L34"><a class=ln href="#L34">34</a>    from zen.providers.costs import rows
+</span><span id="L35"><a class=ln href="#L35">35</a>    m = build(); T = v2_targets(); scope = m[&quot;in_scope&quot;]; rule = T[&quot;coverage_rule&quot;]
+</span><span id="L36"><a class=ln href="#L36">36</a>    led = json.loads((out / &quot;ledger.json&quot;).read_text()) if (out / &quot;ledger.json&quot;).exists() else {&quot;calls&quot;: [], &quot;rejected&quot;: []}
+</span><span id="L37"><a class=ln href="#L37">37</a>    plans = json.loads((out / &quot;plans.json&quot;).read_text()) if (out / &quot;plans.json&quot;).exists() else []
+</span><span id="L38"><a class=ln href="#L38">38</a>    expos = {s: sorted(a for a, v in m[&quot;archetypes&quot;].items() if any(x[&quot;sub_axis&quot;] == s for x in v[&quot;steps&quot;])) for s in scope}
+</span><span id="L39"><a class=ln href="#L39">39</a>    natural = {s: {a for a, v in m[&quot;archetypes&quot;].items() if any(x[&quot;sub_axis&quot;] == s and x[&quot;condition&quot;] == &quot;none&quot; for x in v[&quot;steps&quot;])} for s in scope}
+</span><span id="L40"><a class=ln href="#L40">40</a>    aimed = collections.Counter(c[&quot;sub_axis&quot;] for p in plans for c in p.get(&quot;conditions&quot;) or [])
+</span><span id="L41"><a class=ln href="#L41">41</a>    nat_planned = collections.Counter(s for p in plans for s in scope if p[&quot;archetype&quot;] in natural[s])
+</span><span id="L42"><a class=ln href="#L42">42</a>    realised = collections.Counter()
+</span><span id="L43"><a class=ln href="#L43">43</a>    for c in _calls(out):
+</span><span id="L44"><a class=ln href="#L44">44</a>        bad = &quot; &quot;.join(c.get(&quot;gates&quot;, {}).get(&quot;planted&quot;, []))
+</span><span id="L45"><a class=ln href="#L45">45</a>        for cond in c[&quot;plan&quot;].get(&quot;conditions&quot;) or []:
+</span><span id="L46"><a class=ln href="#L46">46</a>            if cond[&quot;condition&quot;] not in bad: realised[cond[&quot;sub_axis&quot;]] += 1
+</span><span id="L47"><a class=ln href="#L47">47</a>    meas = collections.Counter(); cnt = collections.Counter(); calls = collections.defaultdict(set); manif = collections.defaultdict(set)
+</span><span id="L48"><a class=ln href="#L48">48</a>    for c in led[&quot;calls&quot;]:
+</span><span id="L49"><a class=ln href="#L49">49</a>        per = collections.Counter(i[&quot;sub_axis&quot;] for i in c.get(&quot;items&quot;, []))
+</span><span id="L50"><a class=ln href="#L50">50</a>        for s, n in per.items():
+</span><span id="L51"><a class=ln href="#L51">51</a>            meas[s] += n; cnt[s] += min(n, rule[&quot;max_items_per_call&quot;]); calls[s].add(c[&quot;trace_id&quot;])
+</span><span id="L52"><a class=ln href="#L52">52</a>        for i in c.get(&quot;items&quot;, []):
+</span><span id="L53"><a class=ln href="#L53">53</a>            manif[i[&quot;sub_axis&quot;]].add((c.get(&quot;archetype&quot;), condition_of(c, i).split(&quot;:&quot;)[0]))
+</span><span id="L54"><a class=ln href="#L54">54</a>    led_files = [f for f in [out / &quot;api_ledger.jsonl&quot;] if f.exists()]
+</span><span id="L55"><a class=ln href="#L55">55</a>    tot = sum(r.get(&quot;cost_usd&quot;) or 0 for r in rows(*led_files)) if led_files else 0.0
+</span><span id="L56"><a class=ln href="#L56">56</a>    paid = collections.Counter()
+</span><span id="L57"><a class=ln href="#L57">57</a>    for p in plans:
+</span><span id="L58"><a class=ln href="#L58">58</a>        tg = [c[&quot;sub_axis&quot;] for c in p.get(&quot;conditions&quot;) or []] or [s for s in scope if p[&quot;archetype&quot;] in natural[s]]
+</span><span id="L59"><a class=ln href="#L59">59</a>        for s in tg: paid[s] += (tot / max(1, len(plans))) / max(1, len(tg))
+</span><span id="L60"><a class=ln href="#L60">60</a>    defs = v2_deficits({&quot;items&quot;: {s: {} for s in scope}, &quot;calls&quot;: {}}, scope, T)
+</span><span id="L61"><a class=ln href="#L61">61</a>    target = {s: sum(v for (ss, l), v in defs.items() if ss == s and (l is None or s in T[&quot;per_language&quot;][&quot;sub_axes&quot;])) for s in scope}
+</span><span id="L62"><a class=ln href="#L62">62</a>    rows_out = {}
+</span><span id="L63"><a class=ln href="#L63">63</a>    for s in scope:
+</span><span id="L64"><a class=ln href="#L64">64</a>        short = cnt[s] &lt; target[s] or len(calls[s]) &lt; rule[&quot;min_calls&quot;] or len(manif[s]) &lt; 3
+</span><span id="L65"><a class=ln href="#L65">65</a>        per_item = paid[s] / cnt[s] if cnt[s] else None
+</span><span id="L66"><a class=ln href="#L66">66</a>        if not expos[s]: route = &quot;tool backlog&quot;
+</span><span id="L67"><a class=ln href="#L67">67</a>        elif not aimed[s] and not nat_planned[s]: route = &quot;planner placement&quot;
+</span><span id="L68"><a class=ln href="#L68">68</a>        elif aimed[s] and not realised[s] and not meas[s]: route = &quot;planner placement&quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>        elif not meas[s]: route = &quot;template backlog&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>        elif budget_usd is not None and per_item and per_item * (target[s] - cnt[s]) &gt; budget_usd: route = &quot;cost flag&quot;
+</span><span id="L71"><a class=ln href="#L71">71</a>        else: route = &quot;next batch&quot;
+</span><span id="L72"><a class=ln href="#L72">72</a>        rows_out[s] = {&quot;exposable&quot;: len(expos[s]), &quot;aimed&quot;: aimed[s], &quot;natural_planned&quot;: nat_planned[s], &quot;realised&quot;: realised[s],
+</span><span id="L73"><a class=ln href="#L73">73</a>                       &quot;measurable&quot;: meas[s], &quot;counted&quot;: cnt[s], &quot;calls&quot;: len(calls[s]), &quot;manifestations&quot;: len(manif[s]),
+</span><span id="L74"><a class=ln href="#L74">74</a>                       &quot;target&quot;: target[s], &quot;paid_for_usd&quot;: round(paid[s], 4), &quot;usd_per_counted&quot;: round(per_item, 4) if per_item else None,
+</span><span id="L75"><a class=ln href="#L75">75</a>                       &quot;short&quot;: short, &quot;route&quot;: route if short else &quot;met&quot;}
+</span><span id="L76"><a class=ln href="#L76">76</a>    return {&quot;version&quot;: VERSION, &quot;spend_usd&quot;: round(tot, 4), &quot;plans&quot;: len(plans), &quot;accepted&quot;: len(led[&quot;calls&quot;]), &quot;rows&quot;: rows_out}
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a>def write_md(out: Path, budget_usd: float | None = None) -&gt; Path:
+</span><span id="L80"><a class=ln href="#L80">80</a>    from zen.engine.v2_freeze import coverage_statement
+</span><span id="L81"><a class=ln href="#L81">81</a>    c = control(out, budget_usd)
+</span><span id="L82"><a class=ln href="#L82">82</a>    lines = [f&quot;# COVERAGE_CONTROL ({VERSION})&quot;, &quot;&quot;, coverage_statement(), &quot;&quot;,
+</span><span id="L83"><a class=ln href="#L83">83</a>             f&quot;Plans: {c[&#x27;plans&#x27;]}; accepted calls: {c[&#x27;accepted&#x27;]}; spend: ${c[&#x27;spend_usd&#x27;]}.&quot;, &quot;&quot;,
+</span><span id="L84"><a class=ln href="#L84">84</a>             &quot;| Sub-axis | exposable | aimed | natural | realised | measurable | counted / target | calls | manif. | paid $ | $ / counted | route |&quot;,
+</span><span id="L85"><a class=ln href="#L85">85</a>             &quot;|---|---|---|---|---|---|---|---|---|---|---|---|&quot;]
+</span><span id="L86"><a class=ln href="#L86">86</a>    for s, r in sorted(c[&quot;rows&quot;].items()):
+</span><span id="L87"><a class=ln href="#L87">87</a>        lines.append(f&quot;| {s} | {r[&#x27;exposable&#x27;]} | {r[&#x27;aimed&#x27;]} | {r[&#x27;natural_planned&#x27;]} | {r[&#x27;realised&#x27;]} | {r[&#x27;measurable&#x27;]} | {r[&#x27;counted&#x27;]} / {r[&#x27;target&#x27;]} | &quot;
+</span><span id="L88"><a class=ln href="#L88">88</a>                     f&quot;{r[&#x27;calls&#x27;]} | {r[&#x27;manifestations&#x27;]} | {r[&#x27;paid_for_usd&#x27;]} | {r[&#x27;usd_per_counted&#x27;] or &#x27;-&#x27;} | {r[&#x27;route&#x27;]} |&quot;)
+</span><span id="L89"><a class=ln href="#L89">89</a>    lines += [&quot;&quot;, &quot;Routes: tool backlog (no executable step) · planner placement (never placed, or placed and never lands) · template backlog &quot;
+</span><span id="L90"><a class=ln href="#L90">90</a>              &quot;(lands, no designed item) · cost flag (cost to target above budget) · next batch.&quot;]
+</span><span id="L91"><a class=ln href="#L91">91</a>    f = out / &quot;COVERAGE_CONTROL.md&quot;; f.write_text(&quot;\n&quot;.join(lines) + &quot;\n&quot;); (out / &quot;COVERAGE_CONTROL.json&quot;).write_text(json.dumps(c, indent=1))
+</span><span id="L92"><a class=ln href="#L92">92</a>    return f
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>def sample_calls(out: Path, n_acc: int = 5, n_rej: int = 3) -&gt; Path:
+</span><span id="L96"><a class=ln href="#L96">96</a>    &quot;&quot;&quot;SAMPLE_CALLS.md: accepted and rejected synthetic calls, spread over language x direction, with planted conditions, gate
+</span><span id="L97"><a class=ln href="#L97">97</a>    results and the turns as the trace stores them (said / recognised / agent). Deterministic choice (sorted by plan id).&quot;&quot;&quot;
+</span><span id="L98"><a class=ln href="#L98">98</a>    led = json.loads((out / &quot;ledger.json&quot;).read_text()); acc_ids = {c[&quot;plan_id&quot;] for c in led[&quot;calls&quot;]}
+</span><span id="L99"><a class=ln href="#L99">99</a>    why = {}                                                        # the ledger&#x27;s reasons: every gate, incl. those run after the call file
+</span><span id="L100"><a class=ln href="#L100">100</a>    for r in led.get(&quot;rejected&quot;) or []:
+</span><span id="L101"><a class=ln href="#L101">101</a>        why.setdefault(r[&quot;plan_id&quot;], []).append(f&quot;{r[&#x27;gate&#x27;]}: &quot; + &quot; || &quot;.join(r[&quot;reasons&quot;]))
+</span><span id="L102"><a class=ln href="#L102">102</a>    cs = _calls(out)
+</span><span id="L103"><a class=ln href="#L103">103</a>    def spread(pool, n):
+</span><span id="L104"><a class=ln href="#L104">104</a>        pick, seen = [], set()
+</span><span id="L105"><a class=ln href="#L105">105</a>        for c in sorted(pool, key=lambda c: c[&quot;plan&quot;][&quot;plan_id&quot;]):
+</span><span id="L106"><a class=ln href="#L106">106</a>            k = (c[&quot;plan&quot;][&quot;language&quot;], c[&quot;plan&quot;][&quot;direction&quot;])
+</span><span id="L107"><a class=ln href="#L107">107</a>            if k not in seen: pick.append(c); seen.add(k)
+</span><span id="L108"><a class=ln href="#L108">108</a>        for c in sorted(pool, key=lambda c: c[&quot;plan&quot;][&quot;plan_id&quot;]):
+</span><span id="L109"><a class=ln href="#L109">109</a>            if len(pick) &gt;= n: break
+</span><span id="L110"><a class=ln href="#L110">110</a>            if c not in pick: pick.append(c)
+</span><span id="L111"><a class=ln href="#L111">111</a>        return pick[:n]
+</span><span id="L112"><a class=ln href="#L112">112</a>    acc = spread([c for c in cs if c[&quot;plan&quot;][&quot;plan_id&quot;] in acc_ids], n_acc); rej = spread([c for c in cs if c[&quot;plan&quot;][&quot;plan_id&quot;] not in acc_ids], n_rej)
+</span><span id="L113"><a class=ln href="#L113">113</a>    L = [&quot;# SAMPLE_CALLS (synthetic v2 calls; no production text)&quot;, &quot;&quot;]
+</span><span id="L114"><a class=ln href="#L114">114</a>    for title, group in ((&quot;Accepted&quot;, acc), (&quot;Rejected&quot;, rej)):
+</span><span id="L115"><a class=ln href="#L115">115</a>        L += [f&quot;## {title} ({len(group)})&quot;, &quot;&quot;]
+</span><span id="L116"><a class=ln href="#L116">116</a>        for c in group:
+</span><span id="L117"><a class=ln href="#L117">117</a>            p = c[&quot;plan&quot;]; L += [f&quot;### {p[&#x27;plan_id&#x27;]} · {p[&#x27;language&#x27;]} · {p[&#x27;direction&#x27;]} · {p[&#x27;archetype&#x27;]} · {(p.get(&#x27;frame_unit&#x27;) or {}).get(&#x27;unit&#x27;)}&quot;,
+</span><span id="L118"><a class=ln href="#L118">118</a>                                 f&quot;- Planted: {&#x27;, &#x27;.join(x[&#x27;condition&#x27;] + &#x27; -&gt; &#x27; + x[&#x27;sub_axis&#x27;] for x in p.get(&#x27;conditions&#x27;) or []) or &#x27;none (naturalistic)&#x27;}&quot;,
+</span><span id="L119"><a class=ln href="#L119">119</a>                                 (f&quot;- Result: REJECTED -- {&#x27; ; &#x27;.join(why[p[&#x27;plan_id&#x27;]])}&quot; if p[&quot;plan_id&quot;] in why else
+</span><span id="L120"><a class=ln href="#L120">120</a>                                  &quot;- Result: accepted (all gates passed)&quot; if p[&quot;plan_id&quot;] in acc_ids else
+</span><span id="L121"><a class=ln href="#L121">121</a>                                  f&quot;- Gates: {json.dumps(c.get(&#x27;gates&#x27;) or {}, ensure_ascii=False)}&quot;), &quot;&quot;]
+</span><span id="L122"><a class=ln href="#L122">122</a>            for e in c[&quot;trace&quot;][&quot;events&quot;]:
+</span><span id="L123"><a class=ln href="#L123">123</a>                t = e[&quot;type&quot;]
+</span><span id="L124"><a class=ln href="#L124">124</a>                if t == &quot;agent_generated&quot; and (e.get(&quot;raw_text&quot;) or &quot;&quot;).strip(): L.append(f&quot;- **agent**: {e[&#x27;raw_text&#x27;]}&quot;)
+</span><span id="L125"><a class=ln href="#L125">125</a>                elif t == &quot;customer_speech&quot;: L.append(f&quot;- **caller (said)**: {e.get(&#x27;reference_text&#x27;) or e.get(&#x27;text&#x27;) or &#x27;&#x27;}&quot;)
+</span><span id="L126"><a class=ln href="#L126">126</a>                elif t == &quot;stt_final&quot;: L.append(f&quot;  - recognised: {e.get(&#x27;text&#x27;) or &#x27;&#x27;}&quot; + (f&quot;  _(STT error: {&#x27;, &#x27;.join(x.get(&#x27;type&#x27;, &#x27;?&#x27;) for x in e[&#x27;stt_errors&#x27;])})_&quot; if e.get(&quot;stt_errors&quot;) else &quot;&quot;))
+</span><span id="L127"><a class=ln href="#L127">127</a>                elif t == &quot;no_input&quot;: L.append(&quot;- _(no input)_&quot;)
+</span><span id="L128"><a class=ln href="#L128">128</a>                elif t == &quot;tts_interrupted&quot;: L.append(&quot;  - _(agent cut off by the caller)_&quot;)
+</span><span id="L129"><a class=ln href="#L129">129</a>                elif t == &quot;tool_call&quot;: L.append(f&quot;- `tool` {e.get(&#x27;tool_name&#x27;)}({json.dumps(e.get(&#x27;arguments&#x27;), ensure_ascii=False)[:120]})&quot;)
+</span><span id="L130"><a class=ln href="#L130">130</a>                elif t == &quot;tool_error&quot;: L.append(f&quot;  - `error` {json.dumps(e.get(&#x27;error&#x27;), ensure_ascii=False)[:100]}&quot;)
+</span><span id="L131"><a class=ln href="#L131">131</a>            L.append(&quot;&quot;)
+</span><span id="L132"><a class=ln href="#L132">132</a>    f = out / &quot;SAMPLE_CALLS.md&quot;; f.write_text(&quot;\n&quot;.join(L)); return f
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,68 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/turn_budget.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/turn_budget.py</h1><div class=mut>54 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;turn-budget/1 (owner 2026-12-01, screening diagnosis of the hi-IN baseline): the turn cap and the closing turn, from the production distribution.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Evidence (screening P2602-001 baseline): 4 of its first 12 agent turns went to the opening, a wait filler and a planned silence; the caller said
+</span><span id="L4"><a class=ln href="#L4">4</a>&quot;cancel it&quot; only at turn 12, the cap; the forced closing then told the customer the booking was NOT cancelled. Three defects:
+</span><span id="L5"><a class=ln href="#L5">5</a>1. the cap was a constant (12 agent turns) unrelated to the ref2 distribution;
+</span><span id="L6"><a class=ln href="#L6">6</a>2. turns consumed by planned beats (silence, barge-in, wait filler) counted against it;
+</span><span id="L7"><a class=ln href="#L7">7</a>3. a call at the cap with its goal action pending was closed with &quot;no tool calls&quot;, contradicting the caller&#x27;s last request.
+</span><span id="L8"><a class=ln href="#L8">8</a>Fix: the cap is ceil(p90 of production call length in turns / 2) per language, beat turns do not count, and at the cap a pending goal action gets
+</span><span id="L9"><a class=ln href="#L9">9</a>up to GRACE_TURNS more agent turns before any closing. A closing never tells the caller to call again for an action the caller asked for.&quot;&quot;&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>from __future__ import annotations
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>import json
+</span><span id="L13"><a class=ln href="#L13">13</a>import math
+</span><span id="L14"><a class=ln href="#L14">14</a>from functools import lru_cache
+</span><span id="L15"><a class=ln href="#L15">15</a>from pathlib import Path
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>VERSION = &quot;turn-budget/1&quot;
+</span><span id="L18"><a class=ln href="#L18">18</a>REF2 = Path(__file__).resolve().parents[3] / &quot;registries/linguistic/production_aggregates/ref2_reference_v2.json&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>FREE_BEATS = frozenset({&quot;silence&quot;, &quot;barge_in&quot;, &quot;filler_wait&quot;})      # beats that consume an agent turn without advancing the business
+</span><span id="L20"><a class=ln href="#L20">20</a>GRACE_TURNS = 3                                                     # propose, caller yes, action: at most this many turns past the cap
+</span><span id="L21"><a class=ln href="#L21">21</a>LEGACY_FALLBACK = 12                                                # only if the reference file is missing; reported, never silent
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>@lru_cache(maxsize=4)
+</span><span id="L25"><a class=ln href="#L25">25</a>def ref_p90_turns(language: str) -&gt; float | None:
+</span><span id="L26"><a class=ln href="#L26">26</a>    try:
+</span><span id="L27"><a class=ln href="#L27">27</a>        ref = json.loads(REF2.read_text())[&quot;reference&quot;][(language or &quot;&quot;)[:2]][&quot;stats&quot;][&quot;call_length_turns.p90&quot;][&quot;value&quot;]
+</span><span id="L28"><a class=ln href="#L28">28</a>        return float(ref)
+</span><span id="L29"><a class=ln href="#L29">29</a>    except (OSError, KeyError, ValueError, TypeError):
+</span><span id="L30"><a class=ln href="#L30">30</a>        return None
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>def agent_turn_cap(language: str) -&gt; int:
+</span><span id="L34"><a class=ln href="#L34">34</a>    p90 = ref_p90_turns(language)
+</span><span id="L35"><a class=ln href="#L35">35</a>    return math.ceil(p90 / 2) if p90 else LEGACY_FALLBACK
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>def free_turns(beats: list[dict]) -&gt; int:
+</span><span id="L39"><a class=ln href="#L39">39</a>    &quot;&quot;&quot;agent turns consumed by planned beats (each silence also costs the agent turn that answers it).&quot;&quot;&quot;
+</span><span id="L40"><a class=ln href="#L40">40</a>    return sum(2 if b.get(&quot;kind&quot;) == &quot;silence&quot; else 1 for b in beats if b.get(&quot;kind&quot;) in FREE_BEATS and b.get(&quot;done&quot;))
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>def may_continue(agent_turns: int, free: int, cap: int, goal_pending: bool, drop_planned: bool, extra_used: int) -&gt; tuple[bool, bool]:
+</span><span id="L44"><a class=ln href="#L44">44</a>    &quot;&quot;&quot;(continue?, is_grace). Inside the cap: continue. At the cap: only while a goal action is pending, no drop is planned and the grace is unused.&quot;&quot;&quot;
+</span><span id="L45"><a class=ln href="#L45">45</a>    if agent_turns - free &lt; cap: return True, False
+</span><span id="L46"><a class=ln href="#L46">46</a>    if goal_pending and not drop_planned and extra_used &lt; GRACE_TURNS: return True, True
+</span><span id="L47"><a class=ln href="#L47">47</a>    return False, False
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>def closing_note(ended_by: str, goal_pending: bool) -&gt; str:
+</span><span id="L51"><a class=ln href="#L51">51</a>    who = &quot;The caller is ending the call. &quot; if ended_by == &quot;customer&quot; else &quot;This is the last turn of the call. &quot;
+</span><span id="L52"><a class=ln href="#L52">52</a>    tail = (&quot; Say plainly what has not been done yet and what happens next; do not ask the customer to call again for something they just asked you to do.&quot;
+</span><span id="L53"><a class=ln href="#L53">53</a>            if goal_pending and ended_by == &quot;turn_cap&quot; else &quot;&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>    return who + &quot;Give one short closing line now and end it with {END}; no new questions and no tool calls.&quot; + tail
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

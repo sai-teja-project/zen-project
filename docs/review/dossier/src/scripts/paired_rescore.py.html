@@ -1,0 +1,74 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/paired_rescore.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/paired_rescore.py</h1><div class=mut>60 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Paired-contract correction + measurement repeatability (amendment to dual-prompt-v1; originals untouched).
+</span><span id="L2"><a class=ln href="#L2">2</a>Every STORED candidate response (both modes) is re-scored against ONE contract: the Deployer-qualified checkpoint&#x27;s
+</span><span id="L3"><a class=ln href="#L3">3</a>assertions (contract sha recorded). Each response is judged R times by the same judge (measurement variability, no new
+</span><span id="L4"><a class=ln href="#L4">4</a>candidate inference) and once by a second judge family. final_state is reconstructed only when no mutating call was made;
+</span><span id="L5"><a class=ln href="#L5">5</a>otherwise the deterministic state assertion is marked as needing re-execution.
+</span><span id="L6"><a class=ln href="#L6">6</a>Usage: python scripts/paired_rescore.py &lt;experiments_root&gt; &lt;dual_dir&gt; &lt;out_dir&gt; [R]&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>import asyncio, hashlib, json, sys
+</span><span id="L8"><a class=ln href="#L8">8</a>from pathlib import Path
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>from zen.evaluation.evaluator import evaluate, load_tools
+</span><span id="L11"><a class=ln href="#L11">11</a>from zen.providers.base import make_client
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.schemas.checkpoint import Checkpoint, ExecutionRecord, ToolInvocation
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>root, dd, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]); out.mkdir(parents=True, exist_ok=True)
+</span><span id="L15"><a class=ln href="#L15">15</a>R = int(sys.argv[4]) if len(sys.argv) &gt; 4 else 3
+</span><span id="L16"><a class=ln href="#L16">16</a>LED = out / &quot;api_ledger.jsonl&quot;
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>def contract_sha(cp):
+</span><span id="L20"><a class=ln href="#L20">20</a>    return hashlib.sha256(json.dumps([a.model_dump() for a in cp.hidden.assertions], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>async def main():
+</span><span id="L24"><a class=ln href="#L24">24</a>    cps = {(c.hidden.qualification or {}).get(&quot;item_key&quot;): c for c in
+</span><span id="L25"><a class=ln href="#L25">25</a>           (Checkpoint.model_validate_json(l) for l in (root / &quot;downstream-poc/qualified_checkpoints.jsonl&quot;).read_text().splitlines() if l.strip())}
+</span><span id="L26"><a class=ln href="#L26">26</a>    rows = [json.loads(l) for l in (dd / &quot;dual_results.jsonl&quot;).read_text().splitlines() if l.strip()]
+</span><span id="L27"><a class=ln href="#L27">27</a>    done = set()
+</span><span id="L28"><a class=ln href="#L28">28</a>    if (out / &quot;rescore.jsonl&quot;).exists():
+</span><span id="L29"><a class=ln href="#L29">29</a>        done = {(r[&quot;item_key&quot;], r[&quot;candidate&quot;], r[&quot;mode&quot;]) for r in map(json.loads, (out / &quot;rescore.jsonl&quot;).read_text().splitlines())}
+</span><span id="L30"><a class=ln href="#L30">30</a>    judges = {&quot;sonnet&quot;: make_client(&quot;litellm-sonnet&quot;, ledger_path=LED, cache=False),
+</span><span id="L31"><a class=ln href="#L31">31</a>              &quot;gemini&quot;: make_client(&quot;litellm-gemini-3.7-flash&quot;, ledger_path=LED, cache=False)}
+</span><span id="L32"><a class=ln href="#L32">32</a>    sem = asyncio.Semaphore(4)
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>    async def one(row, run):
+</span><span id="L35"><a class=ln href="#L35">35</a>        cp = cps[row[&quot;item_key&quot;]]
+</span><span id="L36"><a class=ln href="#L36">36</a>        key = (row[&quot;item_key&quot;], run[&quot;candidate&quot;], run[&quot;mode&quot;])
+</span><span id="L37"><a class=ln href="#L37">37</a>        if key in done or run.get(&quot;skipped&quot;):
+</span><span id="L38"><a class=ln href="#L38">38</a>            return
+</span><span id="L39"><a class=ln href="#L39">39</a>        tools = load_tools(cp.domain)
+</span><span id="L40"><a class=ln href="#L40">40</a>        calls = [ToolInvocation(id=f&quot;c{i}&quot;, **c) for i, c in enumerate(run[&quot;tool_calls&quot;])]
+</span><span id="L41"><a class=ln href="#L41">41</a>        mutated = any(getattr(tools.get(c.name), &quot;mutating&quot;, False) for c in calls)
+</span><span id="L42"><a class=ln href="#L42">42</a>        before = {k: v for k, v in (cp.sandbox_snapshot or {}).get(&quot;state&quot;, {}).items() if not k.startswith(&quot;_&quot;)}
+</span><span id="L43"><a class=ln href="#L43">43</a>        rec = ExecutionRecord(run_id=&quot;rescore&quot;, checkpoint_id=cp.checkpoint_id, benchmark_version=&quot;poc-dual-prompt-rescore&quot;,
+</span><span id="L44"><a class=ln href="#L44">44</a>                              candidate_model=run[&quot;candidate&quot;], provider=&quot;stored&quot;, api_params={}, system_prompt_sha256=run.get(&quot;system_prompt_sha256&quot;) or &quot;&quot;,
+</span><span id="L45"><a class=ln href="#L45">45</a>                              tools_sha256=&quot;&quot;, sandbox_version=&quot;&quot;, final_text=run.get(&quot;response&quot;) or &quot;&quot;, tool_invocations=calls,
+</span><span id="L46"><a class=ln href="#L46">46</a>                              final_state=before if not mutated else {&quot;_needs_reexecution&quot;: True}, error=run.get(&quot;error&quot;))
+</span><span id="L47"><a class=ln href="#L47">47</a>        res = {&quot;item_key&quot;: row[&quot;item_key&quot;], &quot;sub_axes&quot;: row[&quot;sub_axes&quot;], &quot;candidate&quot;: run[&quot;candidate&quot;], &quot;mode&quot;: run[&quot;mode&quot;],
+</span><span id="L48"><a class=ln href="#L48">48</a>               &quot;contract&quot;: &quot;deployer&quot;, &quot;contract_sha256&quot;: contract_sha(cp), &quot;mutating_call&quot;: mutated, &quot;original_verdicts&quot;: run[&quot;verdicts&quot;], &quot;judgements&quot;: []}
+</span><span id="L49"><a class=ln href="#L49">49</a>        async with sem:
+</span><span id="L50"><a class=ln href="#L50">50</a>            for jn, rep in [(&quot;sonnet&quot;, i) for i in range(R)] + [(&quot;gemini&quot;, 0)]:
+</span><span id="L51"><a class=ln href="#L51">51</a>                ev = await evaluate(cp, rec, judges[jn])
+</span><span id="L52"><a class=ln href="#L52">52</a>                res[&quot;judgements&quot;].append({&quot;judge&quot;: jn, &quot;rep&quot;: rep, &quot;verdicts&quot;: [{&quot;sub_axis&quot;: r.sub_axis_id, &quot;verdict&quot;: r.verdict, &quot;method&quot;: r.method,
+</span><span id="L53"><a class=ln href="#L53">53</a>                                                                               &quot;assertions&quot;: r.assertion_results} for r in ev.results]})
+</span><span id="L54"><a class=ln href="#L54">54</a>        with open(out / &quot;rescore.jsonl&quot;, &quot;a&quot;, encoding=&quot;utf-8&quot;) as fh:
+</span><span id="L55"><a class=ln href="#L55">55</a>            fh.write(json.dumps(res, ensure_ascii=False, default=str) + &quot;\n&quot;)
+</span><span id="L56"><a class=ln href="#L56">56</a>        print(key[0][-8:], key[1][8:16], key[2], [[v[&quot;verdict&quot;] for v in j[&quot;verdicts&quot;]] for j in res[&quot;judgements&quot;]], flush=True)
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>    await asyncio.gather(*(one(r, run) for r in rows for run in r[&quot;runs&quot;]))
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>asyncio.run(main())
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

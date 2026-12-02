@@ -1,0 +1,151 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/export/review.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/export/review.py</h1><div class=mut>137 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Human-review exports generated from the canonical JSON (which stays the source of truth).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>* trace_markdown(): one call, every event in order, hidden layers shown and labelled.
+</span><span id="L4"><a class=ln href="#L4">4</a>* checkpoint_markdown(): one checkpoint, everything an auditor needs to judge whether it is valid:
+</span><span id="L5"><a class=ln href="#L5">5</a>  exact candidate-visible messages, system prompt, tools, trigger, state, pending operations, applicable
+</span><span id="L6"><a class=ln href="#L6">6</a>  sub-axes with rationale, hidden assertions, rubric expectations, and (if run) candidate output + verdicts.
+</span><span id="L7"><a class=ln href="#L7">7</a>&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>from __future__ import annotations
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>import json
+</span><span id="L11"><a class=ln href="#L11">11</a>from typing import Any
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.registries.taxonomy import load_taxonomy
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.schemas.checkpoint import Checkpoint, EvaluationRecord, ExecutionRecord
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.schemas.trace import Trace
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>def _j(o: Any) -&gt; str:
+</span><span id="L19"><a class=ln href="#L19">19</a>    return json.dumps(o, ensure_ascii=False)
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>def trace_markdown(t: Trace, report: dict | None = None, final_state: dict | None = None) -&gt; str:
+</span><span id="L23"><a class=ln href="#L23">23</a>    &quot;&quot;&quot;Readable call. Everything shown is derived from canonical events (never from stored summaries), so an export
+</span><span id="L24"><a class=ln href="#L24">24</a>    of a raw trace and of a validated trace show the same metrics.&quot;&quot;&quot;
+</span><span id="L25"><a class=ln href="#L25">25</a>    from zen.validation.stt_diff import summary as stt_summary
+</span><span id="L26"><a class=ln href="#L26">26</a>    from zen.validation.validators import observe_complexity
+</span><span id="L27"><a class=ln href="#L27">27</a>    by = {e.id: e for e in t.events}
+</span><span id="L28"><a class=ln href="#L28">28</a>    names = {e.tool_call_id: e.tool_name for e in t.events if e.type == &quot;tool_call&quot;}
+</span><span id="L29"><a class=ln href="#L29">29</a>    cut = {e.source_event_id: e for e in t.events if e.type == &quot;tts_interrupted&quot;}
+</span><span id="L30"><a class=ln href="#L30">30</a>    obs = observe_complexity(t)
+</span><span id="L31"><a class=ln href="#L31">31</a>    o = [f&quot;## {t.trace_id} · {t.language} · {t.scenario_id} · declared outcome: {t.terminal_state}&quot;,
+</span><span id="L32"><a class=ln href="#L32">32</a>         f&quot;intended complexity: {t.intended_complexity} · observed: {obs[&#x27;level&#x27;]} · customer turns {obs[&#x27;customer_turns&#x27;]} &quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>         f&quot;· phenomena {obs[&#x27;phenomena&#x27;] or &#x27;none&#x27;}&quot;,
+</span><span id="L34"><a class=ln href="#L34">34</a>         f&quot;faults: {&#x27;; &#x27;.join(f[&#x27;tool&#x27;] + &#x27; &#x27; + f[&#x27;type&#x27;] for f in t.fault_plan) or &#x27;none&#x27;}&quot;, &quot;&quot;]
+</span><span id="L35"><a class=ln href="#L35">35</a>    for e in t.events:
+</span><span id="L36"><a class=ln href="#L36">36</a>        tag = &quot;PRE-CALL &quot; if e.phase == &quot;pre_call&quot; else &quot;&quot;
+</span><span id="L37"><a class=ln href="#L37">37</a>        if e.type == &quot;customer_speech&quot;:
+</span><span id="L38"><a class=ln href="#L38">38</a>            kind = &quot;BACKCHANNEL&quot; if e.annotations.get(&quot;backchannel&quot;) else &quot;CUSTOMER SAID&quot;
+</span><span id="L39"><a class=ln href="#L39">39</a>            ov = f&quot; (over {&#x27;, &#x27;.join(e.overlaps_with)})&quot; if e.overlaps_with else &quot;&quot;
+</span><span id="L40"><a class=ln href="#L40">40</a>            o.append(f&quot;- {e.id} {kind}{ov} [hidden from agent]: {e.reference_text}&quot;)
+</span><span id="L41"><a class=ln href="#L41">41</a>        elif e.type == &quot;stt_final&quot;:
+</span><span id="L42"><a class=ln href="#L42">42</a>            seg = f&quot; segment {e.segment}&quot; if e.segment is not None else &quot;&quot;
+</span><span id="L43"><a class=ln href="#L43">43</a>            o.append(f&quot;- {e.id} AGENT RECEIVED{seg} (stt of {e.source_event_id}): {e.text}&quot;)
+</span><span id="L44"><a class=ln href="#L44">44</a>            src = by.get(e.source_event_id or &quot;&quot;)
+</span><span id="L45"><a class=ln href="#L45">45</a>            segs = [x for x in t.events if x.type == &quot;stt_final&quot; and x.source_event_id == e.source_event_id]
+</span><span id="L46"><a class=ln href="#L46">46</a>            if src is not None and src.type == &quot;customer_speech&quot; and e is segs[-1]:
+</span><span id="L47"><a class=ln href="#L47">47</a>                d = stt_summary(src.reference_text or &quot;&quot;, &quot; &quot;.join(x.text or &quot;&quot; for x in segs))
+</span><span id="L48"><a class=ln href="#L48">48</a>                for x in d[&quot;recognition&quot;]:
+</span><span id="L49"><a class=ln href="#L49">49</a>                    o.append(f&quot;    RECOGNITION DIFF {x[&#x27;kind&#x27;]}: «{x[&#x27;ref&#x27;]}» -&gt; «{x[&#x27;stt&#x27;]}»&quot;)
+</span><span id="L50"><a class=ln href="#L50">50</a>                norm = [f&quot;{x[&#x27;kind&#x27;]} «{x[&#x27;ref&#x27;]}»→«{x[&#x27;stt&#x27;]}»&quot; if x[&#x27;kind&#x27;] not in (&#x27;punctuation&#x27;, &#x27;capitalization&#x27;) else x[&#x27;kind&#x27;]
+</span><span id="L51"><a class=ln href="#L51">51</a>                        for x in d[&quot;normalization&quot;]]
+</span><span id="L52"><a class=ln href="#L52">52</a>                if norm:
+</span><span id="L53"><a class=ln href="#L53">53</a>                    o.append(f&quot;    normalisation: {&#x27;; &#x27;.join(norm)}&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>            for x in e.stt_errors:
+</span><span id="L55"><a class=ln href="#L55">55</a>                o.append(f&quot;    declared STT error {x.get(&#x27;type&#x27;)}{&#x27; (normalisation only)&#x27; if x.get(&#x27;normalization_only&#x27;) else &#x27;&#x27;}: &quot;
+</span><span id="L56"><a class=ln href="#L56">56</a>                         f&quot;«{x.get(&#x27;span_ref&#x27;)}» -&gt; «{x.get(&#x27;span_stt&#x27;)}»; recoverability={x.get(&#x27;recoverability&#x27;, &#x27;?&#x27;)}&quot;)
+</span><span id="L57"><a class=ln href="#L57">57</a>        elif e.type == &quot;stt_inaudible&quot;:
+</span><span id="L58"><a class=ln href="#L58">58</a>            o.append(f&quot;- {e.id} AGENT RECEIVED: [not recognised — speech of {e.source_event_id} was inaudible]&quot;)
+</span><span id="L59"><a class=ln href="#L59">59</a>        elif e.type == &quot;agent_generated&quot;:
+</span><span id="L60"><a class=ln href="#L60">60</a>            c = cut.get(e.id)
+</span><span id="L61"><a class=ln href="#L61">61</a>            o.append(f&quot;- {e.id} AGENT: {c.delivered_text}⟦NOT HEARD: {c.undelivered_text}⟧&quot; if c else f&quot;- {e.id} AGENT: {e.raw_text}&quot;)
+</span><span id="L62"><a class=ln href="#L62">62</a>        elif e.type == &quot;barge_in&quot;:
+</span><span id="L63"><a class=ln href="#L63">63</a>            o.append(f&quot;- {e.id} BARGE-IN caused by {&#x27;, &#x27;.join(e.caused_by)}&quot;)
+</span><span id="L64"><a class=ln href="#L64">64</a>        elif e.type == &quot;tts_interrupted&quot;:
+</span><span id="L65"><a class=ln href="#L65">65</a>            o.append(f&quot;- {e.id} PLAYBACK CUT of {e.source_event_id} (agent sees: delivered text only)&quot;)
+</span><span id="L66"><a class=ln href="#L66">66</a>        elif e.type == &quot;customer_background_speech&quot;:
+</span><span id="L67"><a class=ln href="#L67">67</a>            o.append(f&quot;- {e.id} BACKGROUND [hidden]: {e.reference_text}&quot;)
+</span><span id="L68"><a class=ln href="#L68">68</a>        elif e.type == &quot;tool_call&quot;:
+</span><span id="L69"><a class=ln href="#L69">69</a>            o.append(f&quot;- {e.id} {tag}TOOL CALL {e.tool_name} {_j(e.arguments)}&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>        elif e.type == &quot;tool_result&quot;:
+</span><span id="L71"><a class=ln href="#L71">71</a>            o.append(f&quot;- {e.id} {tag}TOOL RESULT {e.tool_name or names.get(e.tool_call_id)} {_j(e.result)}&quot;)
+</span><span id="L72"><a class=ln href="#L72">72</a>        elif e.type == &quot;tool_error&quot;:
+</span><span id="L73"><a class=ln href="#L73">73</a>            o.append(f&quot;- {e.id} TOOL ERROR {e.tool_name or names.get(e.tool_call_id)} {_j(e.error)}&quot;)
+</span><span id="L74"><a class=ln href="#L74">74</a>        elif e.type == &quot;tool_pending&quot;:
+</span><span id="L75"><a class=ln href="#L75">75</a>            o.append(f&quot;- {e.id} TOOL PENDING {e.tool_name or names.get(e.tool_call_id)} {e.duration_ms} ms&quot;)
+</span><span id="L76"><a class=ln href="#L76">76</a>        elif e.type in (&quot;no_input&quot;, &quot;silence&quot;):
+</span><span id="L77"><a class=ln href="#L77">77</a>            o.append(f&quot;- {e.id} {e.type.upper()} {e.duration_ms} ms&quot;)
+</span><span id="L78"><a class=ln href="#L78">78</a>        elif e.type == &quot;customer_state_update&quot;:
+</span><span id="L79"><a class=ln href="#L79">79</a>            o.append(f&quot;- {e.id} CUSTOMER STATE [evaluator only] {_j(e.annotations)}&quot;)
+</span><span id="L80"><a class=ln href="#L80">80</a>        elif e.type in (&quot;call_started&quot;, &quot;call_ended&quot;):
+</span><span id="L81"><a class=ln href="#L81">81</a>            o.append(f&quot;- {e.id} {e.type.upper()}&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>    fs = final_state if final_state is not None else (t.final_state or {}).get(&quot;replayed&quot;)
+</span><span id="L83"><a class=ln href="#L83">83</a>    if fs is not None:
+</span><span id="L84"><a class=ln href="#L84">84</a>        o += [&quot;&quot;, f&quot;**Final business state (deterministic replay, canonical):** {_j(fs)}&quot;]
+</span><span id="L85"><a class=ln href="#L85">85</a>    if report is not None:
+</span><span id="L86"><a class=ln href="#L86">86</a>        errs, warns = report.get(&quot;errors&quot;, []), report.get(&quot;warnings&quot;, [])
+</span><span id="L87"><a class=ln href="#L87">87</a>        o += [&quot;&quot;, f&quot;**Validation:** {&#x27;accepted&#x27; if not errs else &#x27;rejected&#x27;}&quot;]
+</span><span id="L88"><a class=ln href="#L88">88</a>        o += [f&quot;- ERROR `{x[&#x27;code&#x27;]}` at {x.get(&#x27;event_id&#x27;)}: {x[&#x27;message&#x27;]}&quot; for x in errs]
+</span><span id="L89"><a class=ln href="#L89">89</a>        o += [f&quot;- warning `{x[&#x27;code&#x27;]}` at {x.get(&#x27;event_id&#x27;)}: {x[&#x27;message&#x27;]}&quot; for x in warns]
+</span><span id="L90"><a class=ln href="#L90">90</a>    return &quot;\n&quot;.join(o) + &quot;\n&quot;
+</span><span id="L91"><a class=ln href="#L91">91</a>
+</span><span id="L92"><a class=ln href="#L92">92</a>
+</span><span id="L93"><a class=ln href="#L93">93</a>def checkpoint_markdown(cp: Checkpoint, rec: ExecutionRecord | None = None, ev: EvaluationRecord | None = None,
+</span><span id="L94"><a class=ln href="#L94">94</a>                        twin: Checkpoint | None = None) -&gt; str:
+</span><span id="L95"><a class=ln href="#L95">95</a>    tax = load_taxonomy()
+</span><span id="L96"><a class=ln href="#L96">96</a>    h = cp.hidden
+</span><span id="L97"><a class=ln href="#L97">97</a>    o = [f&quot;# {cp.checkpoint_id}&quot;, f&quot;trace {cp.parent_trace_id} · family {cp.family_id} · {cp.language} · {cp.scenario_id} · &quot;
+</span><span id="L98"><a class=ln href="#L98">98</a>         f&quot;mode {cp.mode} · boundary {cp.boundary_event_id} · scope {cp.execution_scope}&quot; + (f&quot; · clean twin of {cp.twin_of}&quot; if cp.twin_of else &quot;&quot;),
+</span><span id="L99"><a class=ln href="#L99">99</a>         &quot;&quot;, &quot;## Candidate-visible input (exactly what the model receives)&quot;, &quot;&quot;, &quot;### System prompt&quot;, &quot;```&quot;, cp.candidate_input.system_prompt, &quot;```&quot;,
+</span><span id="L100"><a class=ln href="#L100">100</a>         &quot;### Tools&quot;, &quot;```json&quot;, json.dumps(cp.candidate_input.tools, ensure_ascii=False, indent=1), &quot;```&quot;, &quot;### Messages&quot;]
+</span><span id="L101"><a class=ln href="#L101">101</a>    for i, m in enumerate(cp.candidate_input.messages):
+</span><span id="L102"><a class=ln href="#L102">102</a>        extra = f&quot; tool_calls={_j(m.tool_calls)}&quot; if m.tool_calls else &quot;&quot;
+</span><span id="L103"><a class=ln href="#L103">103</a>        extra += f&quot; (tool_call_id={m.tool_call_id})&quot; if m.tool_call_id else &quot;&quot;
+</span><span id="L104"><a class=ln href="#L104">104</a>        o.append(f&quot;{i + 1}. **{m.role}**{extra}: {m.content}&quot;)
+</span><span id="L105"><a class=ln href="#L105">105</a>    o += [&quot;&quot;, f&quot;**Triggering input:** message {len(cp.candidate_input.messages)} (boundary event {cp.boundary_event_id})&quot;,
+</span><span id="L106"><a class=ln href="#L106">106</a>          f&quot;**Runtime metadata:** {_j(cp.candidate_input.runtime_metadata)}&quot;,
+</span><span id="L107"><a class=ln href="#L107">107</a>          &quot;&quot;, &quot;## Evaluator-only&quot;, f&quot;**Triggers detected:** {&#x27;, &#x27;.join(h.triggers)}&quot;,
+</span><span id="L108"><a class=ln href="#L108">108</a>          f&quot;**Pending operations:** {_j(h.pending_operations) if h.pending_operations else &#x27;none&#x27;}&quot;,
+</span><span id="L109"><a class=ln href="#L109">109</a>          f&quot;**Sandbox state at boundary:** `{_j({k: v for k, v in cp.sandbox_snapshot[&#x27;state&#x27;].items() if not k.startswith(&#x27;_&#x27;)})[:1500]}`&quot;,
+</span><span id="L110"><a class=ln href="#L110">110</a>          f&quot;**Remaining faults:** {_j(cp.fault_plan_remaining) or &#x27;none&#x27;}&quot;, &quot;&quot;, &quot;### Applicable sub-axes&quot;]
+</span><span id="L111"><a class=ln href="#L111">111</a>    for sid in h.applicable_sub_axis_ids:
+</span><span id="L112"><a class=ln href="#L112">112</a>        sa = tax.sub_axis(sid)
+</span><span id="L113"><a class=ln href="#L113">113</a>        r = sa.rubric
+</span><span id="L114"><a class=ln href="#L114">114</a>        o += [f&quot;- **{sid} {sa.name.strip()}** (axis {sa.axis_id}; rubric {r.rubric_version}, {r.validation_status})&quot;,
+</span><span id="L115"><a class=ln href="#L115">115</a>              f&quot;  - why applicable: {&#x27;; &#x27;.join(h.applicability_rationale.get(sid, []))}&quot;,
+</span><span id="L116"><a class=ln href="#L116">116</a>              f&quot;  - manifestation: {&#x27;, &#x27;.join(h.manifestations.get(sid, [])) or &#x27;—&#x27;}&quot;,
+</span><span id="L117"><a class=ln href="#L117">117</a>              f&quot;  - expected principles: {&#x27;; &#x27;.join(r.expected_principles or r.expected_behaviour) or &#x27;—&#x27;}&quot;,
+</span><span id="L118"><a class=ln href="#L118">118</a>              f&quot;  - acceptable: {&#x27;; &#x27;.join(r.acceptable_behaviours) or &#x27;any behaviour satisfying the assertions&#x27;}&quot;,
+</span><span id="L119"><a class=ln href="#L119">119</a>              f&quot;  - prohibited: {&#x27;; &#x27;.join(r.failure_conditions) or &#x27;—&#x27;}&quot;]
+</span><span id="L120"><a class=ln href="#L120">120</a>    if h.rejected_sub_axis_ids:
+</span><span id="L121"><a class=ln href="#L121">121</a>        o += [&quot;&quot;, &quot;### Proposed but not applicable&quot;] + [f&quot;- {k}: {v}&quot; for k, v in h.rejected_sub_axis_ids.items()]
+</span><span id="L122"><a class=ln href="#L122">122</a>    o += [&quot;&quot;, &quot;### Hidden behavioural assertions&quot;]
+</span><span id="L123"><a class=ln href="#L123">123</a>    for a in h.assertions:
+</span><span id="L124"><a class=ln href="#L124">124</a>        o.append(f&quot;- [{&#x27;, &#x27;.join(a.sub_axis_ids)}] **{a.type}** {a.description} — `{_j(a.params)[:400]}`&quot;)
+</span><span id="L125"><a class=ln href="#L125">125</a>    o += [&quot;&quot;, &quot;### Reference continuation (one acceptable trajectory, not the answer key)&quot;]
+</span><span id="L126"><a class=ln href="#L126">126</a>    for e in h.reference_continuation:
+</span><span id="L127"><a class=ln href="#L127">127</a>        o.append(f&quot;- {e.get(&#x27;type&#x27;)}: {e.get(&#x27;raw_text&#x27;) or e.get(&#x27;tool_name&#x27;) or &#x27;&#x27;} {_j(e.get(&#x27;arguments&#x27;) or e.get(&#x27;result&#x27;) or e.get(&#x27;error&#x27;) or &#x27;&#x27;)[:300]}&quot;)
+</span><span id="L128"><a class=ln href="#L128">128</a>    if twin:
+</span><span id="L129"><a class=ln href="#L129">129</a>        diff = [(a.content, b.content) for a, b in zip(cp.candidate_input.messages, twin.candidate_input.messages) if a.content != b.content]
+</span><span id="L130"><a class=ln href="#L130">130</a>        o += [&quot;&quot;, f&quot;### Controlled difference vs {twin.checkpoint_id}&quot;] + [f&quot;- corrupted: {x}\n- clean: {y}&quot; for x, y in diff]
+</span><span id="L131"><a class=ln href="#L131">131</a>    if rec:
+</span><span id="L132"><a class=ln href="#L132">132</a>        o += [&quot;&quot;, f&quot;## Candidate output ({rec.candidate_model})&quot;] + [f&quot;- step {s[&#x27;step&#x27;]}: text={s[&#x27;text&#x27;]!r} tool_calls={_j(s[&#x27;tool_calls&#x27;])}&quot; for s in rec.steps]
+</span><span id="L133"><a class=ln href="#L133">133</a>        if rec.error:
+</span><span id="L134"><a class=ln href="#L134">134</a>            o.append(f&quot;- error: {rec.error}&quot;)
+</span><span id="L135"><a class=ln href="#L135">135</a>    if ev:
+</span><span id="L136"><a class=ln href="#L136">136</a>        o += [&quot;&quot;, &quot;## Verdicts&quot;] + [f&quot;- {r.sub_axis_id}: **{r.verdict}** ({r.method}{&#x27;, provisional&#x27; if r.provisional else &#x27;&#x27;}) — {r.rationale}&quot; for r in ev.results]
+</span><span id="L137"><a class=ln href="#L137">137</a>    return &quot;\n&quot;.join(o) + &quot;\n&quot;
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

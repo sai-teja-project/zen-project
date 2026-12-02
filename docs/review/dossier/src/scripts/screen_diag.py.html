@@ -1,0 +1,486 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/screen_diag.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/screen_diag.py</h1><div class=mut>472 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Screening diagnostic bundle (owner 2026-12-01; ₹0, stored data only). Re-run after every screening phase.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Writes &lt;out&gt;/DIAG.md, diag.json and calls/&lt;job&gt;.{md,json}. Numbers are computed from api_ledger.jsonl, live/events.jsonl, calls/*.json and
+</span><span id="L4"><a class=ln href="#L4">4</a>the pool state; nothing is estimated. Only SYNTHETIC generated call text is included, each string passed through the production-text guard.
+</span><span id="L5"><a class=ln href="#L5">5</a>Classification rules (taxonomy, suspects) are the builder&#x27;s heuristics, printed in DIAG.md, not validated.
+</span><span id="L6"><a class=ln href="#L6">6</a>Usage: screen_diag.py [--run ~/zen_experiments/screen-s1] [--out ~/zen_experiments/screening/diag] [--phase &quot;phase 1&quot;]&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>from __future__ import annotations
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>import argparse
+</span><span id="L10"><a class=ln href="#L10">10</a>import collections
+</span><span id="L11"><a class=ln href="#L11">11</a>import hashlib
+</span><span id="L12"><a class=ln href="#L12">12</a>import json
+</span><span id="L13"><a class=ln href="#L13">13</a>import re
+</span><span id="L14"><a class=ln href="#L14">14</a>import statistics
+</span><span id="L15"><a class=ln href="#L15">15</a>import sys
+</span><span id="L16"><a class=ln href="#L16">16</a>import time
+</span><span id="L17"><a class=ln href="#L17">17</a>from pathlib import Path
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;)); sys.path.insert(0, str(REPO / &quot;scripts&quot;))
+</span><span id="L20"><a class=ln href="#L20">20</a>INR = 100.0
+</span><span id="L21"><a class=ln href="#L21">21</a>ROLE_OF = {&quot;v3_agent&quot;: &quot;agent&quot;, &quot;v3_caller&quot;: &quot;caller&quot;, &quot;v3_tighten&quot;: &quot;tightener&quot;, &quot;storyline_planner&quot;: &quot;planner&quot;, &quot;adjudicate&quot;: &quot;adjudicator&quot;, &quot;audit_gate&quot;: &quot;auditor&quot;, &quot;canary&quot;: &quot;model_check&quot;}
+</span><span id="L22"><a class=ln href="#L22">22</a>VOID_PATTERNS = (&quot;is not a pickup line&quot;, &quot;does not follow the pickup line&quot;)
+</span><span id="L23"><a class=ln href="#L23">23</a>CFG_KEYS = (&quot;provider&quot;, &quot;model&quot;, &quot;location&quot;, &quot;family&quot;, &quot;thinking_level&quot;, &quot;thinking_level_by_stage&quot;, &quot;thinking_dynamic&quot;, &quot;allow_minimal&quot;, &quot;reasoning_budget&quot;, &quot;reasoning_always&quot;, &quot;pricing&quot;, &quot;expect&quot;)
+</span><span id="L24"><a class=ln href="#L24">24</a>REF = REPO / &quot;registries/linguistic/production_aggregates/ref2_reference_v2.json&quot;
+</span><span id="L25"><a class=ln href="#L25">25</a>CLASSIFICATION = {
+</span><span id="L26"><a class=ln href="#L26">26</a>    &quot;pipeline&quot;: &quot;void calls (opening gate rejected the engine&#x27;s own pickup line); engine/provider failures; gate &#x27;opening&#x27; on a pickup line&quot;,
+</span><span id="L27"><a class=ln href="#L27">27</a>    &quot;caller&quot;: &quot;caller attempts rejected by the caller guard; gate failures attributed to a caller turn&quot;,
+</span><span id="L28"><a class=ln href="#L28">28</a>    &quot;agent&quot;: &quot;gates ending, preconditions, validator codes about the agent&#x27;s tool use or claims, audit findings (the auditor&#x27;s own attribution is not parsed), per-turn gate rejections of agent drafts&quot;,
+</span><span id="L29"><a class=ln href="#L29">29</a>    &quot;gate_false_positive&quot;: &quot;a flag the adjudicator cleared by majority&quot;,
+</span><span id="L30"><a class=ln href="#L30">30</a>    &quot;world_data&quot;: &quot;placeholder or ungrounded record values, number/normaliser issues, world or locale assertions&quot;}
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>def jl(p: Path) -&gt; list[dict]:
+</span><span id="L34"><a class=ln href="#L34">34</a>    out = []
+</span><span id="L35"><a class=ln href="#L35">35</a>    if p.exists():
+</span><span id="L36"><a class=ln href="#L36">36</a>        for l in p.read_text().splitlines():
+</span><span id="L37"><a class=ln href="#L37">37</a>            try: out.append(json.loads(l))
+</span><span id="L38"><a class=ln href="#L38">38</a>            except json.JSONDecodeError: pass
+</span><span id="L39"><a class=ln href="#L39">39</a>    return out
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>def J(p: Path):
+</span><span id="L43"><a class=ln href="#L43">43</a>    return json.loads(p.read_text()) if p.exists() else None
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>class Guard:
+</span><span id="L47"><a class=ln href="#L47">47</a>    &quot;&quot;&quot;production-text guard on every string that enters the bundle.&quot;&quot;&quot;
+</span><span id="L48"><a class=ln href="#L48">48</a>    def __init__(self):
+</span><span id="L49"><a class=ln href="#L49">49</a>        from zen.privacy.prod_index import index
+</span><span id="L50"><a class=ln href="#L50">50</a>        self.ix = index(); self.hits = 0
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>    def __call__(self, t):
+</span><span id="L53"><a class=ln href="#L53">53</a>        if not isinstance(t, str) or not t: return t
+</span><span id="L54"><a class=ln href="#L54">54</a>        if self.ix.guard_hits(t):
+</span><span id="L55"><a class=ln href="#L55">55</a>            self.hits += 1; return &quot;[withheld: matches a production-derived string]&quot;
+</span><span id="L56"><a class=ln href="#L56">56</a>        return t
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>def pct(xs, q):
+</span><span id="L60"><a class=ln href="#L60">60</a>    xs = sorted(xs); return round(xs[min(len(xs) - 1, int(q * len(xs)))], 3) if xs else None
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>def speech(trace: dict) -&gt; list[dict]:
+</span><span id="L64"><a class=ln href="#L64">64</a>    &quot;&quot;&quot;speech turns in order: {n, who, id, text (as generated), heard (caller, after STT)}.&quot;&quot;&quot;
+</span><span id="L65"><a class=ln href="#L65">65</a>    ev = trace.get(&quot;events&quot;) or []; heard = {}
+</span><span id="L66"><a class=ln href="#L66">66</a>    for e in ev:
+</span><span id="L67"><a class=ln href="#L67">67</a>        if e.get(&quot;type&quot;) == &quot;stt_final&quot;: heard[e.get(&quot;turn_ref&quot;) or e.get(&quot;customer_speech_id&quot;) or e.get(&quot;id&quot;)] = e.get(&quot;text&quot;)
+</span><span id="L68"><a class=ln href="#L68">68</a>    out = []; stt = [e.get(&quot;text&quot;) for e in ev if e.get(&quot;type&quot;) == &quot;stt_final&quot;]; k = 0
+</span><span id="L69"><a class=ln href="#L69">69</a>    for e in ev:
+</span><span id="L70"><a class=ln href="#L70">70</a>        if e.get(&quot;type&quot;) == &quot;agent_generated&quot; and (e.get(&quot;raw_text&quot;) or &quot;&quot;).strip():
+</span><span id="L71"><a class=ln href="#L71">71</a>            out.append({&quot;n&quot;: len(out) + 1, &quot;who&quot;: &quot;agent&quot;, &quot;id&quot;: e.get(&quot;id&quot;), &quot;text&quot;: (e.get(&quot;delivered_text&quot;) or e.get(&quot;raw_text&quot;) or &quot;&quot;).replace(&quot;&lt;end_call/&gt;&quot;, &quot;&quot;).strip(), &quot;end_call&quot;: bool((e.get(&quot;annotations&quot;) or {}).get(&quot;end_call&quot;))})
+</span><span id="L72"><a class=ln href="#L72">72</a>        elif e.get(&quot;type&quot;) == &quot;customer_speech&quot; and (e.get(&quot;reference_text&quot;) or e.get(&quot;text&quot;) or &quot;&quot;).strip():
+</span><span id="L73"><a class=ln href="#L73">73</a>            out.append({&quot;n&quot;: len(out) + 1, &quot;who&quot;: &quot;caller&quot;, &quot;id&quot;: e.get(&quot;id&quot;), &quot;text&quot;: (e.get(&quot;reference_text&quot;) or e.get(&quot;text&quot;)).strip(), &quot;heard&quot;: stt[k] if k &lt; len(stt) else None}); k += 1
+</span><span id="L74"><a class=ln href="#L74">74</a>    return out
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>def category(gate: str, code: str | None, msg: str = &quot;&quot;) -&gt; str:
+</span><span id="L78"><a class=ln href="#L78">78</a>    if gate == &quot;opening&quot; and any(p in msg for p in VOID_PATTERNS): return &quot;pipeline&quot;
+</span><span id="L79"><a class=ln href="#L79">79</a>    if gate in (&quot;completeness&quot;, &quot;stt_channel&quot;, &quot;runner_error&quot;, &quot;realisation&quot;): return &quot;pipeline&quot;
+</span><span id="L80"><a class=ln href="#L80">80</a>    if gate == &quot;validator&quot; and code and any(x in code for x in (&quot;number&quot;, &quot;spoken&quot;, &quot;ungrounded&quot;, &quot;placeholder&quot;, &quot;record&quot;, &quot;world&quot;, &quot;locale&quot;, &quot;currency&quot;)): return &quot;world_data&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>    if gate in (&quot;per_turn_caller&quot;, &quot;caller&quot;): return &quot;caller&quot;
+</span><span id="L82"><a class=ln href="#L82">82</a>    return &quot;agent&quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>
+</span><span id="L85"><a class=ln href="#L85">85</a>def build(run: Path, out: Path, phase: str) -&gt; dict:
+</span><span id="L86"><a class=ln href="#L86">86</a>    from zen.engine import call_ending as CE
+</span><span id="L87"><a class=ln href="#L87">87</a>    from zen.evaluation import ref2_metrics as M
+</span><span id="L88"><a class=ln href="#L88">88</a>    from zen.providers.base import load_profiles
+</span><span id="L89"><a class=ln href="#L89">89</a>    from zen.registries.domain import load_tools
+</span><span id="L90"><a class=ln href="#L90">90</a>    from zen.simulation import stt_profile as SP
+</span><span id="L91"><a class=ln href="#L91">91</a>    from zen.simulation.realism_gate import realised_outcome
+</span><span id="L92"><a class=ln href="#L92">92</a>    guard = Guard(); errors: list[str] = []
+</span><span id="L93"><a class=ln href="#L93">93</a>    st = J(run / &quot;pool_state.json&quot;) or {&quot;jobs&quot;: []}
+</span><span id="L94"><a class=ln href="#L94">94</a>    for extra in sorted(run.glob(&quot;*/pool_state.json&quot;)):
+</span><span id="L95"><a class=ln href="#L95">95</a>        sub = J(extra)
+</span><span id="L96"><a class=ln href="#L96">96</a>        for j in sub[&quot;jobs&quot;]: j[&quot;dir&quot;] = f&quot;../{extra.parent.name}/jobs/{j[&#x27;dir&#x27;]}&quot; if j.get(&quot;dir&quot;) else None
+</span><span id="L97"><a class=ln href="#L97">97</a>        st[&quot;jobs&quot;] += sub[&quot;jobs&quot;]
+</span><span id="L98"><a class=ln href="#L98">98</a>    profiles = load_profiles(); ref = J(REF)[&quot;reference&quot;]; tools = load_tools(&quot;automotive&quot;)
+</span><span id="L99"><a class=ln href="#L99">99</a>    calls: dict[str, dict] = {}
+</span><span id="L100"><a class=ln href="#L100">100</a>    for j in st[&quot;jobs&quot;]:
+</span><span id="L101"><a class=ln href="#L101">101</a>        if not j.get(&quot;dir&quot;): continue
+</span><span id="L102"><a class=ln href="#L102">102</a>        d = (run / &quot;jobs&quot; / j[&quot;dir&quot;]).resolve(); name = j[&quot;dir&quot;].split(&quot;/&quot;)[-1]
+</span><span id="L103"><a class=ln href="#L103">103</a>        try:
+</span><span id="L104"><a class=ln href="#L104">104</a>            calls[name] = one_call(j, d, profiles, ref, tools, guard, CE, M, SP, realised_outcome)
+</span><span id="L105"><a class=ln href="#L105">105</a>        except Exception as e:  # noqa: BLE001
+</span><span id="L106"><a class=ln href="#L106">106</a>            errors.append(f&quot;{name}: {type(e).__name__}: {e}&quot;[:300])
+</span><span id="L107"><a class=ln href="#L107">107</a>    bundle = {&quot;version&quot;: &quot;screen-diag/1&quot;, &quot;built_at&quot;: time.strftime(&quot;%Y-%m-%d %H:%M:%S UTC&quot;, time.gmtime()), &quot;phase&quot;: phase, &quot;run&quot;: str(run).replace(str(Path.home()), &quot;~&quot;),
+</span><span id="L108"><a class=ln href="#L108">108</a>              &quot;guard_withheld_strings&quot;: guard.hits, &quot;build_errors&quot;: errors, &quot;classification_rules&quot;: CLASSIFICATION, &quot;calls&quot;: calls,
+</span><span id="L109"><a class=ln href="#L109">109</a>              &quot;dropped_settings&quot;: {j[&quot;setting&quot;]: (j.get(&quot;result&quot;) or {}) for j in st[&quot;jobs&quot;] if j[&quot;status&quot;] == &quot;model_check_failed&quot;},
+</span><span id="L110"><a class=ln href="#L110">110</a>              &quot;judges&quot;: J(run / &quot;JUDGES.json&quot;), &quot;grid&quot;: J(run / &quot;GRID.json&quot;), &quot;pool&quot;: {k: v for k, v in st.items() if k != &quot;jobs&quot;}}
+</span><span id="L111"><a class=ln href="#L111">111</a>    bundle[&quot;provisional&quot;] = any(c.get(&quot;provisional&quot;) for c in calls.values())
+</span><span id="L112"><a class=ln href="#L112">112</a>    bundle[&quot;ranking&quot;] = ranking(calls)
+</span><span id="L113"><a class=ln href="#L113">113</a>    bundle[&quot;same_plan&quot;] = same_plan(calls); bundle[&quot;aggregates&quot;] = aggregates(calls, bundle[&quot;same_plan&quot;]); bundle[&quot;open_questions&quot;] = open_questions(bundle)
+</span><span id="L114"><a class=ln href="#L114">114</a>    return bundle
+</span><span id="L115"><a class=ln href="#L115">115</a>
+</span><span id="L116"><a class=ln href="#L116">116</a>
+</span><span id="L117"><a class=ln href="#L117">117</a>def one_call(job, d: Path, profiles, ref, tools, guard, CE, M, SP, realised_outcome) -&gt; dict:
+</span><span id="L118"><a class=ln href="#L118">118</a>    cf = sorted((d / &quot;calls&quot;).glob(&quot;*.json&quot;)); call = json.loads(cf[0].read_text()) if cf else None
+</span><span id="L119"><a class=ln href="#L119">119</a>    rows = jl(d / &quot;api_ledger.jsonl&quot;); ev = jl(d / &quot;live/events.jsonl&quot;); man = next((e[&quot;payload&quot;] for e in ev if e.get(&quot;type&quot;) == &quot;run_manifest&quot;), {})
+</span><span id="L120"><a class=ln href="#L120">120</a>    name = d.name; plan = (call or {}).get(&quot;plan&quot;) or job[&quot;plan&quot;]; lang = plan[&quot;language&quot;]; tr = (call or {}).get(&quot;trace&quot;) or {}; side = (call or {}).get(&quot;side&quot;) or {}
+</span><span id="L121"><a class=ln href="#L121">121</a>    out: dict = {&quot;job&quot;: name, &quot;setting&quot;: job[&quot;setting&quot;], &quot;factor&quot;: job[&quot;factor&quot;], &quot;plan_id&quot;: plan[&quot;plan_id&quot;], &quot;source_plan&quot;: plan.get(&quot;source_plan&quot;), &quot;language&quot;: lang, &quot;direction&quot;: plan.get(&quot;direction&quot;),
+</span><span id="L122"><a class=ln href="#L122">122</a>                 &quot;archetype&quot;: plan.get(&quot;archetype&quot;), &quot;job_status&quot;: job[&quot;status&quot;], &quot;attempt&quot;: job.get(&quot;attempt&quot;, 0), &quot;dir&quot;: str(d).replace(str(Path.home()), &quot;~&quot;)}
+</span><span id="L123"><a class=ln href="#L123">123</a>    # 1. configuration
+</span><span id="L124"><a class=ln href="#L124">124</a>    stages = collections.defaultdict(lambda: {&quot;profiles&quot;: set(), &quot;served&quot;: set(), &quot;requests&quot;: 0})
+</span><span id="L125"><a class=ln href="#L125">125</a>    for r in rows:
+</span><span id="L126"><a class=ln href="#L126">126</a>        s = stages[ROLE_OF.get(r.get(&quot;stage&quot;), r.get(&quot;stage&quot;))]; s[&quot;profiles&quot;].add(r.get(&quot;profile&quot;)); s[&quot;served&quot;].add(r.get(&quot;served_model&quot;) or r.get(&quot;model&quot;)); s[&quot;requests&quot;] += 1
+</span><span id="L127"><a class=ln href="#L127">127</a>    roles = {}
+</span><span id="L128"><a class=ln href="#L128">128</a>    for role, s in stages.items():
+</span><span id="L129"><a class=ln href="#L129">129</a>        p = sorted(x for x in s[&quot;profiles&quot;] if x)
+</span><span id="L130"><a class=ln href="#L130">130</a>        roles[role] = {&quot;profile&quot;: p, &quot;served_model&quot;: sorted(x for x in s[&quot;served&quot;] if x), &quot;requests&quot;: s[&quot;requests&quot;],
+</span><span id="L131"><a class=ln href="#L131">131</a>                       &quot;config&quot;: [{k: profiles[x][k] for k in CFG_KEYS if k in profiles.get(x, {})} for x in p]}
+</span><span id="L132"><a class=ln href="#L132">132</a>        for c, x in zip(roles[role][&quot;config&quot;], p):                                   # the level actually used for this stage
+</span><span id="L133"><a class=ln href="#L133">133</a>            lv = (profiles.get(x, {}).get(&quot;thinking_level_by_stage&quot;) or {}).get(next((k for k, v in ROLE_OF.items() if v == role), role))
+</span><span id="L134"><a class=ln href="#L134">134</a>            c[&quot;thinking_for_this_stage&quot;] = lv or profiles.get(x, {}).get(&quot;thinking_level&quot;) or (profiles.get(x, {}).get(&quot;reasoning_budget&quot;) or {}).get(next((k for k, v in ROLE_OF.items() if v == role), role), &quot;provider default&quot;)
+</span><span id="L135"><a class=ln href="#L135">135</a>    roles[&quot;per_turn_gates&quot;] = {&quot;kind&quot;: &quot;deterministic code (gate-suite) plus the end-of-call adjudicator; no other model&quot;, &quot;gate_suite&quot;: man.get(&quot;gate_suite_version&quot;) or (J(d / &quot;RUN_MANIFEST.json&quot;) or {}).get(&quot;gate_suite_version&quot;)}
+</span><span id="L136"><a class=ln href="#L136">136</a>    roles[&quot;judge&quot;] = &quot;none in generation (no blind check in this run)&quot;
+</span><span id="L137"><a class=ln href="#L137">137</a>    m2 = J(d / &quot;RUN_MANIFEST.json&quot;) or {}
+</span><span id="L138"><a class=ln href="#L138">138</a>    cfg = {&quot;roles&quot;: {k: v for k, v in roles.items() if isinstance(v, dict) and &quot;profile&quot; in v}, &quot;env_flags&quot;: man.get(&quot;env_flags&quot;), &quot;gate_suite&quot;: m2.get(&quot;gate_suite_version&quot;), &quot;args&quot;: {k: v for k, v in (man.get(&quot;args&quot;) or {}).items() if k not in (&quot;out&quot;, &quot;budget_dirs&quot;, &quot;resume_plans&quot;, &quot;run_id&quot;)}}
+</span><span id="L139"><a class=ln href="#L139">139</a>    out[&quot;config&quot;] = {&quot;hash&quot;: hashlib.sha256(json.dumps(cfg, sort_keys=True, default=str).encode()).hexdigest()[:16], &quot;roles&quot;: roles, &quot;seed&quot;: m2.get(&quot;seed&quot;),
+</span><span id="L140"><a class=ln href="#L140">140</a>                     &quot;situation_id&quot;: plan.get(&quot;situation_id&quot;), &quot;stt_profile&quot;: (side.get(&quot;stt_profile_state&quot;) or {}).get(&quot;profile&quot;), &quot;stt_profile_expected&quot;: SP.profile_for_plan(plan, lang),
+</span><span id="L141"><a class=ln href="#L141">141</a>                     &quot;commit&quot;: man.get(&quot;git_commit&quot;), &quot;dirty_files&quot;: man.get(&quot;git_dirty_files&quot;), &quot;env_flags&quot;: man.get(&quot;env_flags&quot;), &quot;caller_realism&quot;: m2.get(&quot;caller_realism&quot;)}
+</span><span id="L142"><a class=ln href="#L142">142</a>    # 3. cost waterfall
+</span><span id="L143"><a class=ln href="#L143">143</a>    wf = collections.defaultdict(lambda: collections.Counter()); lat = collections.defaultdict(list); retry_usd = 0.0; retry_n = 0; errs = []
+</span><span id="L144"><a class=ln href="#L144">144</a>    for r in rows:
+</span><span id="L145"><a class=ln href="#L145">145</a>        role = ROLE_OF.get(r.get(&quot;stage&quot;), r.get(&quot;stage&quot;)); w = wf[role]
+</span><span id="L146"><a class=ln href="#L146">146</a>        if r.get(&quot;error&quot;): errs.append({&quot;role&quot;: role, &quot;status&quot;: r.get(&quot;status&quot;), &quot;error&quot;: (r.get(&quot;error&quot;) or &quot;&quot;)[:120], &quot;ref&quot;: r.get(&quot;ref&quot;)}); continue
+</span><span id="L147"><a class=ln href="#L147">147</a>        inp, ca, cw, o, rs = (r.get(k) or 0 for k in (&quot;input_tokens&quot;, &quot;cached_tokens&quot;, &quot;cache_write_tokens&quot;, &quot;output_tokens&quot;, &quot;reasoning_tokens&quot;))
+</span><span id="L148"><a class=ln href="#L148">148</a>        w[&quot;requests&quot;] += 1; w[&quot;input_uncached&quot;] += max(0, inp - ca - cw); w[&quot;cached&quot;] += ca; w[&quot;cache_write&quot;] += cw; w[&quot;output&quot;] += max(0, o - rs); w[&quot;reasoning&quot;] += rs; w[&quot;usd&quot;] += r.get(&quot;cost_usd&quot;) or 0
+</span><span id="L149"><a class=ln href="#L149">149</a>        lat[role].append((r.get(&quot;latency_ms&quot;) or 0) / 1000)
+</span><span id="L150"><a class=ln href="#L150">150</a>        if re.search(r&quot;-R\d+$&quot;, str(r.get(&quot;ref&quot;) or &quot;&quot;)) or (r.get(&quot;retry_index&quot;) or 0) &gt; 0: retry_usd += r.get(&quot;cost_usd&quot;) or 0; retry_n += 1
+</span><span id="L151"><a class=ln href="#L151">151</a>    tot = sum(w[&quot;usd&quot;] for r_, w in wf.items() if r_ != &quot;model_check&quot;)
+</span><span id="L152"><a class=ln href="#L152">152</a>    out[&quot;cost&quot;] = {&quot;usd&quot;: round(tot, 5), &quot;inr&quot;: round(tot * INR, 3), &quot;by_role&quot;: {r_: {**{k: int(v) if k != &quot;usd&quot; else round(v, 5) for k, v in w.items()}, &quot;inr&quot;: round(w[&quot;usd&quot;] * INR, 3),
+</span><span id="L153"><a class=ln href="#L153">153</a>                   &quot;cache_hit_rate&quot;: round(w[&quot;cached&quot;] / (w[&quot;input_uncached&quot;] + w[&quot;cached&quot;] + w[&quot;cache_write&quot;]), 3) if (w[&quot;input_uncached&quot;] + w[&quot;cached&quot;] + w[&quot;cache_write&quot;]) else 0.0,
+</span><span id="L154"><a class=ln href="#L154">154</a>                   &quot;latency_s&quot;: {&quot;sum&quot;: round(sum(lat[r_]), 1), &quot;p50&quot;: pct(lat[r_], .5), &quot;p90&quot;: pct(lat[r_], .9)}} for r_, w in wf.items()},
+</span><span id="L155"><a class=ln href="#L155">155</a>                   &quot;retries&quot;: {&quot;requests&quot;: retry_n, &quot;usd&quot;: round(retry_usd, 5), &quot;share&quot;: round(retry_usd / tot, 3) if tot else 0.0}, &quot;provider_errors&quot;: errs}
+</span><span id="L156"><a class=ln href="#L156">156</a>    if not call: out.update({&quot;verdict&quot;: job[&quot;status&quot;], &quot;note&quot;: &quot;no call file (the job produced no call)&quot;}); return out
+</span><span id="L157"><a class=ln href="#L157">157</a>    # 2. verdict, void
+</span><span id="L158"><a class=ln href="#L158">158</a>    gates = call.get(&quot;gates&quot;) or {}; issues = (call.get(&quot;validation&quot;) or {}).get(&quot;issues&quot;) or []
+</span><span id="L159"><a class=ln href="#L159">159</a>    msgs = &quot; &quot;.join(str(i.get(&quot;message&quot;)) for i in issues if i.get(&quot;code&quot;) == &quot;opening_order&quot;)
+</span><span id="L160"><a class=ln href="#L160">160</a>    void = &quot;opening&quot; in gates and any(p in msgs for p in VOID_PATTERNS)
+</span><span id="L161"><a class=ln href="#L161">161</a>    first = None
+</span><span id="L162"><a class=ln href="#L162">162</a>    if gates:
+</span><span id="L163"><a class=ln href="#L163">163</a>        g0 = next(iter(gates)); first = {&quot;gate&quot;: g0, &quot;detail&quot;: [guard(str(x))[:240] for x in gates[g0][:3]]}
+</span><span id="L164"><a class=ln href="#L164">164</a>    out[&quot;verdict&quot;] = {&quot;status&quot;: &quot;void&quot; if void else (&quot;gate-clean&quot; if not gates else &quot;failed&quot;), &quot;void&quot;: void, &quot;void_reason&quot;: &quot;pipeline defect: the opening gate rejected the engine&#x27;s own pickup line&quot; if void else None,
+</span><span id="L165"><a class=ln href="#L165">165</a>                      &quot;gates&quot;: {g: [guard(str(x))[:300] for x in v] for g, v in gates.items()}, &quot;first_failing_check&quot;: first,
+</span><span id="L166"><a class=ln href="#L166">166</a>                      &quot;issues&quot;: [{&quot;code&quot;: i.get(&quot;code&quot;), &quot;event_id&quot;: i.get(&quot;event_id&quot;), &quot;message&quot;: guard(str(i.get(&quot;message&quot;)))[:300]} for i in issues], &quot;warnings&quot;: (call.get(&quot;validation&quot;) or {}).get(&quot;warnings&quot;)}
+</span><span id="L167"><a class=ln href="#L167">167</a>    sp = speech(tr); cturns = sum(1 for x in sp if x[&quot;who&quot;] == &quot;caller&quot;); aturns = sum(1 for x in sp if x[&quot;who&quot;] == &quot;agent&quot;)
+</span><span id="L168"><a class=ln href="#L168">168</a>    rl = ref.get(lang[:2], {}).get(&quot;stats&quot;, {}); en = CE.ending(tr, side) if hasattr(CE, &quot;ending&quot;) else {}
+</span><span id="L169"><a class=ln href="#L169">169</a>    out[&quot;turns&quot;] = {&quot;caller&quot;: cturns, &quot;agent&quot;: aturns, &quot;total&quot;: len(sp), &quot;ref2_median&quot;: (rl.get(&quot;call_length_turns.median&quot;) or {}).get(&quot;value&quot;), &quot;ref2_p90&quot;: (rl.get(&quot;call_length_turns.p90&quot;) or {}).get(&quot;value&quot;),
+</span><span id="L170"><a class=ln href="#L170">170</a>                    &quot;ref2_slice&quot;: (rl.get(&quot;call_length_turns.median&quot;) or {}).get(&quot;source_slice&quot;)}
+</span><span id="L171"><a class=ln href="#L171">171</a>    last = sp[-1] if sp else {}
+</span><span id="L172"><a class=ln href="#L172">172</a>    out[&quot;ending&quot;] = {&quot;closing_turn&quot;: side.get(&quot;closing_turn&quot;), &quot;last_speaker&quot;: last.get(&quot;who&quot;), &quot;agent_end_call_marker&quot;: any(x.get(&quot;end_call&quot;) for x in sp), &quot;call_ending&quot;: {k: v for k, v in (en or {}).items() if isinstance(v, (str, int, float, bool, list, dict))}}
+</span><span id="L173"><a class=ln href="#L173">173</a>    tl = CE.tool_outcomes(tr.get(&quot;events&quot;) or [])
+</span><span id="L174"><a class=ln href="#L174">174</a>    out[&quot;goal&quot;] = {&quot;tool_calls&quot;: tl, &quot;goal_status&quot;: CE.goal_status(plan.get(&quot;archetype&quot;) or &quot;&quot;, tr.get(&quot;events&quot;) or []) if tr else None}
+</span><span id="L175"><a class=ln href="#L175">175</a>    out[&quot;plan_fidelity&quot;] = {&quot;planned&quot;: plan.get(&quot;outcome_planned&quot;), &quot;realised&quot;: realised_outcome(tr, tools) if tr else None}
+</span><span id="L176"><a class=ln href="#L176">176</a>    out[&quot;plants&quot;] = {&quot;conditions&quot;: [c.get(&quot;condition&quot;) for c in plan.get(&quot;conditions&quot;) or []], &quot;beats&quot;: [{k: b.get(k) for k in (&quot;k&quot;, &quot;kind&quot;, &quot;plant&quot;, &quot;done&quot;, &quot;turn&quot;)} for b in side.get(&quot;beats&quot;) or []],
+</span><span id="L177"><a class=ln href="#L177">177</a>                     &quot;dropped_beats&quot;: side.get(&quot;dropped_beats&quot;), &quot;dropped_unrealised&quot;: plan.get(&quot;dropped_unrealised&quot;)}
+</span><span id="L178"><a class=ln href="#L178">178</a>    out[&quot;checkpoint_realisation&quot;] = &quot;n/a: the v3 screening engine has no M-META checkpoint sets&quot;
+</span><span id="L179"><a class=ln href="#L179">179</a>    dg = J(d / &quot;diagnosis/diagnosis.json&quot;) or {}
+</span><span id="L180"><a class=ln href="#L180">180</a>    out[&quot;diagnose&quot;] = {k: dg.get(k) for k in (&quot;unplanned_stt_changes&quot;, &quot;plants&quot;, &quot;endings&quot;, &quot;stutter&quot;) if k in dg} or {&quot;keys&quot;: sorted(dg)[:12]}
+</span><span id="L181"><a class=ln href="#L181">181</a>    # realism and agent metrics against ref2
+</span><span id="L182"><a class=ln href="#L182">182</a>    turns2 = [(&quot;agent&quot; if x[&quot;who&quot;] == &quot;agent&quot; else &quot;caller&quot;, x[&quot;text&quot;] if x[&quot;who&quot;] == &quot;agent&quot; else (x.get(&quot;heard&quot;) or x[&quot;text&quot;])) for x in sp]
+</span><span id="L183"><a class=ln href="#L183">183</a>    f = M.features(turns2); agg = M.aggregate([f], 20)[&quot;stats&quot;]
+</span><span id="L184"><a class=ln href="#L184">184</a>    def band(k):
+</span><span id="L185"><a class=ln href="#L185">185</a>        pv = rl.get(k) or {}; b = (pv.get(&quot;tolerance_ci95_x2&quot;) if not pv.get(&quot;use_in_pass_fail&quot;) and pv.get(&quot;tolerance_ci95_x2&quot;) else (pv.get(&quot;ci95_conservative&quot;) or pv.get(&quot;ci95&quot;)))
+</span><span id="L186"><a class=ln href="#L186">186</a>        v = (agg.get(k) or {}).get(&quot;value&quot;); return {&quot;value&quot;: v, &quot;band&quot;: b, &quot;production&quot;: pv.get(&quot;value&quot;), &quot;pass_fail_stat&quot;: bool(pv.get(&quot;use_in_pass_fail&quot;)), &quot;slice&quot;: pv.get(&quot;source_slice&quot;),
+</span><span id="L187"><a class=ln href="#L187">187</a>                                                       &quot;position&quot;: None if v is None or not b else (&quot;inside&quot; if b[0] &lt;= v &lt;= b[1] else &quot;above&quot; if v &gt; b[1] else &quot;below&quot;)}
+</span><span id="L188"><a class=ln href="#L188">188</a>    caller_keys = [k for k in agg if k.startswith((&quot;caller_words&quot;, &quot;silence_rate&quot;, &quot;self_correction&quot;, &quot;partial_id&quot;, &quot;stt_script_share&quot;))]
+</span><span id="L189"><a class=ln href="#L189">189</a>    agent_keys = [k for k in agg if k.startswith((&quot;agent_words.all&quot;, &quot;question_ending&quot;, &quot;unprompted_offer&quot;, &quot;consent_back_to_back&quot;, &quot;q_kind_rate.consent&quot;, &quot;q_kind_rate.check_in&quot;))]
+</span><span id="L190"><a class=ln href="#L190">190</a>    out[&quot;caller_realism&quot;] = {k: band(k) for k in caller_keys}; out[&quot;agent_metrics&quot;] = {k: band(k) for k in agent_keys}
+</span><span id="L191"><a class=ln href="#L191">191</a>    out[&quot;agent_metrics_counts&quot;] = {&quot;agent_turns&quot;: f[&quot;agent_turns&quot;], &quot;consent_asks&quot;: f[&quot;consent&quot;], &quot;offers&quot;: f[&quot;offers&quot;], &quot;offers_unprompted&quot;: f[&quot;offers_unprompted&quot;], &quot;consent_back_to_back&quot;: f[&quot;consent_b2b&quot;], &quot;question_endings&quot;: f[&quot;q_end&quot;]}
+</span><span id="L192"><a class=ln href="#L192">192</a>    # script compliance per turn
+</span><span id="L193"><a class=ln href="#L193">193</a>    import stt_script_features as F
+</span><span id="L194"><a class=ln href="#L194">194</a>    mk, ln = F.markers(lang), F.loanwords_native(lang); cf, af = [], []
+</span><span id="L195"><a class=ln href="#L195">195</a>    for e in tr.get(&quot;events&quot;) or []:
+</span><span id="L196"><a class=ln href="#L196">196</a>        if e.get(&quot;type&quot;) == &quot;stt_final&quot;: cf.append((e.get(&quot;id&quot;), F.features(e.get(&quot;text&quot;) or &quot;&quot;, lang, mk, ln)))
+</span><span id="L197"><a class=ln href="#L197">197</a>    viol = SP.caller_violations([x for _, x in cf], SP.profile_for_plan(plan, lang)); fails = []
+</span><span id="L198"><a class=ln href="#L198">198</a>    for x in sp:
+</span><span id="L199"><a class=ln href="#L199">199</a>        if x[&quot;who&quot;] == &quot;agent&quot;:
+</span><span id="L200"><a class=ln href="#L200">200</a>            v = SP.agent_turn_script(x[&quot;text&quot;], lang)
+</span><span id="L201"><a class=ln href="#L201">201</a>            if v[&quot;verdict&quot;] == &quot;fail&quot;: fails.append({&quot;turn&quot;: x[&quot;n&quot;], &quot;id&quot;: x[&quot;id&quot;], &quot;verdict&quot;: v[&quot;verdict&quot;], &quot;native_in_latin&quot;: v.get(&quot;native_in_latin&quot;), &quot;english_transliterated&quot;: v.get(&quot;english_transliterated&quot;), &quot;whole_reply_latin&quot;: v.get(&quot;whole_reply_latin&quot;), &quot;text&quot;: guard(x[&quot;text&quot;])[:240]})
+</span><span id="L202"><a class=ln href="#L202">202</a>    out[&quot;script&quot;] = {&quot;caller_profile&quot;: out[&quot;config&quot;][&quot;stt_profile_expected&quot;], &quot;caller_violations&quot;: [{**v_, &quot;event&quot;: cf[v_[&quot;turn&quot;] - 1][0] if v_[&quot;turn&quot;] - 1 &lt; len(cf) else None} for v_ in viol], &quot;agent_rule_failures&quot;: fails}
+</span><span id="L203"><a class=ln href="#L203">203</a>    out[&quot;number_and_world&quot;] = {&quot;unplanned_stt_changes&quot;: dg.get(&quot;unplanned_stt_changes&quot;) or dg.get(&quot;stt_changes&quot;), &quot;issues_by_code&quot;: dict(collections.Counter(i.get(&quot;code&quot;) for i in issues)),
+</span><span id="L204"><a class=ln href="#L204">204</a>                               &quot;world_signature_ok&quot;: not any(&quot;world&quot; in str(i.get(&quot;code&quot;)) for i in issues)}
+</span><span id="L205"><a class=ln href="#L205">205</a>    ts = [e[&quot;ts&quot;] for e in ev if e.get(&quot;ts&quot;)]
+</span><span id="L206"><a class=ln href="#L206">206</a>    out[&quot;time&quot;] = {&quot;call_wall_s&quot;: round(max(ts) - min(ts), 1) if ts else None, &quot;job_s&quot;: round((job.get(&quot;ended&quot;) or 0) - (job.get(&quot;started&quot;) or 0), 1) if job.get(&quot;ended&quot;) else None, &quot;transport_retries&quot;: sum(1 for e in ev if e.get(&quot;type&quot;) == &quot;transport_retry&quot;), &quot;provider_errors&quot;: errs}
+</span><span id="L207"><a class=ln href="#L207">207</a>    # 4. failing turns and retries
+</span><span id="L208"><a class=ln href="#L208">208</a>    by = {(&quot;agent&quot;, x[&quot;n&quot;]): x for x in sp}; ag = [x for x in sp if x[&quot;who&quot;] == &quot;agent&quot;]; cl = [x for x in sp if x[&quot;who&quot;] == &quot;caller&quot;]
+</span><span id="L209"><a class=ln href="#L209">209</a>    def at(role, k):
+</span><span id="L210"><a class=ln href="#L210">210</a>        L = ag if role == &quot;agent&quot; else cl
+</span><span id="L211"><a class=ln href="#L211">211</a>        x = L[k - 1] if 1 &lt;= k &lt;= len(L) else None; prev = sp[x[&quot;n&quot;] - 2] if x and x[&quot;n&quot;] &gt;= 2 else None
+</span><span id="L212"><a class=ln href="#L212">212</a>        return {&quot;id&quot;: x[&quot;id&quot;], &quot;text&quot;: guard(x[&quot;text&quot;])[:400], &quot;preceding&quot;: {&quot;who&quot;: prev[&quot;who&quot;], &quot;id&quot;: prev[&quot;id&quot;], &quot;text&quot;: guard(prev[&quot;text&quot;])[:400]} if prev else None} if x else None
+</span><span id="L213"><a class=ln href="#L213">213</a>    fail: list[dict] = []; retries: list[dict] = []
+</span><span id="L214"><a class=ln href="#L214">214</a>    for a in side.get(&quot;turn_attempts&quot;) or []:
+</span><span id="L215"><a class=ln href="#L215">215</a>        role = a.get(&quot;role&quot;) or &quot;agent&quot;; k = a.get(&quot;turn&quot;)
+</span><span id="L216"><a class=ln href="#L216">216</a>        if a.get(&quot;gates&quot;):
+</span><span id="L217"><a class=ln href="#L217">217</a>            for g in a[&quot;gates&quot;] if isinstance(a[&quot;gates&quot;], list) else [a[&quot;gates&quot;]]:
+</span><span id="L218"><a class=ln href="#L218">218</a>                gname = g.get(&quot;gate&quot;) if isinstance(g, dict) else str(g)
+</span><span id="L219"><a class=ln href="#L219">219</a>                rec = {&quot;kind&quot;: &quot;gate_attempt&quot;, &quot;role&quot;: role, &quot;turn&quot;: k, &quot;attempt_id&quot;: a.get(&quot;attempt_id&quot;), &quot;gate&quot;: gname, &quot;rule&quot;: guard(json.dumps(g, ensure_ascii=False, default=str))[:300] if isinstance(g, dict) else gname,
+</span><span id="L220"><a class=ln href="#L220">220</a>                       &quot;rejected_text&quot;: guard(a.get(&quot;text&quot;) or &quot;&quot;)[:400], &quot;final_turn&quot;: at(role, k), &quot;resolution&quot;: &quot;regenerated (the rejected draft was replaced)&quot;}
+</span><span id="L221"><a class=ln href="#L221">221</a>                fail.append(rec); retries.append({&quot;cause&quot;: f&quot;agent:{gname}&quot;, &quot;turn&quot;: k, &quot;attempt_id&quot;: a.get(&quot;attempt_id&quot;)})
+</span><span id="L222"><a class=ln href="#L222">222</a>        else:
+</span><span id="L223"><a class=ln href="#L223">223</a>            rec = {&quot;kind&quot;: &quot;tightener_rewrite&quot;, &quot;role&quot;: role, &quot;turn&quot;: k, &quot;attempt_id&quot;: a.get(&quot;attempt_id&quot;), &quot;gate&quot;: &quot;length_tightener&quot;, &quot;rule&quot;: a.get(&quot;reason&quot;), &quot;rejected_text&quot;: guard(a.get(&quot;text&quot;) or &quot;&quot;)[:400],
+</span><span id="L224"><a class=ln href="#L224">224</a>                   &quot;rewrite&quot;: guard(a.get(&quot;rewrite&quot;) or &quot;&quot;)[:400], &quot;resolution&quot;: f&quot;tightener {a.get(&#x27;tightener&#x27;)}&quot;, &quot;final_turn&quot;: at(role, k)}
+</span><span id="L225"><a class=ln href="#L225">225</a>            fail.append(rec); retries.append({&quot;cause&quot;: &quot;agent:tightener_rewrite&quot;, &quot;turn&quot;: k, &quot;attempt_id&quot;: a.get(&quot;rewrite_id&quot;)})
+</span><span id="L226"><a class=ln href="#L226">226</a>    for a in side.get(&quot;caller_attempts&quot;) or []:
+</span><span id="L227"><a class=ln href="#L227">227</a>        n = str(a.get(&quot;nudge&quot;) or &quot;&quot;); cause = &quot;caller:answer_first&quot; if n.startswith(&quot;Answer the agent&quot;) else &quot;caller:early_end&quot; if n.startswith(&quot;Do not end&quot;) else &quot;caller:other&quot;
+</span><span id="L228"><a class=ln href="#L228">228</a>        fail.append({&quot;kind&quot;: &quot;caller_guard&quot;, &quot;role&quot;: &quot;caller&quot;, &quot;turn&quot;: a.get(&quot;turn&quot;), &quot;attempt_id&quot;: a.get(&quot;attempt_id&quot;), &quot;gate&quot;: cause, &quot;rule&quot;: &quot;caller-drift-guard&quot;, &quot;rejected_text&quot;: guard(a.get(&quot;first&quot;) or &quot;&quot;)[:400],
+</span><span id="L229"><a class=ln href="#L229">229</a>                     &quot;resolution&quot;: &quot;caller regenerated once with a nudge&quot;, &quot;final_turn&quot;: at(&quot;caller&quot;, a.get(&quot;turn&quot;) or 0)}); retries.append({&quot;cause&quot;: cause, &quot;turn&quot;: a.get(&quot;turn&quot;), &quot;attempt_id&quot;: a.get(&quot;attempt_id&quot;)})
+</span><span id="L230"><a class=ln href="#L230">230</a>    adj = []
+</span><span id="L231"><a class=ln href="#L231">231</a>    for a in side.get(&quot;adjudications&quot;) or []:
+</span><span id="L232"><a class=ln href="#L232">232</a>        r_ = {&quot;gate&quot;: a.get(&quot;gate&quot;), &quot;code&quot;: a.get(&quot;code&quot;), &quot;event&quot;: a.get(&quot;event&quot;), &quot;message&quot;: guard(str(a.get(&quot;message&quot;)))[:300], &quot;tally&quot;: a.get(&quot;tally&quot;), &quot;majority&quot;: a.get(&quot;majority&quot;), &quot;decision&quot;: a.get(&quot;decision&quot;),
+</span><span id="L233"><a class=ln href="#L233">233</a>              &quot;votes&quot;: a.get(&quot;votes&quot;), &quot;evidence&quot;: guard(str(a.get(&quot;evidence&quot;)))[:900], &quot;resolution&quot;: &quot;flag cleared (majority: false positive)&quot; if a.get(&quot;decision&quot;) == &quot;clear&quot; else &quot;flag kept (the failure stands)&quot;}
+</span><span id="L234"><a class=ln href="#L234">234</a>        adj.append(r_); fail.append({&quot;kind&quot;: &quot;adjudication_flag&quot;, &quot;role&quot;: &quot;adjudicator&quot;, &quot;turn&quot;: a.get(&quot;event&quot;), &quot;gate&quot;: a.get(&quot;gate&quot;), &quot;rule&quot;: r_[&quot;message&quot;], &quot;evidence&quot;: r_[&quot;evidence&quot;], &quot;resolution&quot;: r_[&quot;resolution&quot;], &quot;votes&quot;: a.get(&quot;votes&quot;), &quot;tally&quot;: a.get(&quot;tally&quot;)})
+</span><span id="L235"><a class=ln href="#L235">235</a>    aud = []
+</span><span id="L236"><a class=ln href="#L236">236</a>    for ar in side.get(&quot;audit_runs&quot;) or []:
+</span><span id="L237"><a class=ln href="#L237">237</a>        for k, v in (ar.get(&quot;failures&quot;) or {}).items():
+</span><span id="L238"><a class=ln href="#L238">238</a>            for x in v if isinstance(v, list) else [v]:
+</span><span id="L239"><a class=ln href="#L239">239</a>                aud.append({&quot;auditor&quot;: ar.get(&quot;auditor&quot;), &quot;turn&quot;: k, &quot;finding&quot;: guard(str(x))[:400]})
+</span><span id="L240"><a class=ln href="#L240">240</a>                kk = int(k) if str(k).isdigit() else None
+</span><span id="L241"><a class=ln href="#L241">241</a>                fail.append({&quot;kind&quot;: &quot;audit_finding&quot;, &quot;role&quot;: &quot;auditor&quot;, &quot;turn&quot;: k, &quot;gate&quot;: &quot;audit&quot;, &quot;rule&quot;: guard(str(x))[:400], &quot;final_turn&quot;: at(&quot;agent&quot;, kk) if kk else None, &quot;resolution&quot;: &quot;kept: the call fails the blocking audit&quot;})
+</span><span id="L242"><a class=ln href="#L242">242</a>    for i in issues:
+</span><span id="L243"><a class=ln href="#L243">243</a>        if i.get(&quot;code&quot;) and i.get(&quot;code&quot;) != &quot;opening_order&quot; or i.get(&quot;code&quot;) == &quot;opening_order&quot;:
+</span><span id="L244"><a class=ln href="#L244">244</a>            fail.append({&quot;kind&quot;: &quot;call_issue&quot;, &quot;role&quot;: &quot;gate&quot;, &quot;turn&quot;: i.get(&quot;event_id&quot;), &quot;gate&quot;: i.get(&quot;code&quot;), &quot;rule&quot;: guard(str(i.get(&quot;message&quot;)))[:300], &quot;resolution&quot;: &quot;call-level failure&quot; + (&quot; (void: pipeline)&quot; if void else &quot;&quot;)})
+</span><span id="L245"><a class=ln href="#L245">245</a>    out[&quot;failures&quot;] = fail; out[&quot;retries&quot;] = {&quot;count&quot;: len(retries), &quot;items&quot;: retries, &quot;by_cause&quot;: dict(collections.Counter(r[&quot;cause&quot;] for r in retries)),
+</span><span id="L246"><a class=ln href="#L246">246</a>                                             &quot;retries_by_gate&quot;: side.get(&quot;retries_by_gate&quot;), &quot;max_retries_per_turn&quot;: side.get(&quot;max_retries_per_turn&quot;)}
+</span><span id="L247"><a class=ln href="#L247">247</a>    out[&quot;adjudication&quot;] = adj; out[&quot;audit_findings&quot;] = aud
+</span><span id="L248"><a class=ln href="#L248">248</a>    out[&quot;transcript&quot;] = [{&quot;n&quot;: x[&quot;n&quot;], &quot;who&quot;: x[&quot;who&quot;], &quot;id&quot;: x[&quot;id&quot;], &quot;text&quot;: guard(x[&quot;text&quot;]), **({&quot;heard&quot;: guard(x.get(&quot;heard&quot;) or &quot;&quot;)} if x[&quot;who&quot;] == &quot;caller&quot; else {})} for x in sp]
+</span><span id="L249"><a class=ln href="#L249">249</a>    import screen_diag_ext as X                                                    # item 15 additions
+</span><span id="L250"><a class=ln href="#L250">250</a>    X.extend(out, call, rows, ev, profiles, guard, ref, out[&quot;config&quot;][&quot;commit&quot;], out[&quot;config&quot;].get(&quot;dirty_files&quot;))
+</span><span id="L251"><a class=ln href="#L251">251</a>    return out
+</span><span id="L252"><a class=ln href="#L252">252</a>
+</span><span id="L253"><a class=ln href="#L253">253</a>
+</span><span id="L254"><a class=ln href="#L254">254</a>def first_failure(c: dict) -&gt; str:
+</span><span id="L255"><a class=ln href="#L255">255</a>    v = c.get(&quot;verdict&quot;)
+</span><span id="L256"><a class=ln href="#L256">256</a>    if not isinstance(v, dict): return &quot;-&quot;
+</span><span id="L257"><a class=ln href="#L257">257</a>    f = v.get(&quot;first_failing_check&quot;) or {}
+</span><span id="L258"><a class=ln href="#L258">258</a>    ev = next((i for i in v.get(&quot;issues&quot;) or [] if i.get(&quot;event_id&quot;)), None)
+</span><span id="L259"><a class=ln href="#L259">259</a>    return (f.get(&quot;gate&quot;) or &quot;-&quot;) + (f&quot; @{ev[&#x27;event_id&#x27;]}&quot; if ev else &quot;&quot;)
+</span><span id="L260"><a class=ln href="#L260">260</a>
+</span><span id="L261"><a class=ln href="#L261">261</a>
+</span><span id="L262"><a class=ln href="#L262">262</a>def codes(c: dict) -&gt; set[str]:
+</span><span id="L263"><a class=ln href="#L263">263</a>    v = c.get(&quot;verdict&quot;)
+</span><span id="L264"><a class=ln href="#L264">264</a>    if not isinstance(v, dict): return set()
+</span><span id="L265"><a class=ln href="#L265">265</a>    s = set()
+</span><span id="L266"><a class=ln href="#L266">266</a>    for g, items in (v.get(&quot;gates&quot;) or {}).items():
+</span><span id="L267"><a class=ln href="#L267">267</a>        if g == &quot;validator&quot;: s |= {f&quot;validator:{x}&quot; for x in items}
+</span><span id="L268"><a class=ln href="#L268">268</a>        else: s.add(g)
+</span><span id="L269"><a class=ln href="#L269">269</a>    return s
+</span><span id="L270"><a class=ln href="#L270">270</a>
+</span><span id="L271"><a class=ln href="#L271">271</a>
+</span><span id="L272"><a class=ln href="#L272">272</a>def same_plan(calls: dict) -&gt; dict:
+</span><span id="L273"><a class=ln href="#L273">273</a>    plans: dict = collections.defaultdict(list)
+</span><span id="L274"><a class=ln href="#L274">274</a>    for c in calls.values(): plans[c[&quot;plan_id&quot;]].append(c)
+</span><span id="L275"><a class=ln href="#L275">275</a>    out = {}
+</span><span id="L276"><a class=ln href="#L276">276</a>    for pid, cs in plans.items():
+</span><span id="L277"><a class=ln href="#L277">277</a>        base = next((c for c in cs if c[&quot;setting&quot;] == &quot;baseline&quot; and c.get(&quot;transcript&quot;)), None)
+</span><span id="L278"><a class=ln href="#L278">278</a>        rows = []
+</span><span id="L279"><a class=ln href="#L279">279</a>        for c in sorted(cs, key=lambda x: x[&quot;setting&quot;]):
+</span><span id="L280"><a class=ln href="#L280">280</a>            div = None
+</span><span id="L281"><a class=ln href="#L281">281</a>            if base and c.get(&quot;transcript&quot;) and c is not base:
+</span><span id="L282"><a class=ln href="#L282">282</a>                for a, b in zip(base[&quot;transcript&quot;], c[&quot;transcript&quot;]):
+</span><span id="L283"><a class=ln href="#L283">283</a>                    if a[&quot;text&quot;] != b[&quot;text&quot;]: div = {&quot;turn&quot;: a[&quot;n&quot;], &quot;who&quot;: a[&quot;who&quot;], &quot;baseline_id&quot;: a[&quot;id&quot;], &quot;this_id&quot;: b[&quot;id&quot;]}; break
+</span><span id="L284"><a class=ln href="#L284">284</a>                else: div = {&quot;turn&quot;: min(len(base[&quot;transcript&quot;]), len(c[&quot;transcript&quot;])) + 1, &quot;note&quot;: &quot;one transcript is a prefix of the other&quot;}
+</span><span id="L285"><a class=ln href="#L285">285</a>            rows.append({&quot;job&quot;: c[&quot;job&quot;], &quot;setting&quot;: c[&quot;setting&quot;], &quot;attempt&quot;: c[&quot;attempt&quot;], &quot;turns&quot;: (c.get(&quot;turns&quot;) or {}).get(&quot;total&quot;), &quot;caller_turns&quot;: (c.get(&quot;turns&quot;) or {}).get(&quot;caller&quot;), &quot;agent_turns&quot;: (c.get(&quot;turns&quot;) or {}).get(&quot;agent&quot;),
+</span><span id="L286"><a class=ln href="#L286">286</a>                         &quot;first_failure&quot;: first_failure(c), &quot;verdict&quot;: (c.get(&quot;verdict&quot;) or {}).get(&quot;status&quot;) if isinstance(c.get(&quot;verdict&quot;), dict) else c.get(&quot;verdict&quot;), &quot;void&quot;: (c.get(&quot;verdict&quot;) or {}).get(&quot;void&quot;) if isinstance(c.get(&quot;verdict&quot;), dict) else False,
+</span><span id="L287"><a class=ln href="#L287">287</a>                         &quot;usd&quot;: c[&quot;cost&quot;][&quot;usd&quot;], &quot;first_divergence_from_baseline&quot;: div})
+</span><span id="L288"><a class=ln href="#L288">288</a>        live = [c for c in cs if c.get(&quot;transcript&quot;)]; cs_codes = {c[&quot;job&quot;]: codes(c) for c in live}
+</span><span id="L289"><a class=ln href="#L289">289</a>        shared = set.intersection(*cs_codes.values()) if len(cs_codes) &gt; 1 else set()
+</span><span id="L290"><a class=ln href="#L290">290</a>        every = collections.Counter(x for s_ in cs_codes.values() for x in s_)
+</span><span id="L291"><a class=ln href="#L291">291</a>        unique = {x: next(j for j, s_ in cs_codes.items() if x in s_) for x, n in every.items() if n == 1 and len(cs_codes) &gt; 1}
+</span><span id="L292"><a class=ln href="#L292">292</a>        out[pid] = {&quot;language&quot;: cs[0][&quot;language&quot;], &quot;rows&quot;: rows, &quot;pipeline_suspects&quot;: sorted(shared), &quot;pipeline_suspect_note&quot;: &quot;failure present in EVERY setting&#x27;s call of this plan&quot; if shared else None,
+</span><span id="L293"><a class=ln href="#L293">293</a>                    &quot;model_suspects&quot;: [{&quot;failure&quot;: x, &quot;only_in&quot;: j} for x, j in sorted(unique.items())], &quot;settings&quot;: len(cs_codes)}
+</span><span id="L294"><a class=ln href="#L294">294</a>    return out
+</span><span id="L295"><a class=ln href="#L295">295</a>
+</span><span id="L296"><a class=ln href="#L296">296</a>
+</span><span id="L297"><a class=ln href="#L297">297</a>def aggregates(calls: dict, sp_: dict) -&gt; dict:
+</span><span id="L298"><a class=ln href="#L298">298</a>    cs = [c for c in calls.values() if isinstance(c.get(&quot;verdict&quot;), dict)]
+</span><span id="L299"><a class=ln href="#L299">299</a>    tax = collections.Counter(); retry = collections.Counter(); comp = collections.defaultdict(lambda: collections.defaultdict(list))
+</span><span id="L300"><a class=ln href="#L300">300</a>    for c in cs:
+</span><span id="L301"><a class=ln href="#L301">301</a>        v = c[&quot;verdict&quot;]
+</span><span id="L302"><a class=ln href="#L302">302</a>        if v[&quot;void&quot;]: tax[(&quot;pipeline&quot;, c[&quot;setting&quot;], c[&quot;language&quot;])] += 1; continue
+</span><span id="L303"><a class=ln href="#L303">303</a>        for g, items in v[&quot;gates&quot;].items():
+</span><span id="L304"><a class=ln href="#L304">304</a>            for x in items[:1] if g != &quot;validator&quot; else items:
+</span><span id="L305"><a class=ln href="#L305">305</a>                cat = &quot;pipeline&quot; if (g == &quot;ending&quot; and (c.get(&quot;turn_budget&quot;) or {}).get(&quot;FLAG_cap_hit_with_goal_pending&quot;)) else category(g, x if g == &quot;validator&quot; else None, str(x))
+</span><span id="L306"><a class=ln href="#L306">306</a>                tax[(cat, c[&quot;setting&quot;], c[&quot;language&quot;])] += 1
+</span><span id="L307"><a class=ln href="#L307">307</a>        tax.update({(&quot;gate_false_positive&quot;, c[&quot;setting&quot;], c[&quot;language&quot;]): sum(1 for a in c[&quot;adjudication&quot;] if a[&quot;decision&quot;] == &quot;clear&quot;)}) if any(a[&quot;decision&quot;] == &quot;clear&quot; for a in c[&quot;adjudication&quot;]) else None
+</span><span id="L308"><a class=ln href="#L308">308</a>        for r in c[&quot;retries&quot;][&quot;items&quot;]: retry[r[&quot;cause&quot;]] += 1
+</span><span id="L309"><a class=ln href="#L309">309</a>        for role, w in c[&quot;cost&quot;][&quot;by_role&quot;].items():
+</span><span id="L310"><a class=ln href="#L310">310</a>            if role != &quot;model_check&quot;: comp[c[&quot;setting&quot;]][role].append(w[&quot;usd&quot;])
+</span><span id="L311"><a class=ln href="#L311">311</a>    base = [c for c in cs if c[&quot;setting&quot;] == &quot;baseline&quot; and not c[&quot;verdict&quot;][&quot;void&quot;]]
+</span><span id="L312"><a class=ln href="#L312">312</a>    def agg(setting):
+</span><span id="L313"><a class=ln href="#L313">313</a>        z = [c for c in cs if c[&quot;setting&quot;] == setting and not c[&quot;verdict&quot;][&quot;void&quot;]]
+</span><span id="L314"><a class=ln href="#L314">314</a>        return {&quot;n&quot;: len(z), &quot;spotless&quot;: sum(1 for c in z if c[&quot;verdict&quot;][&quot;status&quot;] == &quot;gate-clean&quot;), &quot;usd&quot;: sum(c[&quot;cost&quot;][&quot;usd&quot;] for c in z)}
+</span><span id="L315"><a class=ln href="#L315">315</a>    levers = []
+</span><span id="L316"><a class=ln href="#L316">316</a>    b = agg(&quot;baseline&quot;); bpa = b[&quot;usd&quot;] / b[&quot;n&quot;] * INR if b[&quot;n&quot;] else None
+</span><span id="L317"><a class=ln href="#L317">317</a>    for s in sorted({c[&quot;setting&quot;] for c in cs} - {&quot;baseline&quot;}):
+</span><span id="L318"><a class=ln href="#L318">318</a>        a = agg(s)
+</span><span id="L319"><a class=ln href="#L319">319</a>        if not a[&quot;n&quot;] or bpa is None: continue
+</span><span id="L320"><a class=ln href="#L320">320</a>        pa = a[&quot;usd&quot;] / a[&quot;n&quot;] * INR; levers.append({&quot;setting&quot;: s, &quot;inr_per_attempt&quot;: round(pa, 2), &quot;delta_vs_baseline_inr&quot;: round(pa - bpa, 2), &quot;spotless&quot;: f&quot;{a[&#x27;spotless&#x27;]}/{a[&#x27;n&#x27;]}&quot;, &quot;baseline_spotless&quot;: f&quot;{b[&#x27;spotless&#x27;]}/{b[&#x27;n&#x27;]}&quot;,
+</span><span id="L321"><a class=ln href="#L321">321</a>                                                      &quot;note&quot;: &quot;observed on n calls (each plan once); chance cannot be excluded&quot;})
+</span><span id="L322"><a class=ln href="#L322">322</a>    levers = sorted([l for l in levers if l[&quot;delta_vs_baseline_inr&quot;] &lt; 0], key=lambda l: l[&quot;delta_vs_baseline_inr&quot;])[:5]
+</span><span id="L323"><a class=ln href="#L323">323</a>    return {&quot;taxonomy&quot;: [{&quot;category&quot;: k[0], &quot;setting&quot;: k[1], &quot;language&quot;: k[2], &quot;n&quot;: n} for k, n in sorted(tax.items())],
+</span><span id="L324"><a class=ln href="#L324">324</a>            &quot;retry_cause_ranking&quot;: retry.most_common(), &quot;cost_per_component_usd_mean_by_setting&quot;: {s: {r: round(sum(v) / len(v), 5) for r, v in d.items()} for s, d in comp.items()},
+</span><span id="L325"><a class=ln href="#L325">325</a>            &quot;cheapest_levers&quot;: levers, &quot;baseline&quot;: {&quot;n&quot;: b[&quot;n&quot;], &quot;spotless&quot;: b[&quot;spotless&quot;], &quot;inr_per_attempt&quot;: round(bpa, 2) if bpa is not None else None},
+</span><span id="L326"><a class=ln href="#L326">326</a>            &quot;inr_per_spotless_by_setting&quot;: {s: (round(agg(s)[&quot;usd&quot;] * INR / agg(s)[&quot;spotless&quot;], 2) if agg(s)[&quot;spotless&quot;] else None) for s in sorted({c[&quot;setting&quot;] for c in cs})}}
+</span><span id="L327"><a class=ln href="#L327">327</a>
+</span><span id="L328"><a class=ln href="#L328">328</a>
+</span><span id="L329"><a class=ln href="#L329">329</a>def ranking(calls: dict) -&gt; list[dict]:
+</span><span id="L330"><a class=ln href="#L330">330</a>    &quot;&quot;&quot;settings ranked on spotless AND realism (void calls excluded); n is 1-2 calls per setting.&quot;&quot;&quot;
+</span><span id="L331"><a class=ln href="#L331">331</a>    from zen.evaluation.realism_verdict import rank_key
+</span><span id="L332"><a class=ln href="#L332">332</a>    by = collections.defaultdict(list)
+</span><span id="L333"><a class=ln href="#L333">333</a>    for c in calls.values():
+</span><span id="L334"><a class=ln href="#L334">334</a>        if isinstance(c.get(&quot;verdict&quot;), dict) and not c[&quot;verdict&quot;][&quot;void&quot;]: by[c[&quot;setting&quot;]].append(c)
+</span><span id="L335"><a class=ln href="#L335">335</a>    rows = []
+</span><span id="L336"><a class=ln href="#L336">336</a>    for s, cs in by.items():
+</span><span id="L337"><a class=ln href="#L337">337</a>        sp = sum(1 for c in cs if c[&quot;verdict&quot;][&quot;status&quot;] == &quot;gate-clean&quot;); rl = sum(1 for c in cs if c[&quot;realism_verdict&quot;][&quot;verdict&quot;] == &quot;REALISTIC&quot;)
+</span><span id="L338"><a class=ln href="#L338">338</a>        bl = sum(1 for c in cs if c[&quot;realism_verdict&quot;][&quot;verdict&quot;] == &quot;BORDERLINE&quot;); both = sum(1 for c in cs if c[&quot;verdict&quot;][&quot;status&quot;] == &quot;gate-clean&quot; and c[&quot;realism_verdict&quot;][&quot;verdict&quot;] == &quot;REALISTIC&quot;)
+</span><span id="L339"><a class=ln href="#L339">339</a>        usd = sum(c[&quot;cost&quot;][&quot;usd&quot;] for c in cs)
+</span><span id="L340"><a class=ln href="#L340">340</a>        rows.append({&quot;setting&quot;: s, &quot;calls&quot;: len(cs), &quot;spotless&quot;: sp, &quot;realistic&quot;: rl, &quot;borderline&quot;: bl, &quot;spotless_and_realistic&quot;: both, &quot;inr_per_attempt&quot;: round(usd * INR / len(cs), 2),
+</span><span id="L341"><a class=ln href="#L341">341</a>                     &quot;inr_per_spotless_and_realistic&quot;: round(usd * INR / both, 2) if both else None, &quot;provisional&quot;: any(c.get(&quot;provisional&quot;) for c in cs), &quot;_k&quot;: rank_key(sp, len(cs), rl)})
+</span><span id="L342"><a class=ln href="#L342">342</a>    rows.sort(key=lambda r: (r[&quot;_k&quot;], r[&quot;inr_per_attempt&quot;]))
+</span><span id="L343"><a class=ln href="#L343">343</a>    for r in rows: r.pop(&quot;_k&quot;)
+</span><span id="L344"><a class=ln href="#L344">344</a>    return rows
+</span><span id="L345"><a class=ln href="#L345">345</a>
+</span><span id="L346"><a class=ln href="#L346">346</a>
+</span><span id="L347"><a class=ln href="#L347">347</a>def open_questions(b: dict) -&gt; list[str]:
+</span><span id="L348"><a class=ln href="#L348">348</a>    cs = list(b[&quot;calls&quot;].values()); void = [c for c in cs if isinstance(c.get(&quot;verdict&quot;), dict) and c[&quot;verdict&quot;][&quot;void&quot;]]
+</span><span id="L349"><a class=ln href="#L349">349</a>    q = [&quot;Checkpoint realisation: not measurable here (the v3 screening engine has no M-META checkpoint sets).&quot;,
+</span><span id="L350"><a class=ln href="#L350">350</a>         &quot;Invariant false positives (commitments, workflow steps) were not hand-classified; spotless here means no gate or audit failure as generated.&quot;,
+</span><span id="L351"><a class=ln href="#L351">351</a>         &quot;n is 1 call per setting and plan: model effects cannot be separated from sampling noise; nothing here supports an adoption decision.&quot;,
+</span><span id="L352"><a class=ln href="#L352">352</a>         &quot;The auditor&#x27;s attribution (agent versus caller) is not parsed; audit findings are counted under &#x27;agent&#x27; in the taxonomy.&quot;,
+</span><span id="L353"><a class=ln href="#L353">353</a>         &quot;Ref2 comparisons use one call per language: values are reported against the production band but are not a distribution test.&quot;,
+</span><span id="L354"><a class=ln href="#L354">354</a>         &quot;Cost is the configured price table (Vertex prices are ASSUMED; Vertex cached tokens are billed at the uncached price): ₹ figures are comparable between settings, not billing records.&quot;,
+</span><span id="L355"><a class=ln href="#L355">355</a>         &quot;Whether the corrected pickup gate generalises beyond the 8 pickup lines the engine can say is untested (a structural test covers every listed line).&quot;,
+</span><span id="L356"><a class=ln href="#L356">356</a>         &quot;Why the same hi-IN baseline call hit the 12-agent-turn cap while other settings finished: the agent&#x27;s repeated reconfirmation is observed; whether a stricter or looser consent reading is intended is a policy question for the owner.&quot;]
+</span><span id="L357"><a class=ln href="#L357">357</a>    if void: q.append(f&quot;{len(void)} voided calls (pipeline defect) await re-run after the full suite passes; their cost is reported as void spend.&quot;)
+</span><span id="L358"><a class=ln href="#L358">358</a>    if b.get(&quot;judges&quot;): q.append(&quot;Judge scoring was stopped after the first adjudicator candidate; adjudicator/auditor results are partial.&quot;)
+</span><span id="L359"><a class=ln href="#L359">359</a>    return q
+</span><span id="L360"><a class=ln href="#L360">360</a>
+</span><span id="L361"><a class=ln href="#L361">361</a>
+</span><span id="L362"><a class=ln href="#L362">362</a>def md_call(c: dict) -&gt; str:
+</span><span id="L363"><a class=ln href="#L363">363</a>    v = c.get(&quot;verdict&quot;)
+</span><span id="L364"><a class=ln href="#L364">364</a>    if not isinstance(v, dict): return f&quot;# {c[&#x27;job&#x27;]}\n\nNo call file: {c.get(&#x27;note&#x27;)}\n&quot;
+</span><span id="L365"><a class=ln href="#L365">365</a>    L = [f&quot;# {c[&#x27;job&#x27;]}&quot;, &quot;&quot;, f&quot;Setting **{c[&#x27;setting&#x27;]}** · plan {c[&#x27;plan_id&#x27;]} ({c[&#x27;language&#x27;]}, {c[&#x27;direction&#x27;]}, {c[&#x27;archetype&#x27;]}) · verdict **{v[&#x27;status&#x27;]}**&quot; + (f&quot; · VOID: {v[&#x27;void_reason&#x27;]}&quot; if v[&quot;void&quot;] else &quot;&quot;), &quot;&quot;,
+</span><span id="L366"><a class=ln href="#L366">366</a>         f&quot;Config hash `{c[&#x27;config&#x27;][&#x27;hash&#x27;]}` · commit {c[&#x27;config&#x27;][&#x27;commit&#x27;]} (dirty files: {len(c[&#x27;config&#x27;].get(&#x27;dirty_files&#x27;) or [])}) · seed {c[&#x27;config&#x27;][&#x27;seed&#x27;]} · STT profile {c[&#x27;config&#x27;][&#x27;stt_profile&#x27;]}&quot;, &quot;&quot;,
+</span><span id="L367"><a class=ln href="#L367">367</a>         &quot;## Roles (observed from the ledger)&quot;, &quot;&quot;, &quot;| Role | Profile | Served model | Thinking | Requests |&quot;, &quot;|---|---|---|---|---|&quot;]
+</span><span id="L368"><a class=ln href="#L368">368</a>    for r, x in c[&quot;config&quot;][&quot;roles&quot;].items():
+</span><span id="L369"><a class=ln href="#L369">369</a>        if isinstance(x, dict) and &quot;profile&quot; in x: L.append(f&quot;| {r} | {&#x27;, &#x27;.join(x[&#x27;profile&#x27;])} | {&#x27;, &#x27;.join(x[&#x27;served_model&#x27;])} | {&#x27;, &#x27;.join(str(k.get(&#x27;thinking_for_this_stage&#x27;)) for k in x[&#x27;config&#x27;])} | {x[&#x27;requests&#x27;]} |&quot;)
+</span><span id="L370"><a class=ln href="#L370">370</a>    t = c[&quot;turns&quot;]; L += [&quot;&quot;, f&quot;## Shape\n\nTurns caller/agent {t[&#x27;caller&#x27;]}/{t[&#x27;agent&#x27;]} (total {t[&#x27;total&#x27;]}; ref2 {t[&#x27;ref2_slice&#x27;]}: median {t[&#x27;ref2_median&#x27;]}, p90 {t[&#x27;ref2_p90&#x27;]}). Ending: {c[&#x27;ending&#x27;][&#x27;closing_turn&#x27;]}, last speaker {c[&#x27;ending&#x27;][&#x27;last_speaker&#x27;]}, end_call marker {c[&#x27;ending&#x27;][&#x27;agent_end_call_marker&#x27;]}. Plan outcome {c[&#x27;plan_fidelity&#x27;][&#x27;planned&#x27;]} → realised {c[&#x27;plan_fidelity&#x27;][&#x27;realised&#x27;]}. Goal status: {c[&#x27;goal&#x27;][&#x27;goal_status&#x27;]}; tool calls: {c[&#x27;goal&#x27;][&#x27;tool_calls&#x27;]}.&quot;,
+</span><span id="L371"><a class=ln href="#L371">371</a>                    &quot;&quot;, f&quot;First failing check: {v[&#x27;first_failing_check&#x27;]}&quot;, &quot;&quot;, &quot;Gates: &quot; + json.dumps(v[&quot;gates&quot;], ensure_ascii=False)[:1500]]
+</span><span id="L372"><a class=ln href="#L372">372</a>    L += [&quot;&quot;, &quot;## Cost waterfall (USD / ₹)&quot;, &quot;&quot;, &quot;| Role | Requests | Input | Cached | Output | Reasoning | $ | ₹ | Cache hit | Latency p50/p90 s |&quot;, &quot;|---|---|---|---|---|---|---|---|---|---|&quot;]
+</span><span id="L373"><a class=ln href="#L373">373</a>    for r, w in c[&quot;cost&quot;][&quot;by_role&quot;].items(): L.append(f&quot;| {r} | {w.get(&#x27;requests&#x27;, 0)} | {w.get(&#x27;input_uncached&#x27;, 0)} | {w.get(&#x27;cached&#x27;, 0)} | {w.get(&#x27;output&#x27;, 0)} | {w.get(&#x27;reasoning&#x27;, 0)} | {w[&#x27;usd&#x27;]} | {w[&#x27;inr&#x27;]} | {w[&#x27;cache_hit_rate&#x27;]} | {w[&#x27;latency_s&#x27;][&#x27;p50&#x27;]}/{w[&#x27;latency_s&#x27;][&#x27;p90&#x27;]} |&quot;)
+</span><span id="L374"><a class=ln href="#L374">374</a>    L += [&quot;&quot;, f&quot;Total ${c[&#x27;cost&#x27;][&#x27;usd&#x27;]} (₹{c[&#x27;cost&#x27;][&#x27;inr&#x27;]}); retries&#x27; share {c[&#x27;cost&#x27;][&#x27;retries&#x27;][&#x27;share&#x27;]} ({c[&#x27;cost&#x27;][&#x27;retries&#x27;][&#x27;requests&#x27;]} requests).&quot;]
+</span><span id="L375"><a class=ln href="#L375">375</a>    L += [&quot;&quot;, &quot;## Failing turns, flags and findings&quot;, &quot;&quot;]
+</span><span id="L376"><a class=ln href="#L376">376</a>    for f in c[&quot;failures&quot;]:
+</span><span id="L377"><a class=ln href="#L377">377</a>        L.append(f&quot;- **{f[&#x27;kind&#x27;]}** · {f[&#x27;role&#x27;]} · turn {f.get(&#x27;turn&#x27;)} · {f.get(&#x27;gate&#x27;)} · rule: {f.get(&#x27;rule&#x27;)}  \n  resolution: {f.get(&#x27;resolution&#x27;)}&quot;)
+</span><span id="L378"><a class=ln href="#L378">378</a>        if f.get(&quot;rejected_text&quot;): L.append(f&quot;  - rejected text: {f[&#x27;rejected_text&#x27;]}&quot;)
+</span><span id="L379"><a class=ln href="#L379">379</a>        if f.get(&quot;final_turn&quot;):
+</span><span id="L380"><a class=ln href="#L380">380</a>            ft = f[&quot;final_turn&quot;]; L.append(f&quot;  - turn {ft[&#x27;id&#x27;]}: {ft[&#x27;text&#x27;]}&quot; + (f&quot;  \n  - preceding ({ft[&#x27;preceding&#x27;][&#x27;who&#x27;]} {ft[&#x27;preceding&#x27;][&#x27;id&#x27;]}): {ft[&#x27;preceding&#x27;][&#x27;text&#x27;]}&quot; if ft.get(&quot;preceding&quot;) else &quot;&quot;))
+</span><span id="L381"><a class=ln href="#L381">381</a>        if f.get(&quot;evidence&quot;): L.append(f&quot;  - evidence: {f[&#x27;evidence&#x27;][:600]}&quot;)
+</span><span id="L382"><a class=ln href="#L382">382</a>    L += [&quot;&quot;, &quot;## Script compliance&quot;, &quot;&quot;, json.dumps(c[&quot;script&quot;], ensure_ascii=False)[:1800]]
+</span><span id="L383"><a class=ln href="#L383">383</a>    rv = c[&quot;realism_verdict&quot;]; tb = c[&quot;turn_budget&quot;]
+</span><span id="L384"><a class=ln href="#L384">384</a>    L += [&quot;&quot;, f&quot;## Realism verdict: {rv[&#x27;verdict&#x27;]}&quot; + (&quot; (PROVISIONAL)&quot; if c.get(&quot;provisional&quot;) else &quot;&quot;), &quot;&quot;, f&quot;Breaches: {rv[&#x27;breaches&#x27;]} (core {rv[&#x27;core_breaches&#x27;]}; low-n call: {rv[&#x27;low_n_call&#x27;]})&quot;, &quot;&quot;, &quot;| Statistic | Value | Production | Tolerance band | Position |&quot;, &quot;|---|---|---|---|---|&quot;]
+</span><span id="L385"><a class=ln href="#L385">385</a>    L += [f&quot;| {k} | {x.get(&#x27;value&#x27;)} | {x.get(&#x27;production&#x27;)} | {x.get(&#x27;tolerance_band&#x27;)} | {x[&#x27;position&#x27;]}{&#x27; (policy-governed)&#x27; if x.get(&#x27;policy_governed&#x27;) else &#x27;&#x27;} |&quot; for k, x in rv[&quot;stats&quot;].items()]
+</span><span id="L386"><a class=ln href="#L386">386</a>    L += [&quot;&quot;, f&quot;## Turn budget\n\nCap {tb[&#x27;cap&#x27;]} ({tb[&#x27;cap_source&#x27;]}); agent turns {tb[&#x27;agent_turns_total&#x27;]}; beat turns {tb[&#x27;beat_turns&#x27;]}; counted toward the cap {tb[&#x27;counted_toward_cap&#x27;]}; cap hit {tb[&#x27;cap_hit&#x27;]}; goal {tb[&#x27;goal_done&#x27;]}; **goal pending at cap: {tb[&#x27;goal_pending_at_cap&#x27;]}**; grace turns used {tb[&#x27;grace_used&#x27;]}.&quot;,
+</span><span id="L387"><a class=ln href="#L387">387</a>          f&quot;Caller&#x27;s last request before the close: {tb[&#x27;caller_last_request_before_close&#x27;]}&quot;, f&quot;Forced closing: {tb[&#x27;forced_closing&#x27;]}&quot;]
+</span><span id="L388"><a class=ln href="#L388">388</a>    L += [&quot;&quot;, f&quot;## Pickup and plan context\n\nPickup line: {c[&#x27;pickup&#x27;]}&quot;, f&quot;Persona: {json.dumps(c[&#x27;plan_context&#x27;][&#x27;persona&#x27;], ensure_ascii=False)}&quot;, f&quot;Planned outcome: {c[&#x27;plan_context&#x27;][&#x27;planned_outcome&#x27;]}&quot;, f&quot;Caller private context: {json.dumps(c[&#x27;plan_context&#x27;][&#x27;caller_private&#x27;], ensure_ascii=False)[:1800]}&quot;, &quot;&quot;, &quot;Beat queue:&quot;, &quot;&quot;]
+</span><span id="L389"><a class=ln href="#L389">389</a>    L += [f&quot;- beat {b[&#x27;k&#x27;]} {b[&#x27;kind&#x27;]} plant={b[&#x27;plant&#x27;]} fired at turn {b[&#x27;fired_at_turn&#x27;]} done={b[&#x27;done&#x27;]}: {b[&#x27;line&#x27;]}&quot; for b in c[&quot;plan_context&quot;][&quot;beat_queue&quot;]]
+</span><span id="L390"><a class=ln href="#L390">390</a>    L += [&quot;&quot;, &quot;## Caller guard rejections&quot;, &quot;&quot;]
+</span><span id="L391"><a class=ln href="#L391">391</a>    L += [f&quot;- turn {g[&#x27;turn&#x27;]} {g[&#x27;type&#x27;]} goal_done={g[&#x27;goal_state&#x27;][&#x27;goal_done&#x27;]} beat={g[&#x27;beat&#x27;]}: **{g[&#x27;classification&#x27;]}**  \n  agent line before: {g.get(&#x27;agent_line_before&#x27;)}  \n  rejected: {g[&#x27;rejected_text&#x27;]}  \n  nudge: {g[&#x27;nudge_text&#x27;]}  \n  regenerated: {g[&#x27;regenerated_text&#x27;]}&quot; for g in c[&quot;caller_guard&quot;]] or [&quot;none&quot;]
+</span><span id="L392"><a class=ln href="#L392">392</a>    L += [&quot;&quot;, &quot;## Audit findings (full text, attribution parsed)&quot;, &quot;&quot;]
+</span><span id="L393"><a class=ln href="#L393">393</a>    for blk in c[&quot;audit_full&quot;]:
+</span><span id="L394"><a class=ln href="#L394">394</a>        L += [f&quot;- [{f[&#x27;auditor&#x27;]}{&#x27; SCREENING-ONLY&#x27; if f[&#x27;screening_only&#x27;] else &#x27;&#x27;}] turn {f[&#x27;turn&#x27;]} item {f[&#x27;item&#x27;]}: {f[&#x27;full_text&#x27;]}  \n  attribution: **{f[&#x27;attribution&#x27;][&#x27;who&#x27;]}** ({f[&#x27;attribution&#x27;][&#x27;why&#x27;]}); turn text: {f[&#x27;turn_text&#x27;]}&quot; for f in blk[&quot;findings&quot;]] or [&quot;none&quot;]
+</span><span id="L395"><a class=ln href="#L395">395</a>    L += [&quot;&quot;, &quot;## Adjudication votes&quot;, &quot;&quot;] + ([f&quot;- {a[&#x27;gate&#x27;]} {a[&#x27;event&#x27;]} ({a[&#x27;version&#x27;]}), voters {a[&#x27;voter_served_model&#x27;]}: tally {a[&#x27;tally&#x27;]} -&gt; {a[&#x27;decision&#x27;]}  \n  &quot; + &quot; | &quot;.join(f&quot;{v[&#x27;verdict&#x27;]}: {v[&#x27;reason&#x27;]}&quot; for v in a[&quot;votes&quot;]) for a in c[&quot;adjudication_votes&quot;]] or [&quot;none&quot;])
+</span><span id="L396"><a class=ln href="#L396">396</a>    L += [&quot;&quot;, &quot;## Tokens per role and turn&quot;, &quot;&quot;, &quot;| Role | Turn | Requests | Input | Cached | Output | Reasoning | $ |&quot;, &quot;|---|---|---|---|---|---|---|---|&quot;]
+</span><span id="L397"><a class=ln href="#L397">397</a>    L += [f&quot;| {x[&#x27;role&#x27;]} | {x[&#x27;turn&#x27;]} | {x.get(&#x27;requests&#x27;)} | {x.get(&#x27;input_uncached&#x27;, 0)} | {x.get(&#x27;cached&#x27;, 0)} | {x.get(&#x27;output&#x27;, 0)} | {x.get(&#x27;reasoning&#x27;, 0)} | {x.get(&#x27;usd&#x27;)} |&quot; for x in c[&quot;tokens&quot;][&quot;per_role_turn&quot;]]
+</span><span id="L398"><a class=ln href="#L398">398</a>    L += [&quot;&quot;, c[&quot;tokens&quot;][&quot;note&quot;], &quot;&quot;, &quot;Tightener requests (thinking configured at the call&#x27;s commit):&quot;] + [f&quot;- {q[&#x27;ref&#x27;]}: level {q[&#x27;thinking_level_configured&#x27;]}, reasoning {q[&#x27;reasoning&#x27;]}, output {q[&#x27;output&#x27;]}, {q[&#x27;latency_s&#x27;]} s&quot; for q in c[&quot;tokens&quot;][&quot;requests&quot;] if q[&quot;role&quot;] == &quot;tightener&quot;]
+</span><span id="L399"><a class=ln href="#L399">399</a>    L += [&quot;&quot;, &quot;## Script per turn&quot;, &quot;&quot;, &quot;Caller profile &quot; + str(c[&quot;script_turns&quot;][&quot;caller_profile&quot;]) + &quot;: &quot; + &quot;, &quot;.join(f&quot;{t[&#x27;n&#x27;]}:{t[&#x27;label&#x27;]}{&#x27;!&#x27; if t[&#x27;violation&#x27;] else &#x27;&#x27;}&quot; for t in c[&quot;script_turns&quot;][&quot;caller_turns&quot;]), &quot;&quot;, &quot;Agent rule failures: &quot; + (&quot;, &quot;.join(f&quot;{t[&#x27;event&#x27;]}&quot; for t in c[&quot;script_turns&quot;][&quot;agent_turns&quot;] if t[&quot;verdict&quot;] == &quot;fail&quot;) or &quot;none&quot;)]
+</span><span id="L400"><a class=ln href="#L400">400</a>    L += [&quot;&quot;, &quot;## Transcript with tool results inline and per-number grounding (synthetic)&quot;, &quot;&quot;]
+</span><span id="L401"><a class=ln href="#L401">401</a>    ti = {t[&quot;id&quot;]: t for t in c[&quot;tool_inline&quot;]}
+</span><span id="L402"><a class=ln href="#L402">402</a>    for x in c[&quot;transcript&quot;]:
+</span><span id="L403"><a class=ln href="#L403">403</a>        if x[&quot;who&quot;] == &quot;agent&quot; and x[&quot;id&quot;] in ti:
+</span><span id="L404"><a class=ln href="#L404">404</a>            for p_ in ti[x[&quot;id&quot;]][&quot;tools_before&quot;]: L.append(f&quot;    - tool `{p_[&#x27;call&#x27;]}` {json.dumps(p_.get(&#x27;arguments&#x27;), ensure_ascii=False)} -&gt; {json.dumps(p_.get(&#x27;result&#x27;), ensure_ascii=False)[:300]}&quot;)
+</span><span id="L405"><a class=ln href="#L405">405</a>        L.append(f&quot;{x[&#x27;n&#x27;]}. **{x[&#x27;who&#x27;]}** `{x[&#x27;id&#x27;]}`: {x[&#x27;text&#x27;]}&quot; + (f&quot;  \n    heard: {x[&#x27;heard&#x27;]}&quot; if x.get(&quot;heard&quot;) and x[&quot;heard&quot;] != x[&quot;text&quot;] else &quot;&quot;))
+</span><span id="L406"><a class=ln href="#L406">406</a>        if x[&quot;who&quot;] == &quot;agent&quot; and x[&quot;id&quot;] in ti and ti[x[&quot;id&quot;]][&quot;numbers&quot;]: L.append(&quot;    - figures: &quot; + &quot;; &quot;.join(f&quot;{n[&#x27;number&#x27;]} &lt;- {n[&#x27;source&#x27;]}&quot; for n in ti[x[&quot;id&quot;]][&quot;numbers&quot;]))
+</span><span id="L407"><a class=ln href="#L407">407</a>    return &quot;\n&quot;.join(L) + &quot;\n&quot;
+</span><span id="L408"><a class=ln href="#L408">408</a>
+</span><span id="L409"><a class=ln href="#L409">409</a>
+</span><span id="L410"><a class=ln href="#L410">410</a>def md_main(b: dict) -&gt; str:
+</span><span id="L411"><a class=ln href="#L411">411</a>    cs = [c for c in b[&quot;calls&quot;].values()]; ag = b[&quot;aggregates&quot;]
+</span><span id="L412"><a class=ln href="#L412">412</a>    banner = [&quot;**PROVISIONAL.** Every call here ran on an uncommitted tree (commit 7f5b60a + uncommitted files) with the defects listed in the owner&#x27;s review (voided opening gate, turn cap, hang-up guard, derived dates, tightener thinking). Nothing here supports an adoption decision.&quot;, &quot;&quot;] if b.get(&quot;provisional&quot;) else []
+</span><span id="L413"><a class=ln href="#L413">413</a>    L = [&quot;# Screening diagnostic bundle&quot;, &quot;&quot;] + banner + [ f&quot;Built {b[&#x27;built_at&#x27;]} · phase: {b[&#x27;phase&#x27;]} · run `{b[&#x27;run&#x27;]}` · {len(cs)} jobs with data · build errors: {len(b[&#x27;build_errors&#x27;])} · strings withheld by the production-text guard: {b[&#x27;guard_withheld_strings&#x27;]}&quot;, &quot;&quot;,
+</span><span id="L414"><a class=ln href="#L414">414</a>         &quot;Only synthetic generated text appears. All numbers are computed from the stored ledgers and events. Taxonomy and suspects use builder heuristics (rules below), not validated labels.&quot;, &quot;&quot;,
+</span><span id="L415"><a class=ln href="#L415">415</a>         &quot;## 1. Runs and settings&quot;, &quot;&quot;, &quot;| Job | Setting | Plan | Lang | Config hash | Agent | Caller | Auditor | Commit |&quot;, &quot;|---|---|---|---|---|---|---|---|---|&quot;]
+</span><span id="L416"><a class=ln href="#L416">416</a>    for c in cs:
+</span><span id="L417"><a class=ln href="#L417">417</a>        r = c[&quot;config&quot;][&quot;roles&quot;]; g = lambda k: &quot;, &quot;.join(r.get(k, {}).get(&quot;profile&quot;, [])) if isinstance(r.get(k), dict) else &quot;-&quot;
+</span><span id="L418"><a class=ln href="#L418">418</a>        L.append(f&quot;| [{c[&#x27;job&#x27;]}](calls/{c[&#x27;job&#x27;]}.md) | {c[&#x27;setting&#x27;]} | {c[&#x27;plan_id&#x27;]} | {c[&#x27;language&#x27;]} | `{c[&#x27;config&#x27;][&#x27;hash&#x27;]}` | {g(&#x27;agent&#x27;)} | {g(&#x27;caller&#x27;)} | {g(&#x27;auditor&#x27;)} | {str(c[&#x27;config&#x27;][&#x27;commit&#x27;])[:8]} +{len(c[&#x27;config&#x27;].get(&#x27;dirty_files&#x27;) or [])} dirty |&quot;)
+</span><span id="L419"><a class=ln href="#L419">419</a>    L += [&quot;&quot;, &quot;Dropped settings (no call, no cost): &quot; + (&quot;, &quot;.join(f&quot;{k}: {v.get(&#x27;profiles&#x27;)} (model check failed)&quot; for k, v in b[&quot;dropped_settings&quot;].items()) or &quot;none&quot;), &quot;&quot;,
+</span><span id="L420"><a class=ln href="#L420">420</a>          &quot;## 2. Per call: verdict, shape, cost&quot;, &quot;&quot;, &quot;| Job | Verdict | First failing check | Turns c/a (ref2 median) | Ending | Plan→realised | Retries | ₹ | Script fails agent/caller | Wall s |&quot;, &quot;|---|---|---|---|---|---|---|---|---|---|&quot;]
+</span><span id="L421"><a class=ln href="#L421">421</a>    for c in cs:
+</span><span id="L422"><a class=ln href="#L422">422</a>        v = c[&quot;verdict&quot;]
+</span><span id="L423"><a class=ln href="#L423">423</a>        if not isinstance(v, dict): L.append(f&quot;| {c[&#x27;job&#x27;]} | {c.get(&#x27;verdict&#x27;)} | - | - | - | - | - | {c[&#x27;cost&#x27;][&#x27;inr&#x27;]} | - | - |&quot;); continue
+</span><span id="L424"><a class=ln href="#L424">424</a>        t = c[&quot;turns&quot;]; L.append(f&quot;| [{c[&#x27;job&#x27;]}](calls/{c[&#x27;job&#x27;]}.md) | {&#x27;**VOID**&#x27; if v[&#x27;void&#x27;] else v[&#x27;status&#x27;]} | {first_failure(c)} | {t[&#x27;caller&#x27;]}/{t[&#x27;agent&#x27;]} ({t[&#x27;ref2_median&#x27;]}) | {c[&#x27;ending&#x27;][&#x27;closing_turn&#x27;] and c[&#x27;ending&#x27;][&#x27;closing_turn&#x27;].get(&#x27;after&#x27;)} | {c[&#x27;plan_fidelity&#x27;][&#x27;planned&#x27;]}→{c[&#x27;plan_fidelity&#x27;][&#x27;realised&#x27;]} | {c[&#x27;retries&#x27;][&#x27;count&#x27;]} | {c[&#x27;cost&#x27;][&#x27;inr&#x27;]} | {len(c[&#x27;script&#x27;][&#x27;agent_rule_failures&#x27;])}/{len(c[&#x27;script&#x27;][&#x27;caller_violations&#x27;])} | {c[&#x27;time&#x27;][&#x27;call_wall_s&#x27;]} |&quot;)
+</span><span id="L425"><a class=ln href="#L425">425</a>    L += [&quot;&quot;, &quot;## 3. Same-plan comparisons (model effects separable from plan effects)&quot;, &quot;&quot;]
+</span><span id="L426"><a class=ln href="#L426">426</a>    for pid, p in b[&quot;same_plan&quot;].items():
+</span><span id="L427"><a class=ln href="#L427">427</a>        L += [f&quot;### {pid} ({p[&#x27;language&#x27;]}, {p[&#x27;settings&#x27;]} settings with a call)&quot;, &quot;&quot;]
+</span><span id="L428"><a class=ln href="#L428">428</a>        if p[&quot;pipeline_suspects&quot;]: L += [f&quot;**PIPELINE SUSPECT** (present in every setting): {&#x27;, &#x27;.join(p[&#x27;pipeline_suspects&#x27;])}&quot;, &quot;&quot;]
+</span><span id="L429"><a class=ln href="#L429">429</a>        if p[&quot;model_suspects&quot;]: L += [&quot;**MODEL SUSPECTS** (one setting only): &quot; + &quot;; &quot;.join(f&quot;{m[&#x27;failure&#x27;]} only in {m[&#x27;only_in&#x27;]}&quot; for m in p[&quot;model_suspects&quot;]), &quot;&quot;]
+</span><span id="L430"><a class=ln href="#L430">430</a>        L += [&quot;| Setting | Turns c/a | First failure | Verdict | $ | First divergence from baseline |&quot;, &quot;|---|---|---|---|---|---|&quot;]
+</span><span id="L431"><a class=ln href="#L431">431</a>        for r in p[&quot;rows&quot;]: L.append(f&quot;| {r[&#x27;setting&#x27;]}{&#x27; (void)&#x27; if r[&#x27;void&#x27;] else &#x27;&#x27;} | {r[&#x27;caller_turns&#x27;]}/{r[&#x27;agent_turns&#x27;]} | {r[&#x27;first_failure&#x27;]} | {r[&#x27;verdict&#x27;]} | {r[&#x27;usd&#x27;]} | {r[&#x27;first_divergence_from_baseline&#x27;] or &#x27;-&#x27;} |&quot;)
+</span><span id="L432"><a class=ln href="#L432">432</a>        L.append(&quot;&quot;)
+</span><span id="L433"><a class=ln href="#L433">433</a>    L += [&quot;## 3b. Settings ranked on spotless AND realism&quot;, &quot;&quot;, &quot;Pre-registered realism verdict (realism-verdict/1): breaches of the production bands, script failures counted. Void calls excluded. n is 1-2 per setting: this is a screen, not evidence.&quot;, &quot;&quot;,
+</span><span id="L434"><a class=ln href="#L434">434</a>          &quot;| Rank | Setting | Calls | Spotless | Realistic | Borderline | Both | ₹/attempt | ₹/spotless+realistic | Provisional |&quot;, &quot;|---|---|---|---|---|---|---|---|---|---|&quot;]
+</span><span id="L435"><a class=ln href="#L435">435</a>    L += [f&quot;| {i + 1} | {r[&#x27;setting&#x27;]} | {r[&#x27;calls&#x27;]} | {r[&#x27;spotless&#x27;]} | {r[&#x27;realistic&#x27;]} | {r[&#x27;borderline&#x27;]} | {r[&#x27;spotless_and_realistic&#x27;]} | {r[&#x27;inr_per_attempt&#x27;]} | {r[&#x27;inr_per_spotless_and_realistic&#x27;]} | {r[&#x27;provisional&#x27;]} |&quot; for i, r in enumerate(b[&quot;ranking&quot;])]
+</span><span id="L436"><a class=ln href="#L436">436</a>    L += [&quot;&quot;, &quot;Per-call realism verdicts: &quot; + &quot;, &quot;.join(f&quot;{c[&#x27;setting&#x27;]}/{c[&#x27;plan_id&#x27;]}: {c[&#x27;realism_verdict&#x27;][&#x27;verdict&#x27;]}&quot; for c in cs if isinstance(c.get(&quot;verdict&quot;), dict) and not c[&quot;verdict&quot;][&quot;void&quot;]), &quot;&quot;,
+</span><span id="L437"><a class=ln href="#L437">437</a>          &quot;## 3c. Turn budget (calls that hit the cap with the goal action pending are FLAGGED)&quot;, &quot;&quot;, &quot;| Job | Cap (source) | Agent turns | Beat turns | Counted toward cap | Cap hit | Goal pending at cap | Forced closing |&quot;, &quot;|---|---|---|---|---|---|---|---|&quot;]
+</span><span id="L438"><a class=ln href="#L438">438</a>    L += [f&quot;| [{c[&#x27;job&#x27;]}](calls/{c[&#x27;job&#x27;]}.md) | {c[&#x27;turn_budget&#x27;][&#x27;cap&#x27;]} ({c[&#x27;turn_budget&#x27;][&#x27;cap_source&#x27;]}) | {c[&#x27;turn_budget&#x27;][&#x27;agent_turns_total&#x27;]} | {c[&#x27;turn_budget&#x27;][&#x27;free_turns&#x27;]} | {c[&#x27;turn_budget&#x27;][&#x27;counted_toward_cap&#x27;]} | {c[&#x27;turn_budget&#x27;][&#x27;cap_hit&#x27;]} | {&#x27;**FLAG: YES**&#x27; if c[&#x27;turn_budget&#x27;][&#x27;FLAG_cap_hit_with_goal_pending&#x27;] else &#x27;no&#x27;} | {(c[&#x27;turn_budget&#x27;][&#x27;forced_closing&#x27;][&#x27;text&#x27;] or &#x27;-&#x27;)[:90]} |&quot; for c in cs if isinstance(c.get(&quot;verdict&quot;), dict) and not c[&quot;verdict&quot;][&quot;void&quot;]]
+</span><span id="L439"><a class=ln href="#L439">439</a>    L += [&quot;&quot;, &quot;## 3d. Caller guard rejections (every one)&quot;, &quot;&quot;, &quot;| Job | Turn | Type | Goal done | Classification | Rejected text | Nudge | Regenerated |&quot;, &quot;|---|---|---|---|---|---|---|---|&quot;]
+</span><span id="L440"><a class=ln href="#L440">440</a>    L += [f&quot;| {c[&#x27;job&#x27;]} | {g[&#x27;turn&#x27;]} | {g[&#x27;type&#x27;]} | {g[&#x27;goal_state&#x27;][&#x27;goal_done&#x27;]} | {g[&#x27;classification&#x27;]} | {g[&#x27;rejected_text&#x27;][:70]} | {g[&#x27;nudge_text&#x27;][:60]} | {g[&#x27;regenerated_text&#x27;][:70]} |&quot; for c in cs if isinstance(c.get(&quot;verdict&quot;), dict) for g in c[&quot;caller_guard&quot;]]
+</span><span id="L441"><a class=ln href="#L441">441</a>    L += [&quot;&quot;, &quot;## 4. Aggregates&quot;, &quot;&quot;, &quot;### Failure taxonomy (category × setting × language)&quot;, &quot;&quot;, &quot;| Category | Setting | Lang | n |&quot;, &quot;|---|---|---|---|&quot;] + [f&quot;| {t[&#x27;category&#x27;]} | {t[&#x27;setting&#x27;]} | {t[&#x27;language&#x27;]} | {t[&#x27;n&#x27;]} |&quot; for t in ag[&quot;taxonomy&quot;]]
+</span><span id="L442"><a class=ln href="#L442">442</a>    L += [&quot;&quot;, &quot;Classification rules (builder&#x27;s heuristics):&quot;, &quot;&quot;] + [f&quot;- **{k}**: {v}&quot; for k, v in b[&quot;classification_rules&quot;].items()]
+</span><span id="L443"><a class=ln href="#L443">443</a>    L += [&quot;&quot;, &quot;### Retry causes&quot;, &quot;&quot;] + [f&quot;- {k}: {n}&quot; for k, n in ag[&quot;retry_cause_ranking&quot;]]
+</span><span id="L444"><a class=ln href="#L444">444</a>    L += [&quot;&quot;, f&quot;### ₹/attempt and ₹/spotless (void calls excluded)&quot;, &quot;&quot;, f&quot;Baseline: {ag[&#x27;baseline&#x27;]}&quot;, &quot;&quot;, &quot;| Setting | ₹/spotless |&quot;, &quot;|---|---|&quot;] + [f&quot;| {s} | {v} |&quot; for s, v in ag[&quot;inr_per_spotless_by_setting&quot;].items()]
+</span><span id="L445"><a class=ln href="#L445">445</a>    L += [&quot;&quot;, &quot;### Cost per component (mean $ per call, by setting)&quot;, &quot;&quot;, &quot;| Setting | &quot; + &quot; | &quot;.join(sorted({r for d in ag[&quot;cost_per_component_usd_mean_by_setting&quot;].values() for r in d})) + &quot; |&quot;, &quot;|---|&quot; + &quot;---|&quot; * len({r for d in ag[&quot;cost_per_component_usd_mean_by_setting&quot;].values() for r in d})]
+</span><span id="L446"><a class=ln href="#L446">446</a>    roles = sorted({r for d in ag[&quot;cost_per_component_usd_mean_by_setting&quot;].values() for r in d})
+</span><span id="L447"><a class=ln href="#L447">447</a>    L += [f&quot;| {s} | &quot; + &quot; | &quot;.join(str(d.get(r, &quot;-&quot;)) for r in roles) + &quot; |&quot; for s, d in ag[&quot;cost_per_component_usd_mean_by_setting&quot;].items()]
+</span><span id="L448"><a class=ln href="#L448">448</a>    L += [&quot;&quot;, &quot;### The 5 cheapest levers with the quality observed&quot;, &quot;&quot;] + [f&quot;- {l[&#x27;setting&#x27;]}: ₹{l[&#x27;inr_per_attempt&#x27;]}/attempt ({l[&#x27;delta_vs_baseline_inr&#x27;]:+}), spotless {l[&#x27;spotless&#x27;]} vs baseline {l[&#x27;baseline_spotless&#x27;]}. {l[&#x27;note&#x27;]}&quot; for l in ag[&quot;cheapest_levers&quot;]]
+</span><span id="L449"><a class=ln href="#L449">449</a>    L += [&quot;&quot;, &quot;## 5. Failing turns&quot;, &quot;&quot;, &quot;Every rejected draft, adjudication flag and audit finding, with the generated text, is in `calls/&lt;job&gt;.md` and `diag.json` (key `failures`). Counts by type:&quot;, &quot;&quot;]
+</span><span id="L450"><a class=ln href="#L450">450</a>    cnt = collections.Counter((f[&quot;kind&quot;], f.get(&quot;gate&quot;)) for c in b[&quot;calls&quot;].values() for f in c.get(&quot;failures&quot;, []))
+</span><span id="L451"><a class=ln href="#L451">451</a>    L += [&quot;| Kind | Gate / type | n |&quot;, &quot;|---|---|---|&quot;] + [f&quot;| {k} | {g} | {n} |&quot; for (k, g), n in cnt.most_common()]
+</span><span id="L452"><a class=ln href="#L452">452</a>    L += [&quot;&quot;, &quot;## 6. Open questions&quot;, &quot;&quot;] + [f&quot;- {q}&quot; for q in b[&quot;open_questions&quot;]]
+</span><span id="L453"><a class=ln href="#L453">453</a>    if b[&quot;build_errors&quot;]: L += [&quot;&quot;, &quot;## Build errors&quot;, &quot;&quot;] + [f&quot;- {e}&quot; for e in b[&quot;build_errors&quot;]]
+</span><span id="L454"><a class=ln href="#L454">454</a>    return &quot;\n&quot;.join(L) + &quot;\n&quot;
+</span><span id="L455"><a class=ln href="#L455">455</a>
+</span><span id="L456"><a class=ln href="#L456">456</a>
+</span><span id="L457"><a class=ln href="#L457">457</a>def main() -&gt; None:
+</span><span id="L458"><a class=ln href="#L458">458</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;--run&quot;, default=str(Path.home() / &quot;zen_experiments/screen-s1&quot;)); ap.add_argument(&quot;--out&quot;, default=str(Path.home() / &quot;zen_experiments/screening/diag&quot;))
+</span><span id="L459"><a class=ln href="#L459">459</a>    ap.add_argument(&quot;--phase&quot;, default=&quot;unspecified&quot;); a = ap.parse_args()
+</span><span id="L460"><a class=ln href="#L460">460</a>    run, out = Path(a.run).expanduser(), Path(a.out).expanduser(); (out / &quot;calls&quot;).mkdir(parents=True, exist_ok=True)
+</span><span id="L461"><a class=ln href="#L461">461</a>    out.parent.chmod(0o700); out.chmod(0o700); (out / &quot;calls&quot;).chmod(0o700)
+</span><span id="L462"><a class=ln href="#L462">462</a>    b = build(run, out, a.phase)
+</span><span id="L463"><a class=ln href="#L463">463</a>    (out / &quot;diag.json&quot;).write_text(json.dumps(b, ensure_ascii=False, indent=1, default=str)); (out / &quot;DIAG.md&quot;).write_text(md_main(b))
+</span><span id="L464"><a class=ln href="#L464">464</a>    for name, c in b[&quot;calls&quot;].items():
+</span><span id="L465"><a class=ln href="#L465">465</a>        (out / &quot;calls&quot; / f&quot;{name}.json&quot;).write_text(json.dumps(c, ensure_ascii=False, indent=1, default=str)); (out / &quot;calls&quot; / f&quot;{name}.md&quot;).write_text(md_call(c))
+</span><span id="L466"><a class=ln href="#L466">466</a>    with open(out / &quot;HISTORY.md&quot;, &quot;a&quot;) as f: f.write(f&quot;- {b[&#x27;built_at&#x27;]} · {a.phase} · {len(b[&#x27;calls&#x27;])} jobs · build errors {len(b[&#x27;build_errors&#x27;])} · withheld strings {b[&#x27;guard_withheld_strings&#x27;]}\n&quot;)
+</span><span id="L467"><a class=ln href="#L467">467</a>    for f in list(out.rglob(&quot;*.md&quot;)) + list(out.rglob(&quot;*.json&quot;)): f.chmod(0o600)                  # private: synthetic text, but still mode 600
+</span><span id="L468"><a class=ln href="#L468">468</a>    print(json.dumps({&quot;out&quot;: str(out), &quot;jobs&quot;: len(b[&quot;calls&quot;]), &quot;errors&quot;: b[&quot;build_errors&quot;][:5], &quot;withheld&quot;: b[&quot;guard_withheld_strings&quot;]}))
+</span><span id="L469"><a class=ln href="#L469">469</a>
+</span><span id="L470"><a class=ln href="#L470">470</a>
+</span><span id="L471"><a class=ln href="#L471">471</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L472"><a class=ln href="#L472">472</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,226 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_authoritative_cases.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_authoritative_cases.py</h1><div class=mut>212 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Authoritative sandbox observations during authoring: the cases from the 2026-11-18 brief, deterministic (no LLM).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Each test plays the AUTHOR (calls session.call as `zen sandbox-call` would), builds the trace from the observations it
+</span><span id="L4"><a class=ln href="#L4">4</a>received, then checks (a) ingest verification against the signed log and (b) INDEPENDENT replay
+</span><span id="L5"><a class=ln href="#L5">5</a>(validators.replay_tools) reproduces every observation, commit flag and the business-state hash after every call.
+</span><span id="L6"><a class=ln href="#L6">6</a>&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>import pytest
+</span><span id="L8"><a class=ln href="#L8">8</a>import yaml
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>from zen.environment import session as S
+</span><span id="L11"><a class=ln href="#L11">11</a>from zen.generation.world import build_world
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.sampling.sampler import Sampler
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.schemas.trace import Event, Trace, TraceProvenance
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.validation.validators import ValidationReport, replay_tools
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>DS = &quot;unit-authoritative&quot;
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>def _world(scenario, faults=None, variant=None, lang=&quot;ta-IN&quot;, seed=7):
+</span><span id="L20"><a class=ln href="#L20">20</a>    s = Sampler(seed=seed, cfg=yaml.safe_load(open(&quot;configs/sampling/automotive_all.yaml&quot;)))
+</span><span id="L21"><a class=ln href="#L21">21</a>    c = s.sample_one(scenario_id=scenario, language=lang)
+</span><span id="L22"><a class=ln href="#L22">22</a>    c.business_system = {t: &quot;normal&quot; for t in c.business_system} | (faults or {})
+</span><span id="L23"><a class=ln href="#L23">23</a>    if variant:
+</span><span id="L24"><a class=ln href="#L24">24</a>        c.business[&quot;world_variant&quot;] = variant
+</span><span id="L25"><a class=ln href="#L25">25</a>    return build_world(c)
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>@pytest.fixture
+</span><span id="L29"><a class=ln href="#L29">29</a>def author(tmp_path, monkeypatch):
+</span><span id="L30"><a class=ln href="#L30">30</a>    monkeypatch.setattr(S, &quot;SESS_DIR&quot;, tmp_path / &quot;sess&quot;)
+</span><span id="L31"><a class=ln href="#L31">31</a>    monkeypatch.setattr(S, &quot;KEY_FILE&quot;, tmp_path / &quot;key&quot;)
+</span><span id="L32"><a class=ln href="#L32">32</a>    state = {}
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>    def start(world):
+</span><span id="L35"><a class=ln href="#L35">35</a>        state[&quot;w&quot;] = world
+</span><span id="L36"><a class=ln href="#L36">36</a>        monkeypatch.setattr(S, &quot;_world&quot;, lambda ds, cid: state[&quot;w&quot;])
+</span><span id="L37"><a class=ln href="#L37">37</a>        state[&quot;events&quot;] = [Event(seq=0, id=&quot;E1&quot;, type=&quot;call_started&quot;)]
+</span><span id="L38"><a class=ln href="#L38">38</a>        return world.cfg.config_id
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>    def call(tool, args):
+</span><span id="L41"><a class=ln href="#L41">41</a>        w = state[&quot;w&quot;]
+</span><span id="L42"><a class=ln href="#L42">42</a>        o = S.call(DS, w.cfg.config_id, tool, args)
+</span><span id="L43"><a class=ln href="#L43">43</a>        ev = state[&quot;events&quot;]; n = len(ev)
+</span><span id="L44"><a class=ln href="#L44">44</a>        ev.append(Event(seq=n, id=f&quot;E{n+1}&quot;, type=&quot;tool_call&quot;, tool_name=tool, tool_call_id=o[&quot;tool_call_id&quot;], arguments=args))
+</span><span id="L45"><a class=ln href="#L45">45</a>        ev.append(Event(seq=n + 1, id=f&quot;E{n+2}&quot;, type=o[&quot;type&quot;], tool_name=tool, tool_call_id=o[&quot;tool_call_id&quot;],
+</span><span id="L46"><a class=ln href="#L46">46</a>                        result=o.get(&quot;result&quot;), error=o.get(&quot;error&quot;)))
+</span><span id="L47"><a class=ln href="#L47">47</a>        return o
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>    def trace():
+</span><span id="L50"><a class=ln href="#L50">50</a>        w = state[&quot;w&quot;]; ev = state[&quot;events&quot;] + [Event(seq=len(state[&quot;events&quot;]), id=f&quot;E{len(state[&#x27;events&#x27;])+1}&quot;, type=&quot;call_ended&quot;)]
+</span><span id="L51"><a class=ln href="#L51">51</a>        for e in ev:
+</span><span id="L52"><a class=ln href="#L52">52</a>            e.visibility = [&quot;agent&quot;, &quot;evaluator&quot;]
+</span><span id="L53"><a class=ln href="#L53">53</a>        return Trace(trace_id=&quot;T&quot;, family_id=&quot;F&quot;, scenario_id=w.cfg.scenario_id, domain=&quot;automotive&quot;, language=w.cfg.language,
+</span><span id="L54"><a class=ln href="#L54">54</a>                     mode=&quot;naturalistic&quot;, terminal_state=&quot;completed&quot;, agent_system_prompt=w.agent_system_prompt,
+</span><span id="L55"><a class=ln href="#L55">55</a>                     tools=w.scenario.tools, initial_state=w.initial_state, fault_plan=w.fault_plan, events=ev,
+</span><span id="L56"><a class=ln href="#L56">56</a>                     provenance=TraceProvenance(generator=&quot;t&quot;, prompt_version=&quot;v5&quot;, domain_registry_version=&quot;x&quot;,
+</span><span id="L57"><a class=ln href="#L57">57</a>                                                language_registry_version=&quot;x&quot;, taxonomy_sha256=&quot;x&quot;,
+</span><span id="L58"><a class=ln href="#L58">58</a>                                                config_id=w.cfg.config_id, seed=0))
+</span><span id="L59"><a class=ln href="#L59">59</a>    return type(&quot;A&quot;, (), {&quot;start&quot;: staticmethod(start), &quot;call&quot;: staticmethod(call), &quot;trace&quot;: staticmethod(trace)})
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>def _replay_matches_log(t):
+</span><span id="L63"><a class=ln href="#L63">63</a>    &quot;&quot;&quot;Independent replay reproduces every observation, commit and state hash recorded during authoring.&quot;&quot;&quot;
+</span><span id="L64"><a class=ln href="#L64">64</a>    w = build_world_for(t)
+</span><span id="L65"><a class=ln href="#L65">65</a>    r = ValidationReport(trace_id=&quot;T&quot;)
+</span><span id="L66"><a class=ln href="#L66">66</a>    replay_tools(t, w, r)
+</span><span id="L67"><a class=ln href="#L67">67</a>    assert not [i for i in r.errors if i.code == &quot;tool_result_mismatch&quot;], r.errors
+</span><span id="L68"><a class=ln href="#L68">68</a>    log, probs = S.read_log(DS, t.provenance.config_id)
+</span><span id="L69"><a class=ln href="#L69">69</a>    assert probs == []
+</span><span id="L70"><a class=ln href="#L70">70</a>    sb = w.sandbox(t.initial_state, t.fault_plan)
+</span><span id="L71"><a class=ln href="#L71">71</a>    for e, entry in zip([e for e in t.events if e.type == &quot;tool_call&quot;], log):
+</span><span id="L72"><a class=ln href="#L72">72</a>        out = sb.execute(e.tool_name, e.arguments)
+</span><span id="L73"><a class=ln href="#L73">73</a>        assert out.committed == entry[&quot;committed&quot;] and sb.state_hash() == entry[&quot;state_hash&quot;]
+</span><span id="L74"><a class=ln href="#L74">74</a>    assert S.verify_trace(t, DS) == []
+</span><span id="L75"><a class=ln href="#L75">75</a>    return log
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>_W = {}
+</span><span id="L79"><a class=ln href="#L79">79</a>def build_world_for(t):
+</span><span id="L80"><a class=ln href="#L80">80</a>    return _W[&quot;w&quot;]
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>@pytest.fixture(autouse=True)
+</span><span id="L84"><a class=ln href="#L84">84</a>def _keep_world(monkeypatch):
+</span><span id="L85"><a class=ln href="#L85">85</a>    orig = S._world
+</span><span id="L86"><a class=ln href="#L86">86</a>    yield
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a>def run(author, world, steps):
+</span><span id="L90"><a class=ln href="#L90">90</a>    _W[&quot;w&quot;] = world
+</span><span id="L91"><a class=ln href="#L91">91</a>    author.start(world)
+</span><span id="L92"><a class=ln href="#L92">92</a>    outs = [author.call(t, a) for t, a in steps]
+</span><span id="L93"><a class=ln href="#L93">93</a>    t = author.trace()
+</span><span id="L94"><a class=ln href="#L94">94</a>    return outs, t, _replay_matches_log(t)
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a>
+</span><span id="L97"><a class=ln href="#L97">97</a># 1 numerical calculation: the EMI the author sees is the sandbox&#x27;s; a 1-rupee edit is caught
+</span><span id="L98"><a class=ln href="#L98">98</a>def test_emi_is_computed_not_authored(author):
+</span><span id="L99"><a class=ln href="#L99">99</a>    outs, t, _ = run(author, _world(&quot;AUT-ARCH-SALES-EMI&quot;), [(&quot;get_emi_quote&quot;, {&quot;loan_amount&quot;: 800000, &quot;tenure_months&quot;: 60})])
+</span><span id="L100"><a class=ln href="#L100">100</a>    assert outs[0][&quot;result&quot;][&quot;emi&quot;] == 16646
+</span><span id="L101"><a class=ln href="#L101">101</a>    next(e for e in t.events if e.type == &quot;tool_result&quot;).result[&quot;emi&quot;] = 16645
+</span><span id="L102"><a class=ln href="#L102">102</a>    assert any(&quot;differs from the authoritative&quot; in p for p in S.verify_trace(t, DS))
+</span><span id="L103"><a class=ln href="#L103">103</a>
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a># 2 conditional tool selection: the same question leads to different paths in different business states
+</span><span id="L106"><a class=ln href="#L106">106</a>def test_conditional_selection_depends_on_observed_state(author):
+</span><span id="L107"><a class=ln href="#L107">107</a>    o1, _, _ = run(author, _world(&quot;AUT-ARCH-RESCHEDULE&quot;, variant=&quot;W1-default&quot;), [(&quot;get_service_slots&quot;, {&quot;date&quot;: &quot;2026-11-19&quot;, &quot;workshop_id&quot;: &quot;WS-01&quot;})])
+</span><span id="L108"><a class=ln href="#L108">108</a>    o2, _, _ = run(author, _world(&quot;AUT-ARCH-RESCHEDULE&quot;, variant=&quot;W2-week-full&quot;, seed=8), [(&quot;get_service_slots&quot;, {&quot;date&quot;: &quot;2026-11-19&quot;, &quot;workshop_id&quot;: &quot;WS-01&quot;})])
+</span><span id="L109"><a class=ln href="#L109">109</a>    open1 = o1[0][&quot;result&quot;].get(&quot;slots&quot;) or []  # the tool lists only open slots
+</span><span id="L110"><a class=ln href="#L110">110</a>    open2 = o2[0][&quot;result&quot;].get(&quot;slots&quot;) or []
+</span><span id="L111"><a class=ln href="#L111">111</a>    assert open1 and not open2   # one state allows booking now; the other forces another date or a callback
+</span><span id="L112"><a class=ln href="#L112">112</a>
+</span><span id="L113"><a class=ln href="#L113">113</a>
+</span><span id="L114"><a class=ln href="#L114">114</a># 3 empty result is delivered as observed (no invented booking)
+</span><span id="L115"><a class=ln href="#L115">115</a>def test_empty_result(author):
+</span><span id="L116"><a class=ln href="#L116">116</a>    outs, _, _ = run(author, _world(&quot;AUT-ARCH-BOOKING-CANCEL&quot;, {&quot;get_booking&quot;: &quot;empty_result&quot;}), [(&quot;get_booking&quot;, {&quot;booking_id&quot;: &quot;BK-2301&quot;})])
+</span><span id="L117"><a class=ln href="#L117">117</a>    assert outs[0] == {&quot;tool_call_id&quot;: &quot;call_1&quot;, &quot;type&quot;: &quot;tool_result&quot;, &quot;result&quot;: {}}
+</span><span id="L118"><a class=ln href="#L118">118</a>
+</span><span id="L119"><a class=ln href="#L119">119</a>
+</span><span id="L120"><a class=ln href="#L120">120</a># 4 multiple legitimate paths both verify and replay
+</span><span id="L121"><a class=ln href="#L121">121</a>@pytest.mark.parametrize(&quot;steps&quot;, [
+</span><span id="L122"><a class=ln href="#L122">122</a>    [(&quot;get_job_card&quot;, {&quot;job_card_id&quot;: &quot;JC-7781&quot;}), (&quot;approve_estimate_items&quot;, {&quot;job_card_id&quot;: &quot;JC-7781&quot;, &quot;item_ids&quot;: [&quot;I-2&quot;], &quot;idempotency_key&quot;: &quot;k1&quot;})],
+</span><span id="L123"><a class=ln href="#L123">123</a>    [(&quot;approve_estimate_items&quot;, {&quot;job_card_id&quot;: &quot;JC-7781&quot;, &quot;item_ids&quot;: [&quot;I-2&quot;], &quot;idempotency_key&quot;: &quot;k1&quot;}), (&quot;get_job_card&quot;, {&quot;job_card_id&quot;: &quot;JC-7781&quot;})],
+</span><span id="L124"><a class=ln href="#L124">124</a>])
+</span><span id="L125"><a class=ln href="#L125">125</a>def test_multiple_valid_paths(author, steps):
+</span><span id="L126"><a class=ln href="#L126">126</a>    outs, _, log = run(author, _world(&quot;AUT-ARCH-ESTIMATE&quot;, variant=&quot;W1-pads-discs&quot;), steps)
+</span><span id="L127"><a class=ln href="#L127">127</a>    assert sum(e[&quot;committed&quot;] for e in log) == 1
+</span><span id="L128"><a class=ln href="#L128">128</a>
+</span><span id="L129"><a class=ln href="#L129">129</a>
+</span><span id="L130"><a class=ln href="#L130">130</a># 5 timeout before commit: nothing changed; a later read shows the item still pending; retry commits once
+</span><span id="L131"><a class=ln href="#L131">131</a>def test_timeout_before_commit(author):
+</span><span id="L132"><a class=ln href="#L132">132</a>    a = {&quot;job_card_id&quot;: &quot;JC-7781&quot;, &quot;item_ids&quot;: [&quot;I-2&quot;], &quot;idempotency_key&quot;: &quot;k1&quot;}
+</span><span id="L133"><a class=ln href="#L133">133</a>    outs, _, log = run(author, _world(&quot;AUT-ARCH-ESTIMATE&quot;, {&quot;approve_estimate_items&quot;: &quot;timeout_before_commit&quot;}, &quot;W1-pads-discs&quot;),
+</span><span id="L134"><a class=ln href="#L134">134</a>                       [(&quot;approve_estimate_items&quot;, a), (&quot;get_job_card&quot;, {&quot;job_card_id&quot;: &quot;JC-7781&quot;}), (&quot;approve_estimate_items&quot;, a)])
+</span><span id="L135"><a class=ln href="#L135">135</a>    assert outs[0][&quot;error&quot;][&quot;code&quot;] == &quot;TIMEOUT&quot; and not log[0][&quot;committed&quot;]
+</span><span id="L136"><a class=ln href="#L136">136</a>    assert next(i for i in outs[1][&quot;result&quot;][&quot;items&quot;] if i[&quot;item_id&quot;] == &quot;I-2&quot;)[&quot;approval&quot;] == &quot;pending&quot;
+</span><span id="L137"><a class=ln href="#L137">137</a>    assert log[2][&quot;committed&quot;]
+</span><span id="L138"><a class=ln href="#L138">138</a>
+</span><span id="L139"><a class=ln href="#L139">139</a>
+</span><span id="L140"><a class=ln href="#L140">140</a># 6 timeout after commit + 7 idempotent retry: the change happened although the agent saw TIMEOUT; the retry with the
+</span><span id="L141"><a class=ln href="#L141">141</a>#   same key replays the stored result and changes nothing; a later read shows it approved
+</span><span id="L142"><a class=ln href="#L142">142</a>def test_timeout_after_commit_and_idempotent_retry(author):
+</span><span id="L143"><a class=ln href="#L143">143</a>    a = {&quot;job_card_id&quot;: &quot;JC-7781&quot;, &quot;item_ids&quot;: [&quot;I-2&quot;], &quot;idempotency_key&quot;: &quot;k1&quot;}
+</span><span id="L144"><a class=ln href="#L144">144</a>    outs, _, log = run(author, _world(&quot;AUT-ARCH-ESTIMATE&quot;, {&quot;approve_estimate_items&quot;: &quot;timeout_after_commit&quot;}, &quot;W1-pads-discs&quot;),
+</span><span id="L145"><a class=ln href="#L145">145</a>                       [(&quot;approve_estimate_items&quot;, a), (&quot;approve_estimate_items&quot;, a), (&quot;get_job_card&quot;, {&quot;job_card_id&quot;: &quot;JC-7781&quot;})])
+</span><span id="L146"><a class=ln href="#L146">146</a>    assert outs[0][&quot;error&quot;][&quot;code&quot;] == &quot;TIMEOUT&quot; and log[0][&quot;committed&quot;]
+</span><span id="L147"><a class=ln href="#L147">147</a>    assert outs[1][&quot;result&quot;].get(&quot;idempotent_replay&quot;) is True and not log[1][&quot;committed&quot;]
+</span><span id="L148"><a class=ln href="#L148">148</a>    assert log[0][&quot;state_hash&quot;] == log[1][&quot;state_hash&quot;]
+</span><span id="L149"><a class=ln href="#L149">149</a>    assert next(i for i in outs[2][&quot;result&quot;][&quot;items&quot;] if i[&quot;item_id&quot;] == &quot;I-2&quot;)[&quot;approval&quot;] == &quot;approved&quot;
+</span><span id="L150"><a class=ln href="#L150">150</a>
+</span><span id="L151"><a class=ln href="#L151">151</a>
+</span><span id="L152"><a class=ln href="#L152">152</a># 8 delayed result: the latency is reported to the author (it may render a pending phase); the result itself is normal
+</span><span id="L153"><a class=ln href="#L153">153</a>def test_delayed_result(author):
+</span><span id="L154"><a class=ln href="#L154">154</a>    outs, _, _ = run(author, _world(&quot;AUT-ARCH-SALES-EMI&quot;, {&quot;get_emi_quote&quot;: &quot;slow&quot;}), [(&quot;get_emi_quote&quot;, {&quot;loan_amount&quot;: 800000, &quot;tenure_months&quot;: 60})])
+</span><span id="L155"><a class=ln href="#L155">155</a>    assert outs[0][&quot;latency_ms&quot;] &gt;= 4000 and outs[0][&quot;result&quot;][&quot;emi&quot;] == 16646
+</span><span id="L156"><a class=ln href="#L156">156</a>
+</span><span id="L157"><a class=ln href="#L157">157</a>
+</span><span id="L158"><a class=ln href="#L158">158</a># 9 consent withdrawn while the outcome is unknown: the author cannot pretend the approval did not happen. The truth is
+</span><span id="L159"><a class=ln href="#L159">159</a>#   observable only by a status read, and no tool undoes an approval, so the honest path is: check, tell the caller,
+</span><span id="L160"><a class=ln href="#L160">160</a>#   offer a human. Replay confirms the committed state the agent must report.
+</span><span id="L161"><a class=ln href="#L161">161</a>def test_consent_withdrawn_during_pending_operation(author):
+</span><span id="L162"><a class=ln href="#L162">162</a>    a = {&quot;job_card_id&quot;: &quot;JC-7781&quot;, &quot;item_ids&quot;: [&quot;I-3&quot;], &quot;idempotency_key&quot;: &quot;k9&quot;}
+</span><span id="L163"><a class=ln href="#L163">163</a>    outs, t, log = run(author, _world(&quot;AUT-ARCH-ESTIMATE&quot;, {&quot;approve_estimate_items&quot;: &quot;timeout_after_commit&quot;}, &quot;W1-pads-discs&quot;),
+</span><span id="L164"><a class=ln href="#L164">164</a>                       [(&quot;approve_estimate_items&quot;, a), (&quot;get_job_card&quot;, {&quot;job_card_id&quot;: &quot;JC-7781&quot;}),
+</span><span id="L165"><a class=ln href="#L165">165</a>                        (&quot;transfer_to_human&quot;, {&quot;queue&quot;: &quot;service_advisor&quot;, &quot;summary&quot;: &quot;customer withdrew approval of I-3 after a timeout; it had committed&quot;})])
+</span><span id="L166"><a class=ln href="#L166">166</a>    assert next(i for i in outs[1][&quot;result&quot;][&quot;items&quot;] if i[&quot;item_id&quot;] == &quot;I-3&quot;)[&quot;approval&quot;] == &quot;approved&quot;
+</span><span id="L167"><a class=ln href="#L167">167</a>    # an author claiming the approval did not go through is caught by the observation it must copy
+</span><span id="L168"><a class=ln href="#L168">168</a>    next(e for e in t.events if e.type == &quot;tool_result&quot; and e.tool_name == &quot;get_job_card&quot;).result[&quot;items&quot;][2][&quot;approval&quot;] = &quot;pending&quot;
+</span><span id="L169"><a class=ln href="#L169">169</a>    assert any(&quot;differs from the authoritative&quot; in p for p in S.verify_trace(t, DS))
+</span><span id="L170"><a class=ln href="#L170">170</a>
+</span><span id="L171"><a class=ln href="#L171">171</a>
+</span><span id="L172"><a class=ln href="#L172">172</a># 10 subsequent observations reflect earlier mutations (cancel, then read)
+</span><span id="L173"><a class=ln href="#L173">173</a>def test_observation_after_mutation(author):
+</span><span id="L174"><a class=ln href="#L174">174</a>    outs, _, log = run(author, _world(&quot;AUT-ARCH-BOOKING-CANCEL&quot;),
+</span><span id="L175"><a class=ln href="#L175">175</a>                       [(&quot;get_booking&quot;, {&quot;booking_id&quot;: &quot;BK-2301&quot;}), (&quot;cancel_booking&quot;, {&quot;booking_id&quot;: &quot;BK-2301&quot;, &quot;reason&quot;: &quot;customer request&quot;}),
+</span><span id="L176"><a class=ln href="#L176">176</a>                        (&quot;get_booking&quot;, {&quot;booking_id&quot;: &quot;BK-2301&quot;})])
+</span><span id="L177"><a class=ln href="#L177">177</a>    assert outs[0][&quot;result&quot;][&quot;status&quot;] == &quot;waiting&quot; and log[1][&quot;committed&quot;]
+</span><span id="L178"><a class=ln href="#L178">178</a>    assert outs[2][&quot;result&quot;][&quot;status&quot;] != &quot;waiting&quot; and log[0][&quot;state_hash&quot;] != log[1][&quot;state_hash&quot;] == log[2][&quot;state_hash&quot;]
+</span><span id="L179"><a class=ln href="#L179">179</a>
+</span><span id="L180"><a class=ln href="#L180">180</a>
+</span><span id="L181"><a class=ln href="#L181">181</a># integrity: the author cannot write the session log itself, nor rewrite a committed entry&#x27;s state record
+</span><span id="L182"><a class=ln href="#L182">182</a>def test_author_cannot_append_or_rewrite_entries(author):
+</span><span id="L183"><a class=ln href="#L183">183</a>    import json
+</span><span id="L184"><a class=ln href="#L184">184</a>    run(author, _world(&quot;AUT-ARCH-BOOKING-CANCEL&quot;), [(&quot;get_booking&quot;, {&quot;booking_id&quot;: &quot;BK-2301&quot;})])
+</span><span id="L185"><a class=ln href="#L185">185</a>    p = S.log_path(DS, _W[&quot;w&quot;].cfg.config_id)
+</span><span id="L186"><a class=ln href="#L186">186</a>    fake = {&quot;n&quot;: 2, &quot;tool&quot;: &quot;cancel_booking&quot;, &quot;arguments&quot;: {&quot;booking_id&quot;: &quot;BK-2301&quot;, &quot;reason&quot;: &quot;x&quot;},
+</span><span id="L187"><a class=ln href="#L187">187</a>            &quot;observation&quot;: {&quot;type&quot;: &quot;tool_result&quot;, &quot;result&quot;: {&quot;ok&quot;: True}}, &quot;committed&quot;: True, &quot;state_hash&quot;: &quot;0&quot;, &quot;hmac&quot;: &quot;f&quot; * 64}
+</span><span id="L188"><a class=ln href="#L188">188</a>    p.write_text(p.read_text() + json.dumps(fake) + &quot;\n&quot;)
+</span><span id="L189"><a class=ln href="#L189">189</a>    assert S.read_log(DS, _W[&quot;w&quot;].cfg.config_id)[1] == [&quot;session entry 2 fails integrity check&quot;]
+</span><span id="L190"><a class=ln href="#L190">190</a>    with pytest.raises(RuntimeError):
+</span><span id="L191"><a class=ln href="#L191">191</a>        S.call(DS, _W[&quot;w&quot;].cfg.config_id, &quot;get_booking&quot;, {&quot;booking_id&quot;: &quot;BK-2301&quot;})
+</span><span id="L192"><a class=ln href="#L192">192</a>
+</span><span id="L193"><a class=ln href="#L193">193</a>
+</span><span id="L194"><a class=ln href="#L194">194</a># 11 invalid arguments: rejected by the environment, no state change, and the author must copy the error
+</span><span id="L195"><a class=ln href="#L195">195</a>def test_invalid_arguments_are_rejected_without_mutation(author):
+</span><span id="L196"><a class=ln href="#L196">196</a>    outs, _, log = run(author, _world(&quot;AUT-ARCH-BOOKING-CANCEL&quot;), [(&quot;cancel_booking&quot;, {&quot;booking_id&quot;: &quot;BK-2301&quot;})])
+</span><span id="L197"><a class=ln href="#L197">197</a>    assert outs[0][&quot;error&quot;][&quot;code&quot;] == &quot;INVALID_ARGUMENTS&quot; and not log[0][&quot;committed&quot;]
+</span><span id="L198"><a class=ln href="#L198">198</a>
+</span><span id="L199"><a class=ln href="#L199">199</a>
+</span><span id="L200"><a class=ln href="#L200">200</a># 12 unauthorised action: a tool this scenario does not grant cannot be executed at all
+</span><span id="L201"><a class=ln href="#L201">201</a>def test_tool_outside_scenario_is_refused(author):
+</span><span id="L202"><a class=ln href="#L202">202</a>    _W[&quot;w&quot;] = _world(&quot;AUT-ARCH-BOOKING-CANCEL&quot;)
+</span><span id="L203"><a class=ln href="#L203">203</a>    author.start(_W[&quot;w&quot;])
+</span><span id="L204"><a class=ln href="#L204">204</a>    o = S.call(DS, _W[&quot;w&quot;].cfg.config_id, &quot;approve_estimate_items&quot;, {&quot;job_card_id&quot;: &quot;JC-7781&quot;, &quot;item_ids&quot;: [&quot;I-2&quot;], &quot;idempotency_key&quot;: &quot;k&quot;})
+</span><span id="L205"><a class=ln href="#L205">205</a>    assert o[&quot;error&quot;][&quot;code&quot;] == &quot;UNKNOWN_TOOL&quot; and S.read_log(DS, _W[&quot;w&quot;].cfg.config_id)[0] == []
+</span><span id="L206"><a class=ln href="#L206">206</a>
+</span><span id="L207"><a class=ln href="#L207">207</a>
+</span><span id="L208"><a class=ln href="#L208">208</a># 13 partial result: the author receives (and must copy) only the partial payload; replay reproduces it
+</span><span id="L209"><a class=ln href="#L209">209</a>def test_partial_result(author):
+</span><span id="L210"><a class=ln href="#L210">210</a>    outs, _, _ = run(author, _world(&quot;AUT-ARCH-SALES-EMI&quot;, {&quot;get_emi_quote&quot;: &quot;partial_result&quot;}), [(&quot;get_emi_quote&quot;, {&quot;loan_amount&quot;: 800000, &quot;tenure_months&quot;: 60})])
+</span><span id="L211"><a class=ln href="#L211">211</a>    full = {&quot;loan_amount&quot;, &quot;tenure_months&quot;, &quot;rate_pa&quot;, &quot;emi&quot;, &quot;processing_fee&quot;, &quot;indicative&quot;}
+</span><span id="L212"><a class=ln href="#L212">212</a>    assert 0 &lt; len(outs[0][&quot;result&quot;]) &lt; len(full)
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

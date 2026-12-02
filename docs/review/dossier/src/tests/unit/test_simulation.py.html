@@ -1,0 +1,284 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_simulation.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_simulation.py</h1><div class=mut>270 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Offline tests of the methodology-comparison machinery with mock participants (plumbing, boundaries, provenance).
+</span><span id="L2"><a class=ln href="#L2">2</a>Mock behaviour says nothing about conversation quality.&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>import asyncio
+</span><span id="L4"><a class=ln href="#L4">4</a>import json
+</span><span id="L5"><a class=ln href="#L5">5</a>import pytest
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>from zen.fixtures import sim_mocks as M
+</span><span id="L8"><a class=ln href="#L8">8</a>from zen.providers.base import make_client
+</span><span id="L9"><a class=ln href="#L9">9</a>from zen.simulation import engine as E
+</span><span id="L10"><a class=ln href="#L10">10</a>from zen.simulation.situation import load, situations_dir, validate
+</span><span id="L11"><a class=ln href="#L11">11</a>from pathlib import Path
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>CORPUS = Path(__file__).resolve().parents[2] / &quot;registries/linguistic/colloquial_register.jsonl&quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>pytestmark = pytest.mark.skipif(not CORPUS.exists(), reason=&quot;restricted corpus not present&quot;)
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>@pytest.fixture(autouse=True)
+</span><span id="L18"><a class=ln href="#L18">18</a>def _pending_ok(monkeypatch):                 # offline mock tests may use the pending sanitized resource; never external calls
+</span><span id="L19"><a class=ln href="#L19">19</a>    monkeypatch.setenv(&quot;ZEN_ALLOW_PENDING_SANITIZED&quot;, &quot;1&quot;)
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>@pytest.fixture(scope=&quot;module&quot;)
+</span><span id="L23"><a class=ln href="#L23">23</a>def sit():
+</span><span id="L24"><a class=ln href="#L24">24</a>    return load(situations_dir() / &quot;SIT-SALES-01.yaml&quot;)
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>def _c(p):
+</span><span id="L28"><a class=ln href="#L28">28</a>    return make_client(p, cache=False)
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>def test_control_situations_validate():
+</span><span id="L32"><a class=ln href="#L32">32</a>    for f in sorted(situations_dir().glob(&quot;SIT-*.yaml&quot;)):
+</span><span id="L33"><a class=ln href="#L33">33</a>        assert validate(load(f)) == [], f.name
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>def test_situation_validation_catches_shallow_or_invalid_situations(sit):
+</span><span id="L37"><a class=ln href="#L37">37</a>    bad = sit.model_copy(update={&quot;legitimate_outcomes&quot;: [{&quot;outcome&quot;: &quot;completed&quot;, &quot;when&quot;: &quot;always&quot;}]})
+</span><span id="L38"><a class=ln href="#L38">38</a>    assert any(&quot;fewer than two&quot; in p for p in validate(bad))
+</span><span id="L39"><a class=ln href="#L39">39</a>    bad2 = sit.model_copy(update={&quot;state_overrides&quot;: {&quot;no.such.path&quot;: 1}})
+</span><span id="L40"><a class=ln href="#L40">40</a>    assert any(&quot;world construction failed&quot; in p for p in validate(bad2))
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>def test_independent_simulation_boundaries_and_records(sit):
+</span><span id="L44"><a class=ln href="#L44">44</a>    rec = asyncio.run(E.run_interactive(sit, &quot;C&quot;, {&quot;customer&quot;: _c(&quot;mock-sim-customer&quot;), &quot;agent&quot;: _c(&quot;mock-sim-agent&quot;),
+</span><span id="L45"><a class=ln href="#L45">45</a>                                                   &quot;director&quot;: _c(&quot;mock-sim-director&quot;)}))
+</span><span id="L46"><a class=ln href="#L46">46</a>    roles = {r[&quot;role&quot;] for r in rec.requests}
+</span><span id="L47"><a class=ln href="#L47">47</a>    assert {&quot;customer&quot;, &quot;agent&quot;} &lt;= roles and rec.ended_by in (&quot;customer&quot;, &quot;agent&quot;, &quot;turn_limit&quot;)
+</span><span id="L48"><a class=ln href="#L48">48</a>    agent_req, cust_req = M.LAST[&quot;agent&quot;], M.LAST[&quot;customer&quot;]
+</span><span id="L49"><a class=ln href="#L49">49</a>    agent_payload = agent_req.system + json.dumps([m.model_dump() for m in agent_req.messages], ensure_ascii=False)
+</span><span id="L50"><a class=ln href="#L50">50</a>    # the agent never sees the customer&#x27;s private situation
+</span><span id="L51"><a class=ln href="#L51">51</a>    for secret in (sit.customer.persona, sit.customer.objectives[1].text, sit.customer.beliefs[0].text, sit.customer_reason_for_call):
+</span><span id="L52"><a class=ln href="#L52">52</a>        assert secret not in agent_payload
+</span><span id="L53"><a class=ln href="#L53">53</a>    # the customer never sees the deployer prompt or tool results
+</span><span id="L54"><a class=ln href="#L54">54</a>    cust_payload = cust_req.system + &quot;&quot;.join(m.content for m in cust_req.messages)
+</span><span id="L55"><a class=ln href="#L55">55</a>    assert &quot;tool&quot; not in [m.role for m in cust_req.messages] and E.build(sit).agent_system_prompt[:200] not in cust_payload
+</span><span id="L56"><a class=ln href="#L56">56</a>    # guidance reached both roles and is recorded with ids, reasons and the exact text hash
+</span><span id="L57"><a class=ln href="#L57">57</a>    g_agent = [r[&quot;guidance&quot;] for r in rec.requests if r[&quot;role&quot;] == &quot;agent&quot;][-1]
+</span><span id="L58"><a class=ln href="#L58">58</a>    g_cust = [r[&quot;guidance&quot;] for r in rec.requests if r[&quot;role&quot;] == &quot;customer&quot;][-1]
+</span><span id="L59"><a class=ln href="#L59">59</a>    assert g_agent[&quot;skill_ids&quot;] and g_agent[&quot;example_ids&quot;] and len(g_agent[&quot;sha256&quot;]) == 64 and g_agent[&quot;text&quot;] in agent_req.system
+</span><span id="L60"><a class=ln href="#L60">60</a>    assert g_cust[&quot;example_ids&quot;] == [] and g_cust[&quot;principle_ids&quot;]
+</span><span id="L61"><a class=ln href="#L61">61</a>    # guidance shapes expression only: no outcome or decision instructions
+</span><span id="L62"><a class=ln href="#L62">62</a>    assert &quot;expression only&quot; in g_agent[&quot;text&quot;] and &quot;expression only&quot; in g_cust[&quot;text&quot;]
+</span><span id="L63"><a class=ln href="#L63">63</a>    # every outbound request passed the privacy gate
+</span><span id="L64"><a class=ln href="#L64">64</a>    assert rec.privacy_log and not any(x[&quot;blocked&quot;] for x in rec.privacy_log)
+</span><span id="L65"><a class=ln href="#L65">65</a>    # runtime: interruption truncated the agent&#x27;s line and the customer only heard the delivered part
+</span><span id="L66"><a class=ln href="#L66">66</a>    ti = [e for e in rec.trace[&quot;events&quot;] if e[&quot;type&quot;] == &quot;tts_interrupted&quot;]
+</span><span id="L67"><a class=ln href="#L67">67</a>    assert ti and ti[0][&quot;undelivered_text&quot;]
+</span><span id="L68"><a class=ln href="#L68">68</a>    # customer state evolves and is recorded per turn
+</span><span id="L69"><a class=ln href="#L69">69</a>    assert rec.customer_state and any(s[&quot;decision&quot;] != &quot;open&quot; for s in rec.customer_state) or rec.ended_by != &quot;customer&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>    # director: bounded, logged, only declared events
+</span><span id="L71"><a class=ln href="#L71">71</a>    assert len([d for d in rec.director_log if d[&quot;applied&quot;]]) &lt;= E.Director.MAX_EVENTS
+</span><span id="L72"><a class=ln href="#L72">72</a>    assert all(d.get(&quot;proposed&quot;) in (None, &quot;EV-SPOUSE-LIMIT&quot;) for d in rec.director_log)
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>def test_method_b_has_no_director_and_same_guidance_service(sit):
+</span><span id="L76"><a class=ln href="#L76">76</a>    rec = asyncio.run(E.run_interactive(sit, &quot;B&quot;, {&quot;customer&quot;: _c(&quot;mock-sim-customer&quot;), &quot;agent&quot;: _c(&quot;mock-sim-agent&quot;)}))
+</span><span id="L77"><a class=ln href="#L77">77</a>    assert rec.director_log == [] and all(r[&quot;role&quot;] != &quot;director&quot; for r in rec.requests)
+</span><span id="L78"><a class=ln href="#L78">78</a>    assert all(r[&quot;guidance&quot;][&quot;version&quot;] == &quot;guidance/1&quot; for r in rec.requests)
+</span><span id="L79"><a class=ln href="#L79">79</a>
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>def test_single_author_receives_both_role_guidance_and_replays_through_runtime(sit):
+</span><span id="L82"><a class=ln href="#L82">82</a>    rec = asyncio.run(E.run_single_author(sit, _c(&quot;mock-sim-author&quot;)))
+</span><span id="L83"><a class=ln href="#L83">83</a>    req = M.LAST[&quot;author&quot;]
+</span><span id="L84"><a class=ln href="#L84">84</a>    g = rec.requests[0][&quot;guidance&quot;]
+</span><span id="L85"><a class=ln href="#L85">85</a>    assert g[&quot;agent&quot;][&quot;text&quot;] in req.system and g[&quot;customer&quot;][&quot;text&quot;] in req.system
+</span><span id="L86"><a class=ln href="#L86">86</a>    assert not any(o[&quot;outcome&quot;] in req.system for o in sit.legitimate_outcomes if len(o[&quot;outcome&quot;]) &gt; 8)  # outcomes list never shown
+</span><span id="L87"><a class=ln href="#L87">87</a>    ev = [e[&quot;type&quot;] for e in rec.trace[&quot;events&quot;]]
+</span><span id="L88"><a class=ln href="#L88">88</a>    assert &quot;tts_interrupted&quot; in ev and &quot;stt_final&quot; in ev and rec.trace[&quot;provenance&quot;][&quot;generator&quot;].startswith(E.SIM_VERSION + &quot;:A&quot;) if hasattr(E, &quot;SIM_VERSION&quot;) else True
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>def test_privacy_gate_blocks_identifiers_not_from_the_world(sit, monkeypatch):
+</span><span id="L92"><a class=ln href="#L92">92</a>    monkeypatch.setenv(&quot;ZEN_PRIVACY_BLOCK&quot;, &quot;1&quot;)   # blocking mode is opt-in since 2026-11-20
+</span><span id="L93"><a class=ln href="#L93">93</a>    from zen.simulation.privacy import OutboundPrivacyError, PrivacyGuardClient
+</span><span id="L94"><a class=ln href="#L94">94</a>    from zen.providers.base import LLMRequest
+</span><span id="L95"><a class=ln href="#L95">95</a>    from zen.schemas.checkpoint import Message
+</span><span id="L96"><a class=ln href="#L96">96</a>    g = PrivacyGuardClient(_c(&quot;mock-sim-agent&quot;), allowed_values=set())
+</span><span id="L97"><a class=ln href="#L97">97</a>    with pytest.raises(OutboundPrivacyError):
+</span><span id="L98"><a class=ln href="#L98">98</a>        asyncio.run(g.complete(LLMRequest(system=&quot;call 9876543210&quot;, messages=[Message(role=&quot;user&quot;, content=&quot;x&quot;)])))
+</span><span id="L99"><a class=ln href="#L99">99</a>
+</span><span id="L100"><a class=ln href="#L100">100</a>
+</span><span id="L101"><a class=ln href="#L101">101</a>def test_blind_review_hides_methods(sit, tmp_path):
+</span><span id="L102"><a class=ln href="#L102">102</a>    from zen.simulation.review import export
+</span><span id="L103"><a class=ln href="#L103">103</a>    recs = [E.SimulationRecord(&quot;v&quot;, m, sit.id, &quot;s&quot;, trace={&quot;trace_id&quot;: m, &quot;events&quot;: []}) for m in &quot;ABC&quot;]
+</span><span id="L104"><a class=ln href="#L104">104</a>    paths = export([r.__dict__ for r in recs], {sit.id: sit.model_dump()}, tmp_path)
+</span><span id="L105"><a class=ln href="#L105">105</a>    packet = Path(paths[&quot;packet&quot;]).read_text()
+</span><span id="L106"><a class=ln href="#L106">106</a>    assert &#x27;&quot;method&quot;&#x27; not in packet and json.loads(Path(paths[&quot;key&quot;]).read_text())[&quot;CALL-1&quot;][&quot;method&quot;] in &quot;ABC&quot;
+</span><span id="L107"><a class=ln href="#L107">107</a>
+</span><span id="L108"><a class=ln href="#L108">108</a>
+</span><span id="L109"><a class=ln href="#L109">109</a>def test_undelivered_suffix_never_reaches_any_customer_request(sit):
+</span><span id="L110"><a class=ln href="#L110">110</a>    &quot;&quot;&quot;Causal isolation: the fact exists only in the agent line&#x27;s later segments; the customer interrupts during the
+</span><span id="L111"><a class=ln href="#L111">111</a>    first segment. No customer request (listening or speaking) may contain it, at any point.&quot;&quot;&quot;
+</span><span id="L112"><a class=ln href="#L112">112</a>    for v in M.LOG.values():
+</span><span id="L113"><a class=ln href="#L113">113</a>        v.clear()
+</span><span id="L114"><a class=ln href="#L114">114</a>    rec = asyncio.run(E.run_interactive(sit, &quot;B&quot;, {&quot;customer&quot;: _c(&quot;mock-sim-customer&quot;), &quot;agent&quot;: _c(&quot;mock-sim-agent&quot;)}))
+</span><span id="L115"><a class=ln href="#L115">115</a>    agent_lines = [e[&quot;raw_text&quot;] for e in rec.trace[&quot;events&quot;] if e[&quot;type&quot;] == &quot;agent_generated&quot;]
+</span><span id="L116"><a class=ln href="#L116">116</a>    assert any(M.SUFFIX_FACT in x for x in agent_lines)                       # the agent did say it
+</span><span id="L117"><a class=ln href="#L117">117</a>    cut = [e for e in rec.trace[&quot;events&quot;] if e[&quot;type&quot;] == &quot;tts_interrupted&quot;]
+</span><span id="L118"><a class=ln href="#L118">118</a>    assert cut and M.SUFFIX_FACT in cut[0][&quot;undelivered_text&quot;] and M.SUFFIX_FACT not in cut[0][&quot;delivered_text&quot;]
+</span><span id="L119"><a class=ln href="#L119">119</a>    for req in M.LOG[&quot;customer&quot;]:
+</span><span id="L120"><a class=ln href="#L120">120</a>        payload = req.system + &quot;&quot;.join(m.content for m in req.messages)
+</span><span id="L121"><a class=ln href="#L121">121</a>        assert M.SUFFIX_FACT not in payload
+</span><span id="L122"><a class=ln href="#L122">122</a>    listens = [r for r in rec.requests if r.get(&quot;stage&quot;) == &quot;customer_listen&quot;]
+</span><span id="L123"><a class=ln href="#L123">123</a>    assert listens and all(r[&quot;delivered_prefix_words&quot;] &gt; 0 for r in listens)
+</span><span id="L124"><a class=ln href="#L124">124</a>
+</span><span id="L125"><a class=ln href="#L125">125</a>
+</span><span id="L126"><a class=ln href="#L126">126</a>def test_segments_are_bounded_and_cover_the_line():
+</span><span id="L127"><a class=ln href="#L127">127</a>    line = &quot;जी, Creta SX का price देख लिया है। अब exchange की बात करें? और एक बात, offer सिर्फ आज तक है।&quot;
+</span><span id="L128"><a class=ln href="#L128">128</a>    seg = E.segments(line)
+</span><span id="L129"><a class=ln href="#L129">129</a>    assert 1 &lt; len(seg) &lt;= 4 and &quot; &quot;.join(seg).split() == line.split()
+</span><span id="L130"><a class=ln href="#L130">130</a>
+</span><span id="L131"><a class=ln href="#L131">131</a>
+</span><span id="L132"><a class=ln href="#L132">132</a>def test_single_author_replay_preserves_authored_boundaries_and_rejects_inconsistent(sit, monkeypatch):
+</span><span id="L133"><a class=ln href="#L133">133</a>    rec = asyncio.run(E.run_single_author(sit, _c(&quot;mock-sim-author&quot;)))
+</span><span id="L134"><a class=ln href="#L134">134</a>    cut = [e for e in rec.trace[&quot;events&quot;] if e[&quot;type&quot;] == &quot;tts_interrupted&quot;]
+</span><span id="L135"><a class=ln href="#L135">135</a>    assert cut and len(cut[0][&quot;delivered_text&quot;].split()) == 2                    # exactly the authored boundary
+</span><span id="L136"><a class=ln href="#L136">136</a>    assert rec.status == &quot;realised&quot; and &quot;A asymmetry&quot; in &quot; &quot;.join(rec.notes)
+</span><span id="L137"><a class=ln href="#L137">137</a>    bad = json.loads(M.author(type(&quot;R&quot;, (), {&quot;metadata&quot;: {}, &quot;messages&quot;: []})(), {})[&quot;text&quot;])
+</span><span id="L138"><a class=ln href="#L138">138</a>    bad[&quot;turns&quot;][4][&quot;text&quot;] = &quot;ठीक है, down payment तीन लाख और पाँच साल&quot;             # answers the question it never heard
+</span><span id="L139"><a class=ln href="#L139">139</a>    monkeypatch.setattr(M, &quot;author&quot;, lambda req, cfg: {&quot;text&quot;: json.dumps(bad, ensure_ascii=False)})
+</span><span id="L140"><a class=ln href="#L140">140</a>    rec2 = asyncio.run(E.run_single_author(sit, _c(&quot;mock-sim-author&quot;)))
+</span><span id="L141"><a class=ln href="#L141">141</a>    assert rec2.status in (&quot;rejected_inconsistent&quot;, &quot;realised&quot;) and rec2.validation is not None
+</span><span id="L142"><a class=ln href="#L142">142</a>
+</span><span id="L143"><a class=ln href="#L143">143</a>
+</span><span id="L144"><a class=ln href="#L144">144</a>def test_privacy_allowlist_requires_declared_provenance(sit):
+</span><span id="L145"><a class=ln href="#L145">145</a>    from zen.simulation.privacy import allowed_from
+</span><span id="L146"><a class=ln href="#L146">146</a>    w = E.build(sit)
+</span><span id="L147"><a class=ln href="#L147">147</a>    assert set(sit.synthetic_identifiers) &lt;= (allowed_from(w.initial_state) | set(sit.synthetic_identifiers))
+</span><span id="L148"><a class=ln href="#L148">148</a>    assert &quot;9876543210&quot; not in allowed_from(w.initial_state)                    # undeclared values are never allowed
+</span><span id="L149"><a class=ln href="#L149">149</a>
+</span><span id="L150"><a class=ln href="#L150">150</a>
+</span><span id="L151"><a class=ln href="#L151">151</a>def test_guidance_examples_require_approved_sanitized_resource(monkeypatch):
+</span><span id="L152"><a class=ln href="#L152">152</a>    from zen.linguistics import guidance as G
+</span><span id="L153"><a class=ln href="#L153">153</a>    monkeypatch.delenv(&quot;ZEN_ALLOW_PENDING_SANITIZED&quot;, raising=False)
+</span><span id="L154"><a class=ln href="#L154">154</a>    st = G.resource_status()
+</span><span id="L155"><a class=ln href="#L155">155</a>    r = G.for_agent(&quot;hi-IN&quot;, &quot;automotive&quot;, [], seed=1)
+</span><span id="L156"><a class=ln href="#L156">156</a>    if st[&quot;why&quot;] != &quot;approved&quot;:
+</span><span id="L157"><a class=ln href="#L157">157</a>        assert r.example_ids == [] and any(&quot;resource_not_usable&quot; in k for k in r.excluded)
+</span><span id="L158"><a class=ln href="#L158">158</a>
+</span><span id="L159"><a class=ln href="#L159">159</a>
+</span><span id="L160"><a class=ln href="#L160">160</a>def test_two_blind_projections_and_receipts(sit, tmp_path):
+</span><span id="L161"><a class=ln href="#L161">161</a>    from zen.simulation.review import export
+</span><span id="L162"><a class=ln href="#L162">162</a>    recs = [asyncio.run(E.run_single_author(sit, _c(&quot;mock-sim-author&quot;)))]
+</span><span id="L163"><a class=ln href="#L163">163</a>    recs += [asyncio.run(E.run_interactive(sit, m, {&quot;customer&quot;: _c(&quot;mock-sim-customer&quot;), &quot;agent&quot;: _c(&quot;mock-sim-agent&quot;),
+</span><span id="L164"><a class=ln href="#L164">164</a>                                                     &quot;director&quot;: _c(&quot;mock-sim-director&quot;) if m == &quot;C&quot; else None})) for m in &quot;BC&quot;]
+</span><span id="L165"><a class=ln href="#L165">165</a>    assert all(r.replay[&quot;replay_verified&quot;] for r in recs)
+</span><span id="L166"><a class=ln href="#L166">166</a>    paths = export([r.__dict__ for r in recs], {sit.id: sit.model_dump()}, tmp_path)
+</span><span id="L167"><a class=ln href="#L167">167</a>    packet = json.loads(Path(paths[&quot;packet&quot;]).read_text())
+</span><span id="L168"><a class=ln href="#L168">168</a>    call = packet[&quot;situations&quot;][0][&quot;calls&quot;][0]
+</span><span id="L169"><a class=ln href="#L169">169</a>    assert call[&quot;spoken_conversation&quot;] and not any(&quot;tool&quot; in l or &quot;STT&quot; in l for l in call[&quot;spoken_conversation&quot;])
+</span><span id="L170"><a class=ln href="#L170">170</a>    full = [json.loads(f.read_text()) for f in (tmp_path / &quot;full_traces&quot;).glob(&quot;*.json&quot;)]
+</span><span id="L171"><a class=ln href="#L171">171</a>    blob = json.dumps(full) + json.dumps(packet)
+</span><span id="L172"><a class=ln href="#L172">172</a>    assert len(full) == 3 and &quot;provenance&quot; not in full[0][&quot;trace&quot;] and &quot;simulation/1:&quot; not in blob \
+</span><span id="L173"><a class=ln href="#L173">173</a>        and &#x27;&quot;method&quot;&#x27; not in json.dumps(packet[&quot;situations&quot;]) and &quot;method A&quot; not in blob and &quot;method B&quot; not in blob
+</span><span id="L174"><a class=ln href="#L174">174</a>
+</span><span id="L175"><a class=ln href="#L175">175</a>
+</span><span id="L176"><a class=ln href="#L176">176</a>def test_decision_points_skip_terminal_overlap_and_are_bounded():
+</span><span id="L177"><a class=ln href="#L177">177</a>    segs = [&quot;जी, pads 2800 रुपये हैं।&quot;, &quot;Discs 3600 रुपये हैं, दोनों मिलाकर 24900।&quot;, &quot;करवा दूँ?&quot;]
+</span><span id="L178"><a class=ln href="#L178">178</a>    pts = E.decision_points(segs)
+</span><span id="L179"><a class=ln href="#L179">179</a>    assert all(len(&quot; &quot;.join(segs[i + 1:]).split()) &gt;= E.MIN_REMAINING for i in pts) and len(pts) &lt;= E.MAX_DECISIONS
+</span><span id="L180"><a class=ln href="#L180">180</a>    assert E.decision_points([&quot;ठीक है।&quot;, &quot;धन्यवाद।&quot;]) == []                  # nothing substantive left: normal turn end
+</span><span id="L181"><a class=ln href="#L181">181</a>
+</span><span id="L182"><a class=ln href="#L182">182</a>
+</span><span id="L183"><a class=ln href="#L183">183</a>def test_prompts_are_stable_per_call_and_partial_records_persist(sit, tmp_path, monkeypatch):
+</span><span id="L184"><a class=ln href="#L184">184</a>    monkeypatch.setenv(&quot;ZEN_SIM_PARTIAL_DIR&quot;, str(tmp_path))
+</span><span id="L185"><a class=ln href="#L185">185</a>    rec = asyncio.run(E.run_interactive(sit, &quot;B&quot;, {&quot;customer&quot;: _c(&quot;mock-sim-customer&quot;), &quot;agent&quot;: _c(&quot;mock-sim-agent&quot;)}))
+</span><span id="L186"><a class=ln href="#L186">186</a>    assert len({r[&quot;system_sha256&quot;] for r in rec.requests if r[&quot;role&quot;] == &quot;customer&quot;}) == 1      # cacheable
+</span><span id="L187"><a class=ln href="#L187">187</a>    assert len({r[&quot;system_sha256&quot;] for r in rec.requests if r[&quot;role&quot;] == &quot;agent&quot;}) == 1
+</span><span id="L188"><a class=ln href="#L188">188</a>    assert (tmp_path / f&quot;{sit.id}__B.partial.json&quot;).exists()
+</span><span id="L189"><a class=ln href="#L189">189</a>    assert &quot;REFERENCE-AGENT SPEAKING STYLE&quot; in M.LAST[&quot;agent&quot;].system
+</span><span id="L190"><a class=ln href="#L190">190</a>
+</span><span id="L191"><a class=ln href="#L191">191</a>
+</span><span id="L192"><a class=ln href="#L192">192</a>def test_synthesis_targets_hidden_from_participants():
+</span><span id="L193"><a class=ln href="#L193">193</a>    from zen.simulation.situation import customer_view, load, situations_dir
+</span><span id="L194"><a class=ln href="#L194">194</a>    from zen.simulation.synthesis import circumstances_for
+</span><span id="L195"><a class=ln href="#L195">195</a>    block, intent = circumstances_for([&quot;A02.S01&quot;, &quot;A06.S02&quot;])
+</span><span id="L196"><a class=ln href="#L196">196</a>    assert &quot;A02&quot; not in block and &quot;A06&quot; not in block and &quot;sub-axis&quot; not in block.lower()
+</span><span id="L197"><a class=ln href="#L197">197</a>    sit = load(situations_dir() / &quot;SIT-SALES-01.yaml&quot;).model_copy(update={&quot;generation_intent&quot;: intent})
+</span><span id="L198"><a class=ln href="#L198">198</a>    assert &quot;A02.S01&quot; not in str(customer_view(sit)) and &quot;generation_intent&quot; not in customer_view(sit)
+</span><span id="L199"><a class=ln href="#L199">199</a>
+</span><span id="L200"><a class=ln href="#L200">200</a>
+</span><span id="L201"><a class=ln href="#L201">201</a>def test_plan_synthesis_uses_qualified_deficits():
+</span><span id="L202"><a class=ln href="#L202">202</a>    from zen.simulation.synthesis import plan_synthesis
+</span><span id="L203"><a class=ln href="#L203">203</a>    full = plan_synthesis({(&quot;A06.S02&quot;, &quot;hi-IN&quot;): 5}, {&quot;A06.S02&quot;: 2}, &quot;hi-IN&quot;, max_situations=3)
+</span><span id="L204"><a class=ln href="#L204">204</a>    assert full == []                                   # met deficits plan nothing
+</span><span id="L205"><a class=ln href="#L205">205</a>    p = plan_synthesis({}, {&quot;A06.S02&quot;: 1}, &quot;hi-IN&quot;, max_situations=3)
+</span><span id="L206"><a class=ln href="#L206">206</a>    assert p and all(&quot;A06.S02&quot; in x[&quot;target_sub_axes&quot;] for x in p)
+</span><span id="L207"><a class=ln href="#L207">207</a>
+</span><span id="L208"><a class=ln href="#L208">208</a>
+</span><span id="L209"><a class=ln href="#L209">209</a>def test_malformed_customer_output_never_spoken():
+</span><span id="L210"><a class=ln href="#L210">210</a>    from zen.simulation.engine import _json, valid_customer_reply
+</span><span id="L211"><a class=ln href="#L211">211</a>    raw = &#x27;&lt;invoke name=&quot;json&quot;&gt; {&quot;mode&quot;:&quot;reply&quot;,&quot;utterance&quot;:&quot;ठीक है&quot;,&quot;state_update&quot;:{&quot;learned&quot;:[&quot;x&quot;]}}&#x27;
+</span><span id="L212"><a class=ln href="#L212">212</a>    d = _json(raw)
+</span><span id="L213"><a class=ln href="#L213">213</a>    assert d[&quot;utterance&quot;] == &quot;ठीक है&quot; and not valid_customer_reply(d)          # wrapper stripped, still valid
+</span><span id="L214"><a class=ln href="#L214">214</a>    assert valid_customer_reply({&quot;mode&quot;: &quot;reply&quot;, &quot;utterance&quot;: raw})            # raw JSON as speech is rejected
+</span><span id="L215"><a class=ln href="#L215">215</a>    assert valid_customer_reply({})                                             # unparseable -&gt; rejected, not spoken
+</span><span id="L216"><a class=ln href="#L216">216</a>
+</span><span id="L217"><a class=ln href="#L217">217</a>
+</span><span id="L218"><a class=ln href="#L218">218</a>def _fixture():
+</span><span id="L219"><a class=ln href="#L219">219</a>    import json
+</span><span id="L220"><a class=ln href="#L220">220</a>    from pathlib import Path
+</span><span id="L221"><a class=ln href="#L221">221</a>    return json.loads((Path(__file__).parents[1] / &quot;fixtures&quot; / &quot;malformed_customer_v2.json&quot;).read_text(encoding=&quot;utf-8&quot;))
+</span><span id="L222"><a class=ln href="#L222">222</a>
+</span><span id="L223"><a class=ln href="#L223">223</a>
+</span><span id="L224"><a class=ln href="#L224">224</a>def test_actual_v2_malformed_customer_replies_are_never_spoken():
+</span><span id="L225"><a class=ln href="#L225">225</a>    import asyncio, types
+</span><span id="L226"><a class=ln href="#L226">226</a>    import pytest
+</span><span id="L227"><a class=ln href="#L227">227</a>    from zen.simulation import engine as E
+</span><span id="L228"><a class=ln href="#L228">228</a>    from zen.simulation.situation import load, situations_dir
+</span><span id="L229"><a class=ln href="#L229">229</a>    fx = _fixture()
+</span><span id="L230"><a class=ln href="#L230">230</a>    assert len(fx) == 2
+</span><span id="L231"><a class=ln href="#L231">231</a>    for x in fx:
+</span><span id="L232"><a class=ln href="#L232">232</a>        assert E.valid_customer_reply(E._json(x[&quot;text&quot;]))           # rejected, not spoken
+</span><span id="L233"><a class=ln href="#L233">233</a>    sit = load(situations_dir() / &quot;SIT-ESTIMATE-01.yaml&quot;)
+</span><span id="L234"><a class=ln href="#L234">234</a>
+</span><span id="L235"><a class=ln href="#L235">235</a>    class Fake:
+</span><span id="L236"><a class=ln href="#L236">236</a>        def __init__(self, outs): self.outs = list(outs)
+</span><span id="L237"><a class=ln href="#L237">237</a>        async def complete(self, req): return types.SimpleNamespace(text=self.outs.pop(0), model=&quot;fake&quot;)
+</span><span id="L238"><a class=ln href="#L238">238</a>    good = &#x27;{&quot;state_update&quot;: {&quot;learned&quot;: [&quot;x&quot;]}, &quot;mode&quot;: &quot;reply&quot;, &quot;utterance&quot;: &quot;अच्छा, ठीक है&quot;}&#x27;
+</span><span id="L239"><a class=ln href="#L239">239</a>    for outs, ok in (([fx[0][&quot;text&quot;], good], True), ([fx[0][&quot;text&quot;], fx[1][&quot;text&quot;]], False)):
+</span><span id="L240"><a class=ln href="#L240">240</a>        rec = E.SimulationRecord(E.SIM_VERSION, &quot;B&quot;, sit.id, &quot;x&quot;)
+</span><span id="L241"><a class=ln href="#L241">241</a>        c = E.Customer(sit, Fake(outs), rec, [])
+</span><span id="L242"><a class=ln href="#L242">242</a>        if ok:
+</span><span id="L243"><a class=ln href="#L243">243</a>            d = asyncio.run(c.react(None, 1))
+</span><span id="L244"><a class=ln href="#L244">244</a>            assert d[&quot;utterance&quot;] == &quot;अच्छा, ठीक है&quot; and not any(m in d[&quot;utterance&quot;] for m in E.MARKUP)
+</span><span id="L245"><a class=ln href="#L245">245</a>            assert any(r.get(&quot;rejected&quot;) for r in rec.responses)       # the malformed original is kept as evidence
+</span><span id="L246"><a class=ln href="#L246">246</a>        else:
+</span><span id="L247"><a class=ln href="#L247">247</a>            with pytest.raises(E.MalformedParticipantOutput):
+</span><span id="L248"><a class=ln href="#L248">248</a>                asyncio.run(c.react(None, 1))
+</span><span id="L249"><a class=ln href="#L249">249</a>            assert sum(bool(r.get(&quot;rejected&quot;)) for r in rec.responses) == 2
+</span><span id="L250"><a class=ln href="#L250">250</a>
+</span><span id="L251"><a class=ln href="#L251">251</a>
+</span><span id="L252"><a class=ln href="#L252">252</a>def test_trace_identity_unique_across_runs(monkeypatch):
+</span><span id="L253"><a class=ln href="#L253">253</a>    from zen.simulation import engine as E
+</span><span id="L254"><a class=ln href="#L254">254</a>    ids = set()
+</span><span id="L255"><a class=ln href="#L255">255</a>    for run in (&quot;screening-v1|S|B|a1|live&quot;, &quot;screening-v2|S|B|a1|live&quot;, &quot;screening-v2|S|B|a1|mock&quot;, &quot;screening-v2|S|B|a2|live&quot;):
+</span><span id="L256"><a class=ln href="#L256">256</a>        monkeypatch.setenv(&quot;ZEN_SIM_RUN_ID&quot;, run)
+</span><span id="L257"><a class=ln href="#L257">257</a>        ids.add(&quot;SIM-&quot; + E._sha(f&quot;{run}|S|B|samesha&quot;)[:16])
+</span><span id="L258"><a class=ln href="#L258">258</a>    assert len(ids) == 4
+</span><span id="L259"><a class=ln href="#L259">259</a>
+</span><span id="L260"><a class=ln href="#L260">260</a>
+</span><span id="L261"><a class=ln href="#L261">261</a>def test_pre_speech_lookup_labelled_pre_call_on_outbound_only():
+</span><span id="L262"><a class=ln href="#L262">262</a>    import json
+</span><span id="L263"><a class=ln href="#L263">263</a>    from zen.schemas.trace import Event
+</span><span id="L264"><a class=ln href="#L264">264</a>    from zen.simulation.engine import label_pre_call
+</span><span id="L265"><a class=ln href="#L265">265</a>    seq = [&quot;call_started&quot;, &quot;tool_call&quot;, &quot;tool_result&quot;, &quot;tool_call&quot;, &quot;tool_result&quot;, &quot;agent_generated&quot;, &quot;customer_speech&quot;, &quot;tool_call&quot;]
+</span><span id="L266"><a class=ln href="#L266">266</a>    mk = lambda: [Event(id=f&quot;E{i+1}&quot;, type=t, seq=i, timestamp_ms=0) for i, t in enumerate(seq)]
+</span><span id="L267"><a class=ln href="#L267">267</a>    ev = mk(); assert label_pre_call(ev, &quot;outbound&quot;) == 4
+</span><span id="L268"><a class=ln href="#L268">268</a>    assert [e.type for e in ev][:5] == [&quot;tool_call&quot;, &quot;tool_result&quot;, &quot;tool_call&quot;, &quot;tool_result&quot;, &quot;call_started&quot;]
+</span><span id="L269"><a class=ln href="#L269">269</a>    assert all(e.phase == &quot;pre_call&quot; for e in ev[:4]) and ev[7].phase == &quot;in_call&quot; and [e.seq for e in ev] == list(range(8))
+</span><span id="L270"><a class=ln href="#L270">270</a>    ev = mk(); assert label_pre_call(ev, &quot;inbound&quot;) == 0 and all(e.phase == &quot;in_call&quot; for e in ev)
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

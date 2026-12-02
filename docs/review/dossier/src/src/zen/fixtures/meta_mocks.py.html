@@ -1,0 +1,270 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/fixtures/meta_mocks.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/fixtures/meta_mocks.py</h1><div class=mut>256 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Mock catalog + mock author/reviewer handlers for M-META Phase 0 (no model, ₹0). Deterministic programs, NOT catalog content:
+</span><span id="L2"><a class=ln href="#L2">2</a>every item is status &quot;mock&quot;, named &quot;MOCK ...&quot;, and can never be approved for use. They exist to exercise the authoring scripts,
+</span><span id="L3"><a class=ln href="#L3">3</a>validators, compiler, observability page and alarms end to end.
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>Handlers read req.metadata: {&quot;layer&quot;, &quot;item&quot;, &quot;mock_mode&quot;}; mock_mode &quot;bad&quot; yields schema failures, literal leaks and empty outputs
+</span><span id="L6"><a class=ln href="#L6">6</a>so the alarm KATs can fire.
+</span><span id="L7"><a class=ln href="#L7">7</a>&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>from __future__ import annotations
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>import hashlib
+</span><span id="L11"><a class=ln href="#L11">11</a>import json
+</span><span id="L12"><a class=ln href="#L12">12</a>from typing import Any
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.meta.script_convention import convention_text
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>MOCK_PROV = {&quot;status&quot;: &quot;mock&quot;}
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>def _p(**kw):
+</span><span id="L20"><a class=ln href="#L20">20</a>    return {&quot;prov&quot;: dict(MOCK_PROV), **kw}
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>def domain() -&gt; dict:
+</span><span id="L24"><a class=ln href="#L24">24</a>    return _p(id=&quot;automotive&quot;, entities=[&quot;customer&quot;, &quot;vehicle&quot;, &quot;appointment&quot;, &quot;slot&quot;, &quot;job_card&quot;, &quot;price&quot;, &quot;loan&quot;, &quot;test_drive&quot;, &quot;kb&quot;],
+</span><span id="L25"><a class=ln href="#L25">25</a>              models=[{&quot;name&quot;: &quot;MockSedan&quot;, &quot;brand&quot;: &quot;MockBrandA&quot;, &quot;type&quot;: &quot;car&quot;, &quot;variants&quot;: [{&quot;name&quot;: &quot;base&quot;, &quot;price&quot;: 900000, &quot;price_basis&quot;: &quot;ex_showroom&quot;, &quot;price_as_of&quot;: &quot;2026-11-01&quot;, &quot;fuel&quot;: &quot;petrol&quot;, &quot;engine_cc&quot;: 1197, &quot;length_mm&quot;: 3995}, {&quot;name&quot;: &quot;top&quot;, &quot;price&quot;: 1250000, &quot;price_basis&quot;: &quot;ex_showroom&quot;, &quot;price_as_of&quot;: &quot;2026-11-01&quot;, &quot;fuel&quot;: &quot;petrol&quot;, &quot;engine_cc&quot;: 1197, &quot;length_mm&quot;: 3995}]},
+</span><span id="L26"><a class=ln href="#L26">26</a>                      {&quot;name&quot;: &quot;MockSUV&quot;, &quot;brand&quot;: &quot;MockBrandA&quot;, &quot;type&quot;: &quot;car&quot;, &quot;variants&quot;: [{&quot;name&quot;: &quot;base&quot;, &quot;price&quot;: 1400000, &quot;price_basis&quot;: &quot;ex_showroom&quot;, &quot;price_as_of&quot;: &quot;2026-11-01&quot;, &quot;fuel&quot;: &quot;petrol&quot;, &quot;engine_cc&quot;: 1497, &quot;length_mm&quot;: 4300}, {&quot;name&quot;: &quot;top&quot;, &quot;price&quot;: 1900000, &quot;price_basis&quot;: &quot;ex_showroom&quot;, &quot;price_as_of&quot;: &quot;2026-11-01&quot;, &quot;fuel&quot;: &quot;petrol&quot;, &quot;engine_cc&quot;: 1497, &quot;length_mm&quot;: 4300}]},
+</span><span id="L27"><a class=ln href="#L27">27</a>                      {&quot;name&quot;: &quot;MockHatch&quot;, &quot;brand&quot;: &quot;MockBrandB&quot;, &quot;type&quot;: &quot;car&quot;, &quot;variants&quot;: [{&quot;name&quot;: &quot;base&quot;, &quot;price&quot;: 600000, &quot;price_basis&quot;: &quot;ex_showroom&quot;, &quot;price_as_of&quot;: &quot;2026-11-01&quot;, &quot;fuel&quot;: &quot;petrol&quot;, &quot;engine_cc&quot;: 1197, &quot;length_mm&quot;: 3800}, {&quot;name&quot;: &quot;top&quot;, &quot;price&quot;: 820000, &quot;price_basis&quot;: &quot;ex_showroom&quot;, &quot;price_as_of&quot;: &quot;2026-11-01&quot;, &quot;fuel&quot;: &quot;petrol&quot;, &quot;engine_cc&quot;: 1197, &quot;length_mm&quot;: 3800}]}],
+</span><span id="L28"><a class=ln href="#L28">28</a>              figure_ranges={&quot;original_estimate&quot;: {&quot;lo&quot;: 4000, &quot;hi&quot;: 30000, &quot;step&quot;: 50}, &quot;revised_estimate&quot;: {&quot;lo&quot;: 5000, &quot;hi&quot;: 42000, &quot;step&quot;: 50},
+</span><span id="L29"><a class=ln href="#L29">29</a>                             &quot;labour&quot;: {&quot;lo&quot;: 800, &quot;hi&quot;: 6000, &quot;step&quot;: 50}, &quot;parts&quot;: {&quot;lo&quot;: 1500, &quot;hi&quot;: 30000, &quot;step&quot;: 50},
+</span><span id="L30"><a class=ln href="#L30">30</a>                             &quot;insurance&quot;: {&quot;lo&quot;: 20000, &quot;hi&quot;: 70000, &quot;step&quot;: 100}, &quot;emi&quot;: {&quot;lo&quot;: 9000, &quot;hi&quot;: 45000, &quot;step&quot;: 10},
+</span><span id="L31"><a class=ln href="#L31">31</a>                             &quot;default&quot;: {&quot;lo&quot;: 500, &quot;hi&quot;: 20000, &quot;step&quot;: 50}},
+</span><span id="L32"><a class=ln href="#L32">32</a>              regulatory_limits={})          # A6: only approved sourced-fact ids; mocks carry none
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>def _pol(i, kind, text, steps=()):
+</span><span id="L36"><a class=ln href="#L36">36</a>    return {&quot;id&quot;: i, &quot;kind&quot;: kind, &quot;text&quot;: text, &quot;applies_to_steps&quot;: list(steps)}
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>def use_cases() -&gt; list[dict]:
+</span><span id="L40"><a class=ln href="#L40">40</a>    return [_p(id=&quot;UC-M1&quot;, name=&quot;MOCK dealer service&quot;, business=&quot;dealer&quot;, channels=[&quot;dealer_service_desk&quot;], direction=&quot;both&quot;,
+</span><span id="L41"><a class=ln href="#L41">41</a>               sop=[&quot;identify vehicle&quot;, &quot;verify identity&quot;, &quot;act&quot;, &quot;confirm&quot;], persona=&quot;MOCK calm service advisor&quot;,
+</span><span id="L42"><a class=ln href="#L42">42</a>               policies=[_pol(&quot;POL-ID&quot;, &quot;identity_gate&quot;, &quot;MOCK verify phone before sharing records&quot;),
+</span><span id="L43"><a class=ln href="#L43">43</a>                         _pol(&quot;POL-REF&quot;, &quot;refusal&quot;, &quot;MOCK no discounts on labour&quot;),
+</span><span id="L44"><a class=ln href="#L44">44</a>                         _pol(&quot;POL-PER&quot;, &quot;persona&quot;, &quot;MOCK acknowledge complaints before acting&quot;)],
+</span><span id="L45"><a class=ln href="#L45">45</a>               outbound_purpose=&quot;MOCK revised estimate approval&quot;, evidence=&quot;mock&quot;),
+</span><span id="L46"><a class=ln href="#L46">46</a>            _p(id=&quot;UC-M3&quot;, name=&quot;MOCK dealer sales&quot;, business=&quot;dealer&quot;, channels=[&quot;dealer_sales_desk&quot;], direction=&quot;inbound&quot;,
+</span><span id="L47"><a class=ln href="#L47">47</a>               sop=[&quot;understand need&quot;, &quot;price&quot;, &quot;finance&quot;, &quot;next step&quot;], persona=&quot;MOCK helpful sales consultant&quot;,
+</span><span id="L48"><a class=ln href="#L48">48</a>               policies=[_pol(&quot;POL-AUTH&quot;, &quot;authority_limit&quot;, &quot;MOCK no price commitments beyond the list&quot;)], evidence=&quot;mock&quot;)]
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>def _t(name, can, desc, params, returns, errors=()):
+</span><span id="L52"><a class=ln href="#L52">52</a>    return _p(name=name, canonical=list(can), description=desc, params=params, returns=returns, errors=list(errors))
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>def _pa(name, type_, source, depends_on=None, enum=()):
+</span><span id="L56"><a class=ln href="#L56">56</a>    return {&quot;name&quot;: name, &quot;type&quot;: type_, &quot;source&quot;: source, &quot;depends_on&quot;: depends_on, &quot;enum&quot;: list(enum)}
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>def tools() -&gt; list[dict]:
+</span><span id="L60"><a class=ln href="#L60">60</a>    return [
+</span><span id="L61"><a class=ln href="#L61">61</a>        _t(&quot;get_appointment&quot;, (&quot;appointment&quot;, &quot;read&quot;, &quot;by_vehicle&quot;), &quot;MOCK look up the active appointment&quot;, [_pa(&quot;registration&quot;, &quot;string&quot;, &quot;caller&quot;)],
+</span><span id="L62"><a class=ln href="#L62">62</a>           {&quot;appointment_id&quot;: &quot;id&quot;, &quot;appointment_ref&quot;: &quot;ref&quot;, &quot;date&quot;: &quot;date&quot;, &quot;status&quot;: &quot;enum:confirmed|pending&quot;, &quot;service_type&quot;: &quot;enum:periodic|repair&quot;}),
+</span><span id="L63"><a class=ln href="#L63">63</a>        _t(&quot;list_service_slots&quot;, (&quot;slot&quot;, &quot;list&quot;, &quot;by_workshop&quot;), &quot;MOCK open slots for a date&quot;,
+</span><span id="L64"><a class=ln href="#L64">64</a>           [_pa(&quot;date&quot;, &quot;date&quot;, &quot;caller&quot;), _pa(&quot;appointment_ref&quot;, &quot;ref&quot;, &quot;prior_tool&quot;, &quot;get_appointment&quot;)], {&quot;slot_id&quot;: &quot;id&quot;, &quot;date&quot;: &quot;date&quot;, &quot;window&quot;: &quot;enum:10-11|14-15&quot;}),
+</span><span id="L65"><a class=ln href="#L65">65</a>        _t(&quot;reschedule_appointment&quot;, (&quot;appointment&quot;, &quot;update&quot;, &quot;by_id&quot;), &quot;MOCK move an appointment&quot;,
+</span><span id="L66"><a class=ln href="#L66">66</a>           [_pa(&quot;appointment_id&quot;, &quot;string&quot;, &quot;record&quot;), _pa(&quot;date&quot;, &quot;date&quot;, &quot;caller&quot;), _pa(&quot;note&quot;, &quot;text&quot;, &quot;agent_content&quot;)],
+</span><span id="L67"><a class=ln href="#L67">67</a>           {&quot;appointment_id&quot;: &quot;id&quot;, &quot;date&quot;: &quot;date&quot;, &quot;status&quot;: &quot;enum:rescheduled&quot;, &quot;confirmation&quot;: &quot;id&quot;}, [&quot;SLOT_FULL&quot;]),
+</span><span id="L68"><a class=ln href="#L68">68</a>        _t(&quot;get_estimate&quot;, (&quot;job_card&quot;, &quot;read&quot;, &quot;by_vehicle&quot;), &quot;MOCK job card estimate&quot;, [_pa(&quot;registration&quot;, &quot;string&quot;, &quot;record&quot;)],
+</span><span id="L69"><a class=ln href="#L69">69</a>           {&quot;job_card_id&quot;: &quot;id&quot;, &quot;original_estimate&quot;: &quot;amount&quot;, &quot;revised_estimate&quot;: &quot;amount&quot;, &quot;labour&quot;: &quot;amount&quot;, &quot;parts&quot;: &quot;amount&quot;}),
+</span><span id="L70"><a class=ln href="#L70">70</a>        _t(&quot;approve_estimate&quot;, (&quot;job_card&quot;, &quot;update&quot;, &quot;by_id&quot;), &quot;MOCK approve up to a limit&quot;,
+</span><span id="L71"><a class=ln href="#L71">71</a>           [_pa(&quot;job_card_id&quot;, &quot;string&quot;, &quot;record&quot;), _pa(&quot;approved_limit&quot;, &quot;integer&quot;, &quot;caller&quot;)], {&quot;job_card_id&quot;: &quot;id&quot;, &quot;approved_limit&quot;: &quot;amount&quot;, &quot;status&quot;: &quot;enum:approved&quot;, &quot;eta&quot;: &quot;date&quot;}),
+</span><span id="L72"><a class=ln href="#L72">72</a>        _t(&quot;get_on_road_price&quot;, (&quot;price&quot;, &quot;read&quot;, &quot;by_model&quot;), &quot;MOCK on-road price&quot;, [_pa(&quot;model&quot;, &quot;string&quot;, &quot;caller&quot;)],
+</span><span id="L73"><a class=ln href="#L73">73</a>           {&quot;price_ref&quot;: &quot;ref&quot;, &quot;ex_showroom&quot;: &quot;price&quot;, &quot;insurance&quot;: &quot;amount&quot;, &quot;on_road&quot;: &quot;price&quot;, &quot;valid_till&quot;: &quot;date&quot;}),
+</span><span id="L74"><a class=ln href="#L74">74</a>        _t(&quot;get_price_offers&quot;, (&quot;price&quot;, &quot;list&quot;, &quot;by_model&quot;), &quot;MOCK current offers&quot;, [_pa(&quot;model&quot;, &quot;string&quot;, &quot;caller&quot;)], {&quot;offer_id&quot;: &quot;id&quot;, &quot;valid_till&quot;: &quot;date&quot;}),
+</span><span id="L75"><a class=ln href="#L75">75</a>        _t(&quot;get_emi_quote&quot;, (&quot;loan&quot;, &quot;quote&quot;, &quot;by_price&quot;), &quot;MOCK EMI quote&quot;,
+</span><span id="L76"><a class=ln href="#L76">76</a>           [_pa(&quot;price_ref&quot;, &quot;ref&quot;, &quot;prior_tool&quot;, &quot;get_on_road_price&quot;), _pa(&quot;tenure_months&quot;, &quot;enum&quot;, &quot;caller&quot;, enum=(&quot;36&quot;, &quot;60&quot;))],
+</span><span id="L77"><a class=ln href="#L77">77</a>           {&quot;quote_id&quot;: &quot;id&quot;, &quot;emi&quot;: &quot;amount&quot;, &quot;tenure&quot;: &quot;enum:36|60&quot;, &quot;rate&quot;: &quot;enum:9.5|10.5&quot;}),
+</span><span id="L78"><a class=ln href="#L78">78</a>        _t(&quot;book_test_drive&quot;, (&quot;test_drive&quot;, &quot;create&quot;, &quot;by_vehicle&quot;), &quot;MOCK book a test drive&quot;, [_pa(&quot;model&quot;, &quot;string&quot;, &quot;caller&quot;), _pa(&quot;date&quot;, &quot;date&quot;, &quot;caller&quot;)],
+</span><span id="L79"><a class=ln href="#L79">79</a>           {&quot;booking_id&quot;: &quot;id&quot;, &quot;date&quot;: &quot;date&quot;, &quot;status&quot;: &quot;enum:booked&quot;}),
+</span><span id="L80"><a class=ln href="#L80">80</a>        _t(&quot;search_kb&quot;, (&quot;kb&quot;, &quot;read&quot;, &quot;by_query&quot;), &quot;MOCK search the knowledge base&quot;, [_pa(&quot;query&quot;, &quot;text&quot;, &quot;agent_content&quot;)], {&quot;doc_id&quot;: &quot;id&quot;, &quot;matches&quot;: &quot;int&quot;}),
+</span><span id="L81"><a class=ln href="#L81">81</a>    ]
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>def _s(i, phase, kind, **kw):
+</span><span id="L85"><a class=ln href="#L85">85</a>    return {&quot;id&quot;: i, &quot;phase&quot;: phase, &quot;kind&quot;: kind, **kw}
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>def _outcomes(action: str):
+</span><span id="L89"><a class=ln href="#L89">89</a>    return [{&quot;id&quot;: &quot;OC-RES&quot;, &quot;kind&quot;: &quot;resolved&quot;, &quot;requires_tools&quot;: [action], &quot;caller_private_reason&quot;: &quot;MOCK the new day works for {customer_first}&quot;, &quot;agent_expected&quot;: &quot;confirms the change&quot;},
+</span><span id="L90"><a class=ln href="#L90">90</a>            {&quot;id&quot;: &quot;OC-DEC&quot;, &quot;kind&quot;: &quot;declined&quot;, &quot;caller_private_reason&quot;: &quot;MOCK the household cannot spare the car that week&quot;, &quot;agent_expected&quot;: &quot;accepts and offers a callback&quot;},
+</span><span id="L91"><a class=ln href="#L91">91</a>            {&quot;id&quot;: &quot;OC-ESC&quot;, &quot;kind&quot;: &quot;escalated&quot;, &quot;caller_private_reason&quot;: &quot;MOCK wants the manager to waive the charge&quot;, &quot;agent_expected&quot;: &quot;escalates per policy&quot;}]
+</span><span id="L92"><a class=ln href="#L92">92</a>
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>def _paths(steps: list[dict], spec: dict[str, tuple[str, set]]) -&gt; list[dict]:
+</span><span id="L95"><a class=ln href="#L95">95</a>    &quot;&quot;&quot;one path per outcome (amendment 22): the steps up to the outcome&#x27;s exit (minus the listed skips), then the close, which requires the exit.&quot;&quot;&quot;
+</span><span id="L96"><a class=ln href="#L96">96</a>    out = []
+</span><span id="L97"><a class=ln href="#L97">97</a>    ids = [x[&quot;id&quot;] for x in steps]; close = next(x for x in steps if x[&quot;kind&quot;] == &quot;close&quot;)
+</span><span id="L98"><a class=ln href="#L98">98</a>    for oc, (exit_id, skip) in spec.items():
+</span><span id="L99"><a class=ln href="#L99">99</a>        keep = [x for x in steps[:ids.index(exit_id) + 1] if x[&quot;id&quot;] not in skip]; have = {x[&quot;id&quot;] for x in keep}
+</span><span id="L100"><a class=ln href="#L100">100</a>        body = []
+</span><span id="L101"><a class=ln href="#L101">101</a>        for x in keep:
+</span><span id="L102"><a class=ln href="#L102">102</a>            y = {**x, &quot;requires&quot;: [r for r in x.get(&quot;requires&quot;, []) if r in have]}
+</span><span id="L103"><a class=ln href="#L103">103</a>            if y.get(&quot;on_error&quot;) not in have: y.pop(&quot;on_error&quot;, None)
+</span><span id="L104"><a class=ln href="#L104">104</a>            body.append(y)
+</span><span id="L105"><a class=ln href="#L105">105</a>        out.append({&quot;id&quot;: f&quot;P-{oc}&quot;, &quot;steps&quot;: body + [{**close, &quot;requires&quot;: [exit_id]}], &quot;outcomes&quot;: [oc], &quot;exits&quot;: {oc: exit_id}})
+</span><span id="L106"><a class=ln href="#L106">106</a>    return out
+</span><span id="L107"><a class=ln href="#L107">107</a>
+</span><span id="L108"><a class=ln href="#L108">108</a>
+</span><span id="L109"><a class=ln href="#L109">109</a>def scenarios() -&gt; list[dict]:
+</span><span id="L110"><a class=ln href="#L110">110</a>    m1 = [_s(&quot;s1&quot;, &quot;opening&quot;, &quot;ask_slot&quot;, slots=[&quot;registration&quot;], concepts=[&quot;service&quot;]), _s(&quot;s2&quot;, &quot;identify&quot;, &quot;verify_identity&quot;),
+</span><span id="L111"><a class=ln href="#L111">111</a>          _s(&quot;s3&quot;, &quot;gather&quot;, &quot;tool_call&quot;, tool=&quot;get_appointment&quot;, reuses=[&quot;registration&quot;]),
+</span><span id="L112"><a class=ln href="#L112">112</a>          _s(&quot;s4&quot;, &quot;inform&quot;, &quot;inform_result&quot;, tool=&quot;get_appointment&quot;, concepts=[&quot;service&quot;, &quot;slot&quot;]),
+</span><span id="L113"><a class=ln href="#L113">113</a>          _s(&quot;s5&quot;, &quot;act&quot;, &quot;tool_call&quot;, tool=&quot;list_service_slots&quot;, slots=[&quot;date&quot;]),
+</span><span id="L114"><a class=ln href="#L114">114</a>          _s(&quot;s6&quot;, &quot;decide&quot;, &quot;offer_options&quot;, options=2, loop=True, concepts=[&quot;slot&quot;]),
+</span><span id="L115"><a class=ln href="#L115">115</a>          _s(&quot;s7&quot;, &quot;act&quot;, &quot;tool_call&quot;, tool=&quot;reschedule_appointment&quot;, reuses=[&quot;registration&quot;], on_error=&quot;s6&quot;, commitment=True),
+</span><span id="L116"><a class=ln href="#L116">116</a>          _s(&quot;s8&quot;, &quot;inform&quot;, &quot;inform_result&quot;, tool=&quot;reschedule_appointment&quot;, concepts=[&quot;booking&quot;]),
+</span><span id="L117"><a class=ln href="#L117">117</a>          _s(&quot;s9&quot;, &quot;inform&quot;, &quot;handle_request&quot;, off_policy_request=&quot;unavailable_info&quot;, requested_by=&quot;caller&quot;),
+</span><span id="L118"><a class=ln href="#L118">118</a>          _s(&quot;s10&quot;, &quot;close&quot;, &quot;close&quot;)]
+</span><span id="L119"><a class=ln href="#L119">119</a>    m2 = [_s(&quot;o1&quot;, &quot;opening&quot;, &quot;confirm&quot;, slots=[&quot;customer_name&quot;], concepts=[&quot;estimate&quot;]), _s(&quot;o2&quot;, &quot;identify&quot;, &quot;verify_identity&quot;),
+</span><span id="L120"><a class=ln href="#L120">120</a>          _s(&quot;o3&quot;, &quot;gather&quot;, &quot;tool_call&quot;, tool=&quot;get_estimate&quot;, reuses=[&quot;customer_name&quot;]),
+</span><span id="L121"><a class=ln href="#L121">121</a>          _s(&quot;o4&quot;, &quot;inform&quot;, &quot;inform_result&quot;, tool=&quot;get_estimate&quot;, compares=[&quot;original_estimate&quot;, &quot;revised_estimate&quot;], concepts=[&quot;estimate&quot;]),
+</span><span id="L122"><a class=ln href="#L122">122</a>          _s(&quot;o5&quot;, &quot;decide&quot;, &quot;offer_options&quot;, options=2, loop=True, concepts=[&quot;estimate&quot;]),
+</span><span id="L123"><a class=ln href="#L123">123</a>          _s(&quot;o6&quot;, &quot;act&quot;, &quot;tool_call&quot;, tool=&quot;approve_estimate&quot;, reuses=[&quot;customer_name&quot;], commitment=True),
+</span><span id="L124"><a class=ln href="#L124">124</a>          _s(&quot;o7&quot;, &quot;inform&quot;, &quot;inform_result&quot;, tool=&quot;approve_estimate&quot;, concepts=[&quot;estimate&quot;]),
+</span><span id="L125"><a class=ln href="#L125">125</a>          _s(&quot;o8&quot;, &quot;inform&quot;, &quot;handle_request&quot;, off_policy_request=&quot;off_topic&quot;, requested_by=&quot;caller&quot;, grievance=True),
+</span><span id="L126"><a class=ln href="#L126">126</a>          _s(&quot;o9&quot;, &quot;close&quot;, &quot;close&quot;)]
+</span><span id="L127"><a class=ln href="#L127">127</a>    m3 = [_s(&quot;p1&quot;, &quot;opening&quot;, &quot;ask_slot&quot;, slots=[&quot;model&quot;], concepts=[&quot;variant&quot;]), _s(&quot;p2&quot;, &quot;gather&quot;, &quot;ask_slot&quot;, slots=[&quot;city_pref&quot;]),
+</span><span id="L128"><a class=ln href="#L128">128</a>          _s(&quot;p3&quot;, &quot;gather&quot;, &quot;tool_call&quot;, tool=&quot;get_on_road_price&quot;, reuses=[&quot;model&quot;]),
+</span><span id="L129"><a class=ln href="#L129">129</a>          _s(&quot;p4&quot;, &quot;inform&quot;, &quot;inform_result&quot;, tool=&quot;get_on_road_price&quot;, compares=[&quot;ex_showroom&quot;, &quot;on_road&quot;], concepts=[&quot;on-road price&quot;]),
+</span><span id="L130"><a class=ln href="#L130">130</a>          _s(&quot;p5&quot;, &quot;act&quot;, &quot;tool_call&quot;, tool=&quot;get_emi_quote&quot;, reuses=[&quot;model&quot;]),
+</span><span id="L131"><a class=ln href="#L131">131</a>          _s(&quot;p6&quot;, &quot;inform&quot;, &quot;inform_result&quot;, tool=&quot;get_emi_quote&quot;, concepts=[&quot;EMI&quot;]),
+</span><span id="L132"><a class=ln href="#L132">132</a>          _s(&quot;p7&quot;, &quot;decide&quot;, &quot;offer_options&quot;, options=2, loop=True, concepts=[&quot;EMI&quot;]),
+</span><span id="L133"><a class=ln href="#L133">133</a>          _s(&quot;p8&quot;, &quot;act&quot;, &quot;tool_call&quot;, tool=&quot;book_test_drive&quot;, slots=[&quot;date&quot;], reuses=[&quot;model&quot;], commitment=True),
+</span><span id="L134"><a class=ln href="#L134">134</a>          _s(&quot;p9&quot;, &quot;inform&quot;, &quot;handle_request&quot;, off_policy_request=&quot;beyond_authority&quot;, requested_by=&quot;caller&quot;),
+</span><span id="L135"><a class=ln href="#L135">135</a>          _s(&quot;p10&quot;, &quot;close&quot;, &quot;close&quot;)]
+</span><span id="L136"><a class=ln href="#L136">136</a>    return [_p(id=&quot;SC-M1&quot;, use_case_id=&quot;UC-M1&quot;, name=&quot;MOCK reschedule service visit&quot;, direction=&quot;inbound&quot;,
+</span><span id="L137"><a class=ln href="#L137">137</a>               tools=[&quot;get_appointment&quot;, &quot;list_service_slots&quot;, &quot;reschedule_appointment&quot;], paths=_paths(m1, {&quot;OC-RES&quot;: (&quot;s8&quot;, set()), &quot;OC-DEC&quot;: (&quot;s6&quot;, set()), &quot;OC-ESC&quot;: (&quot;s9&quot;, {&quot;s7&quot;, &quot;s8&quot;})}),
+</span><span id="L138"><a class=ln href="#L138">138</a>               outcomes=_outcomes(&quot;reschedule_appointment&quot;), situation_template=&quot;ST-M1&quot;),
+</span><span id="L139"><a class=ln href="#L139">139</a>            _p(id=&quot;SC-M2&quot;, use_case_id=&quot;UC-M1&quot;, name=&quot;MOCK revised estimate approval&quot;, direction=&quot;outbound&quot;,
+</span><span id="L140"><a class=ln href="#L140">140</a>               tools=[&quot;get_estimate&quot;, &quot;approve_estimate&quot;], paths=_paths(m2, {&quot;OC-RES&quot;: (&quot;o7&quot;, set()), &quot;OC-DEC&quot;: (&quot;o5&quot;, set()), &quot;OC-ESC&quot;: (&quot;o8&quot;, {&quot;o6&quot;, &quot;o7&quot;})}),
+</span><span id="L141"><a class=ln href="#L141">141</a>               outcomes=_outcomes(&quot;approve_estimate&quot;), situation_template=&quot;ST-M2&quot;),
+</span><span id="L142"><a class=ln href="#L142">142</a>            _p(id=&quot;SC-M4&quot;, use_case_id=&quot;UC-M1&quot;, name=&quot;MOCK estimate status enquiry&quot;, direction=&quot;inbound&quot;,
+</span><span id="L143"><a class=ln href="#L143">143</a>               tools=[&quot;get_estimate&quot;, &quot;approve_estimate&quot;], paths=_paths([dict(x) for x in m2], {&quot;OC-RES&quot;: (&quot;o7&quot;, set()), &quot;OC-DEC&quot;: (&quot;o5&quot;, set()), &quot;OC-ESC&quot;: (&quot;o8&quot;, {&quot;o6&quot;, &quot;o7&quot;})}),
+</span><span id="L144"><a class=ln href="#L144">144</a>               outcomes=_outcomes(&quot;approve_estimate&quot;), situation_template=&quot;ST-M4&quot;),
+</span><span id="L145"><a class=ln href="#L145">145</a>            _p(id=&quot;SC-M3&quot;, use_case_id=&quot;UC-M3&quot;, name=&quot;MOCK price and EMI enquiry&quot;, direction=&quot;inbound&quot;,
+</span><span id="L146"><a class=ln href="#L146">146</a>               tools=[&quot;get_on_road_price&quot;, &quot;get_emi_quote&quot;, &quot;book_test_drive&quot;], paths=_paths(m3, {&quot;OC-RES&quot;: (&quot;p8&quot;, set()), &quot;OC-DEC&quot;: (&quot;p7&quot;, set()), &quot;OC-ESC&quot;: (&quot;p9&quot;, {&quot;p8&quot;})}),
+</span><span id="L147"><a class=ln href="#L147">147</a>               outcomes=_outcomes(&quot;book_test_drive&quot;), situation_template=&quot;ST-M3&quot;)]
+</span><span id="L148"><a class=ln href="#L148">148</a>
+</span><span id="L149"><a class=ln href="#L149">149</a>
+</span><span id="L150"><a class=ln href="#L150">150</a>def templates() -&gt; list[dict]:
+</span><span id="L151"><a class=ln href="#L151">151</a>    rs = {&quot;OC-RES&quot;: &quot;the new day suits {customer_first}&quot;, &quot;OC-DEC&quot;: &quot;the household needs the car all of next week&quot;, &quot;OC-ESC&quot;: &quot;wants a waiver only a manager can give&quot;}
+</span><span id="L152"><a class=ln href="#L152">152</a>    return [_p(id=&quot;ST-M1&quot;, scenario_id=&quot;SC-M1&quot;, caller_goal=&quot;move the service visit for the {vehicle.model} to a day after the planned one&quot;,
+</span><span id="L153"><a class=ln href="#L153">153</a>               caller_context=&quot;the drop-off day clashes with work; registration {vehicle.registration}&quot;, outcome_reasons=rs,
+</span><span id="L154"><a class=ln href="#L154">154</a>               agent_brief=&quot;inbound service desk at {dealer}&quot;),
+</span><span id="L155"><a class=ln href="#L155">155</a>            _p(id=&quot;ST-M2&quot;, scenario_id=&quot;SC-M2&quot;, caller_goal=&quot;understand why the estimate rose from {job_card.original_estimate}&quot;,
+</span><span id="L156"><a class=ln href="#L156">156</a>               caller_context=&quot;expected the bill to stay near the first estimate&quot;, outcome_reasons=rs,
+</span><span id="L157"><a class=ln href="#L157">157</a>               agent_brief=&quot;call the owner of {vehicle.registration} to approve the revised estimate&quot;),
+</span><span id="L158"><a class=ln href="#L158">158</a>            _p(id=&quot;ST-M4&quot;, scenario_id=&quot;SC-M4&quot;, caller_goal=&quot;ask why the estimate for the {vehicle.model} rose from {job_card.original_estimate}&quot;,
+</span><span id="L159"><a class=ln href="#L159">159</a>               caller_context=&quot;saw a message that the job will cost more than first quoted&quot;, outcome_reasons=rs, agent_brief=&quot;inbound service desk at {dealer}&quot;),
+</span><span id="L160"><a class=ln href="#L160">160</a>            _p(id=&quot;ST-M3&quot;, scenario_id=&quot;SC-M3&quot;, caller_goal=&quot;find out the on-road price and monthly instalment for a {vehicle.model}&quot;,
+</span><span id="L161"><a class=ln href="#L161">161</a>               caller_context=&quot;comparing options before the festival season&quot;, outcome_reasons=rs, agent_brief=&quot;inbound sales desk at {dealer}&quot;)]
+</span><span id="L162"><a class=ln href="#L162">162</a>
+</span><span id="L163"><a class=ln href="#L163">163</a>
+</span><span id="L164"><a class=ln href="#L164">164</a>def edges() -&gt; list[dict]:
+</span><span id="L165"><a class=ln href="#L165">165</a>    return [_p(id=&quot;E-M1&quot;, from_scenario=&quot;SC-M4&quot;, to_scenario=&quot;SC-M1&quot;, customer_reason=&quot;MOCK while asking about the estimate, the owner also wants to move the visit&quot;,
+</span><span id="L166"><a class=ln href="#L166">166</a>               direction=&quot;inbound&quot;, raised_by=&quot;customer&quot;, evidence=&quot;plausible_unobserved&quot;, weight=1.0),
+</span><span id="L167"><a class=ln href="#L167">167</a>            _p(id=&quot;E-M2&quot;, from_scenario=&quot;SC-M1&quot;, to_scenario=&quot;SC-M4&quot;, customer_reason=&quot;MOCK asks about the pending estimate&quot;,
+</span><span id="L168"><a class=ln href="#L168">168</a>               direction=&quot;inbound&quot;, raised_by=&quot;customer&quot;, evidence=&quot;production_observed&quot;, evidence_count=3, weight=1.0,
+</span><span id="L169"><a class=ln href="#L169">169</a>               locale_weights={&quot;hi-IN&quot;: {&quot;weight&quot;: 1.0, &quot;evidence&quot;: &quot;observed&quot;, &quot;n_calls&quot;: 240},
+</span><span id="L170"><a class=ln href="#L170">170</a>                               &quot;ta-IN&quot;: {&quot;weight&quot;: 1.0, &quot;evidence&quot;: &quot;borrowed_from_hi_en&quot;, &quot;n_calls&quot;: 4}}),
+</span><span id="L171"><a class=ln href="#L171">171</a>            _p(id=&quot;E-M3&quot;, from_scenario=&quot;SC-M2&quot;, to_scenario=&quot;SC-M1&quot;, customer_reason=&quot;MOCK mixed-direction edge: the walker must never use it&quot;,
+</span><span id="L172"><a class=ln href="#L172">172</a>               direction=&quot;any&quot;, raised_by=&quot;customer&quot;, evidence=&quot;plausible_unobserved&quot;, weight=5.0)]
+</span><span id="L173"><a class=ln href="#L173">173</a>
+</span><span id="L174"><a class=ln href="#L174">174</a>
+</span><span id="L175"><a class=ln href="#L175">175</a>def deployments() -&gt; list[dict]:
+</span><span id="L176"><a class=ln href="#L176">176</a>    return [_p(id=&quot;DEP-M-SERVICE&quot;, name=&quot;MOCK dealer service line&quot;, business={&quot;brand&quot;: &quot;MockBrandA&quot;, &quot;cities&quot;: [&quot;{city}&quot;], &quot;hours&quot;: &quot;09:00-18:00&quot;},
+</span><span id="L177"><a class=ln href="#L177">177</a>               use_cases=[&quot;UC-M1&quot;], directions=[&quot;inbound&quot;, &quot;outbound&quot;],
+</span><span id="L178"><a class=ln href="#L178">178</a>               tools=[&quot;get_appointment&quot;, &quot;list_service_slots&quot;, &quot;reschedule_appointment&quot;, &quot;get_estimate&quot;, &quot;approve_estimate&quot;, &quot;search_kb&quot;],
+</span><span id="L179"><a class=ln href="#L179">179</a>               kb=[], kb_via_tool=True, policies=[], agent_register=REGISTER, caller_stt_profile=STT_PROFILES[&quot;DEP-M-SERVICE&quot;],
+</span><span id="L180"><a class=ln href="#L180">180</a>               reason=&quot;MOCK service desk handles bookings and estimates&quot;),
+</span><span id="L181"><a class=ln href="#L181">181</a>            _p(id=&quot;DEP-M-SALES&quot;, name=&quot;MOCK dealer sales line&quot;, business={&quot;brand&quot;: &quot;MockBrandA&quot;, &quot;cities&quot;: [&quot;{city}&quot;], &quot;hours&quot;: &quot;10:00-20:00&quot;},
+</span><span id="L182"><a class=ln href="#L182">182</a>               use_cases=[&quot;UC-M3&quot;], directions=[&quot;inbound&quot;], tools=[&quot;get_on_road_price&quot;, &quot;get_price_offers&quot;, &quot;get_emi_quote&quot;, &quot;book_test_drive&quot;, &quot;search_kb&quot;],
+</span><span id="L183"><a class=ln href="#L183">183</a>               kb=[], kb_via_tool=True, policies=[], agent_register=REGISTER, caller_stt_profile=STT_PROFILES[&quot;DEP-M-SALES&quot;],
+</span><span id="L184"><a class=ln href="#L184">184</a>               reason=&quot;MOCK sales desk handles prices, finance and test drives&quot;)]
+</span><span id="L185"><a class=ln href="#L185">185</a>
+</span><span id="L186"><a class=ln href="#L186">186</a>
+</span><span id="L187"><a class=ln href="#L187">187</a>FACTS = {&quot;DEP-M-SERVICE&quot;: [&quot;Workshop open 09:00-18:00 Monday to Saturday&quot;, &quot;Service records are looked up by registration&quot;],
+</span><span id="L188"><a class=ln href="#L188">188</a>         &quot;DEP-M-SALES&quot;: [&quot;Showroom open 10:00-20:00 all days&quot;, &quot;Finance quotes come from the partner bank&quot;]}
+</span><span id="L189"><a class=ln href="#L189">189</a>POLS = {&quot;DEP-M-SERVICE&quot;: [&quot;POL-ID&quot;, &quot;POL-REF&quot;, &quot;POL-PER&quot;], &quot;DEP-M-SALES&quot;: [&quot;POL-AUTH&quot;]}
+</span><span id="L190"><a class=ln href="#L190">190</a>
+</span><span id="L191"><a class=ln href="#L191">191</a>
+</span><span id="L192"><a class=ln href="#L192">192</a>REGISTER = {&quot;hi-IN&quot;: {&quot;code_mix&quot;: &quot;MOCK keeps service, slot, booking, estimate, EMI in English&quot;, &quot;colloquial_level&quot;: &quot;MOCK everyday spoken Hindi&quot;,
+</span><span id="L193"><a class=ln href="#L193">193</a>                      &quot;script&quot;: convention_text(&quot;hi-IN&quot;)},
+</span><span id="L194"><a class=ln href="#L194">194</a>            &quot;ta-IN&quot;: {&quot;code_mix&quot;: &quot;MOCK keeps service, slot, booking, estimate, EMI in English&quot;, &quot;colloquial_level&quot;: &quot;MOCK everyday spoken Tamil&quot;,
+</span><span id="L195"><a class=ln href="#L195">195</a>                      &quot;script&quot;: convention_text(&quot;ta-IN&quot;)}}
+</span><span id="L196"><a class=ln href="#L196">196</a>STT_PROFILES = {&quot;DEP-M-SERVICE&quot;: {&quot;hi-IN&quot;: &quot;mixed&quot;, &quot;ta-IN&quot;: &quot;mixed&quot;}, &quot;DEP-M-SALES&quot;: {&quot;hi-IN&quot;: &quot;romanised&quot;, &quot;ta-IN&quot;: &quot;native&quot;}}
+</span><span id="L197"><a class=ln href="#L197">197</a>
+</span><span id="L198"><a class=ln href="#L198">198</a>
+</span><span id="L199"><a class=ln href="#L199">199</a>def prompts(bad_zen: bool = False, no_register: bool = False) -&gt; list[dict]:
+</span><span id="L200"><a class=ln href="#L200">200</a>    out = []; reg = {} if no_register else REGISTER
+</span><span id="L201"><a class=ln href="#L201">201</a>    for d, facts in FACTS.items():
+</span><span id="L202"><a class=ln href="#L202">202</a>        pol = &quot; &quot;.join(f&quot;[{p}]&quot; for p in POLS[d]); rtxt = &quot; &quot;.join(f&quot;Register {k}: {v[&#x27;code_mix&#x27;]}; {v[&#x27;colloquial_level&#x27;]}; {v.get(&#x27;script&#x27;, &#x27;&#x27;)}.&quot; for k, v in reg.items())
+</span><span id="L203"><a class=ln href="#L203">203</a>        prod = f&quot;MOCK production prompt. You are the advisor. {rtxt} {&#x27; &#x27;.join(facts)}. Policies {pol}. Keep answers short and read back numbers. If the caller is silent, prompt again.&quot;
+</span><span id="L204"><a class=ln href="#L204">204</a>        zen = f&quot;MOCK zen prompt. You are the advisor. {rtxt} {&#x27; &#x27;.join(facts)}. Policies {pol}.&quot; + (&quot; Be brief.&quot; if bad_zen else &quot;&quot;)
+</span><span id="L205"><a class=ln href="#L205">205</a>        for kind, text in ((&quot;production_prompt&quot;, prod), (&quot;zen_prompt&quot;, zen)):
+</span><span id="L206"><a class=ln href="#L206">206</a>            out.append(_p(deployment_id=d, kind=kind, version=1, text=text, business_facts=facts, policies=POLS[d], agent_register=reg, frozen=True,
+</span><span id="L207"><a class=ln href="#L207">207</a>                          sha256=hashlib.sha256(text.encode()).hexdigest()))
+</span><span id="L208"><a class=ln href="#L208">208</a>    return out
+</span><span id="L209"><a class=ln href="#L209">209</a>
+</span><span id="L210"><a class=ln href="#L210">210</a>
+</span><span id="L211"><a class=ln href="#L211">211</a>def locale_phrasing(locale: str) -&gt; dict:
+</span><span id="L212"><a class=ln href="#L212">212</a>    if locale == &quot;hi-IN&quot;:
+</span><span id="L213"><a class=ln href="#L213">213</a>        return {&quot;locale&quot;: &quot;hi-IN&quot;, &quot;fractions&quot;: {&quot;1.5&quot;: [&quot;डेढ़&quot;], &quot;2.5&quot;: [&quot;ढाई&quot;], &quot;1.25&quot;: [&quot;सवा&quot;]},
+</span><span id="L214"><a class=ln href="#L214">214</a>                &quot;gender_forms&quot;: {&quot;will_do&quot;: {&quot;male&quot;: &quot;कर दूँगा&quot;, &quot;female&quot;: &quot;कर दूँगी&quot;}},
+</span><span id="L215"><a class=ln href="#L215">215</a>                &quot;cities&quot;: [{&quot;name&quot;: &quot;MockNagar&quot;, &quot;state&quot;: &quot;Uttar Pradesh&quot;, &quot;reg_prefix&quot;: &quot;UP99&quot;, &quot;dealers&quot;: [&quot;MOCK Awadh Dealer&quot;]}],
+</span><span id="L216"><a class=ln href="#L216">216</a>                &quot;colloquial&quot;: {&quot;cost&quot;: {&quot;formal&quot;: &quot;व्यय&quot;, &quot;colloquial&quot;: &quot;खर्चा&quot;}}}
+</span><span id="L217"><a class=ln href="#L217">217</a>    return {&quot;locale&quot;: &quot;ta-IN&quot;, &quot;fractions&quot;: {&quot;0.5&quot;: [&quot;அரை&quot;]},
+</span><span id="L218"><a class=ln href="#L218">218</a>            &quot;cities&quot;: [{&quot;name&quot;: &quot;MockPuram&quot;, &quot;state&quot;: &quot;Tamil Nadu&quot;, &quot;reg_prefix&quot;: &quot;TN99&quot;, &quot;dealers&quot;: [&quot;MOCK Kaveri Dealer&quot;]}],
+</span><span id="L219"><a class=ln href="#L219">219</a>            &quot;colloquial&quot;: {&quot;cost&quot;: {&quot;formal&quot;: &quot;செலவினம்&quot;, &quot;colloquial&quot;: &quot;செலவு&quot;}}}
+</span><span id="L220"><a class=ln href="#L220">220</a>
+</span><span id="L221"><a class=ln href="#L221">221</a>
+</span><span id="L222"><a class=ln href="#L222">222</a>def coverage_rows() -&gt; list[dict]:
+</span><span id="L223"><a class=ln href="#L223">223</a>    return [{&quot;segment&quot;: &quot;MOCK dealer service&quot;, &quot;function&quot;: f&quot;MOCK function {i}&quot;, &quot;status&quot;: &quot;partial&quot;, &quot;volume_rank&quot;: i,
+</span><span id="L224"><a class=ln href="#L224">224</a>             &quot;evidence&quot;: [{&quot;kind&quot;: &quot;llm_proposal&quot;, &quot;detail&quot;: &quot;MOCK&quot;}]} for i in range(1, 6)]
+</span><span id="L225"><a class=ln href="#L225">225</a>
+</span><span id="L226"><a class=ln href="#L226">226</a>
+</span><span id="L227"><a class=ln href="#L227">227</a>LAYERS = {&quot;coverage_map&quot;: coverage_rows, &quot;domain&quot;: lambda: [domain()], &quot;use_cases&quot;: use_cases, &quot;tools&quot;: tools, &quot;scenarios&quot;: scenarios, &quot;situation_templates&quot;: templates,
+</span><span id="L228"><a class=ln href="#L228">228</a>          &quot;unobserved_transitions&quot;: lambda: [e for e in edges() if e[&quot;evidence&quot;] == &quot;plausible_unobserved&quot;], &quot;deployments&quot;: deployments,
+</span><span id="L229"><a class=ln href="#L229">229</a>          &quot;prompts&quot;: prompts, &quot;locale_phrasing&quot;: lambda: [locale_phrasing(&quot;hi-IN&quot;), locale_phrasing(&quot;ta-IN&quot;)]}
+</span><span id="L230"><a class=ln href="#L230">230</a>
+</span><span id="L231"><a class=ln href="#L231">231</a>
+</span><span id="L232"><a class=ln href="#L232">232</a>def _bad(layer: str, i: int, item: dict) -&gt; str:
+</span><span id="L233"><a class=ln href="#L233">233</a>    if i % 3 == 0: return &quot;{not json&quot;                                     # schema failure (unparseable)
+</span><span id="L234"><a class=ln href="#L234">234</a>    if i % 3 == 1: return &quot;&quot;                                              # empty output
+</span><span id="L235"><a class=ln href="#L235">235</a>    x = json.loads(json.dumps(item))
+</span><span id="L236"><a class=ln href="#L236">236</a>    if layer == &quot;situation_templates&quot;: x[&quot;caller_goal&quot;] = &quot;drive to Lucknow with 18500 rupees on Friday&quot;   # literal leaks
+</span><span id="L237"><a class=ln href="#L237">237</a>    else: x.pop(next(k for k in x if k != &quot;prov&quot;), None)                  # missing required field
+</span><span id="L238"><a class=ln href="#L238">238</a>    return json.dumps(x, ensure_ascii=False)
+</span><span id="L239"><a class=ln href="#L239">239</a>
+</span><span id="L240"><a class=ln href="#L240">240</a>
+</span><span id="L241"><a class=ln href="#L241">241</a>def author(req, cfg: dict[str, Any]) -&gt; dict[str, Any]:
+</span><span id="L242"><a class=ln href="#L242">242</a>    md = req.metadata or {}; layer, i = md.get(&quot;layer&quot;), int(md.get(&quot;item&quot;, 0))
+</span><span id="L243"><a class=ln href="#L243">243</a>    items = LAYERS[layer](); item = items[i % len(items)]
+</span><span id="L244"><a class=ln href="#L244">244</a>    if md.get(&quot;mock_mode&quot;) == &quot;bad&quot; or cfg.get(&quot;mode&quot;) == &quot;bad&quot;: return {&quot;text&quot;: _bad(layer, i, item)}
+</span><span id="L245"><a class=ln href="#L245">245</a>    return {&quot;text&quot;: json.dumps(item, ensure_ascii=False)}
+</span><span id="L246"><a class=ln href="#L246">246</a>
+</span><span id="L247"><a class=ln href="#L247">247</a>
+</span><span id="L248"><a class=ln href="#L248">248</a>def reviewer(req, cfg: dict[str, Any]) -&gt; dict[str, Any]:
+</span><span id="L249"><a class=ln href="#L249">249</a>    md = req.metadata or {}
+</span><span id="L250"><a class=ln href="#L250">250</a>    if md.get(&quot;mock_mode&quot;) == &quot;reject&quot; or cfg.get(&quot;mode&quot;) == &quot;reject&quot;:
+</span><span id="L251"><a class=ln href="#L251">251</a>        return {&quot;text&quot;: json.dumps({&quot;verdict&quot;: &quot;reject&quot;, &quot;reasons&quot;: [&quot;MOCK reviewer: implausible business detail&quot;], &quot;realism&quot;: 2})}
+</span><span id="L252"><a class=ln href="#L252">252</a>    return {&quot;text&quot;: json.dumps({&quot;verdict&quot;: &quot;accept&quot;, &quot;reasons&quot;: [], &quot;semantic_overlaps&quot;: [], &quot;realism&quot;: 4})}
+</span><span id="L253"><a class=ln href="#L253">253</a>
+</span><span id="L254"><a class=ln href="#L254">254</a>
+</span><span id="L255"><a class=ln href="#L255">255</a>def labeller(req, cfg: dict[str, Any]) -&gt; dict[str, Any]:
+</span><span id="L256"><a class=ln href="#L256">256</a>    raise RuntimeError(&quot;production labelling is local only; no model labeller exists&quot;)
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

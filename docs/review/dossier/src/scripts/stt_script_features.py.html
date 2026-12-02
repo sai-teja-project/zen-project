@@ -1,0 +1,77 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/stt_script_features.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/stt_script_features.py</h1><div class=mut>63 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;stt-script-features/1 (owner fix 4, 2026-12-01): per-turn SCRIPT FEATURES (labels and counts, no text) of generated calls, for the
+</span><span id="L2"><a class=ln href="#L2">2</a>KATs of fix 4. Caller turns: recognised text (stt_final). Agent turns: agent_generated delivered text. Synthetic GOLD-T5 calls only.
+</span><span id="L3"><a class=ln href="#L3">3</a>Usage: stt_script_features.py &lt;calls_dir&gt; &lt;out.json&gt;&quot;&quot;&quot;
+</span><span id="L4"><a class=ln href="#L4">4</a>from __future__ import annotations
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>import json
+</span><span id="L7"><a class=ln href="#L7">7</a>import re
+</span><span id="L8"><a class=ln href="#L8">8</a>import sys
+</span><span id="L9"><a class=ln href="#L9">9</a>from pathlib import Path
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>import yaml
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.simulation import stt_profile as SP  # noqa: E402
+</span><span id="L15"><a class=ln href="#L15">15</a>EN_FUNC = set(&quot;the is are was to of and for please my your can will what when this that have has with not you i ok okay yes no sir madam thank thanks&quot;.split())
+</span><span id="L16"><a class=ln href="#L16">16</a>NAT = {&quot;hi-IN&quot;: (0x0900, 0x097F), &quot;ta-IN&quot;: (0x0B80, 0x0BFF)}
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>def markers(lang: str) -&gt; set[str]:
+</span><span id="L20"><a class=ln href="#L20">20</a>    d = yaml.safe_load((REPO / f&quot;registries/languages/{lang}.yaml&quot;).read_text())
+</span><span id="L21"><a class=ln href="#L21">21</a>    return {m.lower() for m in d.get(&quot;romanized_markers&quot;) or []}
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>def loanwords_native(lang: str) -&gt; set[str]:
+</span><span id="L25"><a class=ln href="#L25">25</a>    p = REPO / &quot;registries/linguistic/l2_loanword_map.yaml&quot;
+</span><span id="L26"><a class=ln href="#L26">26</a>    if not p.exists(): return set()
+</span><span id="L27"><a class=ln href="#L27">27</a>    d = yaml.safe_load(p.read_text()) or {}
+</span><span id="L28"><a class=ln href="#L28">28</a>    out = set()
+</span><span id="L29"><a class=ln href="#L29">29</a>    for k, v in (d.get(lang) or d.get(lang.split(&quot;-&quot;)[0]) or {}).items() if isinstance(d, dict) else []:
+</span><span id="L30"><a class=ln href="#L30">30</a>        if isinstance(v, str): out.add(v)
+</span><span id="L31"><a class=ln href="#L31">31</a>        elif isinstance(v, list): out.update(x for x in v if isinstance(x, str))
+</span><span id="L32"><a class=ln href="#L32">32</a>    return out
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>def features(text: str, lang: str, mk: set, ln: set) -&gt; dict:
+</span><span id="L36"><a class=ln href="#L36">36</a>    lo, hi = NAT[lang]; t = text or &quot;&quot;
+</span><span id="L37"><a class=ln href="#L37">37</a>    n = sum(1 for ch in t if lo &lt;= ord(ch) &lt;= hi); l = sum(1 for ch in t if ch.isascii() and ch.isalpha())
+</span><span id="L38"><a class=ln href="#L38">38</a>    words = t.split(); low = [re.sub(r&quot;[^\w-]&quot;, &quot;&quot;, w.lower()) for w in words]
+</span><span id="L39"><a class=ln href="#L39">39</a>    label = &quot;no_letters&quot; if n + l == 0 else &quot;native&quot; if n / (n + l) &gt;= 0.9 else &quot;romanised&quot; if l / (n + l) &gt;= 0.9 else &quot;mixed&quot;
+</span><span id="L40"><a class=ln href="#L40">40</a>    nat_tok = sum(1 for w in words if any(lo &lt;= ord(ch) &lt;= hi for ch in w)); lat_tok = sum(1 for w in words if re.search(r&quot;[A-Za-z]&quot;, w))
+</span><span id="L41"><a class=ln href="#L41">41</a>    return {&quot;label&quot;: label, &quot;words&quot;: len(words), &quot;native_tokens&quot;: nat_tok, &quot;latin_tokens&quot;: lat_tok, &quot;english_sentence&quot;: sum(w in EN_FUNC for w in low) &gt;= 2 or (bool(low) and all(w in EN_FUNC for w in low if w)),
+</span><span id="L42"><a class=ln href="#L42">42</a>            &quot;id_or_number_only&quot;: bool(words) and all(re.fullmatch(r&quot;[A-Za-z]{0,3}-?\d[\dA-Za-z-]*[.,]?&quot;, w) for w in words),
+</span><span id="L43"><a class=ln href="#L43">43</a>            &quot;romanised_native_words&quot;: sum(1 for w in low if w in mk), &quot;english_in_native_script&quot;: sum(1 for w in words if w in ln)}
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>def main() -&gt; None:
+</span><span id="L47"><a class=ln href="#L47">47</a>    src, out = Path(sys.argv[1]), Path(sys.argv[2]); res = {}
+</span><span id="L48"><a class=ln href="#L48">48</a>    for f in sorted(src.glob(&quot;*.json&quot;)):
+</span><span id="L49"><a class=ln href="#L49">49</a>        d = json.loads(f.read_text()); tr = d.get(&quot;trace&quot;) or {}; lang = tr.get(&quot;language&quot;)
+</span><span id="L50"><a class=ln href="#L50">50</a>        if lang not in NAT: continue
+</span><span id="L51"><a class=ln href="#L51">51</a>        mk, ln = markers(lang), loanwords_native(lang); caller, agent = [], []
+</span><span id="L52"><a class=ln href="#L52">52</a>        for e in tr.get(&quot;events&quot;) or []:
+</span><span id="L53"><a class=ln href="#L53">53</a>            if e.get(&quot;type&quot;) == &quot;stt_final&quot;: caller.append(features(e.get(&quot;text&quot;) or &quot;&quot;, lang, mk, ln))
+</span><span id="L54"><a class=ln href="#L54">54</a>            elif e.get(&quot;type&quot;) == &quot;agent_generated&quot;:
+</span><span id="L55"><a class=ln href="#L55">55</a>                txt = e.get(&quot;delivered_text&quot;) or e.get(&quot;text&quot;) or e.get(&quot;raw_text&quot;) or &quot;&quot;
+</span><span id="L56"><a class=ln href="#L56">56</a>                agent.append({**features(txt, lang, mk, ln), **{&quot;a02s03_&quot; + k: v for k, v in SP.agent_turn_features(txt, lang).items()}})
+</span><span id="L57"><a class=ln href="#L57">57</a>        res[f.stem] = {&quot;language&quot;: lang, &quot;caller&quot;: caller, &quot;agent&quot;: agent}
+</span><span id="L58"><a class=ln href="#L58">58</a>    out.write_text(json.dumps({&quot;version&quot;: &quot;stt-script-features/1&quot;, &quot;source&quot;: str(src).replace(str(Path.home()), &quot;~&quot;), &quot;calls&quot;: res}, indent=1))
+</span><span id="L59"><a class=ln href="#L59">59</a>    print(len(res), &quot;calls&quot;)
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L63"><a class=ln href="#L63">63</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

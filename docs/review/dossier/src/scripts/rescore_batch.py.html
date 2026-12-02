@@ -1,0 +1,70 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/rescore_batch.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/rescore_batch.py</h1><div class=mut>56 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Rescore a stored v2 batch with the CURRENT gates (no model calls, no spend). The stored traces were generated before the fixes,
+</span><span id="L2"><a class=ln href="#L2">2</a>so this measures what the gates now say about them; it does not apply generator fixes (precomputed results, ids, repairs),
+</span><span id="L3"><a class=ln href="#L3">3</a>which only act at generation time. Spec-rule lines are added to the zen prompt as the generator now does (spec-lines/1).
+</span><span id="L4"><a class=ln href="#L4">4</a>Usage: rescore_batch.py &lt;batch_dir&gt;&quot;&quot;&quot;
+</span><span id="L5"><a class=ln href="#L5">5</a>import collections, json, os, sys
+</span><span id="L6"><a class=ln href="#L6">6</a>from pathlib import Path
+</span><span id="L7"><a class=ln href="#L7">7</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L8"><a class=ln href="#L8">8</a>from zen.simulation.opening import PROFILE_ENV
+</span><span id="L9"><a class=ln href="#L9">9</a>os.environ.update({&quot;ZEN_PROFILE&quot;: &quot;zen-v2&quot;, **PROFILE_ENV})
+</span><span id="L10"><a class=ln href="#L10">10</a>from types import SimpleNamespace
+</span><span id="L11"><a class=ln href="#L11">11</a>from zen.engine.spec_lines import block
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.engine.v2_gates import gate, spec_rule_issues
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.evaluation import designed_items as DI
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.evaluation.discovery import candidates
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.evaluation.tiers import tier_of
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.schemas.trace import Trace
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.simulation.engine import COACHING_MARKER
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.simulation.situation import Situation, build
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.validation.validators import validate_trace
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>out = Path(sys.argv[1]); sits = {}
+</span><span id="L22"><a class=ln href="#L22">22</a>for f in (out / &quot;situation_cache&quot;).glob(&quot;*.json&quot;):
+</span><span id="L23"><a class=ln href="#L23">23</a>    r = json.loads(f.read_text())[&quot;record&quot;]; sits[r[&quot;situation&quot;][&quot;id&quot;]] = r[&quot;situation&quot;]
+</span><span id="L24"><a class=ln href="#L24">24</a>rows = []; per_gate = collections.Counter(); per_gate_now = collections.Counter()
+</span><span id="L25"><a class=ln href="#L25">25</a>for f in sorted((out / &quot;calls&quot;).glob(&quot;*.json&quot;)):
+</span><span id="L26"><a class=ln href="#L26">26</a>    d = json.loads(f.read_text()); tr = d[&quot;trace&quot;]; plan = d[&quot;plan&quot;]
+</span><span id="L27"><a class=ln href="#L27">27</a>    zen, _, rest = tr[&quot;agent_system_prompt&quot;].partition(COACHING_MARKER)
+</span><span id="L28"><a class=ln href="#L28">28</a>    if &quot;RULES FOR THIS DESK&quot; not in zen:
+</span><span id="L29"><a class=ln href="#L29">29</a>        tr = {**tr, &quot;agent_system_prompt&quot;: zen + block(list(tr.get(&quot;tools&quot;) or [])) + (COACHING_MARKER + rest if rest else &quot;&quot;)}
+</span><span id="L30"><a class=ln href="#L30">30</a>    t = Trace.model_validate(tr); sid = tr[&quot;family_id&quot;].removeprefix(&quot;SIT-&quot;)
+</span><span id="L31"><a class=ln href="#L31">31</a>    if sid not in sits:
+</span><span id="L32"><a class=ln href="#L32">32</a>        rows.append({&quot;plan_id&quot;: plan[&quot;plan_id&quot;], &quot;status&quot;: &quot;no stored situation&quot;}); continue
+</span><span id="L33"><a class=ln href="#L33">33</a>    w = build(Situation.model_validate(sits[sid])); rep = validate_trace(t, w)
+</span><span id="L34"><a class=ln href="#L34">34</a>    val = {&quot;errors&quot;: sorted({e.code for e in rep.errors}), &quot;issues&quot;: [{&quot;code&quot;: e.code, &quot;event_id&quot;: e.event_id, &quot;message&quot;: e.message[:160]} for e in rep.errors]}
+</span><span id="L35"><a class=ln href="#L35">35</a>    rec = SimpleNamespace(validation=val, replay=d.get(&quot;validation&quot;, {}) and {&quot;replay_verified&quot;: not d[&quot;gates&quot;].get(&quot;replay&quot;)} or {&quot;replay_verified&quot;: True}, trace=tr)
+</span><span id="L36"><a class=ln href="#L36">36</a>    rd = {&quot;trace&quot;: tr, &quot;runtime_decisions&quot;: [], &quot;ended_by&quot;: None}; located = DI.locate(rd, t, candidates(t))
+</span><span id="L37"><a class=ln href="#L37">37</a>    side = {k: v for k, v in (d.get(&quot;side&quot;) or {}).items()}
+</span><span id="L38"><a class=ln href="#L38">38</a>    from zen.engine.exposure import build as _xb, due_possible, screen_of
+</span><span id="L39"><a class=ln href="#L39">39</a>    steps = _xb()[&quot;archetypes&quot;].get(plan[&quot;archetype&quot;], {}).get(&quot;steps&quot;, []); scr = screen_of(tr[&quot;agent_system_prompt&quot;])
+</span><span id="L40"><a class=ln href="#L40">40</a>    plan_now = {**plan, &quot;conditions&quot;: [c for c in plan.get(&quot;conditions&quot;) or []
+</span><span id="L41"><a class=ln href="#L41">41</a>                                       if any(x[&quot;sub_axis&quot;] == c[&quot;sub_axis&quot;] and x[&quot;condition&quot;] == c[&quot;condition&quot;] for x in steps)
+</span><span id="L42"><a class=ln href="#L42">42</a>                                       and not (c[&quot;condition&quot;] == &quot;caller_act:gives_key&quot; and not any(due_possible(x[&quot;step&quot;].split(&quot;:&quot;, 1)[1], screen_text=scr)
+</span><span id="L43"><a class=ln href="#L43">43</a>                                                for x in steps if x[&quot;sub_axis&quot;] == &quot;A05.S02&quot;))]}
+</span><span id="L44"><a class=ln href="#L44">44</a>    dropped = [c[&quot;condition&quot;] for c in plan.get(&quot;conditions&quot;) or [] if c not in plan_now[&quot;conditions&quot;]]
+</span><span id="L45"><a class=ln href="#L45">45</a>    g_now = gate(rec, side, plan_now, located)
+</span><span id="L46"><a class=ln href="#L46">46</a>    g = gate(rec, side, plan, located)
+</span><span id="L47"><a class=ln href="#L47">47</a>    miss = spec_rule_issues(tr, [x for x in DI.derive(rd, t) if tier_of(x[&quot;sub_axis_id&quot;]) != &quot;out&quot;])
+</span><span id="L48"><a class=ln href="#L48">48</a>    if miss: g[&quot;spec_rule_mismatch&quot;] = miss; g_now[&quot;spec_rule_mismatch&quot;] = miss
+</span><span id="L49"><a class=ln href="#L49">49</a>    for k in g: per_gate[k] += 1
+</span><span id="L50"><a class=ln href="#L50">50</a>    for k in g_now: per_gate_now[k] += 1
+</span><span id="L51"><a class=ln href="#L51">51</a>    rows.append({&quot;plan_id&quot;: plan[&quot;plan_id&quot;], &quot;accepted&quot;: not g, &quot;gates&quot;: {k: v[:2] for k, v in g.items()},
+</span><span id="L52"><a class=ln href="#L52">52</a>                 &quot;accepted_current_planner&quot;: not g_now, &quot;conditions_current_planner_would_not_plant&quot;: dropped})
+</span><span id="L53"><a class=ln href="#L53">53</a>acc = sum(1 for r in rows if r.get(&quot;accepted&quot;))
+</span><span id="L54"><a class=ln href="#L54">54</a>acc_now = sum(1 for r in rows if r.get(&quot;accepted_current_planner&quot;))
+</span><span id="L55"><a class=ln href="#L55">55</a>res = {&quot;calls&quot;: len(rows), &quot;accepted_current_planner&quot;: acc_now, &quot;rejections_by_gate_current_planner&quot;: dict(per_gate_now), &quot;accepted&quot;: acc, &quot;acceptance&quot;: round(acc / len(rows), 3) if rows else None, &quot;rejections_by_gate&quot;: dict(per_gate), &quot;rows&quot;: rows}
+</span><span id="L56"><a class=ln href="#L56">56</a>(out / &quot;RESCORE.json&quot;).write_text(json.dumps(res, indent=1, ensure_ascii=False)); print(json.dumps(res, indent=1, ensure_ascii=False))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,73 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/hita_report.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/hita_report.py</h1><div class=mut>59 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;exp9-hita batch report (all attempts, acceptance, targets, logic, discovery with reference-defect exclusion, outcomes,
+</span><span id="L2"><a class=ln href="#L2">2</a>tool paths, turn shape, tokens).&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>import collections, glob, json, statistics, sys
+</span><span id="L4"><a class=ln href="#L4">4</a>from pathlib import Path
+</span><span id="L5"><a class=ln href="#L5">5</a>from zen.evaluation.targets import check
+</span><span id="L6"><a class=ln href="#L6">6</a>from zen.generation.generator import extract_json
+</span><span id="L7"><a class=ln href="#L7">7</a>from zen.schemas.trace import Trace
+</span><span id="L8"><a class=ln href="#L8">8</a>from zen.storage.store import Dataset, read_jsonl
+</span><span id="L9"><a class=ln href="#L9">9</a>B = int(sys.argv[1]); OUT = Path(f&quot;data/experiments/hita/batch{B}&quot;)
+</span><span id="L10"><a class=ln href="#L10">10</a>ids = set(json.load(open(&quot;data/experiments/hita/batches.json&quot;))[&quot;batches&quot;][B - 1])
+</span><span id="L11"><a class=ln href="#L11">11</a>tokens = json.load(open(OUT / &quot;tokens.json&quot;))
+</span><span id="L12"><a class=ln href="#L12">12</a>cf = {c[&quot;config_id&quot;]: c for c in read_jsonl(Dataset(&quot;exp9-hita&quot;).configs)}
+</span><span id="L13"><a class=ln href="#L13">13</a>rep = {json.loads(l)[&quot;trace_id&quot;]: json.loads(l) for l in open(&quot;data/datasets/exp9-hita/validation_reports.jsonl&quot;)}
+</span><span id="L14"><a class=ln href="#L14">14</a>L = {}
+</span><span id="L15"><a class=ln href="#L15">15</a>for f in sorted(glob.glob(f&quot;data/handoff/hita-logic/B{B}-*.response.json&quot;)):
+</span><span id="L16"><a class=ln href="#L16">16</a>    for c in extract_json(open(f).read())[&quot;calls&quot;]:
+</span><span id="L17"><a class=ln href="#L17">17</a>        L[c[&quot;trace_id&quot;]] = c
+</span><span id="L18"><a class=ln href="#L18">18</a>D = {x[&quot;trace_id&quot;]: x for x in json.load(open(OUT / &quot;discovery.json&quot;))}
+</span><span id="L19"><a class=ln href="#L19">19</a>att = [t for t in read_jsonl(Dataset(&quot;exp9-hita&quot;).raw, Trace) if t.provenance.config_id in ids]
+</span><span id="L20"><a class=ln href="#L20">20</a>rows, excl = [], []
+</span><span id="L21"><a class=ln href="#L21">21</a>for t in att:
+</span><span id="L22"><a class=ln href="#L22">22</a>    c = cf[t.provenance.config_id]; r = rep[t.trace_id]; lr = L.get(t.trace_id, {}); d = D.get(t.trace_id, {})
+</span><span id="L23"><a class=ln href="#L23">23</a>    bad = {f[&quot;event_id&quot;] for f in lr.get(&quot;findings&quot;, []) if f[&quot;kind&quot;] == &quot;defect&quot; and f[&quot;speaker&quot;] == &quot;agent&quot;}
+</span><span id="L24"><a class=ln href="#L24">24</a>    order = [e.id for e in t.events]
+</span><span id="L25"><a class=ln href="#L25">25</a>    def nxt(bid):
+</span><span id="L26"><a class=ln href="#L26">26</a>        i = order.index(bid) if bid in order else -1
+</span><span id="L27"><a class=ln href="#L27">27</a>        return next((e.id for e in t.events[i + 1:] if e.type in (&quot;agent_generated&quot;, &quot;tool_call&quot;)), None)
+</span><span id="L28"><a class=ln href="#L28">28</a>    ver = d.get(&quot;verified&quot;, []); kept = [v for v in ver if nxt(v[&quot;boundary_event_id&quot;]) not in bad]
+</span><span id="L29"><a class=ln href="#L29">29</a>    excl += [{&quot;trace&quot;: t.trace_id, &quot;boundary&quot;: v[&quot;boundary_event_id&quot;], &quot;sub_axis&quot;: v[&quot;sub_axis_id&quot;], &quot;reason&quot;: &quot;reference agent defect at the following turn&quot;} for v in ver if v not in kept]
+</span><span id="L30"><a class=ln href="#L30">30</a>    cu = [len((e.reference_text or &quot;&quot;).split()) for e in t.events if e.type == &quot;customer_speech&quot;]
+</span><span id="L31"><a class=ln href="#L31">31</a>    ag = [len((e.raw_text or &quot;&quot;).split()) for e in t.events if e.type == &quot;agent_generated&quot;]
+</span><span id="L32"><a class=ln href="#L32">32</a>    rows.append({&quot;trace_id&quot;: t.trace_id, &quot;config_id&quot;: c[&quot;config_id&quot;], &quot;language&quot;: t.language, &quot;mode&quot;: t.mode, &quot;scenario&quot;: t.scenario_id,
+</span><span id="L33"><a class=ln href="#L33">33</a>                 &quot;accepted&quot;: not r[&quot;errors&quot;], &quot;errors&quot;: [e[&quot;code&quot;] for e in r[&quot;errors&quot;]], &quot;warnings&quot;: [w[&quot;code&quot;] for w in r[&quot;warnings&quot;]],
+</span><span id="L34"><a class=ln href="#L34">34</a>                 &quot;outcome&quot;: t.terminal_state, &quot;tool_path&quot;: &quot; → &quot;.join(e.tool_name for e in t.events if e.type == &quot;tool_call&quot;) or &quot;(no tools)&quot;,
+</span><span id="L35"><a class=ln href="#L35">35</a>                 &quot;targets&quot;: [check(t, tv, {v[&quot;sub_axis_id&quot;] for v in kept}) for tv in c.get(&quot;target_variants&quot;) or []],
+</span><span id="L36"><a class=ln href="#L36">36</a>                 &quot;logic&quot;: lr.get(&quot;overall&quot;), &quot;logic_findings&quot;: lr.get(&quot;findings&quot;, []),
+</span><span id="L37"><a class=ln href="#L37">37</a>                 &quot;opps&quot;: {&quot;proposed&quot;: len(d.get(&quot;proposed&quot;, [])), &quot;verified&quot;: len(ver), &quot;kept&quot;: len(kept)}, &quot;sub_axes&quot;: sorted({v[&quot;sub_axis_id&quot;] for v in kept}),
+</span><span id="L38"><a class=ln href="#L38">38</a>                 &quot;turns&quot;: {&quot;customer&quot;: len(cu), &quot;customer_median_words&quot;: statistics.median(cu) if cu else 0, &quot;agent_median_words&quot;: statistics.median(ag) if ag else 0}})
+</span><span id="L39"><a class=ln href="#L39">39</a>acc = [r for r in rows if r[&quot;accepted&quot;]]
+</span><span id="L40"><a class=ln href="#L40">40</a>tg = [x for r in acc for x in r[&quot;targets&quot;]]; real = sum(x[&quot;status&quot;] == &quot;realised&quot; for x in tg)
+</span><span id="L41"><a class=ln href="#L41">41</a>kept = sum(r[&quot;opps&quot;][&quot;kept&quot;] for r in acc); tot = sum(tokens.values())
+</span><span id="L42"><a class=ln href="#L42">42</a>paths = collections.defaultdict(collections.Counter); outs = collections.defaultdict(collections.Counter)
+</span><span id="L43"><a class=ln href="#L43">43</a>for r in acc:
+</span><span id="L44"><a class=ln href="#L44">44</a>    paths[r[&quot;scenario&quot;]][r[&quot;tool_path&quot;]] += 1; outs[r[&quot;scenario&quot;]][r[&quot;outcome&quot;]] += 1
+</span><span id="L45"><a class=ln href="#L45">45</a>cat = collections.Counter((f[&quot;category&quot;], f[&quot;kind&quot;]) for r in acc for f in r[&quot;logic_findings&quot;])
+</span><span id="L46"><a class=ln href="#L46">46</a>cw = [r[&quot;turns&quot;][&quot;customer_median_words&quot;] for r in acc]
+</span><span id="L47"><a class=ln href="#L47">47</a>S = {&quot;batch&quot;: B, &quot;configs&quot;: len(ids), &quot;attempts&quot;: len(rows), &quot;first_attempt_accepted_under_frozen_rules&quot;: 18, &quot;accepted&quot;: len(acc),
+</span><span id="L48"><a class=ln href="#L48">48</a>     &quot;rejected_attempts&quot;: [(r[&quot;trace_id&quot;], r[&quot;errors&quot;]) for r in rows if not r[&quot;accepted&quot;]],
+</span><span id="L49"><a class=ln href="#L49">49</a>     &quot;authoritative_violations&quot;: sum(&quot;authoritative_observation_violated&quot; in r[&quot;errors&quot;] for r in rows),
+</span><span id="L50"><a class=ln href="#L50">50</a>     &quot;targets_realised&quot;: f&quot;{real}/{len(tg)}&quot;, &quot;target_detail&quot;: [(r[&quot;trace_id&quot;], x[&quot;target&quot;], x[&quot;status&quot;]) for r in acc for x in r[&quot;targets&quot;]],
+</span><span id="L51"><a class=ln href="#L51">51</a>     &quot;logic&quot;: dict(collections.Counter(r[&quot;logic&quot;] for r in acc)), &quot;logic_findings_by_category&quot;: {f&quot;{a}/{b}&quot;: n for (a, b), n in cat.most_common()},
+</span><span id="L52"><a class=ln href="#L52">52</a>     &quot;opportunities&quot;: {&quot;proposed&quot;: sum(r[&quot;opps&quot;][&quot;proposed&quot;] for r in acc), &quot;verified&quot;: sum(r[&quot;opps&quot;][&quot;verified&quot;] for r in acc), &quot;kept&quot;: kept, &quot;excluded&quot;: len(excl)},
+</span><span id="L53"><a class=ln href="#L53">53</a>     &quot;excluded&quot;: excl, &quot;outcomes_by_scenario&quot;: {k: dict(v) for k, v in outs.items()}, &quot;tool_paths_by_scenario&quot;: {k: dict(v) for k, v in paths.items()},
+</span><span id="L54"><a class=ln href="#L54">54</a>     &quot;customer_turn_median_words_per_call&quot;: {&quot;median&quot;: statistics.median(cw), &quot;min&quot;: min(cw), &quot;max&quot;: max(cw)},
+</span><span id="L55"><a class=ln href="#L55">55</a>     &quot;tokens&quot;: tokens, &quot;tokens_total&quot;: tot, &quot;per_attempt&quot;: round(tot / len(rows)), &quot;per_accepted&quot;: round(tot / len(acc)),
+</span><span id="L56"><a class=ln href="#L56">56</a>     &quot;per_realised_target&quot;: round(tot / real) if real else None, &quot;per_kept_opportunity&quot;: round(tot / kept) if kept else None,
+</span><span id="L57"><a class=ln href="#L57">57</a>     &quot;token_note&quot;: &quot;Totals per subagent only; input/output/cached split and monetary cost are not exposed for Claude Code subagents.&quot;}
+</span><span id="L58"><a class=ln href="#L58">58</a>json.dump({&quot;summary&quot;: S, &quot;calls&quot;: rows}, open(OUT / &quot;REPORT.json&quot;, &quot;w&quot;), ensure_ascii=False, indent=1, default=str)
+</span><span id="L59"><a class=ln href="#L59">59</a>print(json.dumps({k: v for k, v in S.items() if k not in (&quot;excluded&quot;, &quot;target_detail&quot;, &quot;tool_paths_by_scenario&quot;)}, ensure_ascii=False, indent=1, default=str))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

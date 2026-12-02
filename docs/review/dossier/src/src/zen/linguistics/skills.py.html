@@ -1,0 +1,100 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/linguistics/skills.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/linguistics/skills.py</h1><div class=mut>86 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Evidence-verified spoken-language skills (agent register), extracted from the native-annotator corpus.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Pipeline: analysis.mine() counts patterns -&gt; an analysis model writes candidate skills citing entry ids -&gt;
+</span><span id="L4"><a class=ln href="#L4">4</a>verify() keeps a skill only if it cites &gt;= 2 existing entries of that language and its spoken example actually
+</span><span id="L5"><a class=ln href="#L5">5</a>occurs in the cited evidence -&gt; registries/linguistic/skills/&lt;lang&gt;.yaml -&gt; render() puts the verified skills into
+</span><span id="L6"><a class=ln href="#L6">6</a>the generation prompt (complementing, not replacing, example retrieval).
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>Scope: AGENT speech only. The corpus contains no customer turns; nothing here may be used as customer behaviour.
+</span><span id="L9"><a class=ln href="#L9">9</a>&quot;&quot;&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>from __future__ import annotations
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>import re
+</span><span id="L13"><a class=ln href="#L13">13</a>from functools import lru_cache
+</span><span id="L14"><a class=ln href="#L14">14</a>from typing import Any
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>import yaml
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.linguistics.colloquial import RegisterEntry, load
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.paths import PROMPTS
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>SKILL_DIR = PROMPTS.parent / &quot;registries&quot; / &quot;linguistic&quot; / &quot;skills&quot;
+</span><span id="L22"><a class=ln href="#L22">22</a>CORPUS = PROMPTS.parent / &quot;registries&quot; / &quot;linguistic&quot; / &quot;colloquial_register.jsonl&quot;
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>def _norm(s: str) -&gt; str:
+</span><span id="L26"><a class=ln href="#L26">26</a>    return re.sub(r&quot;[\s‌‍.,;:!?()\[\]\&quot;&#x27;“”‘’/|-]+&quot;, &quot;&quot;, (s or &quot;&quot;)).lower()
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def verify(lang: str, raw: dict[str, Any], entries: dict[str, RegisterEntry]) -&gt; dict[str, Any]:
+</span><span id="L30"><a class=ln href="#L30">30</a>    kept, dropped = [], []
+</span><span id="L31"><a class=ln href="#L31">31</a>    for s in raw.get(&quot;skills&quot;, []):
+</span><span id="L32"><a class=ln href="#L32">32</a>        ids = [i for i in s.get(&quot;evidence&quot;, []) if i in entries and entries[i].language == lang]
+</span><span id="L33"><a class=ln href="#L33">33</a>        problems = []
+</span><span id="L34"><a class=ln href="#L34">34</a>        if len(ids) &lt; 2:
+</span><span id="L35"><a class=ln href="#L35">35</a>            problems.append(f&quot;only {len(ids)} valid evidence ids (cited {s.get(&#x27;evidence&#x27;)})&quot;)
+</span><span id="L36"><a class=ln href="#L36">36</a>        ex = _norm(s.get(&quot;example_spoken&quot;, &quot;&quot;))
+</span><span id="L37"><a class=ln href="#L37">37</a>        if ex and ids and not any(ex in _norm(entries[i].colloquial + entries[i].code_mixed) or
+</span><span id="L38"><a class=ln href="#L38">38</a>                                  any(tok and tok in _norm(entries[i].colloquial + entries[i].code_mixed)
+</span><span id="L39"><a class=ln href="#L39">39</a>                                      for tok in [_norm(x) for x in re.split(r&quot;[\s/;,]+&quot;, s.get(&quot;example_spoken&quot;, &quot;&quot;)) if len(x) &gt; 3])
+</span><span id="L40"><a class=ln href="#L40">40</a>                                  for i in ids):
+</span><span id="L41"><a class=ln href="#L41">41</a>            problems.append(&quot;spoken example does not occur in the cited evidence&quot;)
+</span><span id="L42"><a class=ln href="#L42">42</a>        rec = {**s, &quot;evidence&quot;: ids, &quot;verified_evidence&quot;: [
+</span><span id="L43"><a class=ln href="#L43">43</a>            {&quot;id&quot;: i, &quot;domain&quot;: entries[i].source_domain, &quot;formal&quot;: entries[i].formal_phrase[:140],
+</span><span id="L44"><a class=ln href="#L44">44</a>             &quot;said&quot;: entries[i].colloquial[:140]} for i in ids[:3]]}
+</span><span id="L45"><a class=ln href="#L45">45</a>        (dropped if problems else kept).append({**rec, &quot;problems&quot;: problems} if problems else rec)
+</span><span id="L46"><a class=ln href="#L46">46</a>    return {&quot;language&quot;: lang, &quot;scope&quot;: &quot;agent speech only (native-annotator corrections of LLM agent turns)&quot;,
+</span><span id="L47"><a class=ln href="#L47">47</a>            &quot;source&quot;: &quot;registries/linguistic/colloquial_register.jsonl (9 service domains, no automotive)&quot;,
+</span><span id="L48"><a class=ln href="#L48">48</a>            &quot;status&quot;: &quot;evidence-verified, NOT native-reviewed&quot;, &quot;skills&quot;: kept, &quot;dropped_on_verification&quot;: dropped,
+</span><span id="L49"><a class=ln href="#L49">49</a>            &quot;cannot_learn_from_this_corpus&quot;: raw.get(&quot;cannot_learn_from_this_corpus&quot;, []),
+</span><span id="L50"><a class=ln href="#L50">50</a>            &quot;data_quality_notes&quot;: raw.get(&quot;data_quality_notes&quot;, [])}
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>@lru_cache(maxsize=16)
+</span><span id="L54"><a class=ln href="#L54">54</a>def load_skills(lang: str) -&gt; dict[str, Any]:
+</span><span id="L55"><a class=ln href="#L55">55</a>    f = SKILL_DIR / f&quot;{lang}.yaml&quot;
+</span><span id="L56"><a class=ln href="#L56">56</a>    return yaml.safe_load(f.read_text(encoding=&quot;utf-8&quot;)) if f.exists() else {}
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>def render(lang: str, max_skills: int | None = None) -&gt; str:
+</span><span id="L60"><a class=ln href="#L60">60</a>    &quot;&quot;&quot;Compact prompt block: principle + one real formal-&gt;spoken pair per skill. ALL verified skills by default
+</span><span id="L61"><a class=ln href="#L61">61</a>    (2026-11-18: a top-10 cut dropped e.g. ML-S18 openings); communicative functions first, then by confidence.&quot;&quot;&quot;
+</span><span id="L62"><a class=ln href="#L62">62</a>    d = load_skills(lang)
+</span><span id="L63"><a class=ln href="#L63">63</a>    if not d.get(&quot;skills&quot;):
+</span><span id="L64"><a class=ln href="#L64">64</a>        return &quot;(no verified skills for this language yet)&quot;
+</span><span id="L65"><a class=ln href="#L65">65</a>    order = {&quot;high&quot;: 0, &quot;medium&quot;: 1, &quot;low&quot;: 2}
+</span><span id="L66"><a class=ln href="#L66">66</a>    sk = sorted(d[&quot;skills&quot;], key=lambda s: (s.get(&quot;area&quot;) != &quot;function&quot;, order.get(s.get(&quot;confidence&quot;), 3)))[:max_skills]
+</span><span id="L67"><a class=ln href="#L67">67</a>    lines = []
+</span><span id="L68"><a class=ln href="#L68">68</a>    for s in sk:
+</span><span id="L69"><a class=ln href="#L69">69</a>        ev = (s.get(&quot;verified_evidence&quot;) or [{}])[0]
+</span><span id="L70"><a class=ln href="#L70">70</a>        pair = f&quot; e.g. «{ev.get(&#x27;formal&#x27;, &#x27;&#x27;)[:60]}» → «{ev.get(&#x27;said&#x27;, &#x27;&#x27;)[:60]}»&quot; if ev else &quot;&quot;
+</span><span id="L71"><a class=ln href="#L71">71</a>        txt = re.sub(r&quot;\s*\((?:[^()]*\d[^()]*)\)&quot;, &quot;&quot;, s[&quot;principle&quot;])      # drop count parentheses
+</span><span id="L72"><a class=ln href="#L72">72</a>        first = re.split(r&quot;(?&lt;=\.)\s+(?=[A-Z])|\s*(?:Counts?|Evidence counts?):&quot;, txt, maxsplit=1)[0].strip()[:260]
+</span><span id="L73"><a class=ln href="#L73">73</a>        lines.append(f&quot;- {first}{pair}&quot;)
+</span><span id="L74"><a class=ln href="#L74">74</a>    return &quot;\n&quot;.join(lines)
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>def build_all(responses: dict[str, dict[str, Any]]) -&gt; dict[str, Any]:
+</span><span id="L78"><a class=ln href="#L78">78</a>    entries = {e.entry_id: e for e in load(CORPUS)}
+</span><span id="L79"><a class=ln href="#L79">79</a>    SKILL_DIR.mkdir(parents=True, exist_ok=True)
+</span><span id="L80"><a class=ln href="#L80">80</a>    summary = {}
+</span><span id="L81"><a class=ln href="#L81">81</a>    for lang, raw in responses.items():
+</span><span id="L82"><a class=ln href="#L82">82</a>        v = verify(lang, raw, entries)
+</span><span id="L83"><a class=ln href="#L83">83</a>        (SKILL_DIR / f&quot;{lang}.yaml&quot;).write_text(yaml.safe_dump(v, allow_unicode=True, sort_keys=False, width=140), encoding=&quot;utf-8&quot;)
+</span><span id="L84"><a class=ln href="#L84">84</a>        summary[lang] = {&quot;kept&quot;: len(v[&quot;skills&quot;]), &quot;dropped&quot;: len(v[&quot;dropped_on_verification&quot;])}
+</span><span id="L85"><a class=ln href="#L85">85</a>    load_skills.cache_clear()
+</span><span id="L86"><a class=ln href="#L86">86</a>    return summary
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

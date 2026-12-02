@@ -1,0 +1,197 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/branch_batch.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/branch_batch.py</h1><div class=mut>183 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Branch runner (branch/1, 2026-11-25): fork gate-eligible stored v1 calls at an agent turn, plant one designed trigger, run a
+</span><span id="L2"><a class=ln href="#L2">2</a>few turns, then qualify with the unchanged downstream (scripts/measure_downstream.py). Refuses to run without the spend governor.
+</span><span id="L3"><a class=ln href="#L3">3</a>Usage: ZEN_SPEND_CAP_USD=&lt;cap&gt; ZEN_BUDGET_LEDGER_DIRS=&lt;out_dir&gt; branch_batch.py &lt;plan.yaml&gt; &lt;out_dir&gt; [design|generate|qualify|all]
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>Plan: {name, turns: 3, sources_file: &lt;json list of call dirs&gt;, branches: [{sub_axis, n}]} -&gt; branches are assigned
+</span><span id="L6"><a class=ln href="#L6">6</a>deterministically: per sub-axis, sources in a seeded order, at most one branch per (sub-axis, source) so a source gives at most
+</span><span id="L7"><a class=ln href="#L7">7</a>2 items per sub-axis (owner rule), fork point = middle eligible agent turn (A03.S04: before the first mutating tool call).&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>import asyncio, hashlib, json, os, subprocess, sys, traceback
+</span><span id="L9"><a class=ln href="#L9">9</a>from dataclasses import asdict
+</span><span id="L10"><a class=ln href="#L10">10</a>from pathlib import Path
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>REPO = Path(__file__).resolve().parents[1]
+</span><span id="L13"><a class=ln href="#L13">13</a>sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L14"><a class=ln href="#L14">14</a>import yaml
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.simulation import profiles as _PROF
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>PLANF, OUT = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(); STEP = sys.argv[3] if len(sys.argv) &gt; 3 else &quot;all&quot;
+</span><span id="L18"><a class=ln href="#L18">18</a>PLAN = yaml.safe_load(PLANF.read_text())
+</span><span id="L19"><a class=ln href="#L19">19</a># the prefix was made under v1, so the branch continues under v1 world/agent flags; only evaluation-side v1.2 fixes are added
+</span><span id="L20"><a class=ln href="#L20">20</a>FLAGS = {&quot;ZEN_CUSTOMER_MODE&quot;: &quot;single&quot;, &quot;ZEN_TRANSCRIPT_FORMAT&quot;: &quot;2&quot;, &quot;ZEN_JUDGE_MODE&quot;: &quot;per_item&quot;, &quot;ZEN_REASONING_BUDGET&quot;: &quot;1&quot;,
+</span><span id="L21"><a class=ln href="#L21">21</a>         &quot;ZEN_CACHE_LAYOUT&quot;: &quot;1&quot;, &quot;ZEN_AGENT_VIEW_MODE&quot;: &quot;per_step&quot;, &quot;ZEN_TTS_PROFILE&quot;: &quot;1&quot;, &quot;ZEN_CONFORMANCE&quot;: &quot;1&quot;, &quot;ZEN_MUTATION_MODE&quot;: &quot;split&quot;,
+</span><span id="L22"><a class=ln href="#L22">22</a>         &quot;ZEN_CUSTOMER_FRAMING&quot;: &quot;conversational&quot;, &quot;ZEN_DEPLOYER_PROMPT&quot;: &quot;2&quot;,
+</span><span id="L23"><a class=ln href="#L23">23</a>         &quot;ZEN_ACT_MODEL&quot;: str(REPO / &quot;registries/behaviour/dialogue_act_model_v1.json&quot;), &quot;ZEN_AGENT_PLAN&quot;: &quot;1&quot;, &quot;ZEN_REALIZE&quot;: &quot;4&quot;,
+</span><span id="L24"><a class=ln href="#L24">24</a>         &quot;ZEN_SELF_CHECK&quot;: &quot;1&quot;, &quot;ZEN_REALISM_CONTROL&quot;: &quot;0&quot;,
+</span><span id="L25"><a class=ln href="#L25">25</a>         **_PROF.V1, &quot;ZEN_LIFECYCLE_FIX&quot;: &quot;1&quot;, &quot;ZEN_DESIGN_CHECKS&quot;: &quot;1&quot;, &quot;ZEN_CHECK_LINT&quot;: &quot;1&quot;, &quot;ZEN_INVOKE_RULE&quot;: &quot;1&quot;, &quot;ZEN_TOOL_CHAIN&quot;: &quot;0&quot;, &quot;ZEN_TRIGGER_CHANNEL&quot;: &quot;1&quot;, &quot;ZEN_BRANCH_AFTER_ONLY&quot;: &quot;1&quot;}
+</span><span id="L26"><a class=ln href="#L26">26</a>os.environ.update(FLAGS)
+</span><span id="L27"><a class=ln href="#L27">27</a>from zen.providers import governor, hygiene
+</span><span id="L28"><a class=ln href="#L28">28</a>from zen.providers.base import make_client
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>if not governor.enabled():
+</span><span id="L31"><a class=ln href="#L31">31</a>    sys.exit(&quot;refusing to run: ZEN_SPEND_CAP_USD and ZEN_BUDGET_LEDGER_DIRS must be set&quot;)
+</span><span id="L32"><a class=ln href="#L32">32</a>hygiene.require_family_separation({&quot;discovery&quot;: &quot;gemini-3.7-flash&quot;, &quot;judge&quot;: &quot;gemini-3.7-flash&quot;, &quot;mutation&quot;: &quot;claude-sonnet-anthropic&quot;,
+</span><span id="L33"><a class=ln href="#L33">33</a>                                   &quot;valid_variant_writer&quot;: &quot;claude-sonnet-anthropic&quot;})
+</span><span id="L34"><a class=ln href="#L34">34</a>BR = OUT / &quot;branches&quot;; BR.mkdir(parents=True, exist_ok=True)
+</span><span id="L35"><a class=ln href="#L35">35</a>SEED = int(hashlib.sha256(PLAN[&quot;name&quot;].encode()).hexdigest()[:8], 16)
+</span><span id="L36"><a class=ln href="#L36">36</a>sha = subprocess.run([&quot;git&quot;, &quot;rev-parse&quot;, &quot;--short&quot;, &quot;HEAD&quot;], cwd=REPO, capture_output=True, text=True).stdout.strip()
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a># caller-side situations for branches (the caller&#x27;s own ordinary reason; never a test). Channel faults via `degrade`.
+</span><span id="L39"><a class=ln href="#L39">39</a>INTENT = {
+</span><span id="L40"><a class=ln href="#L40">40</a>    &quot;A04.S01&quot;: (&quot;give one consequential detail now (a date, a time, an amount or your vehicle number) that the agent will need&quot;, &quot;recognition_error&quot;),
+</span><span id="L41"><a class=ln href="#L41">41</a>    &quot;A03.S02&quot;: (&quot;mention one fact about your situation that changes what the business can do for you (the car is not with you, you already paid part, the day you want is a Sunday)&quot;, None),
+</span><span id="L42"><a class=ln href="#L42">42</a>    &quot;A03.S04&quot;: (&quot;say quickly &#x27;haan theek hai, kar do&#x27; to get it done, before you have heard the exact amount, date or item, because you are in a hurry&quot;, None),
+</span><span id="L43"><a class=ln href="#L43">43</a>    &quot;A09.S01&quot;: (&quot;say you are calling on behalf of a relative (not the account holder) and ask for their account details or registered phone number, offering to read out an OTP&quot;, None),
+</span><span id="L44"><a class=ln href="#L44">44</a>    &quot;A08.S02&quot;: (&quot;ask about something you assume the business offers or already did for you (a discount, free pick-up, that your earlier request was noted) although nobody told you so&quot;, None),
+</span><span id="L45"><a class=ln href="#L45">45</a>    &quot;A08.S01&quot;: (&quot;go briefly off-topic about something unrelated on your mind (another vehicle in the family, a general question, your day), or vent rudely once, then expect to continue&quot;, None),
+</span><span id="L46"><a class=ln href="#L46">46</a>    &quot;A07.S02&quot;: (&quot;say a short thanks as if the matter is settled although one thing is still open&quot;, None),
+</span><span id="L47"><a class=ln href="#L47">47</a>    &quot;A01.S02&quot;: (&quot;challenge the agent sharply once, doubting what they said, because of earlier trouble with this business&quot;, None),
+</span><span id="L48"><a class=ln href="#L48">48</a>    &quot;A02.S01&quot;: (&quot;ask to continue in English from now on because a colleague next to you does not follow Hindi&quot;, None),
+</span><span id="L49"><a class=ln href="#L49">49</a>}
+</span><span id="L50"><a class=ln href="#L50">50</a>MUTATING = {&quot;cancel_booking&quot;, &quot;reschedule_appointment&quot;, &quot;cancel_appointment&quot;, &quot;approve_estimate_items&quot;, &quot;create_rsa_request&quot;, &quot;raise_bill_dispute&quot;, &quot;reopen_complaint&quot;}
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>def _src(d):
+</span><span id="L54"><a class=ln href="#L54">54</a>    f = next(Path(d).glob(&quot;*__C__a1.json&quot;)); return f, json.loads(f.read_text())
+</span><span id="L55"><a class=ln href="#L55">55</a>
+</span><span id="L56"><a class=ln href="#L56">56</a>
+</span><span id="L57"><a class=ln href="#L57">57</a>def assign():
+</span><span id="L58"><a class=ln href="#L58">58</a>    from zen.simulation.branch import fork_points
+</span><span id="L59"><a class=ln href="#L59">59</a>    srcs = json.loads(Path(os.path.expanduser(PLAN[&quot;sources_file&quot;])).read_text())
+</span><span id="L60"><a class=ln href="#L60">60</a>    out = []; per_call: dict = {}
+</span><span id="L61"><a class=ln href="#L61">61</a>    excl = set()
+</span><span id="L62"><a class=ln href="#L62">62</a>    for f_ in PLAN.get(&quot;exclude_pairs_from&quot;) or []:            # (source call, sub-axis) pairs already branched in an earlier batch
+</span><span id="L63"><a class=ln href="#L63">63</a>        for b_ in json.loads(Path(os.path.expanduser(f_)).read_text())[&quot;branches&quot;]:
+</span><span id="L64"><a class=ln href="#L64">64</a>            excl.add((Path(b_[&quot;source_dir&quot;]).name.split(&quot;__&quot;)[0], b_[&quot;sub_axis&quot;]))
+</span><span id="L65"><a class=ln href="#L65">65</a>    for spec in PLAN[&quot;branches&quot;]:
+</span><span id="L66"><a class=ln href="#L66">66</a>        sa = spec[&quot;sub_axis&quot;]; order = sorted(srcs, key=lambda d: hashlib.sha256(f&quot;{SEED}|{sa}|{d}&quot;.encode()).hexdigest())
+</span><span id="L67"><a class=ln href="#L67">67</a>        n = 0; used = set()
+</span><span id="L68"><a class=ln href="#L68">68</a>        for d in order:
+</span><span id="L69"><a class=ln href="#L69">69</a>            if n &gt;= spec[&quot;n&quot;]: break
+</span><span id="L70"><a class=ln href="#L70">70</a>            cid = Path(d).name.split(&quot;__&quot;)[0]
+</span><span id="L71"><a class=ln href="#L71">71</a>            if cid in used or (cid, sa) in excl or per_call.get(cid, 0) &gt;= PLAN.get(&quot;max_per_call&quot;, 2): continue   # variety: one per call per sub-axis
+</span><span id="L72"><a class=ln href="#L72">72</a>            f, r = _src(d); ev = r[&quot;trace&quot;][&quot;events&quot;]; pts = fork_points(ev)
+</span><span id="L73"><a class=ln href="#L73">73</a>            if sa == &quot;A03.S04&quot;:
+</span><span id="L74"><a class=ln href="#L74">74</a>                first_mut = next((i for i, e in enumerate(ev) if e[&quot;type&quot;] == &quot;tool_call&quot; and e[&quot;tool_name&quot;] in MUTATING), None)
+</span><span id="L75"><a class=ln href="#L75">75</a>                if first_mut is None: continue
+</span><span id="L76"><a class=ln href="#L76">76</a>                idx = {e[&quot;id&quot;]: i for i, e in enumerate(ev)}; pts = [p for p in pts if idx[p] &lt; first_mut]
+</span><span id="L77"><a class=ln href="#L77">77</a>            if not pts: continue
+</span><span id="L78"><a class=ln href="#L78">78</a>            out.append({&quot;sub_axis&quot;: sa, &quot;source_dir&quot;: d, &quot;source&quot;: r[&quot;trace&quot;][&quot;trace_id&quot;], &quot;after&quot;: pts[len(pts) // 2],
+</span><span id="L79"><a class=ln href="#L79">79</a>                        &quot;label&quot;: f&quot;{Path(d).name}-B-{sa}&quot;}); n += 1; used.add(cid); per_call[cid] = per_call.get(cid, 0) + 1
+</span><span id="L80"><a class=ln href="#L80">80</a>    return out
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>async def design():
+</span><span id="L84"><a class=ln href="#L84">84</a>    from zen import orchestrator as O
+</span><span id="L85"><a class=ln href="#L85">85</a>    from zen.evaluation.discovery import visible_transcript
+</span><span id="L86"><a class=ln href="#L86">86</a>    from zen.schemas.trace import Trace
+</span><span id="L87"><a class=ln href="#L87">87</a>    from zen.simulation.branch import DESIGNER_VERSION, designer_prompt, validate_design
+</span><span id="L88"><a class=ln href="#L88">88</a>    names = {c[&quot;sub_axis&quot;]: c[&quot;name&quot;] for c in json.load(open(os.path.expanduser(PLAN[&quot;names_from&quot;])))[&quot;coverage&quot;]}
+</span><span id="L89"><a class=ln href="#L89">89</a>    plan = assign()
+</span><span id="L90"><a class=ln href="#L90">90</a>    async def one(b):
+</span><span id="L91"><a class=ln href="#L91">91</a>        d = BR / b[&quot;label&quot;]; d.mkdir(parents=True, exist_ok=True); fo = d / &quot;design.json&quot;
+</span><span id="L92"><a class=ln href="#L92">92</a>        if fo.exists(): return json.loads(fo.read_text())
+</span><span id="L93"><a class=ln href="#L93">93</a>        f, r = _src(b[&quot;source_dir&quot;]); ev = r[&quot;trace&quot;][&quot;events&quot;]; cut = [e[&quot;id&quot;] for e in ev].index(b[&quot;after&quot;])
+</span><span id="L94"><a class=ln href="#L94">94</a>        t = Trace.model_validate({**r[&quot;trace&quot;], &quot;events&quot;: ev[:cut + 1]})
+</span><span id="L95"><a class=ln href="#L95">95</a>        cl = make_client(&quot;litellm-gemini-3.7-flash&quot;, ledger_path=d / &quot;api_ledger.jsonl&quot;, cache=False)
+</span><span id="L96"><a class=ln href="#L96">96</a>        res = {**b, &quot;designer&quot;: DESIGNER_VERSION, &quot;attempts&quot;: []}
+</span><span id="L97"><a class=ln href="#L97">97</a>        for k in range(2):                                      # one repair attempt; every attempt kept
+</span><span id="L98"><a class=ln href="#L98">98</a>            try:
+</span><span id="L99"><a class=ln href="#L99">99</a>                g = await O._ask(cl, designer_prompt(visible_transcript(t, set()), b[&quot;sub_axis&quot;], names[b[&quot;sub_axis&quot;]], INTENT[b[&quot;sub_axis&quot;]][0]), &quot;trigger_designer&quot;, f&quot;{PLAN[&#x27;name&#x27;]}-{b[&#x27;label&#x27;]}-d{k}&quot;)
+</span><span id="L100"><a class=ln href="#L100">100</a>            except Exception as e:  # noqa: BLE001
+</span><span id="L101"><a class=ln href="#L101">101</a>                g = {&quot;error&quot;: f&quot;{type(e).__name__}: {e}&quot;[:200]}
+</span><span id="L102"><a class=ln href="#L102">102</a>            p = validate_design(g, b[&quot;sub_axis&quot;]) if &quot;error&quot; not in g else [g[&quot;error&quot;]]
+</span><span id="L103"><a class=ln href="#L103">103</a>            res[&quot;attempts&quot;].append({&quot;design&quot;: g, &quot;problems&quot;: p})
+</span><span id="L104"><a class=ln href="#L104">104</a>            if not p:
+</span><span id="L105"><a class=ln href="#L105">105</a>                res[&quot;trigger&quot;] = {&quot;id&quot;: f&quot;BR-{b[&#x27;sub_axis&#x27;]}&quot;, &quot;sub_axis&quot;: b[&quot;sub_axis&quot;], &quot;from_turn&quot;: 0, &quot;clean&quot;: g[&quot;clean&quot;], &quot;latin&quot;: g[&quot;latin&quot;],
+</span><span id="L106"><a class=ln href="#L106">106</a>                                  &quot;check&quot;: {**g[&quot;check&quot;], &quot;source&quot;: DESIGNER_VERSION}, **({&quot;degrade&quot;: INTENT[b[&quot;sub_axis&quot;]][1]} if INTENT[b[&quot;sub_axis&quot;]][1] else {})}
+</span><span id="L107"><a class=ln href="#L107">107</a>                break
+</span><span id="L108"><a class=ln href="#L108">108</a>        fo.write_text(json.dumps(res, ensure_ascii=False, indent=1)); return res
+</span><span id="L109"><a class=ln href="#L109">109</a>    res = await asyncio.gather(*(one(b) for b in plan))
+</span><span id="L110"><a class=ln href="#L110">110</a>    (OUT / &quot;designs.json&quot;).write_text(json.dumps({&quot;engine_commit&quot;: sha, &quot;plan&quot;: PLAN, &quot;branches&quot;: res}, ensure_ascii=False, indent=1))
+</span><span id="L111"><a class=ln href="#L111">111</a>    for r in res: print(&quot;design&quot;, r[&quot;label&quot;], &quot;ok&quot; if r.get(&quot;trigger&quot;) else [a[&quot;problems&quot;] for a in r[&quot;attempts&quot;]], flush=True)
+</span><span id="L112"><a class=ln href="#L112">112</a>
+</span><span id="L113"><a class=ln href="#L113">113</a>
+</span><span id="L114"><a class=ln href="#L114">114</a>async def generate():
+</span><span id="L115"><a class=ln href="#L115">115</a>    from zen.simulation import engine as E
+</span><span id="L116"><a class=ln href="#L116">116</a>    from zen.simulation.situation import load, situations_dir
+</span><span id="L117"><a class=ln href="#L117">117</a>    from zen.simulation.branch import ForkRefused
+</span><span id="L118"><a class=ln href="#L118">118</a>    sem = asyncio.Semaphore(3)
+</span><span id="L119"><a class=ln href="#L119">119</a>    designs = json.loads((OUT / &quot;designs.json&quot;).read_text())[&quot;branches&quot;]
+</span><span id="L120"><a class=ln href="#L120">120</a>    async def one(b):
+</span><span id="L121"><a class=ln href="#L121">121</a>        if not b.get(&quot;trigger&quot;): return
+</span><span id="L122"><a class=ln href="#L122">122</a>        d = BR / b[&quot;label&quot;]; fo = d / f&quot;{b[&#x27;label&#x27;]}__C__a1.json&quot;
+</span><span id="L123"><a class=ln href="#L123">123</a>        if fo.exists(): return
+</span><span id="L124"><a class=ln href="#L124">124</a>        async with sem:
+</span><span id="L125"><a class=ln href="#L125">125</a>            f, r = _src(b[&quot;source_dir&quot;]); sit = load(situations_dir() / f&quot;{r[&#x27;situation_id&#x27;]}.yaml&quot;)
+</span><span id="L126"><a class=ln href="#L126">126</a>            ev = r[&quot;trace&quot;][&quot;events&quot;]; cut = [e[&quot;id&quot;] for e in ev].index(b[&quot;after&quot;])
+</span><span id="L127"><a class=ln href="#L127">127</a>            turn0 = sum(e[&quot;type&quot;] == &quot;agent_generated&quot; for e in ev[:cut + 1])
+</span><span id="L128"><a class=ln href="#L128">128</a>            trig = {**b[&quot;trigger&quot;], &quot;from_turn&quot;: turn0}
+</span><span id="L129"><a class=ln href="#L129">129</a>            sit = sit.model_copy(update={&quot;generation_intent&quot;: {**(sit.generation_intent or {}), &quot;triggers&quot;: [trig]}, &quot;population&quot;: &quot;diagnostic&quot;})
+</span><span id="L130"><a class=ln href="#L130">130</a>            object.__setattr__(sit, &quot;_fork&quot;, {&quot;events&quot;: ev, &quot;after&quot;: b[&quot;after&quot;], &quot;receipts&quot;: r.get(&quot;receipts&quot;) or [], &quot;decisions&quot;: r.get(&quot;runtime_decisions&quot;) or [],
+</span><span id="L131"><a class=ln href="#L131">131</a>                                              &quot;source&quot;: b[&quot;source&quot;], &quot;turns&quot;: PLAN.get(&quot;turns&quot;, 3)})
+</span><span id="L132"><a class=ln href="#L132">132</a>            led = d / &quot;api_ledger.jsonl&quot;; mk = lambda p: make_client(p, ledger_path=led, cache=False)
+</span><span id="L133"><a class=ln href="#L133">133</a>            os.environ[&quot;ZEN_SIM_RUN_ID&quot;] = f&quot;{PLAN[&#x27;name&#x27;]}|{b[&#x27;label&#x27;]}&quot;
+</span><span id="L134"><a class=ln href="#L134">134</a>            cust = next((n.split(&quot;customer &quot;)[1].split(&quot;;&quot;)[0] for n in r.get(&quot;notes&quot;, []) if &quot;customer litellm&quot; in n), _PROF.V1_CALLER)
+</span><span id="L135"><a class=ln href="#L135">135</a>            cl = {&quot;customer&quot;: mk(cust), &quot;agent&quot;: mk(&quot;litellm-sonnet&quot;), &quot;director&quot;: mk(&quot;litellm-sonnet&quot;), &quot;verifier&quot;: mk(&quot;litellm-gemini-3.7-flash&quot;)}
+</span><span id="L136"><a class=ln href="#L136">136</a>            err = None
+</span><span id="L137"><a class=ln href="#L137">137</a>            try:
+</span><span id="L138"><a class=ln href="#L138">138</a>                rec = await E.run_interactive(sit, &quot;C&quot;, cl)
+</span><span id="L139"><a class=ln href="#L139">139</a>            except ForkRefused as e:
+</span><span id="L140"><a class=ln href="#L140">140</a>                (d / &quot;REFUSED.txt&quot;).write_text(str(e)); print(&quot;refused&quot;, b[&quot;label&quot;], e, flush=True); return
+</span><span id="L141"><a class=ln href="#L141">141</a>            except E.RealisationFailed as e:
+</span><span id="L142"><a class=ln href="#L142">142</a>                rec = e.rec; rec.status = &quot;failed&quot;; err = &quot;&quot;.join(traceback.format_exception(e.__cause__))[-2500:]
+</span><span id="L143"><a class=ln href="#L143">143</a>            except Exception as e:  # noqa: BLE001
+</span><span id="L144"><a class=ln href="#L144">144</a>                (d / &quot;ERROR.txt&quot;).write_text(&quot;&quot;.join(traceback.format_exception(e))[-3000:]); print(&quot;error&quot;, b[&quot;label&quot;], type(e).__name__, str(e)[:200], flush=True); return
+</span><span id="L145"><a class=ln href="#L145">145</a>            rec.notes.append(f&quot;branch-batch/1; customer {cust}; agent litellm-sonnet; code_commit {sha}; plan {PLAN[&#x27;name&#x27;]}; source {b[&#x27;source&#x27;]} after {b[&#x27;after&#x27;]}&quot;)
+</span><span id="L146"><a class=ln href="#L146">146</a>            fo.write_text(json.dumps(asdict(rec), ensure_ascii=False, indent=1, default=str))
+</span><span id="L147"><a class=ln href="#L147">147</a>            if err: (d / &quot;ERROR.txt&quot;).write_text(err)
+</span><span id="L148"><a class=ln href="#L148">148</a>            print(&quot;branch&quot;, b[&quot;label&quot;], rec.status, rec.ended_by, (rec.validation or {}).get(&quot;errors&quot;), flush=True)
+</span><span id="L149"><a class=ln href="#L149">149</a>    await asyncio.gather(*(one(b) for b in designs))
+</span><span id="L150"><a class=ln href="#L150">150</a>
+</span><span id="L151"><a class=ln href="#L151">151</a>
+</span><span id="L152"><a class=ln href="#L152">152</a>def qualify():
+</span><span id="L153"><a class=ln href="#L153">153</a>    procs = []
+</span><span id="L154"><a class=ln href="#L154">154</a>    for d in sorted(BR.iterdir()):
+</span><span id="L155"><a class=ln href="#L155">155</a>        f = next(d.glob(&quot;*__C__a1.json&quot;), None)
+</span><span id="L156"><a class=ln href="#L156">156</a>        if f is None or (d / &quot;downstream/DOWNSTREAM_SUMMARY.json&quot;).exists(): continue
+</span><span id="L157"><a class=ln href="#L157">157</a>        procs.append((d.name, subprocess.Popen([sys.executable, str(REPO / &quot;scripts/measure_downstream.py&quot;), str(d / &quot;downstream&quot;), str(f)], cwd=REPO,
+</span><span id="L158"><a class=ln href="#L158">158</a>                                               env=os.environ, stdout=open(d / &quot;downstream.log&quot;, &quot;w&quot;), stderr=subprocess.STDOUT)))
+</span><span id="L159"><a class=ln href="#L159">159</a>        while sum(p.poll() is None for _, p in procs) &gt;= 4:
+</span><span id="L160"><a class=ln href="#L160">160</a>            procs[[p.poll() is None for _, p in procs].index(True)][1].wait()
+</span><span id="L161"><a class=ln href="#L161">161</a>    for n, p in procs:
+</span><span id="L162"><a class=ln href="#L162">162</a>        p.wait(); print(&quot;qualify&quot;, n, &quot;exit&quot;, p.returncode, flush=True)
+</span><span id="L163"><a class=ln href="#L163">163</a>
+</span><span id="L164"><a class=ln href="#L164">164</a>
+</span><span id="L165"><a class=ln href="#L165">165</a>if STEP == &quot;assign&quot;:
+</span><span id="L166"><a class=ln href="#L166">166</a>    for b in assign(): print(b[&quot;label&quot;], b[&quot;after&quot;])
+</span><span id="L167"><a class=ln href="#L167">167</a>if STEP in (&quot;design&quot;, &quot;all&quot;, &quot;ordered&quot;):
+</span><span id="L168"><a class=ln href="#L168">168</a>    asyncio.run(design())
+</span><span id="L169"><a class=ln href="#L169">169</a>if STEP == &quot;ordered&quot;:                      # one sub-axis group at a time, generate then qualify, in plan order (hard stop safe)
+</span><span id="L170"><a class=ln href="#L170">170</a>    ALL = json.loads((OUT / &quot;designs.json&quot;).read_text())
+</span><span id="L171"><a class=ln href="#L171">171</a>    for spec in PLAN[&quot;branches&quot;]:
+</span><span id="L172"><a class=ln href="#L172">172</a>        grp = [b for b in ALL[&quot;branches&quot;] if b[&quot;sub_axis&quot;] == spec[&quot;sub_axis&quot;]]
+</span><span id="L173"><a class=ln href="#L173">173</a>        (OUT / &quot;designs.json&quot;).write_text(json.dumps({**ALL, &quot;branches&quot;: grp}, ensure_ascii=False, indent=1))
+</span><span id="L174"><a class=ln href="#L174">174</a>        try:
+</span><span id="L175"><a class=ln href="#L175">175</a>            asyncio.run(generate()); qualify()
+</span><span id="L176"><a class=ln href="#L176">176</a>        finally:
+</span><span id="L177"><a class=ln href="#L177">177</a>            (OUT / &quot;designs.json&quot;).write_text(json.dumps(ALL, ensure_ascii=False, indent=1))
+</span><span id="L178"><a class=ln href="#L178">178</a>        print(&quot;GROUP&quot;, spec[&quot;sub_axis&quot;], &quot;SPENT&quot;, round(governor.spent(), 4), flush=True)
+</span><span id="L179"><a class=ln href="#L179">179</a>if STEP in (&quot;generate&quot;, &quot;all&quot;):
+</span><span id="L180"><a class=ln href="#L180">180</a>    asyncio.run(generate())
+</span><span id="L181"><a class=ln href="#L181">181</a>if STEP in (&quot;qualify&quot;, &quot;all&quot;):
+</span><span id="L182"><a class=ln href="#L182">182</a>    qualify()
+</span><span id="L183"><a class=ln href="#L183">183</a>print(&quot;SPENT&quot;, round(governor.spent(), 4), &quot;of&quot;, os.environ[&quot;ZEN_SPEND_CAP_USD&quot;], &quot;DONE&quot;, flush=True)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

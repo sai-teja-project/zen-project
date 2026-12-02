@@ -1,0 +1,77 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/repro_1a.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/repro_1a.py</h1><div class=mut>63 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Step 1a (2026-11-25): reproducibility of discovery + check writing + qualification. The unchanged scripts/measure_downstream.py is
+</span><span id="L2"><a class=ln href="#L2">2</a>run twice on the same stored calls into run1/ and run2/ (its clients use cache=False, so nothing is replayed between runs), then the
+</span><span id="L3"><a class=ln href="#L3">3</a>runs are compared stage by stage. Temperature is 0 in discovery/judge requests; seeds are sent where the provider supports them
+</span><span id="L4"><a class=ln href="#L4">4</a>(Gemini via the proxy: no seed support -- recorded in the report).
+</span><span id="L5"><a class=ln href="#L5">5</a>Usage: ZEN_SPEND_CAP_USD=.. ZEN_BUDGET_LEDGER_DIRS=&lt;out&gt; repro_1a.py &lt;out_dir&gt; &lt;call_record.json&gt; [...]   |   repro_1a.py --compare &lt;out_dir&gt;&quot;&quot;&quot;
+</span><span id="L6"><a class=ln href="#L6">6</a>import json, os, subprocess, sys
+</span><span id="L7"><a class=ln href="#L7">7</a>from pathlib import Path
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L10"><a class=ln href="#L10">10</a>from zen.simulation import profiles as P
+</span><span id="L11"><a class=ln href="#L11">11</a>FLAGS = {&quot;ZEN_CUSTOMER_MODE&quot;: &quot;single&quot;, &quot;ZEN_TRANSCRIPT_FORMAT&quot;: &quot;2&quot;, &quot;ZEN_JUDGE_MODE&quot;: &quot;per_item&quot;, &quot;ZEN_REASONING_BUDGET&quot;: &quot;1&quot;, &quot;ZEN_CACHE_LAYOUT&quot;: &quot;1&quot;,
+</span><span id="L12"><a class=ln href="#L12">12</a>         &quot;ZEN_AGENT_VIEW_MODE&quot;: &quot;per_step&quot;, &quot;ZEN_TTS_PROFILE&quot;: &quot;1&quot;, &quot;ZEN_CONFORMANCE&quot;: &quot;1&quot;, &quot;ZEN_MUTATION_MODE&quot;: &quot;split&quot;, &quot;ZEN_DISCOVERY_VERSION&quot;: &quot;discovery/2&quot;,
+</span><span id="L13"><a class=ln href="#L13">13</a>         **P.V1, &quot;ZEN_DESIGN_CHECKS&quot;: &quot;1&quot;, &quot;ZEN_CHECK_LINT&quot;: &quot;1&quot;}
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>def run(out: Path, recs: list[str]):
+</span><span id="L17"><a class=ln href="#L17">17</a>    from zen.providers import governor
+</span><span id="L18"><a class=ln href="#L18">18</a>    if not governor.enabled():
+</span><span id="L19"><a class=ln href="#L19">19</a>        sys.exit(&quot;refusing to run: ZEN_SPEND_CAP_USD and ZEN_BUDGET_LEDGER_DIRS must be set&quot;)
+</span><span id="L20"><a class=ln href="#L20">20</a>    env = {**os.environ, **FLAGS}
+</span><span id="L21"><a class=ln href="#L21">21</a>    for k in (&quot;run1&quot;, &quot;run2&quot;):                      # sequential: run2 starts only after run1 finished, no shared cache
+</span><span id="L22"><a class=ln href="#L22">22</a>        for f in recs:
+</span><span id="L23"><a class=ln href="#L23">23</a>            d = out / k / Path(f).stem.split(&quot;__&quot;)[0]; d.mkdir(parents=True, exist_ok=True)
+</span><span id="L24"><a class=ln href="#L24">24</a>            if (d / &quot;DOWNSTREAM_SUMMARY.json&quot;).exists(): continue
+</span><span id="L25"><a class=ln href="#L25">25</a>            r = subprocess.run([sys.executable, str(REPO / &quot;scripts/measure_downstream.py&quot;), str(d), f], cwd=REPO, env=env, capture_output=True, text=True)
+</span><span id="L26"><a class=ln href="#L26">26</a>            (d / &quot;run.log&quot;).write_text(r.stdout[-20000:] + r.stderr[-20000:]); print(k, d.name, &quot;exit&quot;, r.returncode, flush=True)
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def _load(d: Path):
+</span><span id="L30"><a class=ln href="#L30">30</a>    f = next(d.glob(&quot;*__downstream.json&quot;), None)
+</span><span id="L31"><a class=ln href="#L31">31</a>    if f is None: return None
+</span><span id="L32"><a class=ln href="#L32">32</a>    x = json.loads(f.read_text()); D = x[&quot;discovery&quot;]; Hd = x[&quot;hardened&quot;]
+</span><span id="L33"><a class=ln href="#L33">33</a>    K = lambda p: (p.get(&quot;boundary_event_id&quot;), p.get(&quot;sub_axis_id&quot;))
+</span><span id="L34"><a class=ln href="#L34">34</a>    items = {}
+</span><span id="L35"><a class=ln href="#L35">35</a>    q = d / &quot;qualified_checkpoints.jsonl&quot;
+</span><span id="L36"><a class=ln href="#L36">36</a>    for l in (q.read_text().splitlines() if q.exists() else []):
+</span><span id="L37"><a class=ln href="#L37">37</a>        if l.strip():
+</span><span id="L38"><a class=ln href="#L38">38</a>            c = json.loads(l); items[(c[&quot;boundary_event_id&quot;], c[&quot;hidden&quot;][&quot;qualification&quot;][&quot;sub_axis_id&quot;])] = json.dumps(c[&quot;hidden&quot;][&quot;assertions&quot;], sort_keys=True, ensure_ascii=False)
+</span><span id="L39"><a class=ln href="#L39">39</a>    return {&quot;gate&quot;: x[&quot;source_gate&quot;].get(&quot;eligible&quot;), &quot;proposed&quot;: {K(p) for p in D.get(&quot;proposed&quot;) or []}, &quot;verified&quot;: {K(p) for p in D.get(&quot;verified&quot;) or []},
+</span><span id="L40"><a class=ln href="#L40">40</a>            &quot;mutation&quot;: {(m[&quot;boundary&quot;], m[&quot;sub_axis&quot;]): m[&quot;status&quot;] for m in Hd.get(&quot;mutation_log&quot;) or []}, &quot;items&quot;: items}
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>def compare(out: Path):
+</span><span id="L44"><a class=ln href="#L44">44</a>    rep = {&quot;calls&quot;: {}, &quot;totals&quot;: {&quot;items_run1&quot;: 0, &quot;items_run2&quot;: 0, &quot;identical&quot;: 0, &quot;same_point_different_checks&quot;: 0, &quot;only_one_run&quot;: 0}}
+</span><span id="L45"><a class=ln href="#L45">45</a>    for d1 in sorted((out / &quot;run1&quot;).iterdir()):
+</span><span id="L46"><a class=ln href="#L46">46</a>        a, b = _load(d1), _load(out / &quot;run2&quot; / d1.name)
+</span><span id="L47"><a class=ln href="#L47">47</a>        if a is None or b is None: rep[&quot;calls&quot;][d1.name] = {&quot;error&quot;: &quot;missing run&quot;}; continue
+</span><span id="L48"><a class=ln href="#L48">48</a>        stage = None
+</span><span id="L49"><a class=ln href="#L49">49</a>        for s in (&quot;gate&quot;, &quot;proposed&quot;, &quot;verified&quot;, &quot;mutation&quot;, &quot;items&quot;):
+</span><span id="L50"><a class=ln href="#L50">50</a>            if a[s] != b[s]: stage = s; break
+</span><span id="L51"><a class=ln href="#L51">51</a>        ka, kb = set(a[&quot;items&quot;]), set(b[&quot;items&quot;])
+</span><span id="L52"><a class=ln href="#L52">52</a>        same = sum(a[&quot;items&quot;][k] == b[&quot;items&quot;][k] for k in ka &amp; kb); diffc = len(ka &amp; kb) - same; one = len(ka ^ kb)
+</span><span id="L53"><a class=ln href="#L53">53</a>        T = rep[&quot;totals&quot;]; T[&quot;items_run1&quot;] += len(ka); T[&quot;items_run2&quot;] += len(kb); T[&quot;identical&quot;] += same; T[&quot;same_point_different_checks&quot;] += diffc; T[&quot;only_one_run&quot;] += one
+</span><span id="L54"><a class=ln href="#L54">54</a>        rep[&quot;calls&quot;][d1.name] = {&quot;first_divergence&quot;: stage or &quot;none&quot;, &quot;items&quot;: [len(ka), len(kb)], &quot;identical&quot;: same, &quot;same_point_different_checks&quot;: diffc, &quot;only_one_run&quot;: one,
+</span><span id="L55"><a class=ln href="#L55">55</a>                                 &quot;proposed_overlap&quot;: [len(a[&quot;proposed&quot;] &amp; b[&quot;proposed&quot;]), len(a[&quot;proposed&quot;] | b[&quot;proposed&quot;])]}
+</span><span id="L56"><a class=ln href="#L56">56</a>    T = rep[&quot;totals&quot;]; union = T[&quot;identical&quot;] + T[&quot;same_point_different_checks&quot;] + T[&quot;only_one_run&quot;]
+</span><span id="L57"><a class=ln href="#L57">57</a>    T[&quot;differ_share&quot;] = round(1 - T[&quot;identical&quot;] / union, 3) if union else None; T[&quot;pass_le_10pct&quot;] = T[&quot;differ_share&quot;] is not None and T[&quot;differ_share&quot;] &lt;= 0.10
+</span><span id="L58"><a class=ln href="#L58">58</a>    (out / &quot;REPRO.json&quot;).write_text(json.dumps(rep, indent=1, default=str)); print(json.dumps(rep[&quot;totals&quot;]))
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L62"><a class=ln href="#L62">62</a>    if sys.argv[1] == &quot;--compare&quot;: compare(Path(sys.argv[2]))
+</span><span id="L63"><a class=ln href="#L63">63</a>    else: run(Path(sys.argv[1]), sys.argv[2:])
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

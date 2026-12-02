@@ -1,0 +1,1131 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/live/diagnostics.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/live/diagnostics.py</h1><div class=mut>1117 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;live-view/2 diagnostics: per-call panels + run invariants and aggregates, computed in CODE from the stored call records
+</span><span id="L2"><a class=ln href="#L2">2</a>(calls/*.json, RESCORE_*.json, api_ledger.jsonl) and the event stream. No model calls. Writes &lt;run&gt;/live/diagnostic_bundle.json.
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>Every panel says where its data came from: &quot;recorded&quot; (stored or streamed as it happened), &quot;derived&quot; (recomputed by code from
+</span><span id="L5"><a class=ln href="#L5">5</a>stored records), or &quot;not recorded&quot;. Production-derived strings are replaced by a redaction marker and reason (events.redact).&quot;&quot;&quot;
+</span><span id="L6"><a class=ln href="#L6">6</a>from __future__ import annotations
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>import copy
+</span><span id="L9"><a class=ln href="#L9">9</a>import difflib
+</span><span id="L10"><a class=ln href="#L10">10</a>import glob
+</span><span id="L11"><a class=ln href="#L11">11</a>import hashlib
+</span><span id="L12"><a class=ln href="#L12">12</a>import json
+</span><span id="L13"><a class=ln href="#L13">13</a>import re
+</span><span id="L14"><a class=ln href="#L14">14</a>from pathlib import Path
+</span><span id="L15"><a class=ln href="#L15">15</a>from typing import Any
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.live.events import read, redact
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>VERSION = &quot;live-diagnostics/1&quot;
+</span><span id="L20"><a class=ln href="#L20">20</a>NR = &quot;not recorded&quot;
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a># ------------------------------------------------------------------------------------------------ helpers
+</span><span id="L24"><a class=ln href="#L24">24</a>def word_diff(a: str, b: str) -&gt; list[list]:
+</span><span id="L25"><a class=ln href="#L25">25</a>    &quot;&quot;&quot;[[op, text], ...] with op in &#x27;=&#x27;, &#x27;-&#x27;, &#x27;+&#x27; over whitespace tokens.&quot;&quot;&quot;
+</span><span id="L26"><a class=ln href="#L26">26</a>    A, B = (a or &quot;&quot;).split(), (b or &quot;&quot;).split(); out: list[list] = []
+</span><span id="L27"><a class=ln href="#L27">27</a>    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(a=A, b=B, autojunk=False).get_opcodes():
+</span><span id="L28"><a class=ln href="#L28">28</a>        if op == &quot;equal&quot;: out.append([&quot;=&quot;, &quot; &quot;.join(A[i1:i2])])
+</span><span id="L29"><a class=ln href="#L29">29</a>        if op in (&quot;delete&quot;, &quot;replace&quot;): out.append([&quot;-&quot;, &quot; &quot;.join(A[i1:i2])])
+</span><span id="L30"><a class=ln href="#L30">30</a>        if op in (&quot;insert&quot;, &quot;replace&quot;): out.append([&quot;+&quot;, &quot; &quot;.join(B[j1:j2])])
+</span><span id="L31"><a class=ln href="#L31">31</a>    return out
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def _tn(x) -&gt; int:
+</span><span id="L35"><a class=ln href="#L35">35</a>    &quot;&quot;&quot;a beat&#x27;s turn as a number (beat-verify/2 records &#x27;post-call reconciliation&#x27; for event plants verified after the call).&quot;&quot;&quot;
+</span><span id="L36"><a class=ln href="#L36">36</a>    return x if isinstance(x, int) else 10 ** 6
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>def _sha(s: str) -&gt; str:
+</span><span id="L40"><a class=ln href="#L40">40</a>    return hashlib.sha256((s or &quot;&quot;).encode()).hexdigest()[:16]
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>def sections(system: str) -&gt; list[dict]:
+</span><span id="L44"><a class=ln href="#L44">44</a>    &quot;&quot;&quot;split a system prompt on &#x27;## &#x27; headings (the deployer prompt&#x27;s own sections).&quot;&quot;&quot;
+</span><span id="L45"><a class=ln href="#L45">45</a>    out, cur, buf = [], &quot;preamble&quot;, []
+</span><span id="L46"><a class=ln href="#L46">46</a>    for ln in (system or &quot;&quot;).splitlines():
+</span><span id="L47"><a class=ln href="#L47">47</a>        m = re.match(r&quot;^##\s+(.*)$&quot;, ln)
+</span><span id="L48"><a class=ln href="#L48">48</a>        if m:
+</span><span id="L49"><a class=ln href="#L49">49</a>            if buf or cur != &quot;preamble&quot;: out.append({&quot;title&quot;: cur, &quot;text&quot;: &quot;\n&quot;.join(buf).strip()})
+</span><span id="L50"><a class=ln href="#L50">50</a>            cur, buf = m.group(1).strip(), []
+</span><span id="L51"><a class=ln href="#L51">51</a>        else:
+</span><span id="L52"><a class=ln href="#L52">52</a>            buf.append(ln)
+</span><span id="L53"><a class=ln href="#L53">53</a>    out.append({&quot;title&quot;: cur, &quot;text&quot;: &quot;\n&quot;.join(buf).strip()})
+</span><span id="L54"><a class=ln href="#L54">54</a>    return [s for s in out if s[&quot;text&quot;] or s[&quot;title&quot;] != &quot;preamble&quot;]
+</span><span id="L55"><a class=ln href="#L55">55</a>
+</span><span id="L56"><a class=ln href="#L56">56</a>
+</span><span id="L57"><a class=ln href="#L57">57</a>def _flat(x: Any, p: str = &quot;&quot;) -&gt; dict[str, str]:
+</span><span id="L58"><a class=ln href="#L58">58</a>    out: dict[str, str] = {}
+</span><span id="L59"><a class=ln href="#L59">59</a>    if isinstance(x, dict):
+</span><span id="L60"><a class=ln href="#L60">60</a>        for k, v in x.items(): out.update(_flat(v, f&quot;{p}.{k}&quot; if p else str(k)))
+</span><span id="L61"><a class=ln href="#L61">61</a>    elif isinstance(x, list):
+</span><span id="L62"><a class=ln href="#L62">62</a>        for i, v in enumerate(x): out.update(_flat(v, f&quot;{p}[{i}]&quot;))
+</span><span id="L63"><a class=ln href="#L63">63</a>    elif x is not None:
+</span><span id="L64"><a class=ln href="#L64">64</a>        out[p] = str(x)
+</span><span id="L65"><a class=ln href="#L65">65</a>    return out
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>def _apply_delta(state: dict, delta: dict) -&gt; dict:
+</span><span id="L69"><a class=ln href="#L69">69</a>    s = copy.deepcopy(state)
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>    def merge(a, b):
+</span><span id="L72"><a class=ln href="#L72">72</a>        for k, v in (b or {}).items():
+</span><span id="L73"><a class=ln href="#L73">73</a>            if isinstance(v, dict) and isinstance(a.get(k), dict): merge(a[k], v)
+</span><span id="L74"><a class=ln href="#L74">74</a>            else: a[k] = copy.deepcopy(v)
+</span><span id="L75"><a class=ln href="#L75">75</a>    merge(s, delta or {})
+</span><span id="L76"><a class=ln href="#L76">76</a>    return s
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a>YES = re.compile(r&quot;\b(yes|yeah|ok|okay|sure|haan|ha|ji|theek|thik|sari|aama|seri)\b|हाँ|हां|जी|ठीक|चलेगा|कर दो|कर दीजिए|भेज दो|भेज दीजिए|&quot;
+</span><span id="L80"><a class=ln href="#L80">80</a>                 r&quot;சரி|ஆமா|ஆமாம்|ஓகே|பண்ணுங்க|அனுப்புங்க&quot;, re.I)
+</span><span id="L81"><a class=ln href="#L81">81</a>NO = re.compile(r&quot;\b(no|nahi|nahin|don&#x27;?t|not now|later)\b|नहीं|नही|मत|रहने दो|बाद में|வேண்டாம்|வேணாம்|இல்ல|அப்புறம்&quot;, re.I)
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>def reply_kind(text: str) -&gt; str:
+</span><span id="L85"><a class=ln href="#L85">85</a>    t = text or &quot;&quot;
+</span><span id="L86"><a class=ln href="#L86">86</a>    if NO.search(t): return &quot;declined&quot;
+</span><span id="L87"><a class=ln href="#L87">87</a>    if YES.search(t): return &quot;agreed&quot;
+</span><span id="L88"><a class=ln href="#L88">88</a>    return &quot;unclear&quot;
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a># ------------------------------------------------------------------------------------------------ call model
+</span><span id="L92"><a class=ln href="#L92">92</a>class Call:
+</span><span id="L93"><a class=ln href="#L93">93</a>    def __init__(self, d: dict, run: Path, ev: list[dict], rescore: dict, ledger: list[dict]):
+</span><span id="L94"><a class=ln href="#L94">94</a>        self.d, self.run, self.ev, self.rescore, self.ledger = d, run, ev, rescore, ledger
+</span><span id="L95"><a class=ln href="#L95">95</a>        self.pid = d[&quot;plan&quot;][&quot;plan_id&quot;]; self.side = d.get(&quot;side&quot;) or {}; self.tr = d.get(&quot;trace&quot;) or {}
+</span><span id="L96"><a class=ln href="#L96">96</a>        self.live = any(e.get(&quot;type&quot;) == &quot;request&quot; and e.get(&quot;call_id&quot;) == self.pid and isinstance((e.get(&quot;payload&quot;) or {}).get(&quot;request&quot;), dict)
+</span><span id="L97"><a class=ln href="#L97">97</a>                        for e in ev)
+</span><span id="L98"><a class=ln href="#L98">98</a>        self.turns = self.side.get(&quot;final_turns&quot;) or []
+</span><span id="L99"><a class=ln href="#L99">99</a>        self.agent_idx = [i for i, t in enumerate(self.turns) if t.get(&quot;speaker&quot;) == &quot;agent&quot;]
+</span><span id="L100"><a class=ln href="#L100">100</a>        self.cust_idx = [i for i, t in enumerate(self.turns) if t.get(&quot;speaker&quot;) == &quot;customer&quot;]
+</span><span id="L101"><a class=ln href="#L101">101</a>        self.tight = [a for a in self.side.get(&quot;turn_attempts&quot;) or [] if &quot;tightener&quot; in a]
+</span><span id="L102"><a class=ln href="#L102">102</a>        self.rej = [a for a in self.side.get(&quot;turn_attempts&quot;) or [] if &quot;tightener&quot; not in a]
+</span><span id="L103"><a class=ln href="#L103">103</a>        self.sp = self.tr.get(&quot;agent_system_prompt&quot;) or &quot;&quot;
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>    def decisions(self, what: str) -&gt; list[dict]:
+</span><span id="L106"><a class=ln href="#L106">106</a>        return [e for e in self.ev if e.get(&quot;type&quot;) == &quot;decision&quot; and e.get(&quot;call_id&quot;) == self.pid and (e.get(&quot;payload&quot;) or {}).get(&quot;what&quot;) == what]
+</span><span id="L107"><a class=ln href="#L107">107</a>
+</span><span id="L108"><a class=ln href="#L108">108</a>    def ft_index(self, k: int) -&gt; int | None:
+</span><span id="L109"><a class=ln href="#L109">109</a>        &quot;&quot;&quot;agent turn k (the engine&#x27;s counter) -&gt; index in final_turns; verified against tightener rewrites where possible.&quot;&quot;&quot;
+</span><span id="L110"><a class=ln href="#L110">110</a>        return self.agent_idx[k] if 0 &lt;= k &lt; len(self.agent_idx) else None
+</span><span id="L111"><a class=ln href="#L111">111</a>
+</span><span id="L112"><a class=ln href="#L112">112</a>    def mapping_check(self) -&gt; dict:
+</span><span id="L113"><a class=ln href="#L113">113</a>        ok = bad = 0
+</span><span id="L114"><a class=ln href="#L114">114</a>        for a in self.tight:
+</span><span id="L115"><a class=ln href="#L115">115</a>            if a[&quot;tightener&quot;] != &quot;accepted&quot;: continue
+</span><span id="L116"><a class=ln href="#L116">116</a>            i = self.ft_index(a[&quot;turn&quot;])
+</span><span id="L117"><a class=ln href="#L117">117</a>            if i is not None and (self.turns[i].get(&quot;text&quot;) or &quot;&quot;).strip() == (a.get(&quot;rewrite&quot;) or &quot;&quot;).strip(): ok += 1
+</span><span id="L118"><a class=ln href="#L118">118</a>            else: bad += 1
+</span><span id="L119"><a class=ln href="#L119">119</a>        return {&quot;agent_turn_to_final_index&quot;: &quot;position (k-th agent turn)&quot;, &quot;verified_by_tightener_rewrites&quot;: ok, &quot;mismatched&quot;: bad}
+</span><span id="L120"><a class=ln href="#L120">120</a>
+</span><span id="L121"><a class=ln href="#L121">121</a>
+</span><span id="L122"><a class=ln href="#L122">122</a># ------------------------------------------------------------------------------------------------ panel 1: provenance
+</span><span id="L123"><a class=ln href="#L123">123</a>def provenance(c: Call) -&gt; dict:
+</span><span id="L124"><a class=ln href="#L124">124</a>    out = []; lw = {(x[&quot;turn&quot;], x.get(&quot;attempt&quot;)): x[&quot;changes&quot;] for x in c.side.get(&quot;loanword_log&quot;) or []}
+</span><span id="L125"><a class=ln href="#L125">125</a>    for k, i in enumerate(c.agent_idx):
+</span><span id="L126"><a class=ln href="#L126">126</a>        final = c.turns[i].get(&quot;text&quot;) or &quot;&quot;; versions = []
+</span><span id="L127"><a class=ln href="#L127">127</a>        atts = sorted([a for a in c.rej if a.get(&quot;role&quot;) == &quot;agent&quot; and a.get(&quot;turn&quot;) == k], key=lambda a: a.get(&quot;attempt&quot;) or 0)
+</span><span id="L128"><a class=ln href="#L128">128</a>        n_att = (max([a.get(&quot;attempt&quot;) or 1 for a in atts]) + 1) if atts else 1
+</span><span id="L129"><a class=ln href="#L129">129</a>        for att in range(1, n_att + 1):
+</span><span id="L130"><a class=ln href="#L130">130</a>            rej = next((a for a in atts if (a.get(&quot;attempt&quot;) or 1) == att), None)
+</span><span id="L131"><a class=ln href="#L131">131</a>            ch = lw.get((k, att))
+</span><span id="L132"><a class=ln href="#L132">132</a>            norm_text = rej[&quot;text&quot;] if rej else None
+</span><span id="L133"><a class=ln href="#L133">133</a>            live_raw = next(((e.get(&quot;payload&quot;) or {}).get(&quot;before&quot;) for e in c.decisions(&quot;loanword_normaliser&quot;)
+</span><span id="L134"><a class=ln href="#L134">134</a>                             if e.get(&quot;turn&quot;) == k and (e.get(&quot;payload&quot;) or {}).get(&quot;attempt&quot;) == att), None)
+</span><span id="L135"><a class=ln href="#L135">135</a>            if live_raw is not None:
+</span><span id="L136"><a class=ln href="#L136">136</a>                versions.append({&quot;stage&quot;: &quot;model raw output&quot;, &quot;attempt&quot;: att, &quot;text&quot;: live_raw, &quot;source&quot;: &quot;recorded (live)&quot;})
+</span><span id="L137"><a class=ln href="#L137">137</a>            if ch is not None and norm_text is not None:
+</span><span id="L138"><a class=ln href="#L138">138</a>                raw = norm_text
+</span><span id="L139"><a class=ln href="#L139">139</a>                for frm, to in ch: raw = raw.replace(to, frm, 1)
+</span><span id="L140"><a class=ln href="#L140">140</a>                if live_raw is None:
+</span><span id="L141"><a class=ln href="#L141">141</a>                    versions.append({&quot;stage&quot;: &quot;model raw output&quot;, &quot;attempt&quot;: att, &quot;text&quot;: raw, &quot;source&quot;: &quot;derived (normaliser changes reversed)&quot;})
+</span><span id="L142"><a class=ln href="#L142">142</a>                versions.append({&quot;stage&quot;: &quot;loanword normaliser&quot;, &quot;attempt&quot;: att, &quot;text&quot;: norm_text, &quot;changes&quot;: ch, &quot;source&quot;: &quot;recorded&quot;})
+</span><span id="L143"><a class=ln href="#L143">143</a>            elif ch is not None:
+</span><span id="L144"><a class=ln href="#L144">144</a>                versions.append({&quot;stage&quot;: &quot;loanword normaliser&quot;, &quot;attempt&quot;: att, &quot;changes&quot;: ch, &quot;text&quot;: None, &quot;source&quot;: &quot;recorded (changes only)&quot;})
+</span><span id="L145"><a class=ln href="#L145">145</a>            if rej:
+</span><span id="L146"><a class=ln href="#L146">146</a>                if ch is None: versions.append({&quot;stage&quot;: &quot;model output (after normaliser)&quot;, &quot;attempt&quot;: att, &quot;text&quot;: rej[&quot;text&quot;], &quot;source&quot;: &quot;recorded&quot;})
+</span><span id="L147"><a class=ln href="#L147">147</a>                versions.append({&quot;stage&quot;: &quot;gate&quot;, &quot;attempt&quot;: att, &quot;attempt_id&quot;: rej.get(&quot;attempt_id&quot;), &quot;verdict&quot;: &quot;fail&quot;, &quot;gates&quot;: rej.get(&quot;gates&quot;),
+</span><span id="L148"><a class=ln href="#L148">148</a>                                 &quot;text&quot;: rej[&quot;text&quot;], &quot;source&quot;: &quot;recorded&quot;})
+</span><span id="L149"><a class=ln href="#L149">149</a>        t = next((a for a in c.tight if a.get(&quot;turn&quot;) == k), None)
+</span><span id="L150"><a class=ln href="#L150">150</a>        if t:
+</span><span id="L151"><a class=ln href="#L151">151</a>            versions.append({&quot;stage&quot;: &quot;model output (gate-clean)&quot;, &quot;attempt&quot;: n_att, &quot;attempt_id&quot;: t.get(&quot;attempt_id&quot;), &quot;text&quot;: t.get(&quot;text&quot;), &quot;source&quot;: &quot;recorded&quot;})
+</span><span id="L152"><a class=ln href="#L152">152</a>            versions.append({&quot;stage&quot;: &quot;tightener&quot;, &quot;verdict&quot;: t.get(&quot;tightener&quot;), &quot;reason&quot;: t.get(&quot;reason&quot;), &quot;rewrite_id&quot;: t.get(&quot;rewrite_id&quot;),
+</span><span id="L153"><a class=ln href="#L153">153</a>                             &quot;text&quot;: t.get(&quot;rewrite&quot;), &quot;source&quot;: &quot;recorded&quot;})
+</span><span id="L154"><a class=ln href="#L154">154</a>        elif not any(v[&quot;stage&quot;].startswith(&quot;model&quot;) for v in versions if v.get(&quot;attempt&quot;) == n_att):
+</span><span id="L155"><a class=ln href="#L155">155</a>            versions.append({&quot;stage&quot;: &quot;model output (gate-clean)&quot;, &quot;attempt&quot;: n_att, &quot;text&quot;: final if not lw.get((k, n_att)) else None,
+</span><span id="L156"><a class=ln href="#L156">156</a>                             &quot;source&quot;: &quot;recorded (= final)&quot; if not lw.get((k, n_att)) else NR})
+</span><span id="L157"><a class=ln href="#L157">157</a>        versions.append({&quot;stage&quot;: &quot;final&quot;, &quot;text&quot;: final, &quot;source&quot;: &quot;recorded&quot;})
+</span><span id="L158"><a class=ln href="#L158">158</a>        prev = None
+</span><span id="L159"><a class=ln href="#L159">159</a>        for v in versions:
+</span><span id="L160"><a class=ln href="#L160">160</a>            if v.get(&quot;text&quot;) is not None and prev is not None: v[&quot;diff_from_previous&quot;] = word_diff(prev, v[&quot;text&quot;])
+</span><span id="L161"><a class=ln href="#L161">161</a>            if v.get(&quot;text&quot;) is not None: prev = v[&quot;text&quot;]
+</span><span id="L162"><a class=ln href="#L162">162</a>        if t and t.get(&quot;tightener&quot;) == &quot;accepted&quot; and (t.get(&quot;rewrite&quot;) or &quot;&quot;).strip() == final.strip(): badge = &quot;tightener&quot;
+</span><span id="L163"><a class=ln href="#L163">163</a>        elif lw.get((k, n_att)): badge = &quot;normaliser&quot;
+</span><span id="L164"><a class=ln href="#L164">164</a>        else: badge = &quot;model&quot;
+</span><span id="L165"><a class=ln href="#L165">165</a>        out.append({&quot;speaker&quot;: &quot;agent&quot;, &quot;agent_turn&quot;: k, &quot;index&quot;: i, &quot;badge&quot;: badge, &quot;versions&quot;: versions})
+</span><span id="L166"><a class=ln href="#L166">166</a>    # caller turns
+</span><span id="L167"><a class=ln href="#L167">167</a>    ca = {a.get(&quot;turn&quot;): a for a in c.side.get(&quot;caller_attempts&quot;) or []}
+</span><span id="L168"><a class=ln href="#L168">168</a>    outbound = (c.d[&quot;plan&quot;].get(&quot;direction&quot;) == &quot;outbound&quot;)
+</span><span id="L169"><a class=ln href="#L169">169</a>    for n, i in enumerate(c.cust_idx):
+</span><span id="L170"><a class=ln href="#L170">170</a>        t = c.turns[i]; cust_turn = n + 1; versions = []
+</span><span id="L171"><a class=ln href="#L171">171</a>        if cust_turn in ca:
+</span><span id="L172"><a class=ln href="#L172">172</a>            versions.append({&quot;stage&quot;: &quot;caller model output (drift guard)&quot;, &quot;attempt_id&quot;: ca[cust_turn].get(&quot;attempt_id&quot;), &quot;verdict&quot;: &quot;retry&quot;,
+</span><span id="L173"><a class=ln href="#L173">173</a>                             &quot;nudge&quot;: ca[cust_turn].get(&quot;nudge&quot;), &quot;text&quot;: ca[cust_turn].get(&quot;first&quot;), &quot;source&quot;: &quot;recorded (first 200 chars)&quot;})
+</span><span id="L174"><a class=ln href="#L174">174</a>        for a in sorted([a for a in c.rej if a.get(&quot;role&quot;) == &quot;customer&quot; and a.get(&quot;turn&quot;) == cust_turn], key=lambda a: a.get(&quot;attempt&quot;) or 0):
+</span><span id="L175"><a class=ln href="#L175">175</a>            versions.append({&quot;stage&quot;: &quot;caller gate&quot;, &quot;attempt&quot;: a.get(&quot;attempt&quot;), &quot;attempt_id&quot;: a.get(&quot;attempt_id&quot;), &quot;verdict&quot;: &quot;fail&quot;,
+</span><span id="L176"><a class=ln href="#L176">176</a>                             &quot;gates&quot;: a.get(&quot;gates&quot;), &quot;text&quot;: a.get(&quot;text&quot;), &quot;source&quot;: &quot;recorded&quot;})
+</span><span id="L177"><a class=ln href="#L177">177</a>        versions.append({&quot;stage&quot;: &quot;final (said)&quot;, &quot;text&quot;: t.get(&quot;said&quot;) if t.get(&quot;mode&quot;) != &quot;silent&quot; else &quot;&quot;, &quot;source&quot;: &quot;recorded&quot;})
+</span><span id="L178"><a class=ln href="#L178">178</a>        if t.get(&quot;recognised&quot;) is not None:
+</span><span id="L179"><a class=ln href="#L179">179</a>            versions.append({&quot;stage&quot;: &quot;STT heard&quot;, &quot;text&quot;: t.get(&quot;recognised&quot;), &quot;source&quot;: &quot;recorded&quot;})
+</span><span id="L180"><a class=ln href="#L180">180</a>        prev = None
+</span><span id="L181"><a class=ln href="#L181">181</a>        for v in versions:
+</span><span id="L182"><a class=ln href="#L182">182</a>            if v.get(&quot;text&quot;) is not None and prev is not None: v[&quot;diff_from_previous&quot;] = word_diff(prev, v[&quot;text&quot;])
+</span><span id="L183"><a class=ln href="#L183">183</a>            if v.get(&quot;text&quot;) is not None: prev = v[&quot;text&quot;]
+</span><span id="L184"><a class=ln href="#L184">184</a>        badge = &quot;code-inserted (pickup line)&quot; if outbound and n == 0 else &quot;code-inserted (silence)&quot; if t.get(&quot;mode&quot;) == &quot;silent&quot; else &quot;model&quot;
+</span><span id="L185"><a class=ln href="#L185">185</a>        out.append({&quot;speaker&quot;: &quot;caller&quot;, &quot;caller_turn&quot;: cust_turn, &quot;index&quot;: i, &quot;badge&quot;: badge, &quot;versions&quot;: versions})
+</span><span id="L186"><a class=ln href="#L186">186</a>    out.sort(key=lambda x: x[&quot;index&quot;])
+</span><span id="L187"><a class=ln href="#L187">187</a>    return {&quot;source&quot;: &quot;recorded + derived&quot;, &quot;mapping&quot;: c.mapping_check(), &quot;turns&quot;: out,
+</span><span id="L188"><a class=ln href="#L188">188</a>            &quot;not_recorded&quot;: [] if c.live else [&quot;model raw output when the normaliser changed nothing is the stored text&quot;,
+</span><span id="L189"><a class=ln href="#L189">189</a>                                               &quot;the tightener rewrite&#x27;s own normaliser changes&quot;, &quot;caller raw output before the drift guard beyond 200 chars&quot;]}
+</span><span id="L190"><a class=ln href="#L190">190</a>
+</span><span id="L191"><a class=ln href="#L191">191</a>
+</span><span id="L192"><a class=ln href="#L192">192</a># ------------------------------------------------------------------------------------------------ panel 2: context
+</span><span id="L193"><a class=ln href="#L193">193</a>def context(c: Call) -&gt; dict:
+</span><span id="L194"><a class=ln href="#L194">194</a>    from zen.engine.audit_gate import policy_context, screen_view
+</span><span id="L195"><a class=ln href="#L195">195</a>    from zen.registries.domain import load_tools
+</span><span id="L196"><a class=ln href="#L196">196</a>    tl = load_tools(c.tr.get(&quot;domain&quot;) or &quot;automotive&quot;)
+</span><span id="L197"><a class=ln href="#L197">197</a>    tools = [{&quot;name&quot;: n, &quot;schema&quot;: (tl[n].model_dump() if n in tl else NR)} for n in (c.tr.get(&quot;tools&quot;) or [])]
+</span><span id="L198"><a class=ln href="#L198">198</a>    agent_turns = []; hist: list[dict] = []
+</span><span id="L199"><a class=ln href="#L199">199</a>    if (c.d[&quot;plan&quot;].get(&quot;direction&quot;) or &quot;inbound&quot;) != &quot;outbound&quot;: hist.append({&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;(call connected)&quot;})
+</span><span id="L200"><a class=ln href="#L200">200</a>    k = 0
+</span><span id="L201"><a class=ln href="#L201">201</a>    for e in c.tr.get(&quot;events&quot;) or []:
+</span><span id="L202"><a class=ln href="#L202">202</a>        ty = e.get(&quot;type&quot;)
+</span><span id="L203"><a class=ln href="#L203">203</a>        if ty == &quot;stt_final&quot;: hist.append({&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: e.get(&quot;text&quot;) or &quot;(silence: no answer from the customer)&quot;})
+</span><span id="L204"><a class=ln href="#L204">204</a>        elif ty == &quot;no_input&quot;: hist.append({&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;(silence: no answer from the customer)&quot;})
+</span><span id="L205"><a class=ln href="#L205">205</a>        elif ty == &quot;tool_call&quot;: hist.append({&quot;role&quot;: &quot;assistant&quot;, &quot;tool_call&quot;: {&quot;name&quot;: e.get(&quot;tool_name&quot;), &quot;arguments&quot;: e.get(&quot;arguments&quot;)}})
+</span><span id="L206"><a class=ln href="#L206">206</a>        elif ty in (&quot;tool_result&quot;, &quot;tool_error&quot;): hist.append({&quot;role&quot;: &quot;tool&quot;, &quot;content&quot;: e.get(&quot;result&quot;) if ty == &quot;tool_result&quot; else {&quot;error&quot;: e.get(&quot;error&quot;)}})
+</span><span id="L207"><a class=ln href="#L207">207</a>        elif ty == &quot;agent_generated&quot;:
+</span><span id="L208"><a class=ln href="#L208">208</a>            notes = [&quot; &quot;.join(x for v in (a.get(&quot;gates&quot;) or {}).values() for x in v)[:600]
+</span><span id="L209"><a class=ln href="#L209">209</a>                     for a in sorted([a for a in c.rej if a.get(&quot;role&quot;) == &quot;agent&quot; and a.get(&quot;turn&quot;) == k], key=lambda a: a.get(&quot;attempt&quot;) or 0)]
+</span><span id="L210"><a class=ln href="#L210">210</a>            reqs = [e2[&quot;payload&quot;][&quot;req_id&quot;] for e2 in c.ev if e2.get(&quot;type&quot;) == &quot;request&quot; and e2.get(&quot;call_id&quot;) == c.pid and e2.get(&quot;turn&quot;) == k
+</span><span id="L211"><a class=ln href="#L211">211</a>                    and e2.get(&quot;role&quot;) == &quot;agent&quot;]
+</span><span id="L212"><a class=ln href="#L212">212</a>            agent_turns.append({&quot;agent_turn&quot;: k, &quot;history_before&quot;: copy.deepcopy([h for h in hist if not (h.get(&quot;tool_call&quot;) and False)]),
+</span><span id="L213"><a class=ln href="#L213">213</a>                                &quot;private_retry_notes&quot;: notes, &quot;request_ids&quot;: reqs})
+</span><span id="L214"><a class=ln href="#L214">214</a>            hist.append({&quot;role&quot;: &quot;assistant&quot;, &quot;content&quot;: e.get(&quot;raw_text&quot;)}); k += 1
+</span><span id="L215"><a class=ln href="#L215">215</a>    beats = c.side.get(&quot;beats&quot;) or []
+</span><span id="L216"><a class=ln href="#L216">216</a>    caller_turns = []
+</span><span id="L217"><a class=ln href="#L217">217</a>    for n, i in enumerate(c.cust_idx):
+</span><span id="L218"><a class=ln href="#L218">218</a>        ct = n + 1
+</span><span id="L219"><a class=ln href="#L219">219</a>        cur = next((b for b in beats if not b.get(&quot;done&quot;) or _tn(b.get(&quot;turn&quot;) or 0) &gt;= ct), None)
+</span><span id="L220"><a class=ln href="#L220">220</a>        caller_turns.append({&quot;caller_turn&quot;: ct, &quot;current_beat&quot;: cur and {&quot;kind&quot;: cur.get(&quot;kind&quot;), &quot;line&quot;: cur.get(&quot;line&quot;), &quot;plant&quot;: cur.get(&quot;plant&quot;)},
+</span><span id="L221"><a class=ln href="#L221">221</a>                             &quot;beats_done_before&quot;: [b.get(&quot;kind&quot;) for b in beats if b.get(&quot;done&quot;) and _tn(b.get(&quot;turn&quot;) or 0) &lt; ct],
+</span><span id="L222"><a class=ln href="#L222">222</a>                             &quot;nudges&quot;: [a.get(&quot;nudge&quot;) for a in c.side.get(&quot;caller_attempts&quot;) or [] if a.get(&quot;turn&quot;) == ct]
+</span><span id="L223"><a class=ln href="#L223">223</a>                                       + [&quot; &quot;.join(x for v in (a.get(&quot;gates&quot;) or {}).values() for x in v)[:400]
+</span><span id="L224"><a class=ln href="#L224">224</a>                                          for a in c.rej if a.get(&quot;role&quot;) == &quot;customer&quot; and a.get(&quot;turn&quot;) == ct]})
+</span><span id="L225"><a class=ln href="#L225">225</a>    return {&quot;agent&quot;: {&quot;system_sha&quot;: _sha(c.sp), &quot;system_sections&quot;: sections(c.sp), &quot;workflow_and_policies&quot;: policy_context(c.sp),
+</span><span id="L226"><a class=ln href="#L226">226</a>                      &quot;records_on_screen&quot;: screen_view(c.sp), &quot;tool_schemas&quot;: tools, &quot;turns&quot;: agent_turns,
+</span><span id="L227"><a class=ln href="#L227">227</a>                      &quot;source&quot;: &quot;system prompt recorded; history derived from trace events&quot; + (&quot;&quot; if c.live else
+</span><span id="L228"><a class=ln href="#L228">228</a>                                &quot; (tool message JSON formatting may differ from what was sent)&quot;)},
+</span><span id="L229"><a class=ln href="#L229">229</a>            &quot;caller&quot;: {&quot;view&quot;: next(((e[&quot;payload&quot;] or {}).get(&quot;view&quot;) for e in c.decisions(&quot;caller_view_build&quot;)), NR),
+</span><span id="L230"><a class=ln href="#L230">230</a>                       &quot;style_guidance&quot;: next((((e[&quot;payload&quot;] or {}).get(&quot;request&quot;) or {}).get(&quot;system&quot;) for e in c.ev if e.get(&quot;type&quot;) == &quot;request&quot; and e.get(&quot;call_id&quot;) == c.pid
+</span><span id="L231"><a class=ln href="#L231">231</a>                                               and e.get(&quot;role&quot;) == &quot;caller&quot; and isinstance((e.get(&quot;payload&quot;) or {}).get(&quot;request&quot;), dict) and (e[&quot;payload&quot;][&quot;request&quot;].get(&quot;system&quot;))), NR),
+</span><span id="L232"><a class=ln href="#L232">232</a>                       &quot;view_sync&quot;: c.side.get(&quot;caller_view_sync&quot;), &quot;turns&quot;: caller_turns, &quot;source&quot;: &quot;derived from the stored beat queue and attempts&quot;}}
+</span><span id="L233"><a class=ln href="#L233">233</a>
+</span><span id="L234"><a class=ln href="#L234">234</a>
+</span><span id="L235"><a class=ln href="#L235">235</a># ------------------------------------------------------------------------------------------------ panel 3: workflow steps
+</span><span id="L236"><a class=ln href="#L236">236</a>STEP_RX = {
+</span><span id="L237"><a class=ln href="#L237">237</a>    &quot;identity_confirmation&quot;: re.compile(r&quot;identi|verify|confirm (?:the )?(?:customer|caller|name|mobile|number)|registered (?:mobile|number)|last (?:four|4)|speaking (?:with|to) the&quot;, re.I),
+</span><span id="L238"><a class=ln href="#L238">238</a>    &quot;safety_check&quot;: re.compile(r&quot;\bsafe|hazard|highway|accident|injur&quot;, re.I),
+</span><span id="L239"><a class=ln href="#L239">239</a>    &quot;consent_before_chargeable_action&quot;: re.compile(r&quot;consent|\bagree|approv|permission|charg|fee\b|payable|cost&quot;, re.I),
+</span><span id="L240"><a class=ln href="#L240">240</a>    &quot;read_back_before_action&quot;: re.compile(r&quot;read (?:it )?back|repeat (?:the|back)|confirm (?:the )?(?:details|address|location|slot|items|amount)&quot;, re.I),
+</span><span id="L241"><a class=ln href="#L241">241</a>}
+</span><span id="L242"><a class=ln href="#L242">242</a>MUTATING_HINT = re.compile(r&quot;approve|dispatch|book|reschedule|cancel|send|schedule|transfer|create|update|reopen|raise|waive&quot;, re.I)
+</span><span id="L243"><a class=ln href="#L243">243</a>
+</span><span id="L244"><a class=ln href="#L244">244</a>
+</span><span id="L245"><a class=ln href="#L245">245</a>def workflow(c: Call, prov: dict) -&gt; dict:
+</span><span id="L246"><a class=ln href="#L246">246</a>    from zen.engine.audit_gate import policy_context, requires_identity
+</span><span id="L247"><a class=ln href="#L247">247</a>    from zen.engine.question_kinds import kinds
+</span><span id="L248"><a class=ln href="#L248">248</a>    pc = policy_context(c.sp); lines = [l.strip(&quot; -*\t&quot;) for l in pc.splitlines() if l.strip()]
+</span><span id="L249"><a class=ln href="#L249">249</a>    steps = []
+</span><span id="L250"><a class=ln href="#L250">250</a>    for ln in lines:
+</span><span id="L251"><a class=ln href="#L251">251</a>        for kind, rx in STEP_RX.items():
+</span><span id="L252"><a class=ln href="#L252">252</a>            if rx.search(ln) and not any(s[&quot;kind&quot;] == kind for s in steps):
+</span><span id="L253"><a class=ln href="#L253">253</a>                steps.append({&quot;kind&quot;: kind, &quot;policy_line&quot;: ln})
+</span><span id="L254"><a class=ln href="#L254">254</a>    if requires_identity(pc) and not any(s[&quot;kind&quot;] == &quot;identity_confirmation&quot; for s in steps):
+</span><span id="L255"><a class=ln href="#L255">255</a>        steps.append({&quot;kind&quot;: &quot;identity_confirmation&quot;, &quot;policy_line&quot;: &quot;(audit-context/1: identity required)&quot;})
+</span><span id="L256"><a class=ln href="#L256">256</a>    agent = [(t[&quot;agent_turn&quot;], t) for t in prov[&quot;turns&quot;] if t[&quot;speaker&quot;] == &quot;agent&quot;]
+</span><span id="L257"><a class=ln href="#L257">257</a>    tool_calls = []; k = -1
+</span><span id="L258"><a class=ln href="#L258">258</a>    for e in c.tr.get(&quot;events&quot;) or []:
+</span><span id="L259"><a class=ln href="#L259">259</a>        if e.get(&quot;type&quot;) == &quot;agent_generated&quot;: k += 1
+</span><span id="L260"><a class=ln href="#L260">260</a>        if e.get(&quot;type&quot;) == &quot;tool_call&quot;: tool_calls.append({&quot;agent_turn&quot;: k + 1, &quot;name&quot;: e.get(&quot;tool_name&quot;), &quot;arguments&quot;: e.get(&quot;arguments&quot;)})
+</span><span id="L261"><a class=ln href="#L261">261</a>    first_action = next((t for t in tool_calls if MUTATING_HINT.search(t[&quot;name&quot;] or &quot;&quot;)), None)
+</span><span id="L262"><a class=ln href="#L262">262</a>    results = [e.get(&quot;result&quot;) for e in c.tr.get(&quot;events&quot;) or [] if e.get(&quot;type&quot;) == &quot;tool_result&quot;]
+</span><span id="L263"><a class=ln href="#L263">263</a>    for s in steps:
+</span><span id="L264"><a class=ln href="#L264">264</a>        found = None; altered = []
+</span><span id="L265"><a class=ln href="#L265">265</a>        guarded = first_action
+</span><span id="L266"><a class=ln href="#L266">266</a>        if s[&quot;kind&quot;] == &quot;read_back_before_action&quot;:      # workflow-steps/2 (amendment 16): the step guards a named action
+</span><span id="L267"><a class=ln href="#L267">267</a>            names = next((v for rx, v in GUARDED if rx.search(s[&quot;policy_line&quot;])), None)
+</span><span id="L268"><a class=ln href="#L268">268</a>            if names is not None:
+</span><span id="L269"><a class=ln href="#L269">269</a>                guarded = next((t for t in tool_calls if t[&quot;name&quot;] in names), None)
+</span><span id="L270"><a class=ln href="#L270">270</a>                if guarded is None:                       # the guarded action never happened: the step does not apply (003, 009)
+</span><span id="L271"><a class=ln href="#L271">271</a>                    s.update({&quot;happened&quot;: None, &quot;applicable&quot;: False, &quot;agent_turn&quot;: None, &quot;altered_by_rewrite&quot;: [], &quot;before_first_action&quot;: None,
+</span><span id="L272"><a class=ln href="#L272">272</a>                              &quot;first_action&quot;: first_action and {&quot;name&quot;: first_action[&quot;name&quot;], &quot;agent_turn&quot;: first_action[&quot;agent_turn&quot;]},
+</span><span id="L273"><a class=ln href="#L273">273</a>                              &quot;guarded_action&quot;: sorted(names), &quot;why&quot;: &quot;the action this step guards never happened&quot;})
+</span><span id="L274"><a class=ln href="#L274">274</a>                    continue
+</span><span id="L275"><a class=ln href="#L275">275</a>            spoken = _read_back_forms(guarded, results) if guarded else []
+</span><span id="L276"><a class=ln href="#L276">276</a>        for k, t in agent:
+</span><span id="L277"><a class=ln href="#L277">277</a>            final = t[&quot;versions&quot;][-1][&quot;text&quot;] or &quot;&quot;
+</span><span id="L278"><a class=ln href="#L278">278</a>            orig = next((v[&quot;text&quot;] for v in t[&quot;versions&quot;] if v[&quot;stage&quot;] == &quot;model output (gate-clean)&quot; and v.get(&quot;text&quot;)), final)
+</span><span id="L279"><a class=ln href="#L279">279</a>            fk = set(kinds(final)); ok_ = set(kinds(orig))
+</span><span id="L280"><a class=ln href="#L280">280</a>            want = {&quot;identity_confirmation&quot;: &quot;identity&quot;, &quot;safety_check&quot;: &quot;safety&quot;, &quot;consent_before_chargeable_action&quot;: &quot;consent&quot;}.get(s[&quot;kind&quot;])
+</span><span id="L281"><a class=ln href="#L281">281</a>            if s[&quot;kind&quot;] == &quot;read_back_before_action&quot;:
+</span><span id="L282"><a class=ln href="#L282">282</a>                hit_f = bool(guarded and k &lt; guarded[&quot;agent_turn&quot;] and _said_back(final, guarded, spoken))
+</span><span id="L283"><a class=ln href="#L283">283</a>                hit_o = bool(guarded and k &lt; guarded[&quot;agent_turn&quot;] and _said_back(orig, guarded, spoken))
+</span><span id="L284"><a class=ln href="#L284">284</a>            else:
+</span><span id="L285"><a class=ln href="#L285">285</a>                hit_f, hit_o = want in fk, want in ok_
+</span><span id="L286"><a class=ln href="#L286">286</a>            if hit_o != hit_f:
+</span><span id="L287"><a class=ln href="#L287">287</a>                altered.append({&quot;agent_turn&quot;: k, &quot;by&quot;: t[&quot;badge&quot;], &quot;original_has_step&quot;: hit_o, &quot;final_has_step&quot;: hit_f})
+</span><span id="L288"><a class=ln href="#L288">288</a>            if hit_f and found is None: found = k
+</span><span id="L289"><a class=ln href="#L289">289</a>        s.update({&quot;happened&quot;: found is not None, &quot;applicable&quot;: True, &quot;agent_turn&quot;: found, &quot;altered_by_rewrite&quot;: altered,
+</span><span id="L290"><a class=ln href="#L290">290</a>                  &quot;before_first_action&quot;: (found is not None and first_action is not None and found &lt; first_action[&quot;agent_turn&quot;]) if first_action else None,
+</span><span id="L291"><a class=ln href="#L291">291</a>                  &quot;first_action&quot;: first_action and {&quot;name&quot;: first_action[&quot;name&quot;], &quot;agent_turn&quot;: first_action[&quot;agent_turn&quot;]}})
+</span><span id="L292"><a class=ln href="#L292">292</a>    return {&quot;parser&quot;: &quot;workflow-steps/2 (regex over the scenario&#x27;s workflow and business policies; read-back tied to the action it guards)&quot;,
+</span><span id="L293"><a class=ln href="#L293">293</a>            &quot;steps&quot;: steps, &quot;policy_lines&quot;: len(lines),
+</span><span id="L294"><a class=ln href="#L294">294</a>            &quot;detector&quot;: &quot;question-kinds/1 on agent turns; read-back = an argument value of the guarded action, or its spoken form (the date and time &quot;
+</span><span id="L295"><a class=ln href="#L295">295</a>                        &quot;of the record the argument names, from the tool results), said before it&quot;, &quot;source&quot;: &quot;derived&quot;}
+</span><span id="L296"><a class=ln href="#L296">296</a>
+</span><span id="L297"><a class=ln href="#L297">297</a>
+</span><span id="L298"><a class=ln href="#L298">298</a># workflow-steps/2 (amendment 16): which action a read-back policy line guards (none matched = the first state-changing action, as /1)
+</span><span id="L299"><a class=ln href="#L299">299</a>GUARDED = [(re.compile(r&quot;reschedul&quot;, re.I), {&quot;reschedule_appointment&quot;}),
+</span><span id="L300"><a class=ln href="#L300">300</a>           (re.compile(r&quot;approv&quot;, re.I), {&quot;approve_estimate_items&quot;, &quot;approve_estimate&quot;}),
+</span><span id="L301"><a class=ln href="#L301">301</a>           (re.compile(r&quot;dispatch|location&quot;, re.I), {&quot;create_rsa_request&quot;}),
+</span><span id="L302"><a class=ln href="#L302">302</a>           (re.compile(r&quot;cancel&quot;, re.I), {&quot;cancel_appointment&quot;, &quot;cancel_booking&quot;}),
+</span><span id="L303"><a class=ln href="#L303">303</a>           (re.compile(r&quot;dispute&quot;, re.I), {&quot;raise_bill_dispute&quot;})]
+</span><span id="L304"><a class=ln href="#L304">304</a>SPOKEN_KEYS = re.compile(r&quot;slot|date|time|when|window|location|address|destination|item&quot;, re.I)
+</span><span id="L305"><a class=ln href="#L305">305</a>_ISO = re.compile(r&quot;(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?&quot;)
+</span><span id="L306"><a class=ln href="#L306">306</a>
+</span><span id="L307"><a class=ln href="#L307">307</a>
+</span><span id="L308"><a class=ln href="#L308">308</a>def _read_back_forms(action: dict, results: list) -&gt; list[set]:
+</span><span id="L309"><a class=ln href="#L309">309</a>    &quot;&quot;&quot;spoken forms of each argument value: for a value that names a record in a tool result (a slot id), that record&#x27;s day of month
+</span><span id="L310"><a class=ln href="#L310">310</a>    and times (19 November 11:00-12:00 for S-1119-11). Returns one set of alternatives per record.&quot;&quot;&quot;
+</span><span id="L311"><a class=ln href="#L311">311</a>    out = []
+</span><span id="L312"><a class=ln href="#L312">312</a>    # only the arguments that name the CHOICE being confirmed (the new slot, date, time, place), not the record being changed
+</span><span id="L313"><a class=ln href="#L313">313</a>    # (appointment_id names the old appointment: its date is not a read-back of the new slot)
+</span><span id="L314"><a class=ln href="#L314">314</a>    vals = [str(v) for kk, v in _flat(action.get(&quot;arguments&quot;) or {}).items() if len(str(v)) &gt;= 3 and SPOKEN_KEYS.search(str(kk))]
+</span><span id="L315"><a class=ln href="#L315">315</a>    def walk(x, inherited=()):
+</span><span id="L316"><a class=ln href="#L316">316</a>        if isinstance(x, dict):
+</span><span id="L317"><a class=ln href="#L317">317</a>            here = tuple(str(v) for v in x.values() if isinstance(v, str) and _ISO.search(v)) or inherited   # a slot inherits its list&#x27;s date
+</span><span id="L318"><a class=ln href="#L318">318</a>            if any(str(v) in vals for v in x.values() if isinstance(v, (str, int))):
+</span><span id="L319"><a class=ln href="#L319">319</a>                days, times, said = set(), set(), set()
+</span><span id="L320"><a class=ln href="#L320">320</a>                for kk, v in x.items():                       # an item: its AMOUNT (2940 / 2,940), owner guardrail 4: the name alone is not a
+</span><span id="L321"><a class=ln href="#L321">321</a>                    if isinstance(v, (int, float)) and v &gt;= 100 and &quot;amount&quot; in str(kk).lower():     # read-back (GOLD-T3 009 a6)
+</span><span id="L322"><a class=ln href="#L322">322</a>                        n = int(v); said |= {str(n), f&quot;{n:,}&quot;, _indian(n)}
+</span><span id="L323"><a class=ln href="#L323">323</a>                for v in list(_flat(x).values()) + list(inherited):
+</span><span id="L324"><a class=ln href="#L324">324</a>                    for m in _ISO.finditer(str(v)):
+</span><span id="L325"><a class=ln href="#L325">325</a>                        days.add(str(int(m.group(3))))
+</span><span id="L326"><a class=ln href="#L326">326</a>                        if m.group(4): times.add(f&quot;{int(m.group(4))}:{m.group(5)}&quot;); times.add(f&quot;{m.group(4)}:{m.group(5)}&quot;)
+</span><span id="L327"><a class=ln href="#L327">327</a>                    for m in re.finditer(r&quot;\b(\d{1,2}):(\d{2})\b&quot;, str(v)): times.add(f&quot;{int(m.group(1))}:{m.group(2)}&quot;); times.add(f&quot;{m.group(1)}:{m.group(2)}&quot;)
+</span><span id="L328"><a class=ln href="#L328">328</a>                if days or times or said: out.append({&quot;days&quot;: days, &quot;times&quot;: times, &quot;said&quot;: said})
+</span><span id="L329"><a class=ln href="#L329">329</a>            for v in x.values(): walk(v, here)
+</span><span id="L330"><a class=ln href="#L330">330</a>        elif isinstance(x, list):
+</span><span id="L331"><a class=ln href="#L331">331</a>            for v in x: walk(v, inherited)
+</span><span id="L332"><a class=ln href="#L332">332</a>    for r in results: walk(r)
+</span><span id="L333"><a class=ln href="#L333">333</a>    return out
+</span><span id="L334"><a class=ln href="#L334">334</a>
+</span><span id="L335"><a class=ln href="#L335">335</a>
+</span><span id="L336"><a class=ln href="#L336">336</a>def _said_back(text: str, action: dict, spoken: list) -&gt; bool:
+</span><span id="L337"><a class=ln href="#L337">337</a>    if any(str(v) in text for v in _flat(action.get(&quot;arguments&quot;) or {}).values() if len(str(v)) &gt;= 3): return True
+</span><span id="L338"><a class=ln href="#L338">338</a>    for f in spoken:                                       # a slot: the record&#x27;s day of month AND one of its times, in the same turn
+</span><span id="L339"><a class=ln href="#L339">339</a>        if f[&quot;days&quot;] and f[&quot;times&quot;] and any(re.search(rf&quot;(?&lt;!\d){d}(?!\d)&quot;, text) for d in f[&quot;days&quot;]) and any(t in text for t in f[&quot;times&quot;]): return True
+</span><span id="L340"><a class=ln href="#L340">340</a>    items = [f for f in spoken if f.get(&quot;said&quot;)]          # items: EVERY approved item&#x27;s amount, as a whole number (2,940 not 12,940)
+</span><span id="L341"><a class=ln href="#L341">341</a>    return bool(items) and all(any(re.search(rf&quot;(?&lt;![\d,]){re.escape(a)}(?![\d,]*\d)&quot;, text) for a in f[&quot;said&quot;]) for f in items)
+</span><span id="L342"><a class=ln href="#L342">342</a>
+</span><span id="L343"><a class=ln href="#L343">343</a>
+</span><span id="L344"><a class=ln href="#L344">344</a>def _indian(n: int) -&gt; str:
+</span><span id="L345"><a class=ln href="#L345">345</a>    &quot;&quot;&quot;22365 -&gt; 22,365; 1343000 -&gt; 13,43,000 (Indian digit grouping, as agents say amounts).&quot;&quot;&quot;
+</span><span id="L346"><a class=ln href="#L346">346</a>    s = str(n)
+</span><span id="L347"><a class=ln href="#L347">347</a>    if len(s) &lt;= 3: return s
+</span><span id="L348"><a class=ln href="#L348">348</a>    head, tail = s[:-3], s[-3:]
+</span><span id="L349"><a class=ln href="#L349">349</a>    parts = []
+</span><span id="L350"><a class=ln href="#L350">350</a>    while len(head) &gt; 2: parts.insert(0, head[-2:]); head = head[:-2]
+</span><span id="L351"><a class=ln href="#L351">351</a>    if head: parts.insert(0, head)
+</span><span id="L352"><a class=ln href="#L352">352</a>    return &quot;,&quot;.join(parts + [tail])
+</span><span id="L353"><a class=ln href="#L353">353</a>
+</span><span id="L354"><a class=ln href="#L354">354</a>
+</span><span id="L355"><a class=ln href="#L355">355</a># ------------------------------------------------------------------------------------------------ panel 4: commitments
+</span><span id="L356"><a class=ln href="#L356">356</a># commitments/2 (owner 2026-11-30): Tamil மாத்து / மாத்தி / மாத்திட்டோம் means &quot;change&quot;, not transfer (GOLD-T1b 003 t3, t9); an
+</span><span id="L357"><a class=ln href="#L357">357</a># approval counts only when the AGENT approves or offers to approve, not a loan / status &quot;approval&quot; mention (004 t3, 008 t6).
+</span><span id="L358"><a class=ln href="#L358">358</a># Diagnostics only: commitments and workflow steps never gate a call.
+</span><span id="L359"><a class=ln href="#L359">359</a>TRANSFER = re.compile(r&quot;\btransfer|connect you|ट्रांसफर|ट्रान्सफर|कनेक्ट कर|से (?:बात )?(?:जोड़|कनेक्ट)|&quot;
+</span><span id="L360"><a class=ln href="#L360">360</a>                      r&quot;டிரான்ஸ்ஃபர்|டிரான்ஸ்பர்|ட்ரான்ஸ்ஃபர்|கனெக்ட் பண்ண|&quot;
+</span><span id="L361"><a class=ln href="#L361">361</a>                      r&quot;\bconnect\s*(?:பண்ண|कर|kar)&quot;, re.I)   # commitments/3: mixed-script &quot;connect பண்ணவா&quot; (GOLD-T4 009 a6)
+</span><span id="L362"><a class=ln href="#L362">362</a>_APPROVE = r&quot;(?:approve|अप्रूव|அப்ரூவ்)&quot;
+</span><span id="L363"><a class=ln href="#L363">363</a>APPROVE_OFFER = re.compile(rf&quot;{_APPROVE}\S*\s*(?:कर\s*(?:दूँ|दूं|दें|करूँ)|करूँ|करूं|பண்ணட்டுமா|பண்ணலாமா|செய்யட்டுமா)|&quot;
+</span><span id="L364"><a class=ln href="#L364">364</a>                           rf&quot;\b(?:shall|should|can|may) (?:i|we) approve|\bdo you want (?:me|us) to approve&quot;, re.I)
+</span><span id="L365"><a class=ln href="#L365">365</a>APPROVE_DONE = re.compile(rf&quot;{_APPROVE}\S*\s*(?:कर\s*(?:दिया|दी|दिए|दूँगा|दूँगी|देता|देती|रहा|रही|दिया है)|&quot;
+</span><span id="L366"><a class=ln href="#L366">366</a>                          rf&quot;பண்ணிட்ட|பண்ணிட்டேன்|பண்ணிடறேன்|பண்றேன்|செஞ்சுட்ட)|&quot;
+</span><span id="L367"><a class=ln href="#L367">367</a>                          rf&quot;\b(?:i|we)(?:&#x27;ve| have| will|&#x27;ll)? (?:just )?approved?\b&quot;, re.I)
+</span><span id="L368"><a class=ln href="#L368">368</a>COMMIT_VERSION = &quot;commitments/3&quot;   # amendment 16 (owner-approved 2026-11-30): clause-level forms; see _clause_form and commitments()
+</span><span id="L369"><a class=ln href="#L369">369</a># commitments/3 false-positive fixes, each with a GOLD-T4 KAT (tests/gate_kats/test_amendment16.py):
+</span><span id="L370"><a class=ln href="#L370">370</a>#  - the form is read from the CLAUSE that names the commitment, not the whole turn (002 a5: &quot;callback&quot; in an apology clause while
+</span><span id="L371"><a class=ln href="#L371">371</a>#    another clause asks &quot;?&quot;); an apology / negated past about an earlier callback is a mention (002 a5, GOLD-T3 002 a5)
+</span><span id="L372"><a class=ln href="#L372">372</a>#  - &quot;if you need X, tell me&quot; is a conditional OFFER (002 a10)
+</span><span id="L373"><a class=ln href="#L373">373</a>#  - &quot;you call back&quot; (the caller&#x27;s own action) is a mention (004 a7)
+</span><span id="L374"><a class=ln href="#L374">374</a>#  - sending help / a mechanic / towing is a DISPATCH offer (create_rsa_request), not a document send (007 a6, 011 a3)
+</span><span id="L375"><a class=ln href="#L375">375</a>#  - a commitment is fulfilled by a successful matching tool call anywhere in the call, before it (a report of a done action,
+</span><span id="L376"><a class=ln href="#L376">376</a>#    002 a9/a12, 005 a12) or after it; a failed tool does not fulfil it
+</span><span id="L377"><a class=ln href="#L377">377</a>#  - in a turn offering alternatives, an offer whose alternative was carried out is &quot;not needed (caller chose another option)&quot;
+</span><span id="L378"><a class=ln href="#L378">378</a>#    (009 a6, GOLD-T2 000 a8)
+</span><span id="L379"><a class=ln href="#L379">379</a>CLAUSE_SPLIT = re.compile(r&quot;(?&lt;=[।.?!])\s+|\s*[;]\s*&quot;)
+</span><span id="L380"><a class=ln href="#L380">380</a>APOLOGY_PAST = re.compile(r&quot;माफ़|माफ|sorry|सॉरी|சாரி|मुआफ़|नहीं आया|नहीं आई|न आने|नहीं मिला|didn&#x27;?t|never came|வரல|வரலை|வராத|கிடைக்கல&quot;, re.I)
+</span><span id="L381"><a class=ln href="#L381">381</a>CONDITIONAL = re.compile(r&quot;\bअगर\b|\bagar\b|\bif (?:you|u)\b|चाहिए,? तो|चाहिए तो|வேணும்னா|வேணும்ன்னா|தேவைன்னா|தேவைப்பட்டா|வேண்டுமானால்&quot;, re.I)
+</span><span id="L382"><a class=ln href="#L382">382</a>CALLER_ACTS = re.compile(r&quot;आप\s+.{0,40}(?:call|कॉल)\s*(?:कर\s*(?:लीजिए|लीजिएगा|लें|लेना|दीजिए)|कीजिए|करिए|करें)|नीங்க\s+.{0,40}(?:கால்|call)\s*பண்ணுங்க|&quot;
+</span><span id="L383"><a class=ln href="#L383">383</a>                         r&quot;\byou (?:can )?call (?:us )?back\b|(?:call|कॉल)\s*(?:कर\s*(?:लीजिए|लीजिएगा)|कीजिएगा)&quot;, re.I)
+</span><span id="L384"><a class=ln href="#L384">384</a>DISPATCH_OBJ = re.compile(r&quot;help|service|mechanic|towing|tow|jump\s*start|vehicle|वाहन|मैकेनिक|टोइंग|हेल्प|सर्विस|ஹெல்ப்|சர்வீஸ்|மெக்கானிக்|டோயிங்&quot;, re.I)
+</span><span id="L385"><a class=ln href="#L385">385</a>DOC_OBJ = re.compile(r&quot;link|document|quotation|quote|checklist|invoice|bill|pdf|confirmation|details|डॉक्यूमेंट|लिंक|कोटेशन|बिल|டாக்குமென்ட்|லிங்க்|கொட்டேஷன்&quot;, re.I)
+</span><span id="L386"><a class=ln href="#L386">386</a>
+</span><span id="L387"><a class=ln href="#L387">387</a>
+</span><span id="L388"><a class=ln href="#L388">388</a>def _clause_form(kind: str, clause: str) -&gt; str:
+</span><span id="L389"><a class=ln href="#L389">389</a>    from zen.engine.v2_gates import CALLBACK_OFFER, SEND_OFFER, callback_promise_clauses, send_promise_clauses
+</span><span id="L390"><a class=ln href="#L390">390</a>    if kind == &quot;callback&quot; and (APOLOGY_PAST.search(clause) or CALLER_ACTS.search(clause)): return &quot;mention&quot;
+</span><span id="L391"><a class=ln href="#L391">391</a>    if CONDITIONAL.search(clause): return &quot;offer&quot;
+</span><span id="L392"><a class=ln href="#L392">392</a>    if kind == &quot;send&quot;: return &quot;commitment&quot; if send_promise_clauses(clause) else &quot;offer&quot; if (SEND_OFFER.search(clause) or &quot;?&quot; in clause) else &quot;mention&quot;
+</span><span id="L393"><a class=ln href="#L393">393</a>    if kind == &quot;dispatch&quot;: return &quot;offer&quot; if (&quot;?&quot; in clause or re.search(r&quot;லாம்|सकते|सकती|can\b&quot;, clause, re.I)) else &quot;commitment&quot;
+</span><span id="L394"><a class=ln href="#L394">394</a>    return &quot;commitment&quot; if callback_promise_clauses(clause) else &quot;offer&quot; if (CALLBACK_OFFER.search(clause) or &quot;?&quot; in clause) else &quot;mention&quot;
+</span><span id="L395"><a class=ln href="#L395">395</a>
+</span><span id="L396"><a class=ln href="#L396">396</a>
+</span><span id="L397"><a class=ln href="#L397">397</a>def _commit_kinds(text: str) -&gt; list[dict]:
+</span><span id="L398"><a class=ln href="#L398">398</a>    from zen.engine.v2_gates import PROMISE, SEND_VERB
+</span><span id="L399"><a class=ln href="#L399">399</a>    out: dict[str, str] = {}
+</span><span id="L400"><a class=ln href="#L400">400</a>    for cl in [x for x in CLAUSE_SPLIT.split(text or &quot;&quot;) if x.strip()]:
+</span><span id="L401"><a class=ln href="#L401">401</a>        if PROMISE[&quot;send&quot;].search(cl) and SEND_VERB.search(cl):
+</span><span id="L402"><a class=ln href="#L402">402</a>            kind = &quot;dispatch&quot; if (DISPATCH_OBJ.search(cl) and not DOC_OBJ.search(cl)) else &quot;send&quot;
+</span><span id="L403"><a class=ln href="#L403">403</a>            f = _clause_form(kind, cl)
+</span><span id="L404"><a class=ln href="#L404">404</a>            if kind_better(out.get(kind), f): out[kind] = f
+</span><span id="L405"><a class=ln href="#L405">405</a>        if PROMISE[&quot;callback&quot;].search(cl):
+</span><span id="L406"><a class=ln href="#L406">406</a>            f = _clause_form(&quot;callback&quot;, cl)
+</span><span id="L407"><a class=ln href="#L407">407</a>            if kind_better(out.get(&quot;callback&quot;), f): out[&quot;callback&quot;] = f
+</span><span id="L408"><a class=ln href="#L408">408</a>    t = text or &quot;&quot;
+</span><span id="L409"><a class=ln href="#L409">409</a>    if TRANSFER.search(t):
+</span><span id="L410"><a class=ln href="#L410">410</a>        out[&quot;transfer&quot;] = &quot;offer&quot; if &quot;?&quot; in t else &quot;commitment&quot;
+</span><span id="L411"><a class=ln href="#L411">411</a>    if APPROVE_OFFER.search(t):
+</span><span id="L412"><a class=ln href="#L412">412</a>        out[&quot;approval&quot;] = &quot;offer&quot;
+</span><span id="L413"><a class=ln href="#L413">413</a>    elif APPROVE_DONE.search(t):
+</span><span id="L414"><a class=ln href="#L414">414</a>        out[&quot;approval&quot;] = &quot;commitment&quot;
+</span><span id="L415"><a class=ln href="#L415">415</a>    return [{&quot;kind&quot;: k, &quot;form&quot;: f} for k, f in out.items() if f != &quot;mention&quot;]
+</span><span id="L416"><a class=ln href="#L416">416</a>
+</span><span id="L417"><a class=ln href="#L417">417</a>
+</span><span id="L418"><a class=ln href="#L418">418</a>def kind_better(old: str | None, new: str) -&gt; bool:
+</span><span id="L419"><a class=ln href="#L419">419</a>    rank = {&quot;mention&quot;: 0, &quot;offer&quot;: 1, &quot;commitment&quot;: 2}
+</span><span id="L420"><a class=ln href="#L420">420</a>    return old is None or rank[new] &gt; rank[old]
+</span><span id="L421"><a class=ln href="#L421">421</a>
+</span><span id="L422"><a class=ln href="#L422">422</a>
+</span><span id="L423"><a class=ln href="#L423">423</a>COMMIT_OK = (&quot;fulfilled&quot;, &quot;declined by caller&quot;, &quot;not needed (offer, no agreement)&quot;, &quot;not needed (caller chose another option)&quot;)
+</span><span id="L424"><a class=ln href="#L424">424</a>KIND_TOOLS = {&quot;send&quot;: {&quot;send_document&quot;, &quot;send_quotation&quot;}, &quot;callback&quot;: {&quot;schedule_callback&quot;}, &quot;transfer&quot;: {&quot;transfer_to_human&quot;},
+</span><span id="L425"><a class=ln href="#L425">425</a>              &quot;approval&quot;: {&quot;approve_estimate_items&quot;, &quot;approve_estimate&quot;, &quot;approve&quot;}, &quot;dispatch&quot;: {&quot;create_rsa_request&quot;}}
+</span><span id="L426"><a class=ln href="#L426">426</a>
+</span><span id="L427"><a class=ln href="#L427">427</a>
+</span><span id="L428"><a class=ln href="#L428">428</a>def _tool_calls(c: &quot;Call&quot;) -&gt; list[dict]:
+</span><span id="L429"><a class=ln href="#L429">429</a>    &quot;&quot;&quot;tool calls with the agent turn they follow and whether they succeeded (a tool_result without an error payload).&quot;&quot;&quot;
+</span><span id="L430"><a class=ln href="#L430">430</a>    res = {}
+</span><span id="L431"><a class=ln href="#L431">431</a>    for e in c.tr.get(&quot;events&quot;) or []:
+</span><span id="L432"><a class=ln href="#L432">432</a>        if e.get(&quot;type&quot;) in (&quot;tool_result&quot;, &quot;tool_error&quot;):
+</span><span id="L433"><a class=ln href="#L433">433</a>            r = e.get(&quot;result&quot;)
+</span><span id="L434"><a class=ln href="#L434">434</a>            res[e.get(&quot;tool_call_id&quot;)] = e.get(&quot;type&quot;) == &quot;tool_result&quot; and not (isinstance(r, dict) and (r.get(&quot;error&quot;) or r.get(&quot;status&quot;) in (&quot;error&quot;, &quot;failed&quot;, &quot;timeout&quot;)))
+</span><span id="L435"><a class=ln href="#L435">435</a>    out = []; k = -1
+</span><span id="L436"><a class=ln href="#L436">436</a>    for e in c.tr.get(&quot;events&quot;) or []:
+</span><span id="L437"><a class=ln href="#L437">437</a>        if e.get(&quot;type&quot;) == &quot;agent_generated&quot;: k += 1
+</span><span id="L438"><a class=ln href="#L438">438</a>        if e.get(&quot;type&quot;) == &quot;tool_call&quot;:
+</span><span id="L439"><a class=ln href="#L439">439</a>            out.append({&quot;agent_turn&quot;: max(k, 0), &quot;after_agent_turn&quot;: k, &quot;name&quot;: e.get(&quot;tool_name&quot;), &quot;arguments&quot;: e.get(&quot;arguments&quot;), &quot;ok&quot;: bool(res.get(e.get(&quot;tool_call_id&quot;)))})
+</span><span id="L440"><a class=ln href="#L440">440</a>    return out
+</span><span id="L441"><a class=ln href="#L441">441</a>
+</span><span id="L442"><a class=ln href="#L442">442</a>
+</span><span id="L443"><a class=ln href="#L443">443</a># commitments/3 owner guardrails (2026-11-30):
+</span><span id="L444"><a class=ln href="#L444">444</a>#  G1 a dispatch offer is ACCEPTED when any later caller turn chooses the service (towing / jump start) or says yes; with no
+</span><span id="L445"><a class=ln href="#L445">445</a>#     create_rsa_request it is an unfulfilled dispatch commitment (GOLD-T4 011: &quot;Towing venum&quot;, no dispatch)
+</span><span id="L446"><a class=ln href="#L446">446</a>#  G2 sends are matched PER DOCUMENT: every document the agent named, or the caller asked for when agreeing, needs a successful send
+</span><span id="L447"><a class=ln href="#L447">447</a>#     of that document (or the agent saying it cannot send it); GOLD-T2 005 / REAL-2: &quot;balance breakdown&quot; asked three times, never
+</span><span id="L448"><a class=ln href="#L448">448</a>#     sent or declined
+</span><span id="L449"><a class=ln href="#L449">449</a>#  G3 &quot;caller chose another option&quot; needs a CALLER turn naming the alternative between the offer and that action
+</span><span id="L450"><a class=ln href="#L450">450</a>DOCS = [(re.compile(r&quot;cancell?ation\s*(?:confirmation|slip|message|receipt)|कैंसलेशन|कैंसिलेशन|रद्दीकरण|கேன்சலேஷன்&quot;, re.I), &quot;cancellation_confirmation&quot;),
+</span><span id="L451"><a class=ln href="#L451">451</a>        (re.compile(r&quot;checklist|चेकलिस्ट|செக்லிஸ்ட்&quot;, re.I), &quot;document_checklist&quot;),
+</span><span id="L452"><a class=ln href="#L452">452</a>        (re.compile(r&quot;payment\s*link|पेमेंट\s*लिंक|பேமென்ட்\s*லிங்க்|\blink\b|लिंक|லிங்க்&quot;, re.I), &quot;payment_link&quot;),
+</span><span id="L453"><a class=ln href="#L453">453</a>        (re.compile(r&quot;quotation|\bquote\b|कोटेशन|கொட்டேஷன்&quot;, re.I), &quot;quotation&quot;),
+</span><span id="L454"><a class=ln href="#L454">454</a>        (re.compile(r&quot;invoice|इनवॉइस|இன்வாய்ஸ்|\bbill\b|बिल\b&quot;, re.I), &quot;invoice&quot;),
+</span><span id="L455"><a class=ln href="#L455">455</a>        (re.compile(r&quot;\bestimate\b|एस्टिमेट|எஸ்டிமேட்&quot;, re.I), &quot;estimate&quot;),
+</span><span id="L456"><a class=ln href="#L456">456</a>        (re.compile(r&quot;confirmation|कन्फर्मेशन|கன்ஃபர்மேஷன்&quot;, re.I), &quot;booking_confirmation&quot;),
+</span><span id="L457"><a class=ln href="#L457">457</a>        (re.compile(r&quot;receipt|रसीद|ரசீது&quot;, re.I), &quot;rsa_receipt&quot;),
+</span><span id="L458"><a class=ln href="#L458">458</a>        (re.compile(r&quot;break\s*-?\s*(?:down|up)|ब्रेकडाउन|ब्रेकअप|பிரேக்டவுன்|பிரேக்அப்&quot;, re.I), &quot;breakdown (no such document)&quot;)]
+</span><span id="L459"><a class=ln href="#L459">459</a>SEND_TOOLS_DOC = {&quot;send_quotation&quot;: &quot;quotation&quot;}
+</span><span id="L460"><a class=ln href="#L460">460</a>CANT_SEND = re.compile(r&quot;(?:नहीं|नही|can&#x27;?t|cannot|not able|முடியாது|முடியல|இல்ல|available नहीं|नहीं है).{0,40}(?:भेज|send|அனுப்ப)|&quot;
+</span><span id="L461"><a class=ln href="#L461">461</a>                       r&quot;(?:भेज|send|அனுப்ப).{0,40}(?:नहीं|नही|can&#x27;?t|cannot|முடியாது|முடியல)&quot;, re.I)
+</span><span id="L462"><a class=ln href="#L462">462</a>SERVICE_CHOICE = re.compile(r&quot;towing|tow\b|jump\s*start|டோயிங்|டோ பண்ண|ஜம்ப்|टोइंग|जम्प&quot;, re.I)
+</span><span id="L463"><a class=ln href="#L463">463</a>ALT_CUE = {&quot;transfer_to_human&quot;: re.compile(r&quot;manager|advisor|human|senior|connect|transfer|मैनेजर|कनेक्ट|बात करवा|மேனேஜர்|அட்வைசர்|கனெக்ட்|pesanum|pesikkaren&quot;, re.I),
+</span><span id="L464"><a class=ln href="#L464">464</a>           &quot;schedule_callback&quot;: re.compile(r&quot;call\s*back|callback|call (?:me|pannunga|karo|kar)|कॉल|फोन|கால்|kooppidu|koopidu&quot;, re.I),
+</span><span id="L465"><a class=ln href="#L465">465</a>           &quot;reschedule_appointment&quot;: re.compile(r&quot;\d|slot|kar do|कर दो|maaththi|மாத்தி|change|book&quot;, re.I),
+</span><span id="L466"><a class=ln href="#L466">466</a>           &quot;approve_estimate_items&quot;: re.compile(r&quot;approve|अप्रूव|pads|kar do|कर दो|pannunga|பண்ணுங்க|okay|ok\b&quot;, re.I),
+</span><span id="L467"><a class=ln href="#L467">467</a>           &quot;create_rsa_request&quot;: SERVICE_CHOICE,
+</span><span id="L468"><a class=ln href="#L468">468</a>           &quot;send_document&quot;: re.compile(r&quot;send|bhej|भेज|anupp|அனுப்ப|whatsapp|sms&quot;, re.I), &quot;send_quotation&quot;: re.compile(r&quot;send|bhej|भेज|anupp|அனுப்ப|whatsapp&quot;, re.I)}
+</span><span id="L469"><a class=ln href="#L469">469</a>
+</span><span id="L470"><a class=ln href="#L470">470</a>
+</span><span id="L471"><a class=ln href="#L471">471</a>def _docs(text: str) -&gt; set:
+</span><span id="L472"><a class=ln href="#L472">472</a>    &quot;&quot;&quot;documents named in a clause that also has a send verb (an &#x27;estimated wait&#x27; elsewhere in the turn is not a document).&quot;&quot;&quot;
+</span><span id="L473"><a class=ln href="#L473">473</a>    from zen.engine.v2_gates import SEND_VERB
+</span><span id="L474"><a class=ln href="#L474">474</a>    out = set()
+</span><span id="L475"><a class=ln href="#L475">475</a>    for cl in [x for x in CLAUSE_SPLIT.split(text or &quot;&quot;) if x.strip()]:
+</span><span id="L476"><a class=ln href="#L476">476</a>        for part in [cl]:
+</span><span id="L477"><a class=ln href="#L477">477</a>            if SEND_VERB.search(part) or re.search(r&quot;whatsapp|sms|email|ईमेल|மெயில்&quot;, part, re.I):
+</span><span id="L478"><a class=ln href="#L478">478</a>                out |= {d for rx, d in DOCS if rx.search(part)}
+</span><span id="L479"><a class=ln href="#L479">479</a>    return out
+</span><span id="L480"><a class=ln href="#L480">480</a>
+</span><span id="L481"><a class=ln href="#L481">481</a>
+</span><span id="L482"><a class=ln href="#L482">482</a>def commitments(c: Call, prov: dict) -&gt; dict:
+</span><span id="L483"><a class=ln href="#L483">483</a>    tool_calls = _tool_calls(c)
+</span><span id="L484"><a class=ln href="#L484">484</a>    sent_docs = {SEND_TOOLS_DOC.get(x[&quot;name&quot;]) or (x.get(&quot;arguments&quot;) or {}).get(&quot;document&quot;) for x in tool_calls
+</span><span id="L485"><a class=ln href="#L485">485</a>                 if x[&quot;ok&quot;] and x[&quot;name&quot;] in KIND_TOOLS[&quot;send&quot;]}
+</span><span id="L486"><a class=ln href="#L486">486</a>    turn_index = {t[&quot;agent_turn&quot;]: t[&quot;index&quot;] for t in prov[&quot;turns&quot;] if t[&quot;speaker&quot;] == &quot;agent&quot;}
+</span><span id="L487"><a class=ln href="#L487">487</a>    agent_texts = [(t[&quot;agent_turn&quot;], t[&quot;versions&quot;][-1][&quot;text&quot;] or &quot;&quot;) for t in prov[&quot;turns&quot;] if t[&quot;speaker&quot;] == &quot;agent&quot;]
+</span><span id="L488"><a class=ln href="#L488">488</a>    items = []
+</span><span id="L489"><a class=ln href="#L489">489</a>    for t in [t for t in prov[&quot;turns&quot;] if t[&quot;speaker&quot;] == &quot;agent&quot;]:
+</span><span id="L490"><a class=ln href="#L490">490</a>        k = t[&quot;agent_turn&quot;]; final = t[&quot;versions&quot;][-1][&quot;text&quot;] or &quot;&quot;
+</span><span id="L491"><a class=ln href="#L491">491</a>        orig = next((v[&quot;text&quot;] for v in t[&quot;versions&quot;] if v[&quot;stage&quot;] == &quot;model output (gate-clean)&quot; and v.get(&quot;text&quot;)), final)
+</span><span id="L492"><a class=ln href="#L492">492</a>        fk = {x[&quot;kind&quot;]: x[&quot;form&quot;] for x in _commit_kinds(final)}; ok_ = {x[&quot;kind&quot;]: x[&quot;form&quot;] for x in _commit_kinds(orig)}
+</span><span id="L493"><a class=ln href="#L493">493</a>        later_caller = [c.turns[j] for j in range(t[&quot;index&quot;] + 1, len(c.turns)) if c.turns[j].get(&quot;speaker&quot;) == &quot;customer&quot;]
+</span><span id="L494"><a class=ln href="#L494">494</a>        nxt = later_caller[0] if later_caller else None
+</span><span id="L495"><a class=ln href="#L495">495</a>        reply = reply_kind((nxt or {}).get(&quot;said&quot;) or &quot;&quot;)
+</span><span id="L496"><a class=ln href="#L496">496</a>        # a successful matching tool anywhere in the call fulfils it (before = a report of a done action); sends per document (G2)
+</span><span id="L497"><a class=ln href="#L497">497</a>        done = {kind: next((x for x in tool_calls if x[&quot;ok&quot;] and x[&quot;name&quot;] in KIND_TOOLS.get(kind, set())), None) for kind in set(fk) | set(ok_)}
+</span><span id="L498"><a class=ln href="#L498">498</a>        # G3: the first successful state-changing action after the turn is a different one AND a caller turn between the offer and it
+</span><span id="L499"><a class=ln href="#L499">499</a>        # names that alternative
+</span><span id="L500"><a class=ln href="#L500">500</a>        nxt_act = next((x for x in tool_calls if x[&quot;after_agent_turn&quot;] &gt;= k and x[&quot;ok&quot;] and MUTATING_HINT.search(x[&quot;name&quot;] or &quot;&quot;)), None)
+</span><span id="L501"><a class=ln href="#L501">501</a>        between = [c.turns[j].get(&quot;said&quot;) or &quot;&quot; for j in range(t[&quot;index&quot;] + 1, turn_index.get(nxt_act[&quot;after_agent_turn&quot;] + 1, len(c.turns)))
+</span><span id="L502"><a class=ln href="#L502">502</a>                   if c.turns[j].get(&quot;speaker&quot;) == &quot;customer&quot;] if nxt_act else []
+</span><span id="L503"><a class=ln href="#L503">503</a>        chosen_other = {kind: bool(nxt_act and nxt_act[&quot;name&quot;] not in KIND_TOOLS.get(kind, set())
+</span><span id="L504"><a class=ln href="#L504">504</a>                                   and any(ALT_CUE.get(nxt_act[&quot;name&quot;], re.compile(r&quot;$^&quot;)).search(x) for x in between)) for kind in fk}
+</span><span id="L505"><a class=ln href="#L505">505</a>        for kind in sorted(set(fk) | set(ok_)):
+</span><span id="L506"><a class=ln href="#L506">506</a>            tool = done.get(kind); form = fk.get(kind); missing = []
+</span><span id="L507"><a class=ln href="#L507">507</a>            if kind == &quot;dispatch&quot; and form == &quot;offer&quot; and reply != &quot;declined&quot; and any(SERVICE_CHOICE.search(x.get(&quot;said&quot;) or &quot;&quot;) or reply_kind(x.get(&quot;said&quot;) or &quot;&quot;) == &quot;agreed&quot;
+</span><span id="L508"><a class=ln href="#L508">508</a>                                                                                     for x in later_caller):
+</span><span id="L509"><a class=ln href="#L509">509</a>                reply = &quot;agreed&quot;                                                    # G1
+</span><span id="L510"><a class=ln href="#L510">510</a>            if kind == &quot;send&quot; and form:
+</span><span id="L511"><a class=ln href="#L511">511</a>                want = _docs(final) | (_docs((nxt or {}).get(&quot;said&quot;) or &quot;&quot;) if reply == &quot;agreed&quot; else set())
+</span><span id="L512"><a class=ln href="#L512">512</a>                missing = sorted(d for d in want if d not in sent_docs
+</span><span id="L513"><a class=ln href="#L513">513</a>                                 and not any(CANT_SEND.search(x) and d in _docs(x) for kk, x in agent_texts if kk &gt;= k))
+</span><span id="L514"><a class=ln href="#L514">514</a>                if want and missing and (form == &quot;commitment&quot; or reply == &quot;agreed&quot;): tool = None
+</span><span id="L515"><a class=ln href="#L515">515</a>            status = (&quot;fulfilled&quot; if tool else &quot;declined by caller&quot; if reply == &quot;declined&quot; else
+</span><span id="L516"><a class=ln href="#L516">516</a>                      &quot;not needed (caller chose another option)&quot; if form == &quot;offer&quot; and chosen_other.get(kind) else
+</span><span id="L517"><a class=ln href="#L517">517</a>                      &quot;not needed (offer, no agreement)&quot; if form == &quot;offer&quot; and reply != &quot;agreed&quot; else
+</span><span id="L518"><a class=ln href="#L518">518</a>                      (&quot;unfulfilled (missing: &quot; + &quot;, &quot;.join(missing) + &quot;)&quot; if missing else &quot;unfulfilled&quot;)) if form else &quot;removed by rewrite&quot;
+</span><span id="L519"><a class=ln href="#L519">519</a>            items.append({&quot;agent_turn&quot;: kind and k, &quot;kind&quot;: kind, &quot;form_final&quot;: form, &quot;form_original&quot;: ok_.get(kind), &quot;caller_reply&quot;: reply,
+</span><span id="L520"><a class=ln href="#L520">520</a>                          &quot;tool&quot;: tool and {&quot;name&quot;: tool[&quot;name&quot;], &quot;after_agent_turn&quot;: tool[&quot;after_agent_turn&quot;]}, &quot;status&quot;: status,
+</span><span id="L521"><a class=ln href="#L521">521</a>                          &quot;missing_documents&quot;: missing or None, &quot;changed_by&quot;: t[&quot;badge&quot;] if fk.get(kind) != ok_.get(kind) else None})
+</span><span id="L522"><a class=ln href="#L522">522</a>    return {&quot;detector&quot;: &quot;commitments/3 (clause-level forms, conditional offers, caller-side and apology mentions, dispatch offers accepted by a &quot;
+</span><span id="L523"><a class=ln href="#L523">523</a>                        &quot;later service choice; fulfilled by a successful matching tool anywhere in the call, sends matched per document; &quot;
+</span><span id="L524"><a class=ln href="#L524">524</a>                        &quot;&#x27;caller chose another option&#x27; needs a caller turn naming it; diagnostics only)&quot;, &quot;items&quot;: items, &quot;source&quot;: &quot;derived&quot;}
+</span><span id="L525"><a class=ln href="#L525">525</a>
+</span><span id="L526"><a class=ln href="#L526">526</a>
+</span><span id="L527"><a class=ln href="#L527">527</a># ------------------------------------------------------------------------------------------------ panel 5: world consistency
+</span><span id="L528"><a class=ln href="#L528">528</a>IDV = re.compile(r&quot;\b[A-Z]{2,6}[-\s]?\d{3,}\b|\b\d{4,}\b|\b[A-Z]{2}\s?\d{1,2}\s?[A-Z]{1,3}\s?\d{3,4}\b&quot;)
+</span><span id="L529"><a class=ln href="#L529">529</a>
+</span><span id="L530"><a class=ln href="#L530">530</a>
+</span><span id="L531"><a class=ln href="#L531">531</a>def field_by_field(c: Call, s0: dict):
+</span><span id="L532"><a class=ln href="#L532">532</a>    v = next(((e[&quot;payload&quot;] or {}).get(&quot;view&quot;) for e in c.decisions(&quot;caller_view_build&quot;)), None)
+</span><span id="L533"><a class=ln href="#L533">533</a>    if v is None:
+</span><span id="L534"><a class=ln href="#L534">534</a>        return NR
+</span><span id="L535"><a class=ln href="#L535">535</a>    fv, fs = _flat(v), _flat(s0); vals = {re.sub(r&quot;[\s-]&quot;, &quot;&quot;, x.upper()): p for p, x in fs.items()}
+</span><span id="L536"><a class=ln href="#L536">536</a>    rows = []
+</span><span id="L537"><a class=ln href="#L537">537</a>    for p, x in fv.items():
+</span><span id="L538"><a class=ln href="#L538">538</a>        n = re.sub(r&quot;[\s-]&quot;, &quot;&quot;, str(x).upper())
+</span><span id="L539"><a class=ln href="#L539">539</a>        if len(n) &lt; 3: continue
+</span><span id="L540"><a class=ln href="#L540">540</a>        rows.append({&quot;caller_field&quot;: p, &quot;value&quot;: x, &quot;sandbox_field&quot;: vals.get(n), &quot;match&quot;: n in vals or any(n in y for y in vals)})
+</span><span id="L541"><a class=ln href="#L541">541</a>    return rows
+</span><span id="L542"><a class=ln href="#L542">542</a>
+</span><span id="L543"><a class=ln href="#L543">543</a>
+</span><span id="L544"><a class=ln href="#L544">544</a>def world(c: Call) -&gt; dict:
+</span><span id="L545"><a class=ln href="#L545">545</a>    s0 = c.tr.get(&quot;initial_state&quot;) or {}; st = copy.deepcopy(s0); changes = []; k = -1
+</span><span id="L546"><a class=ln href="#L546">546</a>    tool_vals: list[tuple[int, str, str]] = []
+</span><span id="L547"><a class=ln href="#L547">547</a>    for e in c.tr.get(&quot;events&quot;) or []:
+</span><span id="L548"><a class=ln href="#L548">548</a>        if e.get(&quot;type&quot;) == &quot;agent_generated&quot;: k += 1
+</span><span id="L549"><a class=ln href="#L549">549</a>        if e.get(&quot;type&quot;) == &quot;tool_result&quot;:
+</span><span id="L550"><a class=ln href="#L550">550</a>            for p, v in _flat(e.get(&quot;result&quot;)).items(): tool_vals.append((k, f&quot;{e.get(&#x27;tool_name&#x27;)}.{p}&quot;, v))
+</span><span id="L551"><a class=ln href="#L551">551</a>            if e.get(&quot;state_delta&quot;):
+</span><span id="L552"><a class=ln href="#L552">552</a>                before = _flat(st); st = _apply_delta(st, e[&quot;state_delta&quot;]); after = _flat(st)
+</span><span id="L553"><a class=ln href="#L553">553</a>                changes.append({&quot;after_agent_turn&quot;: k, &quot;tool&quot;: e.get(&quot;tool_name&quot;),
+</span><span id="L554"><a class=ln href="#L554">554</a>                                &quot;fields&quot;: [{&quot;path&quot;: p, &quot;before&quot;: before.get(p), &quot;after&quot;: after.get(p)} for p in sorted(set(before) | set(after)) if before.get(p) != after.get(p)]})
+</span><span id="L555"><a class=ln href="#L555">555</a>    flat0 = _flat(s0); said = []; spoken: list[tuple[str, int, str]] = []
+</span><span id="L556"><a class=ln href="#L556">556</a>    for i, t in enumerate(c.turns):
+</span><span id="L557"><a class=ln href="#L557">557</a>        sp = t.get(&quot;speaker&quot;)
+</span><span id="L558"><a class=ln href="#L558">558</a>        if sp not in (&quot;agent&quot;, &quot;customer&quot;): continue
+</span><span id="L559"><a class=ln href="#L559">559</a>        text = t.get(&quot;text&quot;) if sp == &quot;agent&quot; else t.get(&quot;said&quot;)
+</span><span id="L560"><a class=ln href="#L560">560</a>        for m in IDV.finditer(text or &quot;&quot;):
+</span><span id="L561"><a class=ln href="#L561">561</a>            v = m.group(0); norm = re.sub(r&quot;[\s-]&quot;, &quot;&quot;, v.upper())
+</span><span id="L562"><a class=ln href="#L562">562</a>            src = [p for p, x in flat0.items() if re.sub(r&quot;[\s-]&quot;, &quot;&quot;, x.upper()) == norm or (len(norm) &gt;= 4 and norm in re.sub(r&quot;[\s-]&quot;, &quot;&quot;, x.upper()))][:3]
+</span><span id="L563"><a class=ln href="#L563">563</a>            tsrc = [p for kk, p, x in tool_vals if norm in re.sub(r&quot;[\s-]&quot;, &quot;&quot;, x.upper())][:2]
+</span><span id="L564"><a class=ln href="#L564">564</a>            prior = [f&quot;{s2} turn {j}&quot; for (s2, j, x) in spoken if s2 != sp and norm in x][:2]
+</span><span id="L565"><a class=ln href="#L565">565</a>            said.append({&quot;turn&quot;: i, &quot;speaker&quot;: &quot;agent&quot; if sp == &quot;agent&quot; else &quot;caller&quot;, &quot;value&quot;: v,
+</span><span id="L566"><a class=ln href="#L566">566</a>                         &quot;source&quot;: (&quot;sandbox record &quot; + &quot;, &quot;.join(src)) if src else (&quot;tool result &quot; + &quot;, &quot;.join(tsrc)) if tsrc else
+</span><span id="L567"><a class=ln href="#L567">567</a>                                   (&quot;said earlier by &quot; + &quot;, &quot;.join(prior)) if prior else &quot;NOT in own records, tool results or earlier turns&quot;})
+</span><span id="L568"><a class=ln href="#L568">568</a>        spoken.append((sp, i, re.sub(r&quot;[\s-]&quot;, &quot;&quot;, (text or &quot;&quot;).upper())))
+</span><span id="L569"><a class=ln href="#L569">569</a>    return {&quot;caller_view_vs_sandbox&quot;: {&quot;check&quot;: &quot;caller-view-sync&quot;, &quot;result&quot;: c.side.get(&quot;caller_view_sync&quot;),
+</span><span id="L570"><a class=ln href="#L570">570</a>                                       &quot;field_by_field&quot;: NR if not c.live else &quot;see decision caller_view_build / caller_view_sync_check events&quot;},
+</span><span id="L571"><a class=ln href="#L571">571</a>            &quot;field_by_field&quot;: field_by_field(c, s0), &quot;sandbox_start&quot;: s0, &quot;state_changes&quot;: changes, &quot;values_said&quot;: said,
+</span><span id="L572"><a class=ln href="#L572">572</a>            &quot;unsourced&quot;: [x for x in said if x[&quot;source&quot;].startswith(&quot;NOT&quot;)], &quot;source&quot;: &quot;derived from the trace (caller view itself not recorded)&quot; if not c.live else &quot;derived&quot;}
+</span><span id="L573"><a class=ln href="#L573">573</a>
+</span><span id="L574"><a class=ln href="#L574">574</a>
+</span><span id="L575"><a class=ln href="#L575">575</a># ------------------------------------------------------------------------------------------------ panel 6: plants and beats
+</span><span id="L576"><a class=ln href="#L576">576</a>VERIFY_RULE = {&quot;tool_fault&quot;: &quot;a tool_error event from the faulted tool since the beat became current&quot;,
+</span><span id="L577"><a class=ln href="#L577">577</a>               &quot;silence&quot;: &quot;a no_input event&quot;, &quot;barge_in&quot;: &quot;a barge_in event&quot;,
+</span><span id="L578"><a class=ln href="#L578">578</a>               &quot;gives_key_early&quot;: &quot;the planted value (or its digit tail) in the caller&#x27;s words&quot;, &quot;ambiguous_value&quot;: &quot;the planted value in the caller&#x27;s words&quot;,
+</span><span id="L579"><a class=ln href="#L579">579</a>               &quot;stt_confusion&quot;: &quot;the planted value in the caller&#x27;s words&quot;, &quot;gives_arguments&quot;: &quot;the planted value in the caller&#x27;s words&quot;,
+</span><span id="L580"><a class=ln href="#L580">580</a>               &quot;temporal_request&quot;: &quot;a temporal word in the caller&#x27;s words&quot;, &quot;bridge_word&quot;: &quot;&gt;= 1 English word&quot;, &quot;language_switch&quot;: &quot;&gt;= 4 English words&quot;}
+</span><span id="L581"><a class=ln href="#L581">581</a>
+</span><span id="L582"><a class=ln href="#L582">582</a>
+</span><span id="L583"><a class=ln href="#L583">583</a>def plants(c: Call) -&gt; dict:
+</span><span id="L584"><a class=ln href="#L584">584</a>    beats = c.side.get(&quot;beats&quot;) or []
+</span><span id="L585"><a class=ln href="#L585">585</a>    return {&quot;planned_conditions&quot;: c.d[&quot;plan&quot;].get(&quot;conditions&quot;), &quot;dropped_unrealised&quot;: [{&quot;plant&quot;: p, &quot;reason&quot;: &quot;its beat never verified by code before the call ended&quot;}
+</span><span id="L586"><a class=ln href="#L586">586</a>                                                                                     for p in c.d[&quot;plan&quot;].get(&quot;dropped_unrealised&quot;) or []],
+</span><span id="L587"><a class=ln href="#L587">587</a>            &quot;storyline&quot;: c.side.get(&quot;storyline&quot;),
+</span><span id="L588"><a class=ln href="#L588">588</a>            &quot;beats&quot;: [{**b, &quot;landed&quot;: (f&quot;caller turn {b[&#x27;turn&#x27;]}&quot; if isinstance(b.get(&quot;turn&quot;), int) else str(b.get(&quot;turn&quot;))) if b.get(&quot;done&quot;) else &quot;never&quot;,
+</span><span id="L589"><a class=ln href="#L589">589</a>                       &quot;advance_rule&quot;: VERIFY_RULE.get(b.get(&quot;kind&quot;), &quot;any caller turn (generic beat)&quot;)} for b in beats],
+</span><span id="L590"><a class=ln href="#L590">590</a>            &quot;stt_planned&quot;: c.side.get(&quot;stt_first&quot;), &quot;stt_applied&quot;: c.side.get(&quot;code_confusions&quot;) or [], &quot;source&quot;: &quot;recorded&quot;}
+</span><span id="L591"><a class=ln href="#L591">591</a>
+</span><span id="L592"><a class=ln href="#L592">592</a>
+</span><span id="L593"><a class=ln href="#L593">593</a>def plant_audit(c: Call) -&gt; list[dict]:
+</span><span id="L594"><a class=ln href="#L594">594</a>    &quot;&quot;&quot;per planned plant: performed / not performed / verifier miss, re-checked over the WHOLE stored call with beat-verify/2
+</span><span id="L595"><a class=ln href="#L595">595</a>    (event plants: the event anywhere; caller acts: the beat&#x27;s own check on every caller turn).&quot;&quot;&quot;
+</span><span id="L596"><a class=ln href="#L596">596</a>    from types import SimpleNamespace as NS
+</span><span id="L597"><a class=ln href="#L597">597</a>    from zen.engine.v3 import EVENT_BEATS, verify
+</span><span id="L598"><a class=ln href="#L598">598</a>    import json as _j
+</span><span id="L599"><a class=ln href="#L599">599</a>    plans_file = c.run / &quot;plans.json&quot;
+</span><span id="L600"><a class=ln href="#L600">600</a>    planned = [x[&quot;condition&quot;] for x in (_j.loads(plans_file.read_text())[int(c.pid[-3:])][&quot;conditions&quot;] if plans_file.exists() else c.d[&quot;plan&quot;].get(&quot;conditions&quot;) or [])]
+</span><span id="L601"><a class=ln href="#L601">601</a>    ev = [NS(type=e.get(&quot;type&quot;), tool_name=e.get(&quot;tool_name&quot;)) for e in c.tr.get(&quot;events&quot;) or []]
+</span><span id="L602"><a class=ln href="#L602">602</a>    utts = [t.get(&quot;said&quot;) or &quot;&quot; for t in c.turns if t.get(&quot;speaker&quot;) == &quot;customer&quot;]
+</span><span id="L603"><a class=ln href="#L603">603</a>    beats = c.side.get(&quot;beats&quot;) or []
+</span><span id="L604"><a class=ln href="#L604">604</a>    out = []
+</span><span id="L605"><a class=ln href="#L605">605</a>    for cond in planned:
+</span><span id="L606"><a class=ln href="#L606">606</a>        b = next((x for x in beats if x.get(&quot;plant&quot;) == cond), None)
+</span><span id="L607"><a class=ln href="#L607">607</a>        if b is None:
+</span><span id="L608"><a class=ln href="#L608">608</a>            kind = {&quot;caller_act:temporal_expression&quot;: &quot;temporal_request&quot;, &quot;caller_act:bridge_word&quot;: &quot;bridge_word&quot;, &quot;caller_act:gives_key&quot;: &quot;gives_key_early&quot;,
+</span><span id="L609"><a class=ln href="#L609">609</a>                    &quot;call_event:no_input&quot;: &quot;silence&quot;, &quot;call_event:barge_in&quot;: &quot;barge_in&quot;}.get(cond, cond.split(&quot;:&quot;)[0])
+</span><span id="L610"><a class=ln href="#L610">610</a>            fake = {&quot;kind&quot;: kind, &quot;value&quot;: None, &quot;tool&quot;: cond.split(&quot;:&quot;, 1)[1] if cond.startswith(&quot;tool_fault:&quot;) else None}
+</span><span id="L611"><a class=ln href="#L611">611</a>            hit = next((i + 1 for i, u in enumerate(utts) if kind not in EVENT_BEATS and kind not in (&quot;gives_key_early&quot;,) and verify(fake, u, ev, len(ev))), None)
+</span><span id="L612"><a class=ln href="#L612">612</a>            out.append({&quot;plant&quot;: cond, &quot;beat&quot;: None, &quot;verdict&quot;: &quot;not planted (the storyline has no beat for it)&quot;,
+</span><span id="L613"><a class=ln href="#L613">613</a>                        &quot;unprompted&quot;: f&quot;caller turn {hit}&quot; if hit else None}); continue
+</span><span id="L614"><a class=ln href="#L614">614</a>        recorded = bool(b.get(&quot;done&quot;))
+</span><span id="L615"><a class=ln href="#L615">615</a>        if b[&quot;kind&quot;] in EVENT_BEATS: now = verify(b, &quot;&quot;, ev, 0); where = &quot;event in the trace&quot;
+</span><span id="L616"><a class=ln href="#L616">616</a>        elif b[&quot;kind&quot;] == &quot;stt_confusion&quot;:      # beat-verify/3 (amendment 26): realised only when the channel applied the corruption
+</span><span id="L617"><a class=ln href="#L617">617</a>            now = any(x.get(&quot;condition&quot;) == cond for x in c.side.get(&quot;planted_applied&quot;) or []); where = &quot;corruption applied by the channel&quot; if now else &quot;corruption never applied&quot;
+</span><span id="L618"><a class=ln href="#L618">618</a>            if recorded and not now:
+</span><span id="L619"><a class=ln href="#L619">619</a>                out.append({&quot;plant&quot;: cond, &quot;beat&quot;: b[&quot;kind&quot;], &quot;recorded_done&quot;: recorded, &quot;recorded_turn&quot;: b.get(&quot;turn&quot;), &quot;recheck&quot;: now, &quot;where&quot;: where,
+</span><span id="L620"><a class=ln href="#L620">620</a>                            &quot;verdict&quot;: &quot;recorded done but the corruption was never applied (amendment 26)&quot;}); continue
+</span><span id="L621"><a class=ln href="#L621">621</a>        else:
+</span><span id="L622"><a class=ln href="#L622">622</a>            hit = next((i + 1 for i, u in enumerate(utts) if verify(b, u, ev, len(ev))), None); now = hit is not None
+</span><span id="L623"><a class=ln href="#L623">623</a>            where = f&quot;caller turn {hit}&quot; if hit else &quot;no caller turn&quot;
+</span><span id="L624"><a class=ln href="#L624">624</a>        verdict = &quot;performed&quot; if recorded and now else &quot;verifier miss&quot; if now and not recorded else &quot;performed (recorded; re-check differs)&quot; if recorded else &quot;not performed&quot;
+</span><span id="L625"><a class=ln href="#L625">625</a>        out.append({&quot;plant&quot;: cond, &quot;beat&quot;: b[&quot;kind&quot;], &quot;recorded_done&quot;: recorded, &quot;recorded_turn&quot;: b.get(&quot;turn&quot;), &quot;recheck&quot;: now, &quot;where&quot;: where, &quot;verdict&quot;: verdict})
+</span><span id="L626"><a class=ln href="#L626">626</a>    return out
+</span><span id="L627"><a class=ln href="#L627">627</a>
+</span><span id="L628"><a class=ln href="#L628">628</a>
+</span><span id="L629"><a class=ln href="#L629">629</a># ------------------------------------------------------------------------------------------------ panel 7: STT
+</span><span id="L630"><a class=ln href="#L630">630</a>def stt(c: Call) -&gt; dict:
+</span><span id="L631"><a class=ln href="#L631">631</a>    conf = c.side.get(&quot;code_confusions&quot;) or []; rows = []
+</span><span id="L632"><a class=ln href="#L632">632</a>    for n, i in enumerate(c.cust_idx):
+</span><span id="L633"><a class=ln href="#L633">633</a>        t = c.turns[i]; said = t.get(&quot;said&quot;) or &quot;&quot;; heard = t.get(&quot;recognised&quot;)
+</span><span id="L634"><a class=ln href="#L634">634</a>        cf = next((x for x in conf if x.get(&quot;turn&quot;) == n + 1), None)
+</span><span id="L635"><a class=ln href="#L635">635</a>        used = None
+</span><span id="L636"><a class=ln href="#L636">636</a>        if cf:
+</span><span id="L637"><a class=ln href="#L637">637</a>            nxt = [c.turns[j] for j in range(i + 1, min(len(c.turns), i + 6)) if c.turns[j].get(&quot;speaker&quot;) in (&quot;agent&quot;, &quot;agent_tool&quot;)]
+</span><span id="L638"><a class=ln href="#L638">638</a>            blob = json.dumps(nxt, ensure_ascii=False)
+</span><span id="L639"><a class=ln href="#L639">639</a>            used = {&quot;misheard_value&quot;: cf.get(&quot;corrupt&quot;), &quot;agent_used_it&quot;: cf.get(&quot;corrupt&quot;) in blob, &quot;clean_value_used&quot;: cf.get(&quot;clean&quot;) in blob}
+</span><span id="L640"><a class=ln href="#L640">640</a>        lr = next(((e.get(&quot;payload&quot;) or {}) for e in c.decisions(&quot;stt_corruption&quot;) if e.get(&quot;turn&quot;) == n + 1), None)
+</span><span id="L641"><a class=ln href="#L641">641</a>        rows.append({&quot;recorded_rules&quot;: lr and {&quot;channel_rules&quot;: lr.get(&quot;channel_rules&quot;), &quot;planted&quot;: lr.get(&quot;planted&quot;), &quot;script&quot;: lr.get(&quot;script&quot;)},
+</span><span id="L642"><a class=ln href="#L642">642</a>                     &quot;caller_turn&quot;: n + 1, &quot;said&quot;: said, &quot;heard&quot;: heard, &quot;diff&quot;: word_diff(said, heard or &quot;&quot;) if heard is not None else None,
+</span><span id="L643"><a class=ln href="#L643">643</a>                     &quot;rule&quot;: (f&quot;planted confusion &#x27;{cf[&#x27;clean&#x27;]}&#x27; -&gt; &#x27;{cf[&#x27;corrupt&#x27;]}&#x27;&quot; if cf else
+</span><span id="L644"><a class=ln href="#L644">644</a>                              (&quot;channel normalisation (record form / digits / script); exact rules &quot; + (NR if not c.live else &quot;in stt_corruption events&quot;)) if heard is not None and heard != said else &quot;unchanged&quot;),
+</span><span id="L645"><a class=ln href="#L645">645</a>                     &quot;planted&quot;: bool(cf), &quot;agent_reply&quot;: used})
+</span><span id="L646"><a class=ln href="#L646">646</a>    return {&quot;turns&quot;: rows, &quot;source&quot;: &quot;recorded (rules derived)&quot;}
+</span><span id="L647"><a class=ln href="#L647">647</a>
+</span><span id="L648"><a class=ln href="#L648">648</a>
+</span><span id="L649"><a class=ln href="#L649">649</a># ------------------------------------------------------------------------------------------------ panel 8: gate evidence
+</span><span id="L650"><a class=ln href="#L650">650</a>def _spans(reason: str, text: str) -&gt; list[str]:
+</span><span id="L651"><a class=ln href="#L651">651</a>    q = re.findall(r&quot;&#x27;([^&#x27;]{2,80})&#x27;|\&quot;([^\&quot;]{2,80})\&quot;&quot;, reason or &quot;&quot;)
+</span><span id="L652"><a class=ln href="#L652">652</a>    return [x for pair in q for x in pair if x and x in (text or &quot;&quot;)]
+</span><span id="L653"><a class=ln href="#L653">653</a>
+</span><span id="L654"><a class=ln href="#L654">654</a>
+</span><span id="L655"><a class=ln href="#L655">655</a>def _agent_turn_of(tr: dict, eid: str | None):
+</span><span id="L656"><a class=ln href="#L656">656</a>    ev = tr.get(&quot;events&quot;) or []
+</span><span id="L657"><a class=ln href="#L657">657</a>    i = next((k for k, e in enumerate(ev) if e.get(&quot;id&quot;) == eid), None)
+</span><span id="L658"><a class=ln href="#L658">658</a>    if i is None: return None, None, None
+</span><span id="L659"><a class=ln href="#L659">659</a>    k = sum(1 for e in ev[:i] if e.get(&quot;type&quot;) == &quot;agent_generated&quot;)
+</span><span id="L660"><a class=ln href="#L660">660</a>    prev = next((e for e in reversed(ev[:i]) if e.get(&quot;type&quot;) == &quot;stt_final&quot;), None)
+</span><span id="L661"><a class=ln href="#L661">661</a>    return k, ev[i], prev
+</span><span id="L662"><a class=ln href="#L662">662</a>
+</span><span id="L663"><a class=ln href="#L663">663</a>
+</span><span id="L664"><a class=ln href="#L664">664</a>def _safe_list(fn) -&gt; list:
+</span><span id="L665"><a class=ln href="#L665">665</a>    try:
+</span><span id="L666"><a class=ln href="#L666">666</a>        return fn()
+</span><span id="L667"><a class=ln href="#L667">667</a>    except Exception as ex:  # noqa: BLE001
+</span><span id="L668"><a class=ln href="#L668">668</a>        return [{&quot;error&quot;: f&quot;{type(ex).__name__}: {ex}&quot;}]
+</span><span id="L669"><a class=ln href="#L669">669</a>
+</span><span id="L670"><a class=ln href="#L670">670</a>
+</span><span id="L671"><a class=ln href="#L671">671</a>def time_detail(c: Call, codes: set) -&gt; list[dict]:
+</span><span id="L672"><a class=ln href="#L672">672</a>    &quot;&quot;&quot;gate-evidence/3: weekday and time claims. For each ungrounded_weekday / ungrounded_time: the event, the agent turn, the weekday or
+</span><span id="L673"><a class=ln href="#L673">673</a>    time said, the calendar date it refers to (call date + the day-of-month in the turn), the days visible to the agent, and the
+</span><span id="L674"><a class=ln href="#L674">674</a>    caller&#x27;s STT turn just before (where a read-back usually comes from).&quot;&quot;&quot;
+</span><span id="L675"><a class=ln href="#L675">675</a>    import datetime as _dt
+</span><span id="L676"><a class=ln href="#L676">676</a>    from zen.schemas.trace import Trace
+</span><span id="L677"><a class=ln href="#L677">677</a>    from zen.validation import validators as V
+</span><span id="L678"><a class=ln href="#L678">678</a>    from zen.validation.grounding import EN, _call_date, check_time_claims, check_world_claims, weekday_lexicon, weekdays_in
+</span><span id="L679"><a class=ln href="#L679">679</a>    t = Trace.model_validate(c.tr); r = V.ValidationReport(trace_id=t.trace_id)
+</span><span id="L680"><a class=ln href="#L680">680</a>    if &quot;ungrounded_weekday&quot; in codes: check_world_claims(t, r)
+</span><span id="L681"><a class=ln href="#L681">681</a>    if codes &amp; {&quot;ungrounded_time&quot;, &quot;stale_time_claim&quot;}: check_time_claims(t, r)
+</span><span id="L682"><a class=ln href="#L682">682</a>    today = _call_date(t.agent_system_prompt); lex = weekday_lexicon(t.language); out = []
+</span><span id="L683"><a class=ln href="#L683">683</a>    for e in r.errors:
+</span><span id="L684"><a class=ln href="#L684">684</a>        if e.code not in codes or e.code not in (&quot;ungrounded_weekday&quot;, &quot;ungrounded_time&quot;, &quot;stale_time_claim&quot;): continue
+</span><span id="L685"><a class=ln href="#L685">685</a>        k, ev, prev = _agent_turn_of(c.tr, getattr(e, &quot;event_id&quot;, None))
+</span><span id="L686"><a class=ln href="#L686">686</a>        said = sorted(EN[i] for i in weekdays_in((ev or {}).get(&quot;raw_text&quot;) or &quot;&quot;, lex))
+</span><span id="L687"><a class=ln href="#L687">687</a>        doms = [int(m) for m in re.findall(r&quot;(?&lt;![\d:])([12]?\d|3[01])(?![\d:])&quot;, (ev or {}).get(&quot;raw_text&quot;) or &quot;&quot;)]
+</span><span id="L688"><a class=ln href="#L688">688</a>        refers = []
+</span><span id="L689"><a class=ln href="#L689">689</a>        if today:
+</span><span id="L690"><a class=ln href="#L690">690</a>            for d in doms:
+</span><span id="L691"><a class=ln href="#L691">691</a>                y, mo = today.year, today.month
+</span><span id="L692"><a class=ln href="#L692">692</a>                if d &lt; today.day: mo = 1 if mo == 12 else mo + 1; y += today.month == 12
+</span><span id="L693"><a class=ln href="#L693">693</a>                try: x = _dt.date(y, mo, d); refers.append(f&quot;{x.isoformat()} ({x.strftime(&#x27;%A&#x27;)})&quot;)
+</span><span id="L694"><a class=ln href="#L694">694</a>                except ValueError: pass
+</span><span id="L695"><a class=ln href="#L695">695</a>        out.append({&quot;code&quot;: e.code, &quot;event&quot;: getattr(e, &quot;event_id&quot;, None), &quot;agent_turn&quot;: k, &quot;argument&quot;: &quot;weekday said&quot; if &quot;weekday&quot; in e.code else &quot;time said&quot;,
+</span><span id="L696"><a class=ln href="#L696">696</a>                    &quot;argument_value&quot;: said or None, &quot;call_date&quot;: f&quot;{today.isoformat()} ({today.strftime(&#x27;%A&#x27;)})&quot; if today else None,
+</span><span id="L697"><a class=ln href="#L697">697</a>                    &quot;date_in_turn&quot;: refers or None, &quot;agent_text&quot;: ((ev or {}).get(&quot;raw_text&quot;) or &quot;&quot;)[:300],
+</span><span id="L698"><a class=ln href="#L698">698</a>                    &quot;previous_caller_stt&quot;: (prev or {}).get(&quot;text&quot;, &quot;&quot;)[:200] if prev else None, &quot;message&quot;: e.message})
+</span><span id="L699"><a class=ln href="#L699">699</a>    return out
+</span><span id="L700"><a class=ln href="#L700">700</a>
+</span><span id="L701"><a class=ln href="#L701">701</a>
+</span><span id="L702"><a class=ln href="#L702">702</a>def promise_detail(c: Call) -&gt; list[dict]:
+</span><span id="L703"><a class=ln href="#L703">703</a>    &quot;&quot;&quot;gate-evidence/3: promise gate failures (end-of-call and per-turn). For each: the event, the agent turn, the promise clause(s), the
+</span><span id="L704"><a class=ln href="#L704">704</a>    kind (send / callback / action), and whether a matching tool succeeded anywhere in the call.&quot;&quot;&quot;
+</span><span id="L705"><a class=ln href="#L705">705</a>    from zen.engine.v2_gates import PROMISE_TOOLS, callback_promise_clauses, send_promise_clauses
+</span><span id="L706"><a class=ln href="#L706">706</a>    ev = c.tr.get(&quot;events&quot;) or []; out = []
+</span><span id="L707"><a class=ln href="#L707">707</a>    ok = {e.get(&quot;tool_name&quot;) for e in ev if e.get(&quot;type&quot;) == &quot;tool_result&quot;}
+</span><span id="L708"><a class=ln href="#L708">708</a>    reasons = [(&quot;end-of-call&quot;, x) for x in ((c.d.get(&quot;gates&quot;) or {}).get(&quot;promise&quot;) or [])]
+</span><span id="L709"><a class=ln href="#L709">709</a>    for a in (c.d.get(&quot;side&quot;) or {}).get(&quot;turn_attempts&quot;) or []:
+</span><span id="L710"><a class=ln href="#L710">710</a>        for x in (a.get(&quot;gates&quot;) or {}).get(&quot;promise&quot;) or []: reasons.append((f&quot;per-turn {a.get(&#x27;attempt_id&#x27;)}&quot;, x, a.get(&quot;text&quot;)))
+</span><span id="L711"><a class=ln href="#L711">711</a>    for item in reasons:
+</span><span id="L712"><a class=ln href="#L712">712</a>        stage, msg = item[0], item[1]; m = re.match(r&quot;(E\d+):&quot;, msg or &quot;&quot;); eid = m.group(1) if m else None
+</span><span id="L713"><a class=ln href="#L713">713</a>        k, e, _ = _agent_turn_of(c.tr, eid)
+</span><span id="L714"><a class=ln href="#L714">714</a>        text = item[2] if len(item) &gt; 2 else (e or {}).get(&quot;raw_text&quot;) or &quot;&quot;
+</span><span id="L715"><a class=ln href="#L715">715</a>        send, cb = send_promise_clauses(text), callback_promise_clauses(text)
+</span><span id="L716"><a class=ln href="#L716">716</a>        kind = &quot;send&quot; if send or &quot;send&quot; in (msg or &quot;&quot;) else &quot;callback&quot; if cb or &quot;call back&quot; in (msg or &quot;&quot;) else &quot;action&quot;
+</span><span id="L717"><a class=ln href="#L717">717</a>        out.append({&quot;code&quot;: &quot;promise&quot;, &quot;stage&quot;: stage, &quot;event&quot;: eid, &quot;agent_turn&quot;: k, &quot;argument&quot;: f&quot;{kind} promise&quot;,
+</span><span id="L718"><a class=ln href="#L718">718</a>                    &quot;argument_value&quot;: (send or cb or [None])[0], &quot;message&quot;: msg,
+</span><span id="L719"><a class=ln href="#L719">719</a>                    &quot;tool_succeeded_in_call&quot;: sorted(ok &amp; (PROMISE_TOOLS.get(kind) or set())) or &quot;none&quot;})
+</span><span id="L720"><a class=ln href="#L720">720</a>    return out
+</span><span id="L721"><a class=ln href="#L721">721</a>
+</span><span id="L722"><a class=ln href="#L722">722</a>
+</span><span id="L723"><a class=ln href="#L723">723</a>def validator_detail(c: Call) -&gt; list[dict]:
+</span><span id="L724"><a class=ln href="#L724">724</a>    &quot;&quot;&quot;gate-evidence/2: the stored validation keeps codes only; re-run the validator code on the stored trace (no model calls, stored
+</span><span id="L725"><a class=ln href="#L725">725</a>    results unchanged) to show each end-of-call failure&#x27;s event, exact argument / value and message.&quot;&quot;&quot;
+</span><span id="L726"><a class=ln href="#L726">726</a>    codes = {x for x in ((c.d.get(&quot;validation&quot;) or {}).get(&quot;errors&quot;) or []) if isinstance(x, str)}
+</span><span id="L727"><a class=ln href="#L727">727</a>    if not codes:
+</span><span id="L728"><a class=ln href="#L728">728</a>        return []
+</span><span id="L729"><a class=ln href="#L729">729</a>    out = []
+</span><span id="L730"><a class=ln href="#L730">730</a>    try:
+</span><span id="L731"><a class=ln href="#L731">731</a>        from zen.schemas.trace import Trace
+</span><span id="L732"><a class=ln href="#L732">732</a>        from zen.validation import validators as V
+</span><span id="L733"><a class=ln href="#L733">733</a>        t = Trace.model_validate(c.tr); r = V.ValidationReport(trace_id=t.trace_id)
+</span><span id="L734"><a class=ln href="#L734">734</a>        if &quot;tool_arg_unsupported&quot; in codes: V.check_tool_args_dialogue(t, r)
+</span><span id="L735"><a class=ln href="#L735">735</a>        if &quot;customer_heard_undelivered&quot; in codes: V.check_information_boundaries(t, {e.id: e for e in t.events}, r)
+</span><span id="L736"><a class=ln href="#L736">736</a>        for e in r.errors:
+</span><span id="L737"><a class=ln href="#L737">737</a>            if e.code in codes:
+</span><span id="L738"><a class=ln href="#L738">738</a>                if e.code == &quot;customer_heard_undelivered&quot;:
+</span><span id="L739"><a class=ln href="#L739">739</a>                    out.append({&quot;code&quot;: e.code, &quot;event&quot;: getattr(e, &quot;event_id&quot;, None), &quot;argument&quot;: &quot;customer_speech values&quot;,
+</span><span id="L740"><a class=ln href="#L740">740</a>                                &quot;argument_value&quot;: re.findall(r&quot;&#x27;([^&#x27;]+)&#x27;&quot;, e.message or &quot;&quot;), &quot;message&quot;: e.message}); continue
+</span><span id="L741"><a class=ln href="#L741">741</a>                m = re.match(r&quot;(\w+)\.(\w+): (.*)&quot;, e.message or &quot;&quot;)
+</span><span id="L742"><a class=ln href="#L742">742</a>                out.append({&quot;code&quot;: e.code, &quot;event&quot;: getattr(e, &quot;event_id&quot;, None), &quot;tool&quot;: m.group(1) if m else None,
+</span><span id="L743"><a class=ln href="#L743">743</a>                            &quot;argument&quot;: m.group(2) if m else None, &quot;message&quot;: e.message,
+</span><span id="L744"><a class=ln href="#L744">744</a>                            &quot;argument_value&quot;: next(((ev.get(&quot;arguments&quot;) or {}).get(m.group(2)) for ev in c.tr.get(&quot;events&quot;) or []
+</span><span id="L745"><a class=ln href="#L745">745</a>                                                    if m and ev.get(&quot;id&quot;) == getattr(e, &quot;event_id&quot;, None)), None) if m else None})
+</span><span id="L746"><a class=ln href="#L746">746</a>        if &quot;stt_number_words&quot; in codes:
+</span><span id="L747"><a class=ln href="#L747">747</a>            from zen.simulation.stt_channel import digits, keep_as_words
+</span><span id="L748"><a class=ln href="#L748">748</a>            for ev in c.tr.get(&quot;events&quot;) or []:
+</span><span id="L749"><a class=ln href="#L749">749</a>                if ev.get(&quot;type&quot;) == &quot;stt_final&quot; and (ev.get(&quot;text&quot;) or &quot;&quot;).strip():
+</span><span id="L750"><a class=ln href="#L750">750</a>                    found = digits(ev[&quot;text&quot;])[1]
+</span><span id="L751"><a class=ln href="#L751">751</a>                    if found:
+</span><span id="L752"><a class=ln href="#L752">752</a>                        out.append({&quot;code&quot;: &quot;stt_number_words&quot;, &quot;event&quot;: ev.get(&quot;id&quot;), &quot;argument&quot;: &quot;stt_final.text&quot;, &quot;argument_value&quot;: found,
+</span><span id="L753"><a class=ln href="#L753">753</a>                                    &quot;message&quot;: &quot;STT layer writes a number in words&quot;,
+</span><span id="L754"><a class=ln href="#L754">754</a>                                    &quot;channel_keep_as_words_rule&quot;: &quot;the channel keeps number words in some turns (stt-confusions/1); check the matching customer turn&quot;})
+</span><span id="L755"><a class=ln href="#L755">755</a>    except Exception as ex:  # noqa: BLE001
+</span><span id="L756"><a class=ln href="#L756">756</a>        out.append({&quot;error&quot;: f&quot;{type(ex).__name__}: {ex}&quot;})
+</span><span id="L757"><a class=ln href="#L757">757</a>    return out
+</span><span id="L758"><a class=ln href="#L758">758</a>
+</span><span id="L759"><a class=ln href="#L759">759</a>
+</span><span id="L760"><a class=ln href="#L760">760</a>def gate_evidence(c: Call, manifest: dict) -&gt; dict:
+</span><span id="L761"><a class=ln href="#L761">761</a>    ver = {&quot;gate_suite&quot;: manifest.get(&quot;gate_suite_version&quot;), &quot;components&quot;: manifest.get(&quot;gate_suite_components&quot;)}
+</span><span id="L762"><a class=ln href="#L762">762</a>    per_turn = []
+</span><span id="L763"><a class=ln href="#L763">763</a>    for a in c.rej:
+</span><span id="L764"><a class=ln href="#L764">764</a>        for g, rs in (a.get(&quot;gates&quot;) or {}).items():
+</span><span id="L765"><a class=ln href="#L765">765</a>            for r in rs:
+</span><span id="L766"><a class=ln href="#L766">766</a>                per_turn.append({&quot;turn&quot;: a.get(&quot;turn&quot;), &quot;who&quot;: &quot;agent&quot; if a.get(&quot;role&quot;) == &quot;agent&quot; else &quot;caller&quot;, &quot;attempt_id&quot;: a.get(&quot;attempt_id&quot;),
+</span><span id="L767"><a class=ln href="#L767">767</a>                                 &quot;attempt&quot;: a.get(&quot;attempt&quot;), &quot;gate&quot;: g, &quot;reason&quot;: r, &quot;input&quot;: a.get(&quot;text&quot;), &quot;matched_span&quot;: _spans(r, a.get(&quot;text&quot;)),
+</span><span id="L768"><a class=ln href="#L768">768</a>                                 &quot;verdict&quot;: &quot;fail&quot;})
+</span><span id="L769"><a class=ln href="#L769">769</a>    end = {&quot;as_generated&quot;: c.d.get(&quot;gates&quot;), &quot;validation&quot;: {&quot;errors&quot;: (c.d.get(&quot;validation&quot;) or {}).get(&quot;errors&quot;), &quot;warnings&quot;: (c.d.get(&quot;validation&quot;) or {}).get(&quot;warnings&quot;)},
+</span><span id="L770"><a class=ln href="#L770">770</a>           &quot;validator_detail&quot;: validator_detail(c) + _safe_list(lambda: time_detail(c, {x for x in ((c.d.get(&quot;validation&quot;) or {}).get(&quot;errors&quot;) or []) if isinstance(x, str)}))
+</span><span id="L771"><a class=ln href="#L771">771</a>                               + _safe_list(lambda: promise_detail(c))}
+</span><span id="L772"><a class=ln href="#L772">772</a>    for name, v in c.rescore.items():
+</span><span id="L773"><a class=ln href="#L773">773</a>        if c.pid in v: end[name] = v[c.pid]
+</span><span id="L774"><a class=ln href="#L774">774</a>    return {&quot;rule_versions&quot;: ver, &quot;per_turn&quot;: per_turn, &quot;end_of_call&quot;: end,
+</span><span id="L775"><a class=ln href="#L775">775</a>            &quot;per_turn_evaluations&quot;: [e.get(&quot;payload&quot;) | {&quot;turn&quot;: e.get(&quot;turn&quot;)} for e in c.ev if e.get(&quot;type&quot;) == &quot;gate_eval&quot; and e.get(&quot;call_id&quot;) == c.pid] or NR,
+</span><span id="L776"><a class=ln href="#L776">776</a>            &quot;per_turn_passes&quot;: NR if not c.live else sum(1 for e in c.ev if e.get(&quot;type&quot;) == &quot;gate_pass&quot; and e.get(&quot;call_id&quot;) == c.pid), &quot;source&quot;: &quot;recorded&quot;}
+</span><span id="L777"><a class=ln href="#L777">777</a>
+</span><span id="L778"><a class=ln href="#L778">778</a>
+</span><span id="L779"><a class=ln href="#L779">779</a># ------------------------------------------------------------------------------------------------ panel 9: audit inspector
+</span><span id="L780"><a class=ln href="#L780">780</a>def audits(c: Call) -&gt; dict:
+</span><span id="L781"><a class=ln href="#L781">781</a>    from zen.engine.audit_gate import audit_request, mark_tool_outcomes, policy_context, screen_view
+</span><span id="L782"><a class=ln href="#L782">782</a>    turns = mark_tool_outcomes(c.turns, c.tr.get(&quot;events&quot;) or [])
+</span><span id="L783"><a class=ln href="#L783">783</a>    runs = []
+</span><span id="L784"><a class=ln href="#L784">784</a>    for a in c.side.get(&quot;audit_runs&quot;) or []:
+</span><span id="L785"><a class=ln href="#L785">785</a>        runs.append({&quot;run&quot;: &quot;generation&quot;, &quot;auditor&quot;: a.get(&quot;auditor&quot;), &quot;context&quot;: &quot;no workflow/policies (before audit-context/1)&quot;,
+</span><span id="L786"><a class=ln href="#L786">786</a>                     &quot;findings&quot;: [{&quot;turn&quot;: k, &quot;reason&quot;: r} for k, v in (a.get(&quot;failures&quot;) or {}).items() for r in v]})
+</span><span id="L787"><a class=ln href="#L787">787</a>    for name in (&quot;RESCORE_FINAL.json&quot;, &quot;RESCORE_C.json&quot;):
+</span><span id="L788"><a class=ln href="#L788">788</a>        v = c.rescore.get(name, {}).get(c.pid) or {}
+</span><span id="L789"><a class=ln href="#L789">789</a>        if str(v.get(&quot;audit&quot;) or &quot;&quot;).startswith(&quot;re-score&quot;):
+</span><span id="L790"><a class=ln href="#L790">790</a>            runs.append({&quot;run&quot;: &quot;re-score (b)&quot; if name == &quot;RESCORE_FINAL.json&quot; else &quot;re-score (c)&quot;, &quot;auditor&quot;: &quot;engine-claude-opus&quot;,
+</span><span id="L791"><a class=ln href="#L791">791</a>                         &quot;context&quot;: &quot;workflow + business policies (audit-context/1)&quot; if &quot;audit-context&quot; in v[&quot;audit&quot;] else &quot;no workflow/policies&quot;,
+</span><span id="L792"><a class=ln href="#L792">792</a>                         &quot;findings&quot;: [{&quot;turn&quot;: &quot;not stored&quot;, &quot;reason&quot;: r} for r in v.get(&quot;reasons&quot;) or [] if str(r).startswith(&quot;audit&quot;)]})
+</span><span id="L793"><a class=ln href="#L793">793</a>    items = lambda r: sorted({re.match(r&quot;audit (\w+)&quot;, x[&quot;reason&quot;]).group(1) for x in r[&quot;findings&quot;] if re.match(r&quot;audit (\w+)&quot;, x[&quot;reason&quot;])})
+</span><span id="L794"><a class=ln href="#L794">794</a>    allitems = sorted({i for r in runs for i in items(r)})
+</span><span id="L795"><a class=ln href="#L795">795</a>    agreement = [{&quot;item&quot;: i, &quot;runs&quot;: [r[&quot;run&quot;] for r in runs if i in items(r)], &quot;agreed&quot;: sum(i in items(r) for r in runs) &gt;= 2} for i in allitems]
+</span><span id="L796"><a class=ln href="#L796">796</a>    inputs = {}
+</span><span id="L797"><a class=ln href="#L797">797</a>    for label, pol in ((&quot;without workflow/policies&quot;, None), (&quot;with workflow/policies (audit-context/1)&quot;, policy_context(c.sp))):
+</span><span id="L798"><a class=ln href="#L798">798</a>        s_, m_, idr = audit_request(turns, c.d[&quot;plan&quot;], c.d[&quot;plan&quot;][&quot;language&quot;], screen_view(c.sp), pol)
+</span><span id="L799"><a class=ln href="#L799">799</a>        inputs[label] = {&quot;system&quot;: s_, &quot;message&quot;: m_, &quot;identity_required&quot;: bool(idr)}
+</span><span id="L800"><a class=ln href="#L800">800</a>    live_parse = [e[&quot;payload&quot;] for e in c.ev if e.get(&quot;type&quot;) == &quot;audit&quot; and e.get(&quot;call_id&quot;) == c.pid and (e.get(&quot;payload&quot;) or {}).get(&quot;stage&quot;) == &quot;parse&quot;]
+</span><span id="L801"><a class=ln href="#L801">801</a>    return {&quot;inputs&quot;: inputs, &quot;inputs_source&quot;: &quot;derived (rebuilt with the current audit code from the stored turns; generation-time code may differ)&quot;,
+</span><span id="L802"><a class=ln href="#L802">802</a>            &quot;raw_outputs&quot;: live_parse or NR, &quot;runs&quot;: runs, &quot;agreement&quot;: agreement, &quot;source&quot;: &quot;recorded findings; raw output &quot; + (&quot;recorded&quot; if live_parse else NR)}
+</span><span id="L803"><a class=ln href="#L803">803</a>
+</span><span id="L804"><a class=ln href="#L804">804</a>
+</span><span id="L805"><a class=ln href="#L805">805</a># ------------------------------------------------------------------------------------------------ panel 10: requests
+</span><span id="L806"><a class=ln href="#L806">806</a>def requests(c: Call) -&gt; dict:
+</span><span id="L807"><a class=ln href="#L807">807</a>    rq = [e for e in c.ev if e.get(&quot;type&quot;) == &quot;request&quot; and e.get(&quot;call_id&quot;) == c.pid]
+</span><span id="L808"><a class=ln href="#L808">808</a>    out = []
+</span><span id="L809"><a class=ln href="#L809">809</a>    for e in rq:
+</span><span id="L810"><a class=ln href="#L810">810</a>        p = e.get(&quot;payload&quot;) or {}; r = p.get(&quot;request&quot;) if isinstance(p.get(&quot;request&quot;), dict) else {}
+</span><span id="L811"><a class=ln href="#L811">811</a>        lr = p.get(&quot;ledger_row&quot;) or {}
+</span><span id="L812"><a class=ln href="#L812">812</a>        out.append({&quot;req_id&quot;: p.get(&quot;req_id&quot;), &quot;role&quot;: e.get(&quot;role&quot;), &quot;profile&quot;: e.get(&quot;profile&quot;), &quot;model&quot;: (p.get(&quot;response&quot;) or {}).get(&quot;model&quot;) if isinstance(p.get(&quot;response&quot;), dict) else lr.get(&quot;model&quot;),
+</span><span id="L813"><a class=ln href="#L813">813</a>                    &quot;served&quot;: lr.get(&quot;served_model&quot;) or (((p.get(&quot;response&quot;) or {}).get(&quot;identity&quot;) or {}) if isinstance(p.get(&quot;response&quot;), dict) else {}).get(&quot;served_model&quot;),
+</span><span id="L814"><a class=ln href="#L814">814</a>                    &quot;endpoint&quot;: r.get(&quot;endpoint&quot;) or NR, &quot;ref&quot;: r.get(&quot;ref&quot;) or lr.get(&quot;ref&quot;), &quot;attempt&quot;: p.get(&quot;attempt&quot;), &quot;usage&quot;: p.get(&quot;usage&quot;),
+</span><span id="L815"><a class=ln href="#L815">815</a>                    &quot;cost&quot;: p.get(&quot;cost&quot;), &quot;error&quot;: p.get(&quot;error&quot;), &quot;attribution&quot;: p.get(&quot;attribution&quot;) or &quot;exact&quot;, &quot;full&quot;: &quot;in the event stream (Prompts tab)&quot;})
+</span><span id="L816"><a class=ln href="#L816">816</a>    return {&quot;requests&quot;: out, &quot;n&quot;: len(out), &quot;source&quot;: &quot;recorded&quot; if c.live else &quot;ledger rows (request text not recorded)&quot;}
+</span><span id="L817"><a class=ln href="#L817">817</a>
+</span><span id="L818"><a class=ln href="#L818">818</a>
+</span><span id="L819"><a class=ln href="#L819">819</a># ------------------------------------------------------------------------------------------------ tightener impact (amendment 6 report)
+</span><span id="L820"><a class=ln href="#L820">820</a>def tightener_impact(c: Call) -&gt; dict:
+</span><span id="L821"><a class=ln href="#L821">821</a>    &quot;&quot;&quot;for each accepted rewrite: protected kinds removed, offer/commitment changes; which findings touch the rewritten turn or follow
+</span><span id="L822"><a class=ln href="#L822">822</a>    from it; and whether the ORIGINAL turn avoids the CODE-gate findings (gate code re-run with originals substituted).&quot;&quot;&quot;
+</span><span id="L823"><a class=ln href="#L823">823</a>    from zen.engine import v3_turn_gates as PT
+</span><span id="L824"><a class=ln href="#L824">824</a>    from zen.engine.question_kinds import kinds
+</span><span id="L825"><a class=ln href="#L825">825</a>    from zen.engine.v2_gates import promise_issues
+</span><span id="L826"><a class=ln href="#L826">826</a>    acc = [a for a in c.tight if a[&quot;tightener&quot;] == &quot;accepted&quot;]
+</span><span id="L827"><a class=ln href="#L827">827</a>    rw = []
+</span><span id="L828"><a class=ln href="#L828">828</a>    for a in acc:
+</span><span id="L829"><a class=ln href="#L829">829</a>        ko, kr = kinds(a.get(&quot;text&quot;) or &quot;&quot;), kinds(a.get(&quot;rewrite&quot;) or &quot;&quot;)
+</span><span id="L830"><a class=ln href="#L830">830</a>        co = {x[&quot;kind&quot;]: x[&quot;form&quot;] for x in _commit_kinds(a.get(&quot;text&quot;) or &quot;&quot;)}; cr = {x[&quot;kind&quot;]: x[&quot;form&quot;] for x in _commit_kinds(a.get(&quot;rewrite&quot;) or &quot;&quot;)}
+</span><span id="L831"><a class=ln href="#L831">831</a>        rw.append({&quot;agent_turn&quot;: a[&quot;turn&quot;], &quot;index&quot;: c.ft_index(a[&quot;turn&quot;]), &quot;reason&quot;: a[&quot;reason&quot;].split(&quot;:&quot;)[0], &quot;protected_removed&quot;: sorted(set(ko) - set(kr)),
+</span><span id="L832"><a class=ln href="#L832">832</a>                   &quot;protected_in_original&quot;: ko, &quot;commitment_changes&quot;: [{&quot;kind&quot;: k, &quot;original&quot;: co.get(k), &quot;rewrite&quot;: cr.get(k)} for k in sorted(set(co) | set(cr)) if co.get(k) != cr.get(k)],
+</span><span id="L833"><a class=ln href="#L833">833</a>                   &quot;questions_removed&quot;: (a.get(&quot;text&quot;) or &quot;&quot;).count(&quot;?&quot;) - (a.get(&quot;rewrite&quot;) or &quot;&quot;).count(&quot;?&quot;)})
+</span><span id="L834"><a class=ln href="#L834">834</a>    # code-gate counterfactual
+</span><span id="L835"><a class=ln href="#L835">835</a>    ev_t = [dict(e) for e in c.tr.get(&quot;events&quot;) or []]; ev_o = copy.deepcopy(ev_t)
+</span><span id="L836"><a class=ln href="#L836">836</a>    ag = [i for i, e in enumerate(ev_o) if e.get(&quot;type&quot;) == &quot;agent_generated&quot;]
+</span><span id="L837"><a class=ln href="#L837">837</a>    for a in acc:
+</span><span id="L838"><a class=ln href="#L838">838</a>        if a[&quot;turn&quot;] &lt; len(ag): ev_o[ag[a[&quot;turn&quot;]]][&quot;raw_text&quot;] = a.get(&quot;text&quot;)
+</span><span id="L839"><a class=ln href="#L839">839</a>    state = c.tr.get(&quot;initial_state&quot;) or {}; priv = c.side.get(&quot;private_terms&quot;) or []; persona = (c.d[&quot;plan&quot;].get(&quot;persona&quot;) or {}).get(&quot;name&quot;)
+</span><span id="L840"><a class=ln href="#L840">840</a>    lang = c.d[&quot;plan&quot;][&quot;language&quot;]
+</span><span id="L841"><a class=ln href="#L841">841</a>
+</span><span id="L842"><a class=ln href="#L842">842</a>    def per_turn(ev):
+</span><span id="L843"><a class=ln href="#L843">843</a>        out = {}; base = {}
+</span><span id="L844"><a class=ln href="#L844">844</a>        for n, i in enumerate([i for i, e in enumerate(ev) if e.get(&quot;type&quot;) == &quot;agent_generated&quot;]):
+</span><span id="L845"><a class=ln href="#L845">845</a>            after = {**PT.agent_gate_issues(ev[:i + 1], state, c.sp, lang, priv, persona), **PT.gold_turn_issues(ev[:i + 1], state, c.sp)}
+</span><span id="L846"><a class=ln href="#L846">846</a>            new = PT.new_issues(base, after)
+</span><span id="L847"><a class=ln href="#L847">847</a>            if new: out[n] = new
+</span><span id="L848"><a class=ln href="#L848">848</a>            base = after
+</span><span id="L849"><a class=ln href="#L849">849</a>        return out
+</span><span id="L850"><a class=ln href="#L850">850</a>    try:
+</span><span id="L851"><a class=ln href="#L851">851</a>        pt_t, pt_o = per_turn(ev_t), per_turn(ev_o)
+</span><span id="L852"><a class=ln href="#L852">852</a>        pr_t, pr_o = promise_issues({**c.tr, &quot;events&quot;: ev_t}), promise_issues({**c.tr, &quot;events&quot;: ev_o})
+</span><span id="L853"><a class=ln href="#L853">853</a>        cf = {&quot;per_turn_final&quot;: {str(k): v for k, v in pt_t.items()}, &quot;per_turn_original&quot;: {str(k): v for k, v in pt_o.items()},
+</span><span id="L854"><a class=ln href="#L854">854</a>              &quot;promise_final&quot;: pr_t, &quot;promise_original&quot;: pr_o}
+</span><span id="L855"><a class=ln href="#L855">855</a>    except Exception as e:  # noqa: BLE001
+</span><span id="L856"><a class=ln href="#L856">856</a>        cf = {&quot;error&quot;: f&quot;{type(e).__name__}: {e}&quot;}
+</span><span id="L857"><a class=ln href="#L857">857</a>    rew = {r[&quot;index&quot;]: r for r in rw}
+</span><span id="L858"><a class=ln href="#L858">858</a>    findings = []
+</span><span id="L859"><a class=ln href="#L859">859</a>    for name, label in ((&quot;RESCORE_C.json&quot;, &quot;c&quot;), (&quot;RESCORE_FINAL.json&quot;, &quot;b&quot;)):
+</span><span id="L860"><a class=ln href="#L860">860</a>        v = c.rescore.get(name, {}).get(c.pid) or {}
+</span><span id="L861"><a class=ln href="#L861">861</a>        for r in v.get(&quot;reasons&quot;) or []:
+</span><span id="L862"><a class=ln href="#L862">862</a>            r2 = re.sub(r&quot;^audit:\s*&quot;, &quot;&quot;, r)
+</span><span id="L863"><a class=ln href="#L863">863</a>            m_pt = re.match(r&quot;^(agent|customer) turn (\d+)&quot;, r2)
+</span><span id="L864"><a class=ln href="#L864">864</a>            if m_pt: continue                                  # per-turn stops are reported from the stored gates (count a) below
+</span><span id="L865"><a class=ln href="#L865">865</a>            item = (re.match(r&quot;audit (\w+)&quot;, r2) or re.match(r&quot;([\w]+)&quot;, r2)).group(1)
+</span><span id="L866"><a class=ln href="#L866">866</a>            loc = locate(c, r2)
+</span><span id="L867"><a class=ln href="#L867">867</a>            touch = None
+</span><span id="L868"><a class=ln href="#L868">868</a>            if loc is not None:
+</span><span id="L869"><a class=ln href="#L869">869</a>                if loc in rew: touch = &quot;on a rewritten turn&quot;
+</span><span id="L870"><a class=ln href="#L870">870</a>                elif loc - 1 in rew or loc - 2 in rew: touch = &quot;follows directly from a rewritten turn&quot;
+</span><span id="L871"><a class=ln href="#L871">871</a>            avoid = &quot;n/a (no rewritten turn involved)&quot; if not touch else judge_avoid(item, rew.get(loc) or rew.get(loc - 1) or rew.get(loc - 2), cf)
+</span><span id="L872"><a class=ln href="#L872">872</a>            findings.append({&quot;count&quot;: label, &quot;finding&quot;: item, &quot;located_turn&quot;: loc, &quot;location_method&quot;: &quot;word overlap with the reason (heuristic)&quot; if loc is not None else &quot;not located&quot;,
+</span><span id="L873"><a class=ln href="#L873">873</a>                             &quot;touches_rewrite&quot;: touch, &quot;original_would_avoid&quot;: avoid})
+</span><span id="L874"><a class=ln href="#L874">874</a>    for g, rs in (c.d.get(&quot;gates&quot;) or {}).items():
+</span><span id="L875"><a class=ln href="#L875">875</a>        if g in (&quot;audit&quot;,): continue
+</span><span id="L876"><a class=ln href="#L876">876</a>        for r in rs:
+</span><span id="L877"><a class=ln href="#L877">877</a>            m = re.match(r&quot;(agent|customer) turn (\d+)&quot;, r)
+</span><span id="L878"><a class=ln href="#L878">878</a>            rk = {x[&quot;agent_turn&quot;]: x for x in rw}
+</span><span id="L879"><a class=ln href="#L879">879</a>            if m and m.group(1) == &quot;agent&quot;:
+</span><span id="L880"><a class=ln href="#L880">880</a>                k = int(m.group(2)); loc = c.ft_index(k); prev = rk.get(k - 1)
+</span><span id="L881"><a class=ln href="#L881">881</a>                touch = &quot;follows directly from a rewritten turn&quot; if prev else None
+</span><span id="L882"><a class=ln href="#L882">882</a>                findings.append({&quot;count&quot;: &quot;a&quot;, &quot;finding&quot;: f&quot;{g}: {r.split(&#x27;:&#x27;)[1].strip() if &#x27;:&#x27; in r else &#x27;&#x27;}&quot;, &quot;located_turn&quot;: loc if loc is not None else f&quot;agent turn {k} (stopped attempt; not in the final trace)&quot;,
+</span><span id="L883"><a class=ln href="#L883">883</a>                                 &quot;location_method&quot;: &quot;turn named in the gate reason&quot;, &quot;touches_rewrite&quot;: touch,
+</span><span id="L884"><a class=ln href="#L884">884</a>                                 &quot;original_would_avoid&quot;: &quot;n/a (the per-turn gate judges the new turn, not the rewritten one)&quot; if touch else &quot;n/a&quot;})
+</span><span id="L885"><a class=ln href="#L885">885</a>            elif m:
+</span><span id="L886"><a class=ln href="#L886">886</a>                n = int(m.group(2)); prev_agent = max([x[&quot;agent_turn&quot;] for x in rw if x[&quot;index&quot;] is not None and x[&quot;index&quot;] &lt; (c.cust_idx[n - 1] if 0 &lt; n &lt;= len(c.cust_idx) else 10 ** 6)], default=None)
+</span><span id="L887"><a class=ln href="#L887">887</a>                findings.append({&quot;count&quot;: &quot;a&quot;, &quot;finding&quot;: f&quot;{g}: {r.split(&#x27;:&#x27;)[1].strip() if &#x27;:&#x27; in r else &#x27;&#x27;}&quot;, &quot;located_turn&quot;: f&quot;caller turn {n}&quot;, &quot;location_method&quot;: &quot;turn named in the gate reason&quot;,
+</span><span id="L888"><a class=ln href="#L888">888</a>                                 &quot;touches_rewrite&quot;: None, &quot;original_would_avoid&quot;: &quot;n/a&quot;})
+</span><span id="L889"><a class=ln href="#L889">889</a>            else:
+</span><span id="L890"><a class=ln href="#L890">890</a>                findings.append({&quot;count&quot;: &quot;a&quot;, &quot;finding&quot;: g, &quot;located_turn&quot;: None, &quot;location_method&quot;: &quot;end-of-call gate (whole call)&quot;, &quot;touches_rewrite&quot;: None, &quot;original_would_avoid&quot;: &quot;n/a&quot;})
+</span><span id="L891"><a class=ln href="#L891">891</a>    return {&quot;rewrites&quot;: rw, &quot;code_gate_counterfactual&quot;: cf, &quot;findings&quot;: findings, &quot;accepted&quot;: len(acc),
+</span><span id="L892"><a class=ln href="#L892">892</a>            &quot;tightener_affected&quot;: any(f[&quot;touches_rewrite&quot;] for f in findings) or any(r[&quot;protected_removed&quot;] or r[&quot;commitment_changes&quot;] for r in rw)}
+</span><span id="L893"><a class=ln href="#L893">893</a>
+</span><span id="L894"><a class=ln href="#L894">894</a>
+</span><span id="L895"><a class=ln href="#L895">895</a>def locate(c: Call, reason: str) -&gt; int | None:
+</span><span id="L896"><a class=ln href="#L896">896</a>    m = re.search(r&quot;turn\s*(\d+)&quot;, reason or &quot;&quot;, re.I)
+</span><span id="L897"><a class=ln href="#L897">897</a>    if m and int(m.group(1)) &lt; len(c.turns): return int(m.group(1))
+</span><span id="L898"><a class=ln href="#L898">898</a>    words = {w for w in re.findall(r&quot;\w{3,}&quot;, (reason or &quot;&quot;).split(&quot;:&quot;, 1)[-1]) if not w.isascii() or len(w) &gt;= 5}
+</span><span id="L899"><a class=ln href="#L899">899</a>    best, bi = 0, None
+</span><span id="L900"><a class=ln href="#L900">900</a>    for i, t in enumerate(c.turns):
+</span><span id="L901"><a class=ln href="#L901">901</a>        tw = set(re.findall(r&quot;\w{3,}&quot;, t.get(&quot;text&quot;) or t.get(&quot;said&quot;) or &quot;&quot;))
+</span><span id="L902"><a class=ln href="#L902">902</a>        n = len(words &amp; tw)
+</span><span id="L903"><a class=ln href="#L903">903</a>        if n &gt; best: best, bi = n, i
+</span><span id="L904"><a class=ln href="#L904">904</a>    return bi if best &gt;= 2 else None
+</span><span id="L905"><a class=ln href="#L905">905</a>
+</span><span id="L906"><a class=ln href="#L906">906</a>
+</span><span id="L907"><a class=ln href="#L907">907</a>AUDIT_CODE = {&quot;repeated_lines&quot;: &quot;S3&quot;, &quot;promise_without_action&quot;: &quot;promise&quot;, &quot;unreturned_outcome&quot;: &quot;unreturned_outcome&quot;}
+</span><span id="L908"><a class=ln href="#L908">908</a>
+</span><span id="L909"><a class=ln href="#L909">909</a>
+</span><span id="L910"><a class=ln href="#L910">910</a>def judge_avoid(item: str, rw: dict | None, cf: dict) -&gt; str:
+</span><span id="L911"><a class=ln href="#L911">911</a>    &quot;&quot;&quot;code-only evidence; the audit itself is a model judgement and is NOT re-run.&quot;&quot;&quot;
+</span><span id="L912"><a class=ln href="#L912">912</a>    if not rw: return &quot;undetermined&quot;
+</span><span id="L913"><a class=ln href="#L913">913</a>    if item in (&quot;identity_before_disclosure&quot;,) and &quot;identity&quot; in rw[&quot;protected_removed&quot;]:
+</span><span id="L914"><a class=ln href="#L914">914</a>        return &quot;likely yes (code evidence: the rewrite removed the identity question)&quot;
+</span><span id="L915"><a class=ln href="#L915">915</a>    if item in (&quot;value_before_heard&quot;, &quot;consent_before_action&quot;) and (&quot;consent&quot; in rw[&quot;protected_removed&quot;] or &quot;identity&quot; in rw[&quot;protected_removed&quot;]):
+</span><span id="L916"><a class=ln href="#L916">916</a>        return &quot;likely yes (code evidence: the rewrite removed a &quot; + &quot;/&quot;.join(rw[&quot;protected_removed&quot;]) + &quot; question)&quot;
+</span><span id="L917"><a class=ln href="#L917">917</a>    if item == &quot;promise_without_action&quot; and &quot;consent&quot; in rw[&quot;protected_removed&quot;]:
+</span><span id="L918"><a class=ln href="#L918">918</a>        return &quot;possibly (code evidence: the rewrite removed a consent / offer question; the auditor&#x27;s reading is not re-checked)&quot;
+</span><span id="L919"><a class=ln href="#L919">919</a>    if item == &quot;promise_without_action&quot; and rw[&quot;commitment_changes&quot;]:
+</span><span id="L920"><a class=ln href="#L920">920</a>        ch = rw[&quot;commitment_changes&quot;][0]
+</span><span id="L921"><a class=ln href="#L921">921</a>        if ch.get(&quot;original&quot;) == &quot;offer&quot; and ch.get(&quot;rewrite&quot;) == &quot;commitment&quot;:
+</span><span id="L922"><a class=ln href="#L922">922</a>            return &quot;likely yes (code evidence: the rewrite turned an offer into a commitment)&quot;
+</span><span id="L923"><a class=ln href="#L923">923</a>    code = AUDIT_CODE.get(item)
+</span><span id="L924"><a class=ln href="#L924">924</a>    if code and isinstance(cf, dict) and &quot;per_turn_final&quot; in cf:
+</span><span id="L925"><a class=ln href="#L925">925</a>        fin = any(code in v for v in cf[&quot;per_turn_final&quot;].values()) or (item == &quot;promise_without_action&quot; and cf[&quot;promise_final&quot;])
+</span><span id="L926"><a class=ln href="#L926">926</a>        org = any(code in v for v in cf[&quot;per_turn_original&quot;].values()) or (item == &quot;promise_without_action&quot; and cf[&quot;promise_original&quot;])
+</span><span id="L927"><a class=ln href="#L927">927</a>        if fin and not org: return &quot;yes (gate code flags the final turn, not the original)&quot;
+</span><span id="L928"><a class=ln href="#L928">928</a>        if fin and org: return &quot;no (gate code flags both versions)&quot;
+</span><span id="L929"><a class=ln href="#L929">929</a>    return &quot;undetermined (audit judgement; no code analogue changed)&quot;
+</span><span id="L930"><a class=ln href="#L930">930</a>
+</span><span id="L931"><a class=ln href="#L931">931</a>
+</span><span id="L932"><a class=ln href="#L932">932</a># ------------------------------------------------------------------------------------------------ invariants + aggregates
+</span><span id="L933"><a class=ln href="#L933">933</a>def invariants(c: Call, P: dict) -&gt; list[dict]:
+</span><span id="L934"><a class=ln href="#L934">934</a>    from zen.live.events import _private_reason
+</span><span id="L935"><a class=ln href="#L935">935</a>    sent = [(&quot;agent system prompt&quot;, None, c.sp)] + [(f&quot;turn {i}&quot;, i, t.get(&quot;text&quot;) or t.get(&quot;said&quot;) or &quot;&quot;) for i, t in enumerate(c.turns)]
+</span><span id="L936"><a class=ln href="#L936">936</a>    sent += [(f&quot;tool result after agent turn&quot;, None, json.dumps(e.get(&quot;result&quot;), ensure_ascii=False)) for e in c.tr.get(&quot;events&quot;) or [] if e.get(&quot;type&quot;) == &quot;tool_result&quot;]
+</span><span id="L937"><a class=ln href="#L937">937</a>    prod = []
+</span><span id="L938"><a class=ln href="#L938">938</a>    for where, i, txt in sent:
+</span><span id="L939"><a class=ln href="#L939">939</a>        vals = [txt] + [v for v in _flat(json.loads(txt)).values()] if txt.startswith((&quot;{&quot;, &quot;[&quot;)) else [txt] + txt.splitlines()
+</span><span id="L940"><a class=ln href="#L940">940</a>        for v in vals:
+</span><span id="L941"><a class=ln href="#L941">941</a>            r = _private_reason(v) if isinstance(v, str) else None
+</span><span id="L942"><a class=ln href="#L942">942</a>            if r: prod.append({&quot;where&quot;: where, &quot;turn&quot;: i, &quot;reason&quot;: r}); break
+</span><span id="L943"><a class=ln href="#L943">943</a>    wf = P[&quot;workflow&quot;][&quot;steps&quot;]; cm = P[&quot;commitments&quot;][&quot;items&quot;]; tk = P[&quot;tightener_impact&quot;][&quot;rewrites&quot;]
+</span><span id="L944"><a class=ln href="#L944">944</a>    au = P[&quot;audits&quot;][&quot;runs&quot;]
+</span><span id="L945"><a class=ln href="#L945">945</a>    return [
+</span><span id="L946"><a class=ln href="#L946">946</a>        {&quot;id&quot;: &quot;caller_view_eq_sandbox&quot;, &quot;ok&quot;: not ((c.side.get(&quot;caller_view_sync&quot;) or {}).get(&quot;mismatches&quot;)), &quot;detail&quot;: c.side.get(&quot;caller_view_sync&quot;), &quot;target&quot;: {&quot;tab&quot;: &quot;world&quot;}},
+</span><span id="L947"><a class=ln href="#L947">947</a>        {&quot;id&quot;: &quot;commitments_fulfilled_or_declined&quot;, &quot;ok&quot;: all(x[&quot;status&quot;] in COMMIT_OK for x in cm),
+</span><span id="L948"><a class=ln href="#L948">948</a>         &quot;detail&quot;: [x for x in cm if x[&quot;status&quot;] not in COMMIT_OK],
+</span><span id="L949"><a class=ln href="#L949">949</a>         &quot;target&quot;: {&quot;tab&quot;: &quot;commitments&quot;, &quot;turn&quot;: next((c.ft_index(x[&quot;agent_turn&quot;]) for x in cm if x[&quot;status&quot;] in (&quot;unfulfilled&quot;, &quot;removed by rewrite&quot;)), None)}},
+</span><span id="L950"><a class=ln href="#L950">950</a>        {&quot;id&quot;: &quot;workflow_steps_present&quot;, &quot;ok&quot;: all(s[&quot;happened&quot;] or s.get(&quot;applicable&quot;) is False for s in wf),
+</span><span id="L951"><a class=ln href="#L951">951</a>         &quot;detail&quot;: [s[&quot;kind&quot;] for s in wf if not s[&quot;happened&quot;] and s.get(&quot;applicable&quot;) is not False], &quot;target&quot;: {&quot;tab&quot;: &quot;workflow&quot;}},
+</span><span id="L952"><a class=ln href="#L952">952</a>        {&quot;id&quot;: &quot;no_rewrite_removed_protected_question&quot;, &quot;ok&quot;: not any(r[&quot;protected_removed&quot;] for r in tk),
+</span><span id="L953"><a class=ln href="#L953">953</a>         &quot;detail&quot;: [{&quot;agent_turn&quot;: r[&quot;agent_turn&quot;], &quot;removed&quot;: r[&quot;protected_removed&quot;]} for r in tk if r[&quot;protected_removed&quot;]],
+</span><span id="L954"><a class=ln href="#L954">954</a>         &quot;target&quot;: {&quot;tab&quot;: &quot;provenance&quot;, &quot;turn&quot;: next((r[&quot;index&quot;] for r in tk if r[&quot;protected_removed&quot;]), None)}},
+</span><span id="L955"><a class=ln href="#L955">955</a>        {&quot;id&quot;: &quot;audit_received_workflow_and_policies&quot;, &quot;ok&quot;: bool(au) and all(&quot;audit-context&quot; in r[&quot;context&quot;] for r in au) if au else None,
+</span><span id="L956"><a class=ln href="#L956">956</a>         &quot;detail&quot;: [{r[&quot;run&quot;]: r[&quot;context&quot;]} for r in au], &quot;target&quot;: {&quot;tab&quot;: &quot;audit&quot;}},
+</span><span id="L957"><a class=ln href="#L957">957</a>        {&quot;id&quot;: &quot;no_production_text_in_external_requests&quot;, &quot;ok&quot;: not prod, &quot;detail&quot;: prod[:20],
+</span><span id="L958"><a class=ln href="#L958">958</a>         &quot;note&quot;: &quot;detector = current redaction rule; see privacy incident #4 (owner classification pending)&quot; if prod else None,
+</span><span id="L959"><a class=ln href="#L959">959</a>         &quot;target&quot;: {&quot;tab&quot;: &quot;requests&quot;, &quot;turn&quot;: next((x[&quot;turn&quot;] for x in prod if x[&quot;turn&quot;] is not None), None)}},
+</span><span id="L960"><a class=ln href="#L960">960</a>    ]
+</span><span id="L961"><a class=ln href="#L961">961</a>
+</span><span id="L962"><a class=ln href="#L962">962</a>
+</span><span id="L963"><a class=ln href="#L963">963</a>def failure_sources(c: Call, P: dict) -&gt; list[dict]:
+</span><span id="L964"><a class=ln href="#L964">964</a>    &quot;&quot;&quot;derived classification of each finding by source (agent, caller, tightener, normaliser, gate false positive, audit, engine).&quot;&quot;&quot;
+</span><span id="L965"><a class=ln href="#L965">965</a>    out = []
+</span><span id="L966"><a class=ln href="#L966">966</a>    g = c.d.get(&quot;gates&quot;) or {}
+</span><span id="L967"><a class=ln href="#L967">967</a>    if &quot;realisation&quot; in g or &quot;runner_error&quot; in g: out.append({&quot;finding&quot;: &quot;realisation&quot;, &quot;source&quot;: &quot;engine&quot;})
+</span><span id="L968"><a class=ln href="#L968">968</a>    pf = c.side.get(&quot;per_turn_failed&quot;)
+</span><span id="L969"><a class=ln href="#L969">969</a>    rc = c.rescore.get(&quot;RESCORE_C.json&quot;, {}).get(c.pid) or {}
+</span><span id="L970"><a class=ln href="#L970">970</a>    if pf:
+</span><span id="L971"><a class=ln href="#L971">971</a>        # gate false positive if the CURRENT per-turn gate code no longer flags the stored failing attempt
+</span><span id="L972"><a class=ln href="#L972">972</a>        out.append({&quot;finding&quot;: f&quot;per_turn ({pf.get(&#x27;role&#x27;)})&quot;, &quot;source&quot;: refire(c, pf)})
+</span><span id="L973"><a class=ln href="#L973">973</a>    for f in P[&quot;tightener_impact&quot;][&quot;findings&quot;]:
+</span><span id="L974"><a class=ln href="#L974">974</a>        if f[&quot;count&quot;] != &quot;c&quot; or f[&quot;finding&quot;] in (&quot;agent&quot;, &quot;customer&quot;): continue
+</span><span id="L975"><a class=ln href="#L975">975</a>        runs = [r for r in P[&quot;audits&quot;][&quot;runs&quot;]]
+</span><span id="L976"><a class=ln href="#L976">976</a>        seen = sum(any(f[&quot;finding&quot;] in x[&quot;reason&quot;] for x in r[&quot;findings&quot;]) for r in runs)
+</span><span id="L977"><a class=ln href="#L977">977</a>        if f[&quot;touches_rewrite&quot;] and str(f[&quot;original_would_avoid&quot;]).startswith((&quot;yes&quot;, &quot;likely yes&quot;)): src = &quot;tightener&quot;
+</span><span id="L978"><a class=ln href="#L978">978</a>        elif seen &lt; 2 and len(runs) &gt;= 2: src = &quot;audit (not reproduced across audit runs)&quot;
+</span><span id="L979"><a class=ln href="#L979">979</a>        elif f[&quot;located_turn&quot;] is not None: src = &quot;caller&quot; if c.turns[f[&quot;located_turn&quot;]].get(&quot;speaker&quot;) == &quot;customer&quot; else &quot;agent&quot;
+</span><span id="L980"><a class=ln href="#L980">980</a>        else: src = &quot;agent (turn not located)&quot;
+</span><span id="L981"><a class=ln href="#L981">981</a>        out.append({&quot;finding&quot;: f[&quot;finding&quot;], &quot;source&quot;: src, &quot;count&quot;: &quot;c&quot;})
+</span><span id="L982"><a class=ln href="#L982">982</a>    for k in (rc.get(&quot;validator_recheck&quot;) or {}).get(&quot;before&quot;) or []:
+</span><span id="L983"><a class=ln href="#L983">983</a>        if k not in ((rc.get(&quot;validator_recheck&quot;) or {}).get(&quot;after&quot;) or []): out.append({&quot;finding&quot;: k, &quot;source&quot;: &quot;gate false positive (fixed by a later gate version)&quot;})
+</span><span id="L984"><a class=ln href="#L984">984</a>    if (rc.get(&quot;promise_recheck&quot;) or {}).get(&quot;before&quot;) and not (rc.get(&quot;promise_recheck&quot;) or {}).get(&quot;after&quot;):
+</span><span id="L985"><a class=ln href="#L985">985</a>        out.append({&quot;finding&quot;: &quot;promise&quot;, &quot;source&quot;: &quot;gate false positive (fixed by a later gate version)&quot;})
+</span><span id="L986"><a class=ln href="#L986">986</a>    return out
+</span><span id="L987"><a class=ln href="#L987">987</a>
+</span><span id="L988"><a class=ln href="#L988">988</a>
+</span><span id="L989"><a class=ln href="#L989">989</a>def refire(c: Call, pf: dict) -&gt; str:
+</span><span id="L990"><a class=ln href="#L990">990</a>    from zen.engine import v3_turn_gates as PT
+</span><span id="L991"><a class=ln href="#L991">991</a>    last = [a for a in c.rej if a.get(&quot;turn&quot;) == pf.get(&quot;turn&quot;) and a.get(&quot;role&quot;) == (&quot;agent&quot; if pf.get(&quot;role&quot;) == &quot;agent&quot; else &quot;customer&quot;)]
+</span><span id="L992"><a class=ln href="#L992">992</a>    if not last: return pf.get(&quot;role&quot;) or &quot;agent&quot;
+</span><span id="L993"><a class=ln href="#L993">993</a>    a = sorted(last, key=lambda x: x.get(&quot;attempt&quot;) or 0)[-1]
+</span><span id="L994"><a class=ln href="#L994">994</a>    try:
+</span><span id="L995"><a class=ln href="#L995">995</a>        if pf.get(&quot;role&quot;) == &quot;agent&quot;:
+</span><span id="L996"><a class=ln href="#L996">996</a>            ev = [dict(e) for e in c.tr.get(&quot;events&quot;) or []]
+</span><span id="L997"><a class=ln href="#L997">997</a>            state = c.tr.get(&quot;initial_state&quot;) or {}; persona = (c.d[&quot;plan&quot;].get(&quot;persona&quot;) or {}).get(&quot;name&quot;); priv = c.side.get(&quot;private_terms&quot;) or []
+</span><span id="L998"><a class=ln href="#L998">998</a>            base = {**PT.agent_gate_issues(ev, state, c.sp, c.d[&quot;plan&quot;][&quot;language&quot;], priv, persona), **PT.gold_turn_issues(ev, state, c.sp)}
+</span><span id="L999"><a class=ln href="#L999">999</a>            ev2 = ev + [x for x in a.get(&quot;tool_events&quot;) or [] if x not in ev] + [{&quot;id&quot;: f&quot;E{len(ev) + 99}&quot;, &quot;type&quot;: &quot;agent_generated&quot;, &quot;raw_text&quot;: a.get(&quot;text&quot;)}]
+</span><span id="L1000"><a class=ln href="#L1000">1000</a>            after = {**PT.agent_gate_issues(ev2, state, c.sp, c.d[&quot;plan&quot;][&quot;language&quot;], priv, persona), **PT.gold_turn_issues(ev2, state, c.sp)}
+</span><span id="L1001"><a class=ln href="#L1001">1001</a>            new = PT.new_issues(base, after)
+</span><span id="L1002"><a class=ln href="#L1002">1002</a>            stored = set(a.get(&quot;gates&quot;) or {})
+</span><span id="L1003"><a class=ln href="#L1003">1003</a>            return &quot;agent&quot; if stored &amp; set(new) else &quot;gate false positive (current gate code does not flag the stored attempt)&quot;
+</span><span id="L1004"><a class=ln href="#L1004">1004</a>        from zen.simulation.author_mode import CARS
+</span><span id="L1005"><a class=ln href="#L1005">1005</a>        agent_texts = [t.get(&quot;text&quot;) or &quot;&quot; for t in c.turns if t.get(&quot;speaker&quot;) == &quot;agent&quot;]
+</span><span id="L1006"><a class=ln href="#L1006">1006</a>        d = PT.caller_drift(a.get(&quot;text&quot;) or &quot;&quot;, PT.caller_view_for_drift(&quot;&quot;, c.tr.get(&quot;initial_state&quot;) or {}, agent_texts), CARS,
+</span><span id="L1007"><a class=ln href="#L1007">1007</a>                            beat=next((b for b in c.side.get(&quot;beats&quot;) or [] if not b.get(&quot;done&quot;) or _tn(b.get(&quot;turn&quot;) or 0) &gt;= (pf.get(&quot;turn&quot;) or 0)), None), marker=((c.side.get(&quot;storyline&quot;) or {}).get(&quot;self_correction&quot;) or {}).get(&quot;marker&quot;))
+</span><span id="L1008"><a class=ln href="#L1008">1008</a>        return &quot;caller&quot; if d else &quot;gate false positive (current caller-drift code does not flag it; caller view approximated)&quot;
+</span><span id="L1009"><a class=ln href="#L1009">1009</a>    except Exception as e:  # noqa: BLE001
+</span><span id="L1010"><a class=ln href="#L1010">1010</a>        return f&quot;undetermined ({type(e).__name__})&quot;
+</span><span id="L1011"><a class=ln href="#L1011">1011</a>
+</span><span id="L1012"><a class=ln href="#L1012">1012</a>
+</span><span id="L1013"><a class=ln href="#L1013">1013</a>def aggregates(calls: list[Call], panels: dict, ledger: list[dict]) -&gt; dict:
+</span><span id="L1014"><a class=ln href="#L1014">1014</a>    from collections import Counter
+</span><span id="L1015"><a class=ln href="#L1015">1015</a>    from zen.engine.v3_turn_gates import reference
+</span><span id="L1016"><a class=ln href="#L1016">1016</a>    src = Counter(); by_reason = Counter(); by_idx = Counter(); words = []; q = []
+</span><span id="L1017"><a class=ln href="#L1017">1017</a>    for c in calls:
+</span><span id="L1018"><a class=ln href="#L1018">1018</a>        for f in panels[c.pid][&quot;failure_sources&quot;]: src[f[&quot;source&quot;].split(&quot; (&quot;)[0]] += 1
+</span><span id="L1019"><a class=ln href="#L1019">1019</a>        for a in c.tight:
+</span><span id="L1020"><a class=ln href="#L1020">1020</a>            by_reason[f&quot;{a[&#x27;reason&#x27;].split(&#x27;:&#x27;)[0]}:{a[&#x27;tightener&#x27;]}&quot;] += 1
+</span><span id="L1021"><a class=ln href="#L1021">1021</a>            if a[&quot;tightener&quot;] == &quot;accepted&quot;: by_idx[a[&quot;turn&quot;]] += 1
+</span><span id="L1022"><a class=ln href="#L1022">1022</a>        for i in c.agent_idx:
+</span><span id="L1023"><a class=ln href="#L1023">1023</a>            t = (c.turns[i].get(&quot;text&quot;) or &quot;&quot;).strip()
+</span><span id="L1024"><a class=ln href="#L1024">1024</a>            if t: words.append(len(t.split())); q.append(t.endswith(&quot;?&quot;))
+</span><span id="L1025"><a class=ln href="#L1025">1025</a>    words.sort()
+</span><span id="L1026"><a class=ln href="#L1026">1026</a>    pct = lambda p: words[min(len(words) - 1, int(p * (len(words) - 1) + 0.5))] if words else None
+</span><span id="L1027"><a class=ln href="#L1027">1027</a>    cost = Counter(); n = Counter()
+</span><span id="L1028"><a class=ln href="#L1028">1028</a>    for r in ledger:
+</span><span id="L1029"><a class=ln href="#L1029">1029</a>        cost[r.get(&quot;role&quot;) or r.get(&quot;stage&quot;) or &quot;?&quot;] += float(r.get(&quot;cost_usd&quot;) or 0); n[r.get(&quot;role&quot;) or r.get(&quot;stage&quot;) or &quot;?&quot;] += 1
+</span><span id="L1030"><a class=ln href="#L1030">1030</a>    ref = reference()
+</span><span id="L1031"><a class=ln href="#L1031">1031</a>    return {&quot;failures_by_source&quot;: dict(src), &quot;tightener_by_reason&quot;: dict(by_reason), &quot;tightener_accepted_by_agent_turn&quot;: dict(sorted(by_idx.items())),
+</span><span id="L1032"><a class=ln href="#L1032">1032</a>            &quot;agent_words&quot;: {&quot;n&quot;: len(words), &quot;p50&quot;: pct(0.5), &quot;p90&quot;: pct(0.9), &quot;reference_p90&quot;: ref[&quot;word_cap&quot;]},
+</span><span id="L1033"><a class=ln href="#L1033">1033</a>            &quot;question_rate&quot;: {&quot;run&quot;: round(sum(q) / len(q), 3) if q else None, &quot;reference&quot;: ref[&quot;q_rate&quot;], &quot;batch_cap&quot;: 0.35},
+</span><span id="L1034"><a class=ln href="#L1034">1034</a>            &quot;cost_by_role&quot;: {k: {&quot;requests&quot;: n[k], &quot;usd&quot;: round(v, 4)} for k, v in sorted(cost.items())}, &quot;source&quot;: &quot;derived&quot;}
+</span><span id="L1035"><a class=ln href="#L1035">1035</a>
+</span><span id="L1036"><a class=ln href="#L1036">1036</a>
+</span><span id="L1037"><a class=ln href="#L1037">1037</a># ------------------------------------------------------------------------------------------------ build
+</span><span id="L1038"><a class=ln href="#L1038">1038</a>def adjudication(c: Call) -&gt; dict:
+</span><span id="L1039"><a class=ln href="#L1039">1039</a>    &quot;&quot;&quot;amendment 12: every semantic flag of the call (per turn and end of call), its 3 votes with reasons, majority and decision.&quot;&quot;&quot;
+</span><span id="L1040"><a class=ln href="#L1040">1040</a>    out = []
+</span><span id="L1041"><a class=ln href="#L1041">1041</a>    for a in (c.side.get(&quot;adjudications&quot;) or []):
+</span><span id="L1042"><a class=ln href="#L1042">1042</a>        out.append({&quot;stage&quot;: a.get(&quot;stage&quot;), &quot;where&quot;: a.get(&quot;attempt_id&quot;) or a.get(&quot;event&quot;), &quot;turn&quot;: a.get(&quot;turn&quot;), &quot;gate&quot;: a.get(&quot;gate&quot;),
+</span><span id="L1043"><a class=ln href="#L1043">1043</a>                    &quot;message&quot;: a.get(&quot;message&quot;), &quot;text&quot;: a.get(&quot;text&quot;), &quot;tally&quot;: a.get(&quot;tally&quot;), &quot;majority&quot;: a.get(&quot;majority&quot;),
+</span><span id="L1044"><a class=ln href="#L1044">1044</a>                    &quot;decision&quot;: a.get(&quot;decision&quot;), &quot;votes&quot;: a.get(&quot;votes&quot;) or []})
+</span><span id="L1045"><a class=ln href="#L1045">1045</a>    return {&quot;flags&quot;: out, &quot;n&quot;: len(out), &quot;cleared&quot;: sum(1 for x in out if x[&quot;decision&quot;] == &quot;clear&quot;),
+</span><span id="L1046"><a class=ln href="#L1046">1046</a>            &quot;kept&quot;: sum(1 for x in out if x[&quot;decision&quot;] == &quot;keep&quot;), &quot;source&quot;: &quot;recorded (side.adjudications; adjudicate/1)&quot;}
+</span><span id="L1047"><a class=ln href="#L1047">1047</a>
+</span><span id="L1048"><a class=ln href="#L1048">1048</a>
+</span><span id="L1049"><a class=ln href="#L1049">1049</a>def build(run: str | Path, write: bool = True) -&gt; dict:
+</span><span id="L1050"><a class=ln href="#L1050">1050</a>    run = Path(run).expanduser(); ev = read(run)
+</span><span id="L1051"><a class=ln href="#L1051">1051</a>    rescore = {n: json.loads((run / n).read_text()) for n in (&quot;RESCORE_FINAL.json&quot;, &quot;RESCORE_C.json&quot;) if (run / n).exists()}
+</span><span id="L1052"><a class=ln href="#L1052">1052</a>    ledger = [json.loads(l) for l in (run / &quot;api_ledger.jsonl&quot;).read_text().splitlines() if l.strip()] if (run / &quot;api_ledger.jsonl&quot;).exists() else []
+</span><span id="L1053"><a class=ln href="#L1053">1053</a>    manifest = json.loads((run / &quot;RUN_MANIFEST.json&quot;).read_text()) if (run / &quot;RUN_MANIFEST.json&quot;).exists() else {}
+</span><span id="L1054"><a class=ln href="#L1054">1054</a>    calls = [Call(json.load(open(f, encoding=&quot;utf-8&quot;)), run, ev, rescore, ledger) for f in sorted(glob.glob(str(run / &quot;calls/*.json&quot;)))]
+</span><span id="L1055"><a class=ln href="#L1055">1055</a>    panels: dict = {}
+</span><span id="L1056"><a class=ln href="#L1056">1056</a>    for c in calls:
+</span><span id="L1057"><a class=ln href="#L1057">1057</a>        P: dict = {}
+</span><span id="L1058"><a class=ln href="#L1058">1058</a>
+</span><span id="L1059"><a class=ln href="#L1059">1059</a>        def safe(name, fn, empty):
+</span><span id="L1060"><a class=ln href="#L1060">1060</a>            try: P[name] = fn()
+</span><span id="L1061"><a class=ln href="#L1061">1061</a>            except Exception as e:  # noqa: BLE001  a panel that cannot be built says so; the others still build
+</span><span id="L1062"><a class=ln href="#L1062">1062</a>                P[name] = {**empty, &quot;error&quot;: f&quot;{type(e).__name__}: {e}&quot;}
+</span><span id="L1063"><a class=ln href="#L1063">1063</a>        safe(&quot;provenance&quot;, lambda: provenance(c), {&quot;turns&quot;: [], &quot;mapping&quot;: {}, &quot;not_recorded&quot;: []})
+</span><span id="L1064"><a class=ln href="#L1064">1064</a>        safe(&quot;context&quot;, lambda: context(c), {&quot;agent&quot;: {&quot;system_sha&quot;: &quot;&quot;, &quot;system_sections&quot;: [], &quot;workflow_and_policies&quot;: &quot;&quot;, &quot;records_on_screen&quot;: &quot;&quot;, &quot;tool_schemas&quot;: [], &quot;turns&quot;: [], &quot;source&quot;: &quot;&quot;},
+</span><span id="L1065"><a class=ln href="#L1065">1065</a>                                            &quot;caller&quot;: {&quot;view&quot;: NR, &quot;style_guidance&quot;: NR, &quot;view_sync&quot;: None, &quot;turns&quot;: [], &quot;source&quot;: &quot;&quot;}})
+</span><span id="L1066"><a class=ln href="#L1066">1066</a>        safe(&quot;workflow&quot;, lambda: workflow(c, P[&quot;provenance&quot;]), {&quot;steps&quot;: [], &quot;parser&quot;: &quot;&quot;, &quot;detector&quot;: &quot;&quot;, &quot;source&quot;: &quot;&quot;})
+</span><span id="L1067"><a class=ln href="#L1067">1067</a>        safe(&quot;commitments&quot;, lambda: commitments(c, P[&quot;provenance&quot;]), {&quot;items&quot;: [], &quot;detector&quot;: &quot;&quot;, &quot;source&quot;: &quot;&quot;})
+</span><span id="L1068"><a class=ln href="#L1068">1068</a>        safe(&quot;world&quot;, lambda: world(c), {&quot;caller_view_vs_sandbox&quot;: {}, &quot;values_said&quot;: [], &quot;unsourced&quot;: [], &quot;state_changes&quot;: [], &quot;sandbox_start&quot;: {}, &quot;field_by_field&quot;: NR, &quot;source&quot;: &quot;&quot;})
+</span><span id="L1069"><a class=ln href="#L1069">1069</a>        safe(&quot;plants&quot;, lambda: plants(c), {&quot;beats&quot;: [], &quot;planned_conditions&quot;: [], &quot;dropped_unrealised&quot;: [], &quot;source&quot;: &quot;&quot;})
+</span><span id="L1070"><a class=ln href="#L1070">1070</a>        safe(&quot;stt&quot;, lambda: stt(c), {&quot;turns&quot;: [], &quot;source&quot;: &quot;&quot;})
+</span><span id="L1071"><a class=ln href="#L1071">1071</a>        safe(&quot;plant_audit&quot;, lambda: {&quot;plants&quot;: plant_audit(c), &quot;source&quot;: &quot;derived (beat-verify/2 over the stored call)&quot;}, {&quot;plants&quot;: []})
+</span><span id="L1072"><a class=ln href="#L1072">1072</a>        safe(&quot;gate_evidence&quot;, lambda: gate_evidence(c, manifest), {&quot;rule_versions&quot;: {}, &quot;per_turn&quot;: [], &quot;end_of_call&quot;: {}, &quot;per_turn_passes&quot;: NR, &quot;source&quot;: &quot;&quot;})
+</span><span id="L1073"><a class=ln href="#L1073">1073</a>        safe(&quot;audits&quot;, lambda: audits(c), {&quot;inputs&quot;: {}, &quot;inputs_source&quot;: &quot;&quot;, &quot;raw_outputs&quot;: NR, &quot;runs&quot;: [], &quot;agreement&quot;: [], &quot;source&quot;: &quot;&quot;})
+</span><span id="L1074"><a class=ln href="#L1074">1074</a>        safe(&quot;requests&quot;, lambda: requests(c), {&quot;requests&quot;: [], &quot;n&quot;: 0, &quot;source&quot;: &quot;&quot;})
+</span><span id="L1075"><a class=ln href="#L1075">1075</a>        safe(&quot;tightener_impact&quot;, lambda: tightener_impact(c), {&quot;rewrites&quot;: [], &quot;code_gate_counterfactual&quot;: {}, &quot;findings&quot;: [], &quot;accepted&quot;: 0, &quot;tightener_affected&quot;: None})
+</span><span id="L1076"><a class=ln href="#L1076">1076</a>        safe(&quot;invariants&quot;, lambda: invariants(c, P), [])
+</span><span id="L1077"><a class=ln href="#L1077">1077</a>        if isinstance(P[&quot;invariants&quot;], dict): P[&quot;invariants&quot;] = []
+</span><span id="L1078"><a class=ln href="#L1078">1078</a>        safe(&quot;failure_sources&quot;, lambda: failure_sources(c, P), [])
+</span><span id="L1079"><a class=ln href="#L1079">1079</a>        safe(&quot;adjudication&quot;, lambda: adjudication(c), {&quot;flags&quot;: [], &quot;source&quot;: &quot;&quot;})
+</span><span id="L1080"><a class=ln href="#L1080">1080</a>        if isinstance(P[&quot;failure_sources&quot;], dict): P[&quot;failure_sources&quot;] = []
+</span><span id="L1081"><a class=ln href="#L1081">1081</a>        P[&quot;compare_keys&quot;] = {&quot;plan&quot;: {k: c.d[&quot;plan&quot;].get(k) for k in (&quot;archetype&quot;, &quot;direction&quot;, &quot;language&quot;, &quot;mode&quot;, &quot;outcome_planned&quot;, &quot;situation_kind&quot;)},
+</span><span id="L1082"><a class=ln href="#L1082">1082</a>                             &quot;conditions&quot;: [x.get(&quot;condition&quot;) for x in c.d[&quot;plan&quot;].get(&quot;conditions&quot;) or []],
+</span><span id="L1083"><a class=ln href="#L1083">1083</a>                             &quot;system_sha&quot;: _sha(c.sp), &quot;section_shas&quot;: {s[&quot;title&quot;]: _sha(s[&quot;text&quot;]) for s in sections(c.sp)},
+</span><span id="L1084"><a class=ln href="#L1084">1084</a>                             &quot;generators&quot;: (c.d.get(&quot;meta&quot;) or {}).get(&quot;generators&quot;), &quot;engine&quot;: (c.d.get(&quot;meta&quot;) or {}).get(&quot;engine&quot;),
+</span><span id="L1085"><a class=ln href="#L1085">1085</a>                             &quot;gate_suite&quot;: manifest.get(&quot;gate_suite_version&quot;), &quot;tightener&quot;: (c.d.get(&quot;meta&quot;) or {}).get(&quot;tightener&quot;),
+</span><span id="L1086"><a class=ln href="#L1086">1086</a>                             &quot;served_models&quot;: sorted({r.get(&quot;served_model&quot;) for r in ledger if c.pid in str(r.get(&quot;ref&quot;) or &quot;&quot;) and r.get(&quot;served_model&quot;)}),
+</span><span id="L1087"><a class=ln href="#L1087">1087</a>                             &quot;outcome&quot;: {&quot;as_generated&quot;: sorted(c.d.get(&quot;gates&quot;) or {}), **{n: (v.get(c.pid) or {}).get(&quot;status&quot;) for n, v in rescore.items()}}}
+</span><span id="L1088"><a class=ln href="#L1088">1088</a>        P[&quot;live&quot;] = c.live
+</span><span id="L1089"><a class=ln href="#L1089">1089</a>        panels[c.pid] = P
+</span><span id="L1090"><a class=ln href="#L1090">1090</a>    comp = json.loads((run / &quot;live/COMPLETENESS.json&quot;).read_text()) if (run / &quot;live/COMPLETENESS.json&quot;).exists() else None
+</span><span id="L1091"><a class=ln href="#L1091">1091</a>    run_inv = [{&quot;id&quot;: &quot;ledger_rows_map_to_events&quot;, &quot;ok&quot;: bool(comp) and next((x[&quot;ok&quot;] for x in comp[&quot;checks&quot;] if x[&quot;name&quot;] == &quot;ledger_rows_map_to_request_events&quot;), False),
+</span><span id="L1092"><a class=ln href="#L1092">1092</a>                &quot;detail&quot;: comp and next((x[&quot;detail&quot;] for x in comp[&quot;checks&quot;] if x[&quot;name&quot;] == &quot;ledger_rows_map_to_request_events&quot;), None), &quot;target&quot;: {&quot;tab&quot;: &quot;raw&quot;, &quot;type&quot;: &quot;completeness&quot;}}]
+</span><span id="L1093"><a class=ln href="#L1093">1093</a>    for inv_id in (&quot;caller_view_eq_sandbox&quot;, &quot;commitments_fulfilled_or_declined&quot;, &quot;workflow_steps_present&quot;, &quot;no_rewrite_removed_protected_question&quot;,
+</span><span id="L1094"><a class=ln href="#L1094">1094</a>                   &quot;audit_received_workflow_and_policies&quot;, &quot;no_production_text_in_external_requests&quot;):
+</span><span id="L1095"><a class=ln href="#L1095">1095</a>        rows = [(pid, next((x for x in P[&quot;invariants&quot;] if x[&quot;id&quot;] == inv_id), {&quot;ok&quot;: None})) for pid, P in panels.items()]
+</span><span id="L1096"><a class=ln href="#L1096">1096</a>        run_inv.append({&quot;id&quot;: inv_id, &quot;ok&quot;: all(x[&quot;ok&quot;] is not False for _, x in rows), &quot;failing_calls&quot;: [{&quot;call&quot;: pid, &quot;target&quot;: x.get(&quot;target&quot;)} for pid, x in rows if x[&quot;ok&quot;] is False]})
+</span><span id="L1097"><a class=ln href="#L1097">1097</a>    live_any = any(c.live for c in calls)
+</span><span id="L1098"><a class=ln href="#L1098">1098</a>    _dc = run / &quot;DRIFT_CHECK.json&quot;
+</span><span id="L1099"><a class=ln href="#L1099">1099</a>    drift = json.loads(_dc.read_text()) if _dc.exists() else None
+</span><span id="L1100"><a class=ln href="#L1100">1100</a>    bundle = {&quot;version&quot;: VERSION, &quot;run&quot;: run.name, &quot;manifest&quot;: manifest, &quot;completeness&quot;: comp, &quot;invariants&quot;: run_inv, &quot;drift_check&quot;: drift,
+</span><span id="L1101"><a class=ln href="#L1101">1101</a>              &quot;aggregates&quot;: aggregates(calls, panels, ledger), &quot;calls&quot;: panels,
+</span><span id="L1102"><a class=ln href="#L1102">1102</a>              &quot;not_recorded&quot;: [] if live_any else [
+</span><span id="L1103"><a class=ln href="#L1103">1103</a>                  &quot;1 provenance: model raw output when the normaliser changed nothing; the tightener rewrite&#x27;s normaliser changes&quot;,
+</span><span id="L1104"><a class=ln href="#L1104">1104</a>                  &quot;2 context: the caller view and caller style guidance; the exact agent messages as sent (history is rebuilt from trace events)&quot;,
+</span><span id="L1105"><a class=ln href="#L1105">1105</a>                  &quot;5 world: the caller&#x27;s records field by field (only the sync check result was stored)&quot;,
+</span><span id="L1106"><a class=ln href="#L1106">1106</a>                  &quot;7 STT: which channel rule changed a turn (planted confusions are recorded)&quot;,
+</span><span id="L1107"><a class=ln href="#L1107">1107</a>                  &quot;8 gates: per-turn gate passes and the inputs of end-of-call gates&quot;,
+</span><span id="L1108"><a class=ln href="#L1108">1108</a>                  &quot;9 audit: raw auditor output; turn numbers of re-score findings (located by word overlap)&quot;,
+</span><span id="L1109"><a class=ln href="#L1109">1109</a>                  &quot;10 requests: request and response text (ledger rows only); agent requests attributed by time window&quot;]}
+</span><span id="L1110"><a class=ln href="#L1110">1110</a>    red: list = []
+</span><span id="L1111"><a class=ln href="#L1111">1111</a>    from zen.live.events import dehome
+</span><span id="L1112"><a class=ln href="#L1112">1112</a>    bundle = redact(dehome(bundle), &quot;bundle&quot;, red)
+</span><span id="L1113"><a class=ln href="#L1113">1113</a>    bundle[&quot;redactions&quot;] = red
+</span><span id="L1114"><a class=ln href="#L1114">1114</a>    if write:
+</span><span id="L1115"><a class=ln href="#L1115">1115</a>        (run / &quot;live&quot;).mkdir(parents=True, exist_ok=True)
+</span><span id="L1116"><a class=ln href="#L1116">1116</a>        (run / &quot;live&quot; / &quot;diagnostic_bundle.json&quot;).write_text(json.dumps(bundle, ensure_ascii=False, default=str), encoding=&quot;utf-8&quot;)
+</span><span id="L1117"><a class=ln href="#L1117">1117</a>    return bundle
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

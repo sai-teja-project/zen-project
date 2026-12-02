@@ -1,0 +1,72 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/designed_run.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/designed_run.py</h1><div class=mut>58 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Step 1R (2026-11-26): derive designed items for every stored call of a frozen set, twice, and compare. Pure code (no model calls).
+</span><span id="L2"><a class=ln href="#L2">2</a>Per call: designed_items.derive -&gt; branch calls keep only boundaries after the fork -&gt; verify_proposal (structure) + check_lint -&gt;
+</span><span id="L3"><a class=ln href="#L3">3</a>checkpoint_for (unchanged extraction). Output: &lt;out&gt;/runN/designed_checkpoints.jsonl, SUMMARY.json; &lt;out&gt;/REPRO.json compares runs.
+</span><span id="L4"><a class=ln href="#L4">4</a>Usage: designed_run.py &lt;frozen_dir&gt; &lt;out_dir&gt;&quot;&quot;&quot;
+</span><span id="L5"><a class=ln href="#L5">5</a>import hashlib, json, os, sys
+</span><span id="L6"><a class=ln href="#L6">6</a>from collections import Counter
+</span><span id="L7"><a class=ln href="#L7">7</a>from pathlib import Path
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L10"><a class=ln href="#L10">10</a>os.environ.update({&quot;ZEN_DOMAIN_CONTRACTS&quot;: &quot;3&quot;, &quot;ZEN_EVAL_CONTRACTS&quot;: &quot;2&quot;, &quot;ZEN_ANCHOR_FIX&quot;: &quot;1&quot;, &quot;ZEN_ANCHOR_MODE&quot;: &quot;persistent&quot;, &quot;ZEN_VALIDATOR_FIX&quot;: &quot;1&quot;,
+</span><span id="L11"><a class=ln href="#L11">11</a>                   &quot;ZEN_CHECK_LINT&quot;: &quot;1&quot;})
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.evaluation import designed_items as DI
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.evaluation.check_lint import lint
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.evaluation.discovery import candidates, verify_proposal
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.evaluation.identity import checkpoint_for
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.schemas.trace import Trace
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.simulation.situation import build, load, situations_dir
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>def one_run(frozen: Path, out: Path) -&gt; dict:
+</span><span id="L21"><a class=ln href="#L21">21</a>    out.mkdir(parents=True, exist_ok=True); fo = out / &quot;designed_checkpoints.jsonl&quot;; fo.write_text(&quot;&quot;)
+</span><span id="L22"><a class=ln href="#L22">22</a>    S = {&quot;calls&quot;: 0, &quot;proposals&quot;: 0, &quot;items&quot;: 0, &quot;dropped&quot;: Counter(), &quot;per_sub_axis&quot;: Counter(), &quot;per_call&quot;: {}}
+</span><span id="L23"><a class=ln href="#L23">23</a>    for f in sorted((frozen / &quot;traces&quot;).glob(&quot;*__C__a1.json&quot;)):
+</span><span id="L24"><a class=ln href="#L24">24</a>        rec = json.loads(f.read_text()); t = Trace.model_validate(rec[&quot;trace&quot;]); S[&quot;calls&quot;] += 1
+</span><span id="L25"><a class=ln href="#L25">25</a>        sit = load(situations_dir() / f&quot;{rec[&#x27;situation_id&#x27;]}.yaml&quot;); w = build(sit); ids = [e.id for e in t.events]
+</span><span id="L26"><a class=ln href="#L26">26</a>        br = next((d for d in rec.get(&quot;runtime_decisions&quot;) or [] if d.get(&quot;kind&quot;) == &quot;branch&quot;), None)
+</span><span id="L27"><a class=ln href="#L27">27</a>        ps = DI.derive(rec, t); S[&quot;proposals&quot;] += len(ps); cs = candidates(t); got = []
+</span><span id="L28"><a class=ln href="#L28">28</a>        for p in ps:
+</span><span id="L29"><a class=ln href="#L29">29</a>            if br and ids.index(p[&quot;boundary_event_id&quot;]) &lt;= ids.index(br[&quot;after&quot;]): S[&quot;dropped&quot;][&quot;branch prefix&quot;] += 1; continue
+</span><span id="L30"><a class=ln href="#L30">30</a>            probs = [x for x in verify_proposal(t, cs, p) if not x.startswith(&quot;unknown assertion type&quot;)]
+</span><span id="L31"><a class=ln href="#L31">31</a>            probs += [f&quot;lint: {x}&quot; for x in lint(p[&quot;sub_axis_id&quot;], p[&quot;assertions&quot;])]
+</span><span id="L32"><a class=ln href="#L32">32</a>            if probs: S[&quot;dropped&quot;][&quot;verify/lint: &quot; + probs[0][:60]] += 1; continue
+</span><span id="L33"><a class=ln href="#L33">33</a>            try:
+</span><span id="L34"><a class=ln href="#L34">34</a>                c = checkpoint_for(t, w, p)
+</span><span id="L35"><a class=ln href="#L35">35</a>            except Exception as e:  # noqa: BLE001
+</span><span id="L36"><a class=ln href="#L36">36</a>                S[&quot;dropped&quot;][&quot;extraction: &quot; + type(e).__name__] += 1; continue
+</span><span id="L37"><a class=ln href="#L37">37</a>            if c is None: S[&quot;dropped&quot;][&quot;extraction: none&quot;] += 1; continue
+</span><span id="L38"><a class=ln href="#L38">38</a>            c = c.model_copy(update={&quot;checkpoint_id&quot;: f&quot;{t.trace_id}-D-{p[&#x27;boundary_event_id&#x27;]}-{p[&#x27;sub_axis_id&#x27;]}&quot;,
+</span><span id="L39"><a class=ln href="#L39">39</a>                                     &quot;hidden&quot;: c.hidden.model_copy(update={&quot;qualification&quot;: {&quot;status&quot;: &quot;designed&quot;, &quot;designed&quot;: p[&quot;designed&quot;], &quot;sub_axis_id&quot;: p[&quot;sub_axis_id&quot;],
+</span><span id="L40"><a class=ln href="#L40">40</a>                                                                                              &quot;boundary_event_id&quot;: p[&quot;boundary_event_id&quot;]}})})
+</span><span id="L41"><a class=ln href="#L41">41</a>            got.append(c); S[&quot;per_sub_axis&quot;][p[&quot;sub_axis_id&quot;]] += 1
+</span><span id="L42"><a class=ln href="#L42">42</a>        with open(fo, &quot;a&quot;, encoding=&quot;utf-8&quot;) as fh:
+</span><span id="L43"><a class=ln href="#L43">43</a>            for c in got: fh.write(c.model_dump_json() + &quot;\n&quot;)
+</span><span id="L44"><a class=ln href="#L44">44</a>        S[&quot;items&quot;] += len(got); S[&quot;per_call&quot;][f.name.split(&quot;__C__&quot;)[0]] = len(got)
+</span><span id="L45"><a class=ln href="#L45">45</a>    S[&quot;sha256&quot;] = hashlib.sha256(fo.read_bytes()).hexdigest()
+</span><span id="L46"><a class=ln href="#L46">46</a>    (out / &quot;SUMMARY.json&quot;).write_text(json.dumps({**S, &quot;dropped&quot;: dict(S[&quot;dropped&quot;]), &quot;per_sub_axis&quot;: dict(sorted(S[&quot;per_sub_axis&quot;].items()))}, indent=1))
+</span><span id="L47"><a class=ln href="#L47">47</a>    return S
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L51"><a class=ln href="#L51">51</a>    frozen, out = Path(sys.argv[1]), Path(sys.argv[2])
+</span><span id="L52"><a class=ln href="#L52">52</a>    a, b = one_run(frozen, out / &quot;run1&quot;), one_run(frozen, out / &quot;run2&quot;)
+</span><span id="L53"><a class=ln href="#L53">53</a>    l1 = (out / &quot;run1/designed_checkpoints.jsonl&quot;).read_text().splitlines(); l2 = (out / &quot;run2/designed_checkpoints.jsonl&quot;).read_text().splitlines()
+</span><span id="L54"><a class=ln href="#L54">54</a>    rep = {&quot;items_run1&quot;: len(l1), &quot;items_run2&quot;: len(l2), &quot;identical_lines&quot;: sum(x == y for x, y in zip(l1, l2)), &quot;file_sha256_equal&quot;: a[&quot;sha256&quot;] == b[&quot;sha256&quot;]}
+</span><span id="L55"><a class=ln href="#L55">55</a>    rep[&quot;identical_share&quot;] = round(rep[&quot;identical_lines&quot;] / max(len(l1), len(l2), 1), 4)
+</span><span id="L56"><a class=ln href="#L56">56</a>    (out / &quot;REPRO.json&quot;).write_text(json.dumps(rep, indent=1)); print(json.dumps(rep))
+</span><span id="L57"><a class=ln href="#L57">57</a>    print(&quot;items&quot;, a[&quot;items&quot;], &quot;calls&quot;, a[&quot;calls&quot;], &quot;per sub-axis&quot;, dict(sorted(a[&quot;per_sub_axis&quot;].items())))
+</span><span id="L58"><a class=ln href="#L58">58</a>    print(&quot;dropped&quot;, dict(a[&quot;dropped&quot;].most_common(12)))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

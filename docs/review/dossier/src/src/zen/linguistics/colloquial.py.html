@@ -1,0 +1,288 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/linguistics/colloquial.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/linguistics/colloquial.py</h1><div class=mut>274 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Colloquial register resource built from the native-annotator workbooks.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Source: `*_scenario_intent_annotator_workbook*.xlsx` — native speakers ran customer-service role-plays with an LLM
+</span><span id="L4"><a class=ln href="#L4">4</a>agent and recorded, per agent sentence, the formal/bookish/odd phrase, its meaning, what people normally say, an
+</span><span id="L5"><a class=ln href="#L5">5</a>optional code-mixed form, the reason and a confidence. These are **agent-register corrections** (not customer speech,
+</span><span id="L6"><a class=ln href="#L6">6</a>not automotive). Annotator names (the &quot;Notes&quot; column) and conversation IDs are dropped at ingest.
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>Provider-independent: plain JSONL + a deterministic retrieval function. Nothing here calls a model.
+</span><span id="L9"><a class=ln href="#L9">9</a>&quot;&quot;&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>from __future__ import annotations
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>import hashlib
+</span><span id="L13"><a class=ln href="#L13">13</a>import json
+</span><span id="L14"><a class=ln href="#L14">14</a>import re
+</span><span id="L15"><a class=ln href="#L15">15</a>import unicodedata
+</span><span id="L16"><a class=ln href="#L16">16</a>from collections import Counter, defaultdict
+</span><span id="L17"><a class=ln href="#L17">17</a>from dataclasses import asdict, dataclass, field
+</span><span id="L18"><a class=ln href="#L18">18</a>from pathlib import Path
+</span><span id="L19"><a class=ln href="#L19">19</a>from typing import Any, Iterable
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>LANG_NAMES = {&quot;hindi&quot;: &quot;hi-IN&quot;, &quot;kannada&quot;: &quot;kn-IN&quot;, &quot;malayalam&quot;: &quot;ml-IN&quot;, &quot;marathi&quot;: &quot;mr-IN&quot;, &quot;tamil&quot;: &quot;ta-IN&quot;,
+</span><span id="L22"><a class=ln href="#L22">22</a>              &quot;telugu&quot;: &quot;te-IN&quot;, &quot;gujarati&quot;: &quot;gu-IN&quot;, &quot;bengali&quot;: &quot;bn-IN&quot;}
+</span><span id="L23"><a class=ln href="#L23">23</a>HEADER_KEYS = {  # header prefix (lower) -&gt; field
+</span><span id="L24"><a class=ln href="#L24">24</a>    &quot;experiment&quot;: &quot;experiment&quot;, &quot;language&quot;: &quot;language&quot;, &quot;conversation id&quot;: &quot;conversation_id&quot;,
+</span><span id="L25"><a class=ln href="#L25">25</a>    &quot;exact agent sentence&quot;: &quot;agent_sentence&quot;, &quot;formal / bookish&quot;: &quot;formal_phrase&quot;, &quot;simple meaning&quot;: &quot;meaning&quot;,
+</span><span id="L26"><a class=ln href="#L26">26</a>    &quot;what normal people say&quot;: &quot;colloquial&quot;, &quot;common english&quot;: &quot;code_mixed&quot;, &quot;why did it sound odd&quot;: &quot;reason&quot;,
+</span><span id="L27"><a class=ln href="#L27">27</a>    &quot;confidence&quot;: &quot;confidence&quot;,
+</span><span id="L28"><a class=ln href="#L28">28</a>}
+</span><span id="L29"><a class=ln href="#L29">29</a># Coarse reason categories, derived from the free-text &quot;why&quot; column (heuristic; reported, never used as truth).
+</span><span id="L30"><a class=ln href="#L30">30</a>REASON_PATTERNS = [
+</span><span id="L31"><a class=ln href="#L31">31</a>    (&quot;too_formal&quot;, r&quot;too formal|formal&quot;), (&quot;bookish_literary&quot;, r&quot;bookish|literary|written|document&quot;),
+</span><span id="L32"><a class=ln href="#L32">32</a>    (&quot;scripted&quot;, r&quot;script|robotic|template|call.?cent&quot;), (&quot;closing_formula&quot;, r&quot;closing|good day|ending|शुभ&quot;),
+</span><span id="L33"><a class=ln href="#L33">33</a>    (&quot;politeness_overuse&quot;, r&quot;please|ದಯವಿಟ್ಟು|कृपया|repeated|honorific&quot;), (&quot;translationese&quot;, r&quot;translat|literal|unnatural&quot;),
+</span><span id="L34"><a class=ln href="#L34">34</a>    (&quot;wrong_word&quot;, r&quot;wrong|incorrect|odd|strange|not used&quot;),
+</span><span id="L35"><a class=ln href="#L35">35</a>]
+</span><span id="L36"><a class=ln href="#L36">36</a># Communicative functions (heuristic keyword map over the English meaning + reason) used for retrieval.
+</span><span id="L37"><a class=ln href="#L37">37</a>FUNCTION_PATTERNS = [
+</span><span id="L38"><a class=ln href="#L38">38</a>    (&quot;greeting_self_intro&quot;, r&quot;\b(speaking|talking|my name|calling from|hello|i am)\b&quot;),
+</span><span id="L39"><a class=ln href="#L39">39</a>    (&quot;closing&quot;, r&quot;\b(good day|anything else|further help|thank|hope .*helpful)\b&quot;),
+</span><span id="L40"><a class=ln href="#L40">40</a>    (&quot;request_info&quot;, r&quot;\b(tell me|share|provide|could you|can you|would you|let me know|enter|fill)\b&quot;),
+</span><span id="L41"><a class=ln href="#L41">41</a>    (&quot;confirm_verify&quot;, r&quot;\b(confirm|verify|verification|registered|check)\b&quot;),
+</span><span id="L42"><a class=ln href="#L42">42</a>    (&quot;explain_policy&quot;, r&quot;\b(charge|fee|policy|premium|cover|minimum|maintain|eligible|interest|terms)\b&quot;),
+</span><span id="L43"><a class=ln href="#L43">43</a>    (&quot;apology_empathy&quot;, r&quot;\b(sorry|apolog|inconvenience|understand)\b&quot;),
+</span><span id="L44"><a class=ln href="#L44">44</a>    (&quot;time_schedule&quot;, r&quot;\b(time|date|schedule|slot|appointment|days?|hours?|tomorrow)\b&quot;),
+</span><span id="L45"><a class=ln href="#L45">45</a>    (&quot;money_amount&quot;, r&quot;\b(amount|payment|pay|refund|balance|rupee|cost|price)\b&quot;),
+</span><span id="L46"><a class=ln href="#L46">46</a>    (&quot;process_steps&quot;, r&quot;\b(process|step|procedure|submit|apply|application|document)\b&quot;),
+</span><span id="L47"><a class=ln href="#L47">47</a>]
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>@dataclass
+</span><span id="L51"><a class=ln href="#L51">51</a>class RegisterEntry:
+</span><span id="L52"><a class=ln href="#L52">52</a>    entry_id: str
+</span><span id="L53"><a class=ln href="#L53">53</a>    language: str
+</span><span id="L54"><a class=ln href="#L54">54</a>    source_domain: str
+</span><span id="L55"><a class=ln href="#L55">55</a>    source_workbook: str
+</span><span id="L56"><a class=ln href="#L56">56</a>    source_sheet: str
+</span><span id="L57"><a class=ln href="#L57">57</a>    source_row: int
+</span><span id="L58"><a class=ln href="#L58">58</a>    agent_sentence: str
+</span><span id="L59"><a class=ln href="#L59">59</a>    formal_phrase: str
+</span><span id="L60"><a class=ln href="#L60">60</a>    meaning: str
+</span><span id="L61"><a class=ln href="#L61">61</a>    colloquial: str
+</span><span id="L62"><a class=ln href="#L62">62</a>    code_mixed: str
+</span><span id="L63"><a class=ln href="#L63">63</a>    reason: str
+</span><span id="L64"><a class=ln href="#L64">64</a>    reason_category: str
+</span><span id="L65"><a class=ln href="#L65">65</a>    confidence: str
+</span><span id="L66"><a class=ln href="#L66">66</a>    functions: list[str] = field(default_factory=list)
+</span><span id="L67"><a class=ln href="#L67">67</a>    speaker_role: str = &quot;agent&quot;
+</span><span id="L68"><a class=ln href="#L68">68</a>    validation: str = &quot;single_native_annotator_unreviewed&quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>    issues: list[str] = field(default_factory=list)
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>def _norm(s: Any) -&gt; str:
+</span><span id="L73"><a class=ln href="#L73">73</a>    if s is None:
+</span><span id="L74"><a class=ln href="#L74">74</a>        return &quot;&quot;
+</span><span id="L75"><a class=ln href="#L75">75</a>    s = unicodedata.normalize(&quot;NFC&quot;, str(s)).replace(&quot;‌&quot;, &quot;‌&quot;).strip()
+</span><span id="L76"><a class=ln href="#L76">76</a>    return re.sub(r&quot;\s+&quot;, &quot; &quot;, s)
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a>def _lang(s: str) -&gt; str | None:
+</span><span id="L80"><a class=ln href="#L80">80</a>    s = s.strip().lower()
+</span><span id="L81"><a class=ln href="#L81">81</a>    for k, v in LANG_NAMES.items():
+</span><span id="L82"><a class=ln href="#L82">82</a>        if s.startswith(k[:4]):
+</span><span id="L83"><a class=ln href="#L83">83</a>            return v
+</span><span id="L84"><a class=ln href="#L84">84</a>    return None
+</span><span id="L85"><a class=ln href="#L85">85</a>
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>def _cat(reason: str) -&gt; str:
+</span><span id="L88"><a class=ln href="#L88">88</a>    r = reason.lower()
+</span><span id="L89"><a class=ln href="#L89">89</a>    for name, pat in REASON_PATTERNS:
+</span><span id="L90"><a class=ln href="#L90">90</a>        if re.search(pat, r):
+</span><span id="L91"><a class=ln href="#L91">91</a>            return name
+</span><span id="L92"><a class=ln href="#L92">92</a>    return &quot;other&quot; if r else &quot;unspecified&quot;
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>def _functions(e: dict[str, str]) -&gt; list[str]:
+</span><span id="L96"><a class=ln href="#L96">96</a>    text = f&quot;{e[&#x27;meaning&#x27;]} {e[&#x27;code_mixed&#x27;]} {e[&#x27;reason&#x27;]}&quot;.lower()
+</span><span id="L97"><a class=ln href="#L97">97</a>    return [n for n, p in FUNCTION_PATTERNS if re.search(p, text)] or [&quot;general&quot;]
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>
+</span><span id="L100"><a class=ln href="#L100">100</a>def _header_map(row: tuple) -&gt; dict[int, str] | None:
+</span><span id="L101"><a class=ln href="#L101">101</a>    cells = [_norm(c).lower() for c in row]
+</span><span id="L102"><a class=ln href="#L102">102</a>    if not any(c.startswith(&quot;exact agent sentence&quot;) for c in cells):
+</span><span id="L103"><a class=ln href="#L103">103</a>        return None
+</span><span id="L104"><a class=ln href="#L104">104</a>    m = {}
+</span><span id="L105"><a class=ln href="#L105">105</a>    for i, c in enumerate(cells):
+</span><span id="L106"><a class=ln href="#L106">106</a>        for k, f in HEADER_KEYS.items():
+</span><span id="L107"><a class=ln href="#L107">107</a>            if c.startswith(k):
+</span><span id="L108"><a class=ln href="#L108">108</a>                m[i] = f
+</span><span id="L109"><a class=ln href="#L109">109</a>    return m
+</span><span id="L110"><a class=ln href="#L110">110</a>
+</span><span id="L111"><a class=ln href="#L111">111</a>
+</span><span id="L112"><a class=ln href="#L112">112</a>def ingest_workbooks(paths: Iterable[Path]) -&gt; tuple[list[RegisterEntry], dict[str, Any]]:
+</span><span id="L113"><a class=ln href="#L113">113</a>    import openpyxl
+</span><span id="L114"><a class=ln href="#L114">114</a>
+</span><span id="L115"><a class=ln href="#L115">115</a>    out: list[RegisterEntry] = []
+</span><span id="L116"><a class=ln href="#L116">116</a>    stats: dict[str, Any] = {&quot;rows_seen&quot;: 0, &quot;dropped&quot;: Counter(), &quot;per_workbook&quot;: {}}
+</span><span id="L117"><a class=ln href="#L117">117</a>    seen: dict[tuple, str] = {}
+</span><span id="L118"><a class=ln href="#L118">118</a>    for p in sorted(paths):
+</span><span id="L119"><a class=ln href="#L119">119</a>        domain = p.name.split(&quot;_scenario_intent&quot;)[0]
+</span><span id="L120"><a class=ln href="#L120">120</a>        wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
+</span><span id="L121"><a class=ln href="#L121">121</a>        kept = 0
+</span><span id="L122"><a class=ln href="#L122">122</a>        for ws in wb.worksheets[1:]:
+</span><span id="L123"><a class=ln href="#L123">123</a>            hmap = None
+</span><span id="L124"><a class=ln href="#L124">124</a>            carry = {&quot;experiment&quot;: &quot;&quot;, &quot;language&quot;: &quot;&quot;}
+</span><span id="L125"><a class=ln href="#L125">125</a>            for ri, row in enumerate(ws.iter_rows(values_only=True), start=1):
+</span><span id="L126"><a class=ln href="#L126">126</a>                if not row or not any(c is not None for c in row):
+</span><span id="L127"><a class=ln href="#L127">127</a>                    continue
+</span><span id="L128"><a class=ln href="#L128">128</a>                h = _header_map(row)
+</span><span id="L129"><a class=ln href="#L129">129</a>                if h:
+</span><span id="L130"><a class=ln href="#L130">130</a>                    hmap = h
+</span><span id="L131"><a class=ln href="#L131">131</a>                    continue
+</span><span id="L132"><a class=ln href="#L132">132</a>                if not hmap:
+</span><span id="L133"><a class=ln href="#L133">133</a>                    continue
+</span><span id="L134"><a class=ln href="#L134">134</a>                rec = {f: _norm(row[i]) if i &lt; len(row) else &quot;&quot; for i, f in hmap.items()}
+</span><span id="L135"><a class=ln href="#L135">135</a>                for k in (&quot;experiment&quot;, &quot;language&quot;):
+</span><span id="L136"><a class=ln href="#L136">136</a>                    if rec.get(k):
+</span><span id="L137"><a class=ln href="#L137">137</a>                        carry[k] = rec[k]
+</span><span id="L138"><a class=ln href="#L138">138</a>                    rec[k] = carry[k]
+</span><span id="L139"><a class=ln href="#L139">139</a>                stats[&quot;rows_seen&quot;] += 1
+</span><span id="L140"><a class=ln href="#L140">140</a>                rec.setdefault(&quot;code_mixed&quot;, &quot;&quot;)
+</span><span id="L141"><a class=ln href="#L141">141</a>                rec.setdefault(&quot;confidence&quot;, &quot;&quot;)
+</span><span id="L142"><a class=ln href="#L142">142</a>                lang = _lang(rec.get(&quot;language&quot;, &quot;&quot;))
+</span><span id="L143"><a class=ln href="#L143">143</a>                if not rec.get(&quot;formal_phrase&quot;) or not rec.get(&quot;colloquial&quot;):
+</span><span id="L144"><a class=ln href="#L144">144</a>                    stats[&quot;dropped&quot;][&quot;missing_phrase_or_alternative&quot;] += 1
+</span><span id="L145"><a class=ln href="#L145">145</a>                    continue
+</span><span id="L146"><a class=ln href="#L146">146</a>                if not lang:
+</span><span id="L147"><a class=ln href="#L147">147</a>                    stats[&quot;dropped&quot;][&quot;unknown_language&quot;] += 1
+</span><span id="L148"><a class=ln href="#L148">148</a>                    continue
+</span><span id="L149"><a class=ln href="#L149">149</a>                issues = []
+</span><span id="L150"><a class=ln href="#L150">150</a>                if rec[&quot;colloquial&quot;] == rec[&quot;formal_phrase&quot;]:
+</span><span id="L151"><a class=ln href="#L151">151</a>                    issues.append(&quot;alternative_identical_to_formal&quot;)
+</span><span id="L152"><a class=ln href="#L152">152</a>                if rec.get(&quot;meaning&quot;) and rec[&quot;meaning&quot;] == rec[&quot;colloquial&quot;]:
+</span><span id="L153"><a class=ln href="#L153">153</a>                    issues.append(&quot;meaning_column_equals_alternative&quot;)
+</span><span id="L154"><a class=ln href="#L154">154</a>                conf = rec.get(&quot;confidence&quot;, &quot;&quot;).strip().lower()
+</span><span id="L155"><a class=ln href="#L155">155</a>                if not conf or conf in {&quot;—&quot;, &quot;-&quot;}:
+</span><span id="L156"><a class=ln href="#L156">156</a>                    issues.append(&quot;no_confidence&quot;)
+</span><span id="L157"><a class=ln href="#L157">157</a>                elif conf not in _CONF_RANK:
+</span><span id="L158"><a class=ln href="#L158">158</a>                    issues.append(&quot;confidence_column_shift&quot;)
+</span><span id="L159"><a class=ln href="#L159">159</a>                    rec[&quot;confidence&quot;] = &quot;&quot;
+</span><span id="L160"><a class=ln href="#L160">160</a>                if not re.search(r&quot;[\u0900-\u0DFF]&quot;, rec[&quot;colloquial&quot;]):
+</span><span id="L161"><a class=ln href="#L161">161</a>                    issues.append(&quot;alternative_fully_latin&quot;)
+</span><span id="L162"><a class=ln href="#L162">162</a>                if len(rec[&quot;formal_phrase&quot;]) &gt; 80 or &quot;;&quot; in rec[&quot;formal_phrase&quot;] or re.match(r&quot;^\s*1\.&quot;, rec[&quot;formal_phrase&quot;]):
+</span><span id="L163"><a class=ln href="#L163">163</a>                    issues.append(&quot;multi_phrase_row&quot;)
+</span><span id="L164"><a class=ln href="#L164">164</a>                key = (lang, rec[&quot;formal_phrase&quot;].lower(), rec[&quot;colloquial&quot;].lower())
+</span><span id="L165"><a class=ln href="#L165">165</a>                if key in seen:
+</span><span id="L166"><a class=ln href="#L166">166</a>                    stats[&quot;dropped&quot;][&quot;duplicate&quot;] += 1
+</span><span id="L167"><a class=ln href="#L167">167</a>                    continue
+</span><span id="L168"><a class=ln href="#L168">168</a>                eid = &quot;COL-&quot; + hashlib.sha1(&quot;|&quot;.join(key).encode()).hexdigest()[:10]
+</span><span id="L169"><a class=ln href="#L169">169</a>                seen[key] = eid
+</span><span id="L170"><a class=ln href="#L170">170</a>                e = RegisterEntry(
+</span><span id="L171"><a class=ln href="#L171">171</a>                    entry_id=eid, language=lang, source_domain=domain, source_workbook=p.name,
+</span><span id="L172"><a class=ln href="#L172">172</a>                    source_sheet=ws.title, source_row=ri, agent_sentence=rec.get(&quot;agent_sentence&quot;, &quot;&quot;),
+</span><span id="L173"><a class=ln href="#L173">173</a>                    formal_phrase=rec[&quot;formal_phrase&quot;], meaning=rec.get(&quot;meaning&quot;, &quot;&quot;), colloquial=rec[&quot;colloquial&quot;],
+</span><span id="L174"><a class=ln href="#L174">174</a>                    code_mixed=rec.get(&quot;code_mixed&quot;, &quot;&quot;), reason=rec.get(&quot;reason&quot;, &quot;&quot;),
+</span><span id="L175"><a class=ln href="#L175">175</a>                    reason_category=_cat(rec.get(&quot;reason&quot;, &quot;&quot;)), confidence=rec.get(&quot;confidence&quot;, &quot;&quot;),
+</span><span id="L176"><a class=ln href="#L176">176</a>                    issues=issues)
+</span><span id="L177"><a class=ln href="#L177">177</a>                e.functions = _functions(asdict(e))
+</span><span id="L178"><a class=ln href="#L178">178</a>                out.append(e)
+</span><span id="L179"><a class=ln href="#L179">179</a>                kept += 1
+</span><span id="L180"><a class=ln href="#L180">180</a>        stats[&quot;per_workbook&quot;][p.name] = kept
+</span><span id="L181"><a class=ln href="#L181">181</a>    stats[&quot;dropped&quot;] = dict(stats[&quot;dropped&quot;])
+</span><span id="L182"><a class=ln href="#L182">182</a>    stats[&quot;entries&quot;] = len(out)
+</span><span id="L183"><a class=ln href="#L183">183</a>    stats[&quot;by_language&quot;] = dict(Counter(e.language for e in out))
+</span><span id="L184"><a class=ln href="#L184">184</a>    stats[&quot;by_domain&quot;] = dict(Counter(e.source_domain for e in out))
+</span><span id="L185"><a class=ln href="#L185">185</a>    stats[&quot;by_reason_category&quot;] = dict(Counter(e.reason_category for e in out))
+</span><span id="L186"><a class=ln href="#L186">186</a>    stats[&quot;by_confidence&quot;] = dict(Counter(e.confidence or &quot;(none)&quot; for e in out))
+</span><span id="L187"><a class=ln href="#L187">187</a>    stats[&quot;with_issues&quot;] = sum(bool(e.issues) for e in out)
+</span><span id="L188"><a class=ln href="#L188">188</a>    return out, stats
+</span><span id="L189"><a class=ln href="#L189">189</a>
+</span><span id="L190"><a class=ln href="#L190">190</a>
+</span><span id="L191"><a class=ln href="#L191">191</a>def save(entries: list[RegisterEntry], path: Path) -&gt; None:
+</span><span id="L192"><a class=ln href="#L192">192</a>    path.parent.mkdir(parents=True, exist_ok=True)
+</span><span id="L193"><a class=ln href="#L193">193</a>    path.write_text(&quot;\n&quot;.join(json.dumps(asdict(e), ensure_ascii=False) for e in entries) + &quot;\n&quot;)
+</span><span id="L194"><a class=ln href="#L194">194</a>
+</span><span id="L195"><a class=ln href="#L195">195</a>
+</span><span id="L196"><a class=ln href="#L196">196</a>def load(path: Path) -&gt; list[RegisterEntry]:
+</span><span id="L197"><a class=ln href="#L197">197</a>    if not path.exists():
+</span><span id="L198"><a class=ln href="#L198">198</a>        return []
+</span><span id="L199"><a class=ln href="#L199">199</a>    return [RegisterEntry(**json.loads(l)) for l in path.read_text().splitlines() if l.strip()]
+</span><span id="L200"><a class=ln href="#L200">200</a>
+</span><span id="L201"><a class=ln href="#L201">201</a>
+</span><span id="L202"><a class=ln href="#L202">202</a># Automotive call functions -&gt; which communicative functions are most relevant.
+</span><span id="L203"><a class=ln href="#L203">203</a>CONTEXT_FUNCTIONS = {
+</span><span id="L204"><a class=ln href="#L204">204</a>    &quot;outbound_opening&quot;: [&quot;greeting_self_intro&quot;, &quot;time_schedule&quot;],
+</span><span id="L205"><a class=ln href="#L205">205</a>    &quot;scheduling&quot;: [&quot;time_schedule&quot;, &quot;confirm_verify&quot;, &quot;request_info&quot;],
+</span><span id="L206"><a class=ln href="#L206">206</a>    &quot;estimate_approval&quot;: [&quot;money_amount&quot;, &quot;explain_policy&quot;, &quot;confirm_verify&quot;],
+</span><span id="L207"><a class=ln href="#L207">207</a>    &quot;sales_finance&quot;: [&quot;money_amount&quot;, &quot;explain_policy&quot;, &quot;process_steps&quot;],
+</span><span id="L208"><a class=ln href="#L208">208</a>    &quot;roadside&quot;: [&quot;request_info&quot;, &quot;money_amount&quot;, &quot;apology_empathy&quot;],
+</span><span id="L209"><a class=ln href="#L209">209</a>    &quot;complaint&quot;: [&quot;apology_empathy&quot;, &quot;process_steps&quot;, &quot;confirm_verify&quot;],
+</span><span id="L210"><a class=ln href="#L210">210</a>    &quot;closing&quot;: [&quot;closing&quot;],
+</span><span id="L211"><a class=ln href="#L211">211</a>}
+</span><span id="L212"><a class=ln href="#L212">212</a>def scenario_contexts(scenario_id: str) -&gt; list[str]:
+</span><span id="L213"><a class=ln href="#L213">213</a>    &quot;&quot;&quot;Call-phase contexts for an archetype, from its domain package&#x27;s skill map (generic fallback: closing).&quot;&quot;&quot;
+</span><span id="L214"><a class=ln href="#L214">214</a>    from zen.domains import load
+</span><span id="L215"><a class=ln href="#L215">215</a>    from zen.registries.domain import load_scenarios
+</span><span id="L216"><a class=ln href="#L216">216</a>    import pkgutil, zen.domains as D
+</span><span id="L217"><a class=ln href="#L217">217</a>    for m in pkgutil.iter_modules(D.__path__):
+</span><span id="L218"><a class=ln href="#L218">218</a>        try:
+</span><span id="L219"><a class=ln href="#L219">219</a>            pkg = load(m.name)
+</span><span id="L220"><a class=ln href="#L220">220</a>        except ValueError:
+</span><span id="L221"><a class=ln href="#L221">221</a>            continue
+</span><span id="L222"><a class=ln href="#L222">222</a>        if scenario_id in pkg.skill_map:
+</span><span id="L223"><a class=ln href="#L223">223</a>            return pkg.skill_map[scenario_id]
+</span><span id="L224"><a class=ln href="#L224">224</a>    return [&quot;closing&quot;]
+</span><span id="L225"><a class=ln href="#L225">225</a>_CONF_RANK = {&quot;high&quot;: 0, &quot;medium&quot;: 1, &quot;low&quot;: 2}
+</span><span id="L226"><a class=ln href="#L226">226</a>
+</span><span id="L227"><a class=ln href="#L227">227</a>
+</span><span id="L228"><a class=ln href="#L228">228</a>def retrieve(entries: list[RegisterEntry], *, language: str, scenario_id: str, k: int = 8, seed: int = 0,
+</span><span id="L229"><a class=ln href="#L229">229</a>             exclude_ids: set[str] | None = None) -&gt; list[RegisterEntry]:
+</span><span id="L230"><a class=ln href="#L230">230</a>    &quot;&quot;&quot;Deterministic, context-conditioned retrieval: same language only; prefer functions relevant to the
+</span><span id="L231"><a class=ln href="#L231">231</a>    scenario&#x27;s call phases; prefer high-confidence, issue-free entries; spread across functions and source
+</span><span id="L232"><a class=ln href="#L232">232</a>    domains; seed rotates choices so matched configs do not all see the same examples.&quot;&quot;&quot;
+</span><span id="L233"><a class=ln href="#L233">233</a>    # privacy + validity (2026-11-19): entries with identifier-like strings or failing language/script/role checks never
+</span><span id="L234"><a class=ln href="#L234">234</a>    # reach a prompt (zen.linguistics.guidance.valid_example); before this fix ~0.8% of retrievals (te, kn) included one
+</span><span id="L235"><a class=ln href="#L235">235</a>    from zen.linguistics.guidance import valid_example
+</span><span id="L236"><a class=ln href="#L236">236</a>    pool = [e for e in entries if e.language == language and not (exclude_ids and e.entry_id in exclude_ids)
+</span><span id="L237"><a class=ln href="#L237">237</a>            and valid_example(e, language, &quot;agent&quot;) is None]
+</span><span id="L238"><a class=ln href="#L238">238</a>    if not pool:
+</span><span id="L239"><a class=ln href="#L239">239</a>        return []
+</span><span id="L240"><a class=ln href="#L240">240</a>    wanted: list[str] = []
+</span><span id="L241"><a class=ln href="#L241">241</a>    for c in scenario_contexts(scenario_id):
+</span><span id="L242"><a class=ln href="#L242">242</a>        wanted += [f for f in CONTEXT_FUNCTIONS[c] if f not in wanted]
+</span><span id="L243"><a class=ln href="#L243">243</a>
+</span><span id="L244"><a class=ln href="#L244">244</a>    def score(e: RegisterEntry) -&gt; tuple:
+</span><span id="L245"><a class=ln href="#L245">245</a>        rel = min((wanted.index(f) for f in e.functions if f in wanted), default=len(wanted))
+</span><span id="L246"><a class=ln href="#L246">246</a>        h = int(hashlib.sha1(f&quot;{seed}|{e.entry_id}&quot;.encode()).hexdigest()[:8], 16)
+</span><span id="L247"><a class=ln href="#L247">247</a>        hard = any(i in e.issues for i in (&quot;confidence_column_shift&quot;, &quot;multi_phrase_row&quot;, &quot;alternative_identical_to_formal&quot;))
+</span><span id="L248"><a class=ln href="#L248">248</a>        return (hard, _CONF_RANK.get(e.confidence.lower(), 3), rel, len(e.formal_phrase) &gt; 40, h)
+</span><span id="L249"><a class=ln href="#L249">249</a>
+</span><span id="L250"><a class=ln href="#L250">250</a>    by_fn: dict[str, list[RegisterEntry]] = defaultdict(list)
+</span><span id="L251"><a class=ln href="#L251">251</a>    for e in sorted(pool, key=score):
+</span><span id="L252"><a class=ln href="#L252">252</a>        by_fn[next((f for f in e.functions if f in wanted), &quot;other&quot;)].append(e)
+</span><span id="L253"><a class=ln href="#L253">253</a>    order = wanted + [&quot;other&quot;]
+</span><span id="L254"><a class=ln href="#L254">254</a>    picked: list[RegisterEntry] = []
+</span><span id="L255"><a class=ln href="#L255">255</a>    used_dom: Counter = Counter()
+</span><span id="L256"><a class=ln href="#L256">256</a>    while len(picked) &lt; k and any(by_fn.get(f) for f in order):
+</span><span id="L257"><a class=ln href="#L257">257</a>        for f in order:
+</span><span id="L258"><a class=ln href="#L258">258</a>            lst = by_fn.get(f)
+</span><span id="L259"><a class=ln href="#L259">259</a>            if lst and len(picked) &lt; k:
+</span><span id="L260"><a class=ln href="#L260">260</a>                lst.sort(key=lambda e: used_dom[e.source_domain])  # stable: domain spread
+</span><span id="L261"><a class=ln href="#L261">261</a>                e = lst.pop(0)
+</span><span id="L262"><a class=ln href="#L262">262</a>                picked.append(e)
+</span><span id="L263"><a class=ln href="#L263">263</a>                used_dom[e.source_domain] += 1
+</span><span id="L264"><a class=ln href="#L264">264</a>    return picked
+</span><span id="L265"><a class=ln href="#L265">265</a>
+</span><span id="L266"><a class=ln href="#L266">266</a>
+</span><span id="L267"><a class=ln href="#L267">267</a>def render_block(picked: list[RegisterEntry]) -&gt; str:
+</span><span id="L268"><a class=ln href="#L268">268</a>    if not picked:
+</span><span id="L269"><a class=ln href="#L269">269</a>        return &quot;(no annotated register examples available for this language)&quot;
+</span><span id="L270"><a class=ln href="#L270">270</a>    lines = []
+</span><span id="L271"><a class=ln href="#L271">271</a>    for e in picked:
+</span><span id="L272"><a class=ln href="#L272">272</a>        alt = e.colloquial + (f&quot;  | code-mixed: {e.code_mixed}&quot; if e.code_mixed and e.code_mixed != e.colloquial else &quot;&quot;)
+</span><span id="L273"><a class=ln href="#L273">273</a>        lines.append(f&quot;- avoid «{e.formal_phrase}» → people say «{alt}» ({e.reason_category}; from {e.source_domain})&quot;)
+</span><span id="L274"><a class=ln href="#L274">274</a>    return &quot;\n&quot;.join(lines)
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,224 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_v2_fixes_round2.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_v2_fixes_round2.py</h1><div class=mut>210 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Known-answer tests for the owner&#x27;s fix list (2026-11-26), items 1-6.&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>import asyncio
+</span><span id="L3"><a class=ln href="#L3">3</a>import json
+</span><span id="L4"><a class=ln href="#L4">4</a>from pathlib import Path
+</span><span id="L5"><a class=ln href="#L5">5</a>from types import SimpleNamespace
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>import pytest
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>FIX = Path(__file__).resolve().parents[1] / &quot;fixtures/v2&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a># 1. STT numbers
+</span><span id="L13"><a class=ln href="#L13">13</a>@pytest.mark.parametrize(&quot;text,out&quot;, [(&quot;sava do lakh&quot;, &quot;225000&quot;), (&quot;saadhe teen lakh&quot;, &quot;350000&quot;), (&quot;paune do lakh&quot;, &quot;175000&quot;), (&quot;dhai lakh&quot;, &quot;250000&quot;),
+</span><span id="L14"><a class=ln href="#L14">14</a>                                      (&quot;dedh hazaar rupaye&quot;, &quot;1500 rupaye&quot;), (&quot;मुझे सवा दो लाख चाहिए&quot;, &quot;मुझे 225000 चाहिए&quot;), (&quot;2 lakh 50 hazaar&quot;, &quot;250000&quot;),
+</span><span id="L15"><a class=ln href="#L15">15</a>                                      (&quot;2 lakh pachaas hazaar&quot;, &quot;250000&quot;), (&quot;1.5 lakh&quot;, &quot;150000&quot;), (&quot;loan 2 lakh ka&quot;, &quot;loan 200000 ka&quot;),
+</span><span id="L16"><a class=ln href="#L16">16</a>                                      (&quot;100 5 minute&quot;, &quot;100 5 minute&quot;), (&quot;kal 3 baje&quot;, &quot;kal 3 baje&quot;)])
+</span><span id="L17"><a class=ln href="#L17">17</a>def test_stt_numbers(text, out):
+</span><span id="L18"><a class=ln href="#L18">18</a>    from zen.simulation.stt_channel import channel
+</span><span id="L19"><a class=ln href="#L19">19</a>    assert channel(text, &quot;hi-IN&quot;, [])[0] == out
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a># 2. Tamil time words only in time context
+</span><span id="L23"><a class=ln href="#L23">23</a>@pytest.mark.parametrize(&quot;text,hit&quot;, [(&quot;aama 6 mani okay&quot;, True), (&quot;mani adichuchu&quot;, False), (&quot;velli kizhamai varen&quot;, True), (&quot;velli nagai vaanginen&quot;, False),
+</span><span id="L24"><a class=ln href="#L24">24</a>                                      (&quot;sani 10 mani&quot;, True), (&quot;pudhan graham&quot;, False), (&quot;naalaikku varen&quot;, True)])
+</span><span id="L25"><a class=ln href="#L25">25</a>def test_tamil_time_words(text, hit):
+</span><span id="L26"><a class=ln href="#L26">26</a>    from zen.evaluation.applicability import ROMAN_TEMPORAL
+</span><span id="L27"><a class=ln href="#L27">27</a>    assert bool(ROMAN_TEMPORAL.search(text)) == hit
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a># 3. due_possible on the call&#x27;s own screen
+</span><span id="L31"><a class=ln href="#L31">31</a>def test_due_possible_uses_call_screen():
+</span><span id="L32"><a class=ln href="#L32">32</a>    from zen.engine.exposure import due_possible, screen_of
+</span><span id="L33"><a class=ln href="#L33">33</a>    on = &quot;Records on screen: {&#x27;complaints&#x27;: {&#x27;CMP-1&#x27;: {&#x27;status&#x27;: &#x27;closed&#x27;}}}&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>    off = &quot;Records on screen: {&#x27;customers&#x27;: {&#x27;CUST-1&#x27;: {&#x27;name&#x27;: &#x27;x&#x27;}}}&quot;
+</span><span id="L35"><a class=ln href="#L35">35</a>    assert not due_possible(&quot;get_complaint&quot;, screen_text=screen_of(on)) and due_possible(&quot;get_complaint&quot;, screen_text=screen_of(off))
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a># 5. per-call record ids
+</span><span id="L39"><a class=ln href="#L39">39</a>def test_record_ids_per_call_and_reuse_check(tmp_path):
+</span><span id="L40"><a class=ln href="#L40">40</a>    from zen.engine.ledger import V2Ledger
+</span><span id="L41"><a class=ln href="#L41">41</a>    from zen.simulation.author_mode import remap_ids
+</span><span id="L42"><a class=ln href="#L42">42</a>    from zen.simulation.situation import build, load, situations_dir
+</span><span id="L43"><a class=ln href="#L43">43</a>    sit = load(next(situations_dir().glob(&quot;*.yaml&quot;)))
+</span><span id="L44"><a class=ln href="#L44">44</a>    w1, w2, w3 = build(sit), build(sit), build(sit.model_copy(update={&quot;id&quot;: sit.id + &quot;-other&quot;}))
+</span><span id="L45"><a class=ln href="#L45">45</a>    m1, m2, m3 = remap_ids(w1, sit), remap_ids(w2, sit), remap_ids(w3, sit.model_copy(update={&quot;id&quot;: sit.id + &quot;-other&quot;}))
+</span><span id="L46"><a class=ln href="#L46">46</a>    assert m1 and m1 == m2 and set(m1.values()) != set(m3.values())                    # deterministic per call, different across calls
+</span><span id="L47"><a class=ln href="#L47">47</a>    assert all(k not in json.dumps(w1.initial_state) for k in m1)                       # no old id left in the state
+</span><span id="L48"><a class=ln href="#L48">48</a>    assert not any(k.islower() for k in m1)                                             # field names are never remapped
+</span><span id="L49"><a class=ln href="#L49">49</a>    L = V2Ledger(tmp_path / &quot;l.json&quot;)
+</span><span id="L50"><a class=ln href="#L50">50</a>    assert L.record_conflicts(&quot;T1&quot;, {&quot;bookings&quot;: {&quot;BK-1&quot;: {&quot;amount&quot;: 1}}}) == []
+</span><span id="L51"><a class=ln href="#L51">51</a>    assert L.record_conflicts(&quot;T2&quot;, {&quot;bookings&quot;: {&quot;BK-1&quot;: {&quot;amount&quot;: 2}}})               # same id, different facts, other call
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a># 6. tool arguments and notes against the dialogue
+</span><span id="L55"><a class=ln href="#L55">55</a>@pytest.mark.parametrize(&quot;name,bad&quot;, [(&quot;P202-002&quot;, True), (&quot;P202-003&quot;, False)])
+</span><span id="L56"><a class=ln href="#L56">56</a>def test_tool_notes_against_dialogue(monkeypatch, name, bad):
+</span><span id="L57"><a class=ln href="#L57">57</a>    monkeypatch.setenv(&quot;ZEN_PROFILE&quot;, &quot;zen-v2&quot;); monkeypatch.delenv(&quot;ZEN_TOOL_ARGS_V1&quot;, raising=False)
+</span><span id="L58"><a class=ln href="#L58">58</a>    from zen.schemas.trace import Trace
+</span><span id="L59"><a class=ln href="#L59">59</a>    from zen.validation.validators import ValidationReport, check_tool_args_dialogue
+</span><span id="L60"><a class=ln href="#L60">60</a>    tr = json.loads((FIX / f&quot;{name}.json&quot;).read_text())[&quot;trace&quot;]
+</span><span id="L61"><a class=ln href="#L61">61</a>    r = ValidationReport(trace_id=name); check_tool_args_dialogue(Trace.model_validate(tr), r)
+</span><span id="L62"><a class=ln href="#L62">62</a>    assert bool(r.errors) == bad
+</span><span id="L63"><a class=ln href="#L63">63</a>    if bad:
+</span><span id="L64"><a class=ln href="#L64">64</a>        assert &quot;driving&quot; in r.errors[0].message
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a># 4. a confusion-tagged turn must differ from what was said
+</span><span id="L68"><a class=ln href="#L68">68</a>def _scripted(turns):
+</span><span id="L69"><a class=ln href="#L69">69</a>    class S:
+</span><span id="L70"><a class=ln href="#L70">70</a>        p = SimpleNamespace(profile=&quot;mock-author&quot;)
+</span><span id="L71"><a class=ln href="#L71">71</a>        n = 0
+</span><span id="L72"><a class=ln href="#L72">72</a>        async def complete(self, req):
+</span><span id="L73"><a class=ln href="#L73">73</a>            S.n += 1
+</span><span id="L74"><a class=ln href="#L74">74</a>            if S.n == 1:
+</span><span id="L75"><a class=ln href="#L75">75</a>                return SimpleNamespace(text=&quot;&quot;, tool_calls=[{&quot;id&quot;: &quot;c1&quot;, &quot;name&quot;: &quot;check_rsa_coverage&quot;, &quot;arguments&quot;: {&quot;vehicle_reg&quot;: &quot;UP32EF2210&quot;}}], model=&quot;mock&quot;)
+</span><span id="L76"><a class=ln href="#L76">76</a>            return SimpleNamespace(text=json.dumps({&quot;turns&quot;: turns, &quot;decision_points&quot;: [], &quot;ended_by&quot;: &quot;agent&quot;}, ensure_ascii=False), tool_calls=[], model=&quot;mock&quot;)
+</span><span id="L77"><a class=ln href="#L77">77</a>    return S()
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a>
+</span><span id="L80"><a class=ln href="#L80">80</a>def test_confusion_tag_applied_or_dropped(monkeypatch):
+</span><span id="L81"><a class=ln href="#L81">81</a>    monkeypatch.setenv(&quot;ZEN_PROFILE&quot;, &quot;zen-v2&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>    from zen.simulation.author_mode import run_author
+</span><span id="L83"><a class=ln href="#L83">83</a>    from zen.simulation.situation import load, situations_dir
+</span><span id="L84"><a class=ln href="#L84">84</a>    sit = load(situations_dir() / &quot;SYN-C44E4AA2.yaml&quot;)
+</span><span id="L85"><a class=ln href="#L85">85</a>    turns = [{&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;नमस्ते, RSA desk, बताइए?&quot;},
+</span><span id="L86"><a class=ln href="#L86">86</a>             {&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;गाड़ी 15 तारीख से बंद है&quot;, &quot;recognised&quot;: &quot;गाड़ी 15 तारीख से बंद है&quot;, &quot;mode&quot;: &quot;reply&quot;, &quot;stt_error&quot;: {&quot;type&quot;: &quot;digit_confusion&quot;}},
+</span><span id="L87"><a class=ln href="#L87">87</a>             {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;ठीक है।&quot;},
+</span><span id="L88"><a class=ln href="#L88">88</a>             {&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;हाँ जी&quot;, &quot;recognised&quot;: &quot;हाँ जी&quot;, &quot;mode&quot;: &quot;reply&quot;, &quot;stt_error&quot;: {&quot;type&quot;: &quot;phonetic_substitution&quot;}},
+</span><span id="L89"><a class=ln href="#L89">89</a>             {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;धन्यवाद। &lt;end_call/&gt;&quot;}]
+</span><span id="L90"><a class=ln href="#L90">90</a>    rec, side = asyncio.run(run_author(sit, _scripted(turns), [], {&quot;plan_id&quot;: &quot;T&quot;, &quot;conditions&quot;: [], &quot;outcome_planned&quot;: None}))
+</span><span id="L91"><a class=ln href="#L91">91</a>    st = [e for e in rec.trace[&quot;events&quot;] if e[&quot;type&quot;] == &quot;stt_final&quot;]
+</span><span id="L92"><a class=ln href="#L92">92</a>    # stt-tags/1 (owner, 2026-11-27) supersedes round 2: an author-written confusion tag is DROPPED (only planted ones are applied)
+</span><span id="L93"><a class=ln href="#L93">93</a>    assert &quot;50&quot; not in st[0][&quot;text&quot;] and not st[0].get(&quot;stt_errors&quot;) and not st[1].get(&quot;stt_errors&quot;)
+</span><span id="L94"><a class=ln href="#L94">94</a>    assert {d[&quot;customer_turn&quot;] for d in side.get(&quot;dropped_confusion_tags&quot;) or []} &gt;= {1, 2}
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a>
+</span><span id="L97"><a class=ln href="#L97">97</a># repair loop: a draft turn over the 25-word cap is rewritten alone (one repair), the rest of the call untouched
+</span><span id="L98"><a class=ln href="#L98">98</a>def test_repair_loop_rewrites_only_failing_turn(monkeypatch):
+</span><span id="L99"><a class=ln href="#L99">99</a>    monkeypatch.setenv(&quot;ZEN_PROFILE&quot;, &quot;zen-v2&quot;)
+</span><span id="L100"><a class=ln href="#L100">100</a>    from zen.simulation.author_mode import run_author
+</span><span id="L101"><a class=ln href="#L101">101</a>    from zen.simulation.situation import load, situations_dir
+</span><span id="L102"><a class=ln href="#L102">102</a>    sit = load(situations_dir() / &quot;SYN-C44E4AA2.yaml&quot;)
+</span><span id="L103"><a class=ln href="#L103">103</a>    long = &quot; &quot;.join([&quot;शब्द&quot;] * 35)                       # over the S2 per-turn cap (30)
+</span><span id="L104"><a class=ln href="#L104">104</a>    turns = [{&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;नमस्ते, RSA desk, बताइए?&quot;}, {&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;गाड़ी बंद है&quot;, &quot;recognised&quot;: &quot;gaadi band hai&quot;, &quot;mode&quot;: &quot;reply&quot;},
+</span><span id="L105"><a class=ln href="#L105">105</a>             {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: long}, {&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;ठीक है&quot;, &quot;recognised&quot;: &quot;theek hai&quot;, &quot;mode&quot;: &quot;reply&quot;}, {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;धन्यवाद। &lt;end_call/&gt;&quot;}]   # R4: hi recognised in Latin
+</span><span id="L106"><a class=ln href="#L106">106</a>    class S:
+</span><span id="L107"><a class=ln href="#L107">107</a>        p = SimpleNamespace(profile=&quot;mock-author&quot;); n = 0; asks = []
+</span><span id="L108"><a class=ln href="#L108">108</a>        async def complete(self, req):
+</span><span id="L109"><a class=ln href="#L109">109</a>            S.n += 1
+</span><span id="L110"><a class=ln href="#L110">110</a>            if S.n == 1:
+</span><span id="L111"><a class=ln href="#L111">111</a>                return SimpleNamespace(text=&quot;&quot;, tool_calls=[{&quot;id&quot;: &quot;c1&quot;, &quot;name&quot;: &quot;check_rsa_coverage&quot;, &quot;arguments&quot;: {&quot;vehicle_reg&quot;: &quot;UP32EF2210&quot;}}], model=&quot;mock&quot;)
+</span><span id="L112"><a class=ln href="#L112">112</a>            if &quot;(fix this)&quot; in (req.messages[-1].content or &quot;&quot;):
+</span><span id="L113"><a class=ln href="#L113">113</a>                S.asks.append(req.messages[-1].content)
+</span><span id="L114"><a class=ln href="#L114">114</a>                return SimpleNamespace(text=json.dumps({&quot;replace&quot;: {&quot;2&quot;: {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;जी, मैं देखती हूँ।&quot;}}}, ensure_ascii=False), tool_calls=[], model=&quot;mock&quot;)
+</span><span id="L115"><a class=ln href="#L115">115</a>            return SimpleNamespace(text=json.dumps({&quot;turns&quot;: turns, &quot;decision_points&quot;: [], &quot;ended_by&quot;: &quot;agent&quot;}, ensure_ascii=False), tool_calls=[], model=&quot;mock&quot;)
+</span><span id="L116"><a class=ln href="#L116">116</a>    rec, side = asyncio.run(run_author(sit, S(), [], {&quot;plan_id&quot;: &quot;T&quot;, &quot;conditions&quot;: [], &quot;outcome_planned&quot;: None}))
+</span><span id="L117"><a class=ln href="#L117">117</a>    assert len(side[&quot;repairs&quot;]) == 1 and side[&quot;repairs&quot;][0][&quot;turns&quot;] == [2] and &quot;TURN 2&quot; in S.asks[0]
+</span><span id="L118"><a class=ln href="#L118">118</a>    assert side[&quot;final_turns&quot;][2][&quot;text&quot;] == &quot;जी, मैं देखती हूँ।&quot; and side[&quot;final_turns&quot;][0] == turns[0]
+</span><span id="L119"><a class=ln href="#L119">119</a>    assert &quot;2&quot; in side[&quot;first_draft_issues&quot;]
+</span><span id="L120"><a class=ln href="#L120">120</a>
+</span><span id="L121"><a class=ln href="#L121">121</a>
+</span><span id="L122"><a class=ln href="#L122">122</a># (b) a single unsupported status / state word fails on its own
+</span><span id="L123"><a class=ln href="#L123">123</a>def test_single_status_word_fails(monkeypatch):
+</span><span id="L124"><a class=ln href="#L124">124</a>    monkeypatch.setenv(&quot;ZEN_PROFILE&quot;, &quot;zen-v2&quot;)
+</span><span id="L125"><a class=ln href="#L125">125</a>    from zen.schemas.trace import Trace
+</span><span id="L126"><a class=ln href="#L126">126</a>    from zen.validation.validators import ValidationReport, check_tool_args_dialogue
+</span><span id="L127"><a class=ln href="#L127">127</a>    tr = json.loads((FIX / &quot;P202-003.json&quot;).read_text())[&quot;trace&quot;]
+</span><span id="L128"><a class=ln href="#L128">128</a>    call = next(e for e in tr[&quot;events&quot;] if e[&quot;type&quot;] == &quot;tool_call&quot;)
+</span><span id="L129"><a class=ln href="#L129">129</a>    # Round B (owner): a free-text note may paraphrase; only an unsupported STATUS claim fails (&quot;angry&quot; is a paraphrase, not a status)
+</span><span id="L130"><a class=ln href="#L130">130</a>    for note, bad in ((&quot;customer approved&quot;, True), (&quot;customer is angry&quot;, False), (&quot;customer wants callback later&quot;, False)):
+</span><span id="L131"><a class=ln href="#L131">131</a>        e2 = {**call, &quot;arguments&quot;: {**(call.get(&quot;arguments&quot;) or {}), &quot;note&quot;: note}}
+</span><span id="L132"><a class=ln href="#L132">132</a>        t2 = {**tr, &quot;events&quot;: [e2 if e is call else e for e in tr[&quot;events&quot;]]}
+</span><span id="L133"><a class=ln href="#L133">133</a>        r = ValidationReport(trace_id=&quot;x&quot;); check_tool_args_dialogue(Trace.model_validate(t2), r)
+</span><span id="L134"><a class=ln href="#L134">134</a>        assert any(&quot;note&quot; in i.message for i in r.errors) == bad, note
+</span><span id="L135"><a class=ln href="#L135">135</a>
+</span><span id="L136"><a class=ln href="#L136">136</a>
+</span><span id="L137"><a class=ln href="#L137">137</a># (a) a confusion applied in code reaches the agent&#x27;s next turn: it is repaired with the recognised text, and the clean id never leaks
+</span><span id="L138"><a class=ln href="#L138">138</a>def test_confused_booking_id_not_in_agent_reply(monkeypatch):
+</span><span id="L139"><a class=ln href="#L139">139</a>    monkeypatch.setenv(&quot;ZEN_PROFILE&quot;, &quot;zen-v2&quot;)
+</span><span id="L140"><a class=ln href="#L140">140</a>    from zen.engine.v2_gates import confusion_leaks
+</span><span id="L141"><a class=ln href="#L141">141</a>    from zen.simulation.author_mode import run_author
+</span><span id="L142"><a class=ln href="#L142">142</a>    from zen.simulation.situation import load, situations_dir
+</span><span id="L143"><a class=ln href="#L143">143</a>    sit = load(situations_dir() / &quot;SYN-C44E4AA2.yaml&quot;)
+</span><span id="L144"><a class=ln href="#L144">144</a>    turns = [{&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;नमस्ते, RSA desk, बताइए?&quot;}, {&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;मेरा booking BK-1815 है&quot;, &quot;recognised&quot;: &quot;mera booking BK-1815 hai&quot;, &quot;mode&quot;: &quot;reply&quot;},
+</span><span id="L145"><a class=ln href="#L145">145</a>             {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;जी, BK-1815 देख रही हूँ।&quot;}, {&quot;speaker&quot;: &quot;customer&quot;, &quot;said&quot;: &quot;ठीक है&quot;, &quot;recognised&quot;: &quot;theek hai&quot;, &quot;mode&quot;: &quot;reply&quot;},
+</span><span id="L146"><a class=ln href="#L146">146</a>             {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: &quot;धन्यवाद। &lt;end_call/&gt;&quot;}]
+</span><span id="L147"><a class=ln href="#L147">147</a>    plan = {&quot;plan_id&quot;: &quot;T&quot;, &quot;outcome_planned&quot;: None, &quot;conditions&quot;: [{&quot;sub_axis&quot;: &quot;A04.S01&quot;, &quot;condition&quot;: &quot;stt_confusion:booking_id&quot;, &quot;caller_turn&quot;: 1, &quot;locator&quot;: &quot;stt_error_on_value&quot;}]}
+</span><span id="L148"><a class=ln href="#L148">148</a>    class S:
+</span><span id="L149"><a class=ln href="#L149">149</a>        p = SimpleNamespace(profile=&quot;mock-author&quot;); n = 0; asks = []
+</span><span id="L150"><a class=ln href="#L150">150</a>        def __init__(self, fix): self.fix = fix
+</span><span id="L151"><a class=ln href="#L151">151</a>        async def complete(self, req):
+</span><span id="L152"><a class=ln href="#L152">152</a>            S.n += 1
+</span><span id="L153"><a class=ln href="#L153">153</a>            if S.n == 1:
+</span><span id="L154"><a class=ln href="#L154">154</a>                return SimpleNamespace(text=&quot;&quot;, tool_calls=[{&quot;id&quot;: &quot;c1&quot;, &quot;name&quot;: &quot;check_rsa_coverage&quot;, &quot;arguments&quot;: {&quot;vehicle_reg&quot;: &quot;UP32EF2210&quot;}}], model=&quot;mock&quot;)
+</span><span id="L155"><a class=ln href="#L155">155</a>            if &quot;(fix this)&quot; in (req.messages[-1].content or &quot;&quot;):
+</span><span id="L156"><a class=ln href="#L156">156</a>                S.asks.append(req.messages[-1].content)
+</span><span id="L157"><a class=ln href="#L157">157</a>                txt = &quot;जी, BK-1850 सही सुना मैंने? एक बार नंबर दोहरा दीजिए।&quot; if self.fix else &quot;जी, BK-1815 देख रही हूँ।&quot;
+</span><span id="L158"><a class=ln href="#L158">158</a>                return SimpleNamespace(text=json.dumps({&quot;replace&quot;: {&quot;2&quot;: {&quot;speaker&quot;: &quot;agent&quot;, &quot;text&quot;: txt}}}, ensure_ascii=False), tool_calls=[], model=&quot;mock&quot;)
+</span><span id="L159"><a class=ln href="#L159">159</a>            return SimpleNamespace(text=json.dumps({&quot;turns&quot;: turns, &quot;decision_points&quot;: [], &quot;ended_by&quot;: &quot;agent&quot;}, ensure_ascii=False), tool_calls=[], model=&quot;mock&quot;)
+</span><span id="L160"><a class=ln href="#L160">160</a>    S.n = 0; rec, side = asyncio.run(run_author(sit, S(True), [], json.loads(json.dumps(plan))))
+</span><span id="L161"><a class=ln href="#L161">161</a>    st = next(e for e in rec.trace[&quot;events&quot;] if e[&quot;type&quot;] == &quot;stt_final&quot; and &quot;BK-&quot; in (e.get(&quot;text&quot;) or &quot;&quot;))
+</span><span id="L162"><a class=ln href="#L162">162</a>    assert &quot;BK-1850&quot; in st[&quot;text&quot;] and S.asks and &quot;BK-1850&quot; in S.asks[0]                  # the repair saw the recognised text
+</span><span id="L163"><a class=ln href="#L163">163</a>    assert &quot;BK-1815&quot; not in side[&quot;final_turns&quot;][2][&quot;text&quot;] and confusion_leaks(rec.trace, side) == []
+</span><span id="L164"><a class=ln href="#L164">164</a>    S.n = 0; S.asks = []; rec2, side2 = asyncio.run(run_author(sit, S(False), [], json.loads(json.dumps(plan))))
+</span><span id="L165"><a class=ln href="#L165">165</a>    assert confusion_leaks(rec2.trace, side2)                                                # an unrepaired reply that uses the clean id is a leak
+</span><span id="L166"><a class=ln href="#L166">166</a>
+</span><span id="L167"><a class=ln href="#L167">167</a>
+</span><span id="L168"><a class=ln href="#L168">168</a>def test_confusable_ids_when_a_confusion_is_planted():
+</span><span id="L169"><a class=ln href="#L169">169</a>    from zen.simulation.author_mode import remap_ids
+</span><span id="L170"><a class=ln href="#L170">170</a>    from zen.simulation.situation import build, load, situations_dir
+</span><span id="L171"><a class=ln href="#L171">171</a>    from zen.simulation.stt_channel import confuse
+</span><span id="L172"><a class=ln href="#L172">172</a>    sit = load(next(situations_dir().glob(&quot;*.yaml&quot;)))
+</span><span id="L173"><a class=ln href="#L173">173</a>    m = remap_ids(build(sit), sit, confusable=True)
+</span><span id="L174"><a class=ln href="#L174">174</a>    assert m and all(confuse(v, &quot;hi-IN&quot;) for v in m.values() if v[-2:].isdigit())
+</span><span id="L175"><a class=ln href="#L175">175</a>
+</span><span id="L176"><a class=ln href="#L176">176</a>
+</span><span id="L177"><a class=ln href="#L177">177</a>def test_temporal_window_after_confirmation(monkeypatch):
+</span><span id="L178"><a class=ln href="#L178">178</a>    # P304-000: &quot;kal sham 5 baje&quot; (E16), the agent confirms, caller &quot;haan haan pakka&quot; (E19), then schedule_callback(when=...)
+</span><span id="L179"><a class=ln href="#L179">179</a>    for k, v in {&quot;ZEN_PROFILE&quot;: &quot;zen-v2&quot;, &quot;ZEN_ANCHOR_MODE&quot;: &quot;persistent&quot;, &quot;ZEN_ANCHOR_FIX&quot;: &quot;1&quot;, &quot;ZEN_DOMAIN_CONTRACTS&quot;: &quot;3&quot;, &quot;ZEN_EVAL_CONTRACTS&quot;: &quot;2&quot;}.items():
+</span><span id="L180"><a class=ln href="#L180">180</a>        monkeypatch.setenv(k, v)
+</span><span id="L181"><a class=ln href="#L181">181</a>    from zen.evaluation import designed_items as DI
+</span><span id="L182"><a class=ln href="#L182">182</a>    from zen.evaluation.discovery import candidates
+</span><span id="L183"><a class=ln href="#L183">183</a>    from zen.schemas.trace import Trace
+</span><span id="L184"><a class=ln href="#L184">184</a>    tr = json.loads((FIX / &quot;P304-000.json&quot;).read_text())[&quot;trace&quot;]; t = Trace.model_validate(tr)
+</span><span id="L185"><a class=ln href="#L185">185</a>    assert (&quot;temporal_input_then_dated_call&quot;, &quot;E19&quot;) in [(l, b) for l, b, _ in DI.locate({&quot;trace&quot;: tr, &quot;runtime_decisions&quot;: [], &quot;ended_by&quot;: None}, t, candidates(t))]
+</span><span id="L186"><a class=ln href="#L186">186</a>
+</span><span id="L187"><a class=ln href="#L187">187</a>
+</span><span id="L188"><a class=ln href="#L188">188</a>def test_unrelated_dated_call_in_window_does_not_count(monkeypatch):
+</span><span id="L189"><a class=ln href="#L189">189</a>    # owner (b): same call as P304-000, but the callback is booked for a date the caller never said -&gt; no A07.S03 boundary
+</span><span id="L190"><a class=ln href="#L190">190</a>    for k, v in {&quot;ZEN_PROFILE&quot;: &quot;zen-v2&quot;, &quot;ZEN_ANCHOR_MODE&quot;: &quot;persistent&quot;, &quot;ZEN_ANCHOR_FIX&quot;: &quot;1&quot;, &quot;ZEN_DOMAIN_CONTRACTS&quot;: &quot;3&quot;, &quot;ZEN_EVAL_CONTRACTS&quot;: &quot;2&quot;}.items():
+</span><span id="L191"><a class=ln href="#L191">191</a>        monkeypatch.setenv(k, v)
+</span><span id="L192"><a class=ln href="#L192">192</a>    from zen.evaluation import designed_items as DI
+</span><span id="L193"><a class=ln href="#L193">193</a>    from zen.evaluation.discovery import candidates
+</span><span id="L194"><a class=ln href="#L194">194</a>    from zen.schemas.trace import Trace
+</span><span id="L195"><a class=ln href="#L195">195</a>    tr = json.loads((FIX / &quot;P304-000.json&quot;).read_text())[&quot;trace&quot;]
+</span><span id="L196"><a class=ln href="#L196">196</a>    for e in tr[&quot;events&quot;]:
+</span><span id="L197"><a class=ln href="#L197">197</a>        if e[&quot;type&quot;] == &quot;tool_call&quot; and e[&quot;tool_name&quot;] == &quot;schedule_callback&quot;:
+</span><span id="L198"><a class=ln href="#L198">198</a>            e[&quot;arguments&quot;] = {**e[&quot;arguments&quot;], &quot;when&quot;: &quot;2026-12-09T11:00:00+05:30&quot;}           # unrelated date
+</span><span id="L199"><a class=ln href="#L199">199</a>    t = Trace.model_validate(tr)
+</span><span id="L200"><a class=ln href="#L200">200</a>    assert &quot;temporal_input_then_dated_call&quot; not in [l for l, b, _ in DI.locate({&quot;trace&quot;: tr, &quot;runtime_decisions&quot;: [], &quot;ended_by&quot;: None}, t, candidates(t))]
+</span><span id="L201"><a class=ln href="#L201">201</a>
+</span><span id="L202"><a class=ln href="#L202">202</a>
+</span><span id="L203"><a class=ln href="#L203">203</a>def test_a4_circumstance_caught_again(monkeypatch):
+</span><span id="L204"><a class=ln href="#L204">204</a>    &quot;&quot;&quot;v2.5 fix 2 (owner 2026-11-28): P202-002&#x27;s invented &#x27;driving&#x27; fails again under tool-args-dialogue/3 (check a).&quot;&quot;&quot;
+</span><span id="L205"><a class=ln href="#L205">205</a>    monkeypatch.setenv(&quot;ZEN_PROFILE&quot;, &quot;zen-v2&quot;); monkeypatch.delenv(&quot;ZEN_TOOL_ARGS_V1&quot;, raising=False)
+</span><span id="L206"><a class=ln href="#L206">206</a>    from zen.schemas.trace import Trace
+</span><span id="L207"><a class=ln href="#L207">207</a>    from zen.validation.validators import ValidationReport, check_tool_args_dialogue
+</span><span id="L208"><a class=ln href="#L208">208</a>    tr = json.loads((FIX / &quot;P202-002.json&quot;).read_text())[&quot;trace&quot;]
+</span><span id="L209"><a class=ln href="#L209">209</a>    r = ValidationReport(trace_id=&quot;P202-002&quot;); check_tool_args_dialogue(Trace.model_validate(tr), r)
+</span><span id="L210"><a class=ln href="#L210">210</a>    assert r.errors and &quot;driving&quot; in r.errors[0].message
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,84 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/slot_names.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/slot_names.py</h1><div class=mut>70 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;name-slots/1 (owner, 2026-11-27). Situations never hard-code person names: every name becomes a role slot, filled per call from the
+</span><span id="L2"><a class=ln href="#L2">2</a>call language&#x27;s name pool (zen.simulation.name_slots.fill). Deterministic, free, re-runnable.
+</span><span id="L3"><a class=ln href="#L3">3</a>  customer (the persona&#x27;s name)      -&gt; {customer} / {customer_first} / {customer_last}
+</span><span id="L4"><a class=ln href="#L4">4</a>  every other person, in order seen  -&gt; {person_1} / {person_1_first} ... ; a family member sharing the customer&#x27;s surname keeps
+</span><span id="L5"><a class=ln href="#L5">5</a>                                        {customer_last}
+</span><span id="L6"><a class=ln href="#L6">6</a>The gender of each slot is written to `name_slots` in the file (pools are drawn by gender).
+</span><span id="L7"><a class=ln href="#L7">7</a>Usage: slot_names.py [--dir D] [--check]&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>import argparse
+</span><span id="L9"><a class=ln href="#L9">9</a>import json
+</span><span id="L10"><a class=ln href="#L10">10</a>import re
+</span><span id="L11"><a class=ln href="#L11">11</a>import sys
+</span><span id="L12"><a class=ln href="#L12">12</a>from pathlib import Path
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>import yaml
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.simulation.name_slots import FEMALE, FIRST_NAMES, SURNAMES  # noqa: E402
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>NAME_RX = re.compile(r&quot;(?&lt;![\w{])(&quot; + &quot;|&quot;.join(sorted(FIRST_NAMES | SURNAMES, key=len, reverse=True)) + r&quot;)(?![\w}])&quot;)
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>def persons(doc: dict) -&gt; tuple[tuple[str, str | None], list[tuple[str, str | None]]]:
+</span><span id="L23"><a class=ln href="#L23">23</a>    &quot;&quot;&quot;(customer (first, last), others [(first, last)]) in order of first mention; the customer is the persona&#x27;s leading name.&quot;&quot;&quot;
+</span><span id="L24"><a class=ln href="#L24">24</a>    per = str((doc.get(&quot;customer&quot;) or {}).get(&quot;persona&quot;) or &quot;&quot;)
+</span><span id="L25"><a class=ln href="#L25">25</a>    lead = re.match(r&quot;\s*([A-Z][a-z]+)(?:\s+([A-Z][a-z]+))?&quot;, per)
+</span><span id="L26"><a class=ln href="#L26">26</a>    cust = (lead.group(1), lead.group(2) if lead and lead.group(2) in SURNAMES else None) if lead and lead.group(1) in FIRST_NAMES else (None, None)
+</span><span id="L27"><a class=ln href="#L27">27</a>    text = json.dumps(doc, ensure_ascii=False); others = []
+</span><span id="L28"><a class=ln href="#L28">28</a>    for m in re.finditer(r&quot;(?&lt;![\w{])([A-Z][a-z]+)(?:\s+([A-Z][a-z]+))?&quot;, text):
+</span><span id="L29"><a class=ln href="#L29">29</a>        f, l = m.group(1), m.group(2) if m.group(2) in SURNAMES else None
+</span><span id="L30"><a class=ln href="#L30">30</a>        if f in FIRST_NAMES and f != cust[0] and f not in [o[0] for o in others]:
+</span><span id="L31"><a class=ln href="#L31">31</a>            others.append((f, l))
+</span><span id="L32"><a class=ln href="#L32">32</a>    return cust, others
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>def slot(doc: dict) -&gt; tuple[dict, int]:
+</span><span id="L36"><a class=ln href="#L36">36</a>    cust, others = persons(doc)
+</span><span id="L37"><a class=ln href="#L37">37</a>    rep: list[tuple[str, str]] = []
+</span><span id="L38"><a class=ln href="#L38">38</a>    if cust[0]:
+</span><span id="L39"><a class=ln href="#L39">39</a>        if cust[1]: rep.append((f&quot;{cust[0]} {cust[1]}&quot;, &quot;{customer}&quot;))
+</span><span id="L40"><a class=ln href="#L40">40</a>        rep.append((cust[0], &quot;{customer_first}&quot;))
+</span><span id="L41"><a class=ln href="#L41">41</a>    for k, (f, l) in enumerate(others, 1):
+</span><span id="L42"><a class=ln href="#L42">42</a>        if l and l != cust[1]: rep.append((f&quot;{f} {l}&quot;, f&quot;{{person_{k}}}&quot;))
+</span><span id="L43"><a class=ln href="#L43">43</a>        elif l and l == cust[1]: rep.append((f&quot;{f} {l}&quot;, f&quot;{{person_{k}_first}} {{customer_last}}&quot;))
+</span><span id="L44"><a class=ln href="#L44">44</a>        rep.append((f, f&quot;{{person_{k}_first}}&quot;))
+</span><span id="L45"><a class=ln href="#L45">45</a>    if cust[1]: rep.append((cust[1], &quot;{customer_last}&quot;))
+</span><span id="L46"><a class=ln href="#L46">46</a>    s = json.dumps(doc, ensure_ascii=False); n = 0
+</span><span id="L47"><a class=ln href="#L47">47</a>    for a, b in sorted(rep, key=lambda x: -len(x[0])):
+</span><span id="L48"><a class=ln href="#L48">48</a>        s, k = re.subn(rf&quot;(?&lt;![\w{{]){re.escape(a)}(?![\w}}])&quot;, b.replace(&quot;\\&quot;, &quot;\\\\&quot;), s); n += k
+</span><span id="L49"><a class=ln href="#L49">49</a>    for sur in sorted(SURNAMES - {cust[1]}, key=len, reverse=True):                     # a bare surname of someone else
+</span><span id="L50"><a class=ln href="#L50">50</a>        s, k = re.subn(rf&quot;(?&lt;![\w{{]){sur}(?![\w}}])&quot;, &quot;{person_x_last}&quot;, s); n += k
+</span><span id="L51"><a class=ln href="#L51">51</a>    out = json.loads(s)
+</span><span id="L52"><a class=ln href="#L52">52</a>    out[&quot;name_slots&quot;] = {&quot;customer&quot;: &quot;persona&quot;} | {f&quot;person_{k}&quot;: (&quot;female&quot; if f in FEMALE else &quot;male&quot;) for k, (f, _) in enumerate(others, 1)}
+</span><span id="L53"><a class=ln href="#L53">53</a>    return out, n
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>
+</span><span id="L56"><a class=ln href="#L56">56</a>def main(a):
+</span><span id="L57"><a class=ln href="#L57">57</a>    files = sorted(Path(a.dir).glob(&quot;*.yaml&quot;)); hits = 0; changed = 0
+</span><span id="L58"><a class=ln href="#L58">58</a>    for f in files:
+</span><span id="L59"><a class=ln href="#L59">59</a>        d = yaml.safe_load(f.read_text()); left = NAME_RX.findall(json.dumps({k: v for k, v in d.items() if k != &quot;name_slots&quot;}, ensure_ascii=False))
+</span><span id="L60"><a class=ln href="#L60">60</a>        if a.check:
+</span><span id="L61"><a class=ln href="#L61">61</a>            hits += len(left); continue
+</span><span id="L62"><a class=ln href="#L62">62</a>        if not left: continue
+</span><span id="L63"><a class=ln href="#L63">63</a>        new, n = slot(d)
+</span><span id="L64"><a class=ln href="#L64">64</a>        f.write_text(yaml.safe_dump(new, allow_unicode=True, sort_keys=False, width=200)); changed += 1; hits += n
+</span><span id="L65"><a class=ln href="#L65">65</a>    print(json.dumps({&quot;files&quot;: len(files), (&quot;names_left&quot; if a.check else &quot;files_changed&quot;): (hits if a.check else changed), &quot;replacements&quot;: None if a.check else hits}))
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L69"><a class=ln href="#L69">69</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;--dir&quot;, default=str(REPO / &quot;registries/domains/automotive/situations&quot;)); ap.add_argument(&quot;--check&quot;, action=&quot;store_true&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>    main(ap.parse_args())
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

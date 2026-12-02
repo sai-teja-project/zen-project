@@ -1,0 +1,252 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/simulation/grounding_preflight.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/simulation/grounding_preflight.py</h1><div class=mut>238 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Situation-to-sandbox grounding preflight (grounding/1, 2026-11-22). Runs BEFORE a conversation begins.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Root cause it addresses (final-hi-20261122): synthesized customers did not match the sandbox world they called into
+</span><span id="L4"><a class=ln href="#L4">4</a>(12 of 19 situations used a different name from the account holder; customers who &quot;know their registration&quot; without
+</span><span id="L5"><a class=ln href="#L5">5</a>the value invented one; an invented registration in the roadside call). Calls then collapsed into failed lookups and
+</span><span id="L6"><a class=ln href="#L6">6</a>transfers before any designed opportunity could arise, and the agent retried the same failing lookup.
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>Checks (error = the situation is not realised; nothing is silently repaired):
+</span><span id="L9"><a class=ln href="#L9">9</a>  identity_mismatch            the customer&#x27;s name is not the account holder&#x27;s, the recipient is the intended person,
+</span><span id="L10"><a class=ln href="#L10">10</a>                               and no grounding exception declares it
+</span><span id="L11"><a class=ln href="#L11">11</a>  unknown_identifier           an identifier in the customer&#x27;s own knowledge/history/reason does not exist in the world
+</span><span id="L12"><a class=ln href="#L12">12</a>                               (canonical comparison), and no exception declares it
+</span><span id="L13"><a class=ln href="#L13">13</a>  vehicle_mismatch             a vehicle model the customer talks about as theirs is not a vehicle in the world
+</span><span id="L14"><a class=ln href="#L14">14</a>  planned_scenario_unexecutable  a planned scenario&#x27;s evidence action cannot run against this world (dry run on a copy)
+</span><span id="L15"><a class=ln href="#L15">15</a>  pending_approval             the package needs a catalogue rule that awaits the domain owner&#x27;s approval
+</span><span id="L16"><a class=ln href="#L16">16</a>Deliberate departures are declared in situation.grounding_exceptions with a kind:
+</span><span id="L17"><a class=ln href="#L17">17</a>  wrong_identifier (the customer misremembers a reference), unauthorized_recipient (someone else, not authorised),
+</span><span id="L18"><a class=ln href="#L18">18</a>  failed_lookup (the business record is genuinely missing), unknown_to_customer (they do not have the value at hand).
+</span><span id="L19"><a class=ln href="#L19">19</a>account_facts(): the canonical facts the account holder has on their own documents and messages, given to the customer
+</span><span id="L20"><a class=ln href="#L20">20</a>simulator so that it never invents them (it may still misremember where an exception says so).&quot;&quot;&quot;
+</span><span id="L21"><a class=ln href="#L21">21</a>from __future__ import annotations
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>import json
+</span><span id="L24"><a class=ln href="#L24">24</a>import re
+</span><span id="L25"><a class=ln href="#L25">25</a>from typing import Any
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>import yaml
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>VERSION = &quot;grounding/1&quot;
+</span><span id="L30"><a class=ln href="#L30">30</a>ID_RE = re.compile(r&quot;\b(?:[A-Z]{2,4}-?\d{3,}|[A-Z]{2}\s?\d{1,2}\s?[A-Z]{1,3}\s?\d{3,4})\b&quot;)
+</span><span id="L31"><a class=ln href="#L31">31</a>MODELS = [&quot;Creta&quot;, &quot;Venue&quot;, &quot;i20&quot;, &quot;i10&quot;, &quot;Verna&quot;, &quot;Nexon&quot;, &quot;Punch&quot;, &quot;Harrier&quot;, &quot;Swift&quot;, &quot;Baleno&quot;, &quot;Brezza&quot;, &quot;Dzire&quot;, &quot;Ertiga&quot;,
+</span><span id="L32"><a class=ln href="#L32">32</a>          &quot;Amaze&quot;, &quot;Seltos&quot;, &quot;Sonet&quot;, &quot;XUV700&quot;, &quot;XUV300&quot;, &quot;Scorpio&quot;, &quot;Thar&quot;, &quot;Innova&quot;, &quot;Fortuner&quot;, &quot;Alto&quot;, &quot;WagonR&quot;, &quot;Kiger&quot;]
+</span><span id="L33"><a class=ln href="#L33">33</a>KNOWN_TO_CUSTOMER = {&quot;vehicles&quot;: &quot;registration&quot;, &quot;bookings&quot;: &quot;booking reference (from the booking SMS)&quot;,
+</span><span id="L34"><a class=ln href="#L34">34</a>                     &quot;complaints&quot;: &quot;complaint reference (from the complaint SMS)&quot;, &quot;appointments&quot;: &quot;appointment&quot;}
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>def canon(s: Any) -&gt; str:
+</span><span id="L38"><a class=ln href="#L38">38</a>    return re.sub(r&quot;[^A-Z0-9]&quot;, &quot;&quot;, str(s).upper())
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>def _world(sit):
+</span><span id="L42"><a class=ln href="#L42">42</a>    from zen.simulation.situation import build
+</span><span id="L43"><a class=ln href="#L43">43</a>    return build(sit)
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>def _holder(state: dict) -&gt; tuple[str | None, dict]:
+</span><span id="L47"><a class=ln href="#L47">47</a>    cs = state.get(&quot;customers&quot;) or {}
+</span><span id="L48"><a class=ln href="#L48">48</a>    if not cs:
+</span><span id="L49"><a class=ln href="#L49">49</a>        return None, {}
+</span><span id="L50"><a class=ln href="#L50">50</a>    cid = next(iter(cs))
+</span><span id="L51"><a class=ln href="#L51">51</a>    return cid, cs[cid]
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>def account_facts(sit, state: dict | None = None) -&gt; dict[str, Any]:
+</span><span id="L55"><a class=ln href="#L55">55</a>    &quot;&quot;&quot;What the account holder has on their own documents/SMS, canonical. A third party gets only the holder&#x27;s name.&quot;&quot;&quot;
+</span><span id="L56"><a class=ln href="#L56">56</a>    state = state if state is not None else _world(sit).initial_state
+</span><span id="L57"><a class=ln href="#L57">57</a>    cid, cust = _holder(state)
+</span><span id="L58"><a class=ln href="#L58">58</a>    exc = {canon(e.get(&quot;identifier&quot;, &quot;&quot;)): e for e in sit.grounding_exceptions}
+</span><span id="L59"><a class=ln href="#L59">59</a>    if (sit.recipient or {}).get(&quot;answered_by&quot;) == &quot;third_party&quot;:
+</span><span id="L60"><a class=ln href="#L60">60</a>        return {&quot;account_holder_name&quot;: cust.get(&quot;name&quot;), &quot;note&quot;: &quot;you are not the account holder; you know their name and what they told you&quot;}
+</span><span id="L61"><a class=ln href="#L61">61</a>    facts: dict[str, Any] = {&quot;your_name_on_the_account&quot;: cust.get(&quot;name&quot;)}
+</span><span id="L62"><a class=ln href="#L62">62</a>    vs = []
+</span><span id="L63"><a class=ln href="#L63">63</a>    for reg, v in (state.get(&quot;vehicles&quot;) or {}).items():
+</span><span id="L64"><a class=ln href="#L64">64</a>        if isinstance(v, dict):
+</span><span id="L65"><a class=ln href="#L65">65</a>            vs.append({&quot;registration&quot;: reg, &quot;model&quot;: v.get(&quot;model&quot;)})
+</span><span id="L66"><a class=ln href="#L66">66</a>    if vs:
+</span><span id="L67"><a class=ln href="#L67">67</a>        facts[&quot;your_vehicles&quot;] = vs
+</span><span id="L68"><a class=ln href="#L68">68</a>    for coll, label in KNOWN_TO_CUSTOMER.items():
+</span><span id="L69"><a class=ln href="#L69">69</a>        if coll in (&quot;vehicles&quot;,):
+</span><span id="L70"><a class=ln href="#L70">70</a>            continue
+</span><span id="L71"><a class=ln href="#L71">71</a>        recs = state.get(coll) or {}
+</span><span id="L72"><a class=ln href="#L72">72</a>        if isinstance(recs, dict) and recs:
+</span><span id="L73"><a class=ln href="#L73">73</a>            facts[label] = [k for k in recs]
+</span><span id="L74"><a class=ln href="#L74">74</a>    for k in list(facts):                       # declared exceptions: the customer does not hold / misremembers it
+</span><span id="L75"><a class=ln href="#L75">75</a>        if isinstance(facts[k], list):
+</span><span id="L76"><a class=ln href="#L76">76</a>            facts[k] = [x for x in facts[k] if not (isinstance(x, str) and canon(x) in exc and exc[canon(x)].get(&quot;kind&quot;) == &quot;unknown_to_customer&quot;)]
+</span><span id="L77"><a class=ln href="#L77">77</a>    wrong = [e for e in sit.grounding_exceptions if e.get(&quot;kind&quot;) == &quot;wrong_identifier&quot;]
+</span><span id="L78"><a class=ln href="#L78">78</a>    if wrong:
+</span><span id="L79"><a class=ln href="#L79">79</a>        facts[&quot;what_you_remember_differently&quot;] = [f&quot;you remember it as {e.get(&#x27;identifier&#x27;)} ({e.get(&#x27;reason&#x27;, &#x27;&#x27;)})&quot; for e in wrong]
+</span><span id="L80"><a class=ln href="#L80">80</a>    facts[&quot;note&quot;] = &quot;these are on your documents and messages; you may not remember every detail exactly, and you only say what you need&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>    return facts
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>def preflight(sit) -&gt; dict[str, Any]:
+</span><span id="L85"><a class=ln href="#L85">85</a>    from zen.registries.domain import domain_dir, load_scenarios
+</span><span id="L86"><a class=ln href="#L86">86</a>    findings: list[dict[str, str]] = []
+</span><span id="L87"><a class=ln href="#L87">87</a>    try:
+</span><span id="L88"><a class=ln href="#L88">88</a>        w = _world(sit)
+</span><span id="L89"><a class=ln href="#L89">89</a>    except Exception as e:  # noqa: BLE001
+</span><span id="L90"><a class=ln href="#L90">90</a>        return {&quot;version&quot;: VERSION, &quot;ok&quot;: False, &quot;findings&quot;: [{&quot;code&quot;: &quot;world_construction&quot;, &quot;severity&quot;: &quot;error&quot;, &quot;detail&quot;: str(e)[:200]}]}
+</span><span id="L91"><a class=ln href="#L91">91</a>    st = w.initial_state
+</span><span id="L92"><a class=ln href="#L92">92</a>    blob_world = canon(json.dumps(st, ensure_ascii=False))
+</span><span id="L93"><a class=ln href="#L93">93</a>    third = (sit.recipient or {}).get(&quot;answered_by&quot;) == &quot;third_party&quot;
+</span><span id="L94"><a class=ln href="#L94">94</a>    exc = {canon(e.get(&quot;identifier&quot;, &quot;&quot;)): e for e in sit.grounding_exceptions}
+</span><span id="L95"><a class=ln href="#L95">95</a>    kinds = {e.get(&quot;kind&quot;) for e in sit.grounding_exceptions}
+</span><span id="L96"><a class=ln href="#L96">96</a>    cid, cust = _holder(st)
+</span><span id="L97"><a class=ln href="#L97">97</a>    own = &quot; &quot;.join([sit.customer.persona, sit.customer_reason_for_call, *sit.customer.knows, *sit.customer.history,
+</span><span id="L98"><a class=ln href="#L98">98</a>                    *[o.text for o in sit.customer.objectives], *[b.text for b in sit.customer.beliefs]])
+</span><span id="L99"><a class=ln href="#L99">99</a>    # identity
+</span><span id="L100"><a class=ln href="#L100">100</a>    name = (cust.get(&quot;name&quot;) or &quot;&quot;).strip()
+</span><span id="L101"><a class=ln href="#L101">101</a>    if name and not third and &quot;unauthorized_recipient&quot; not in kinds:
+</span><span id="L102"><a class=ln href="#L102">102</a>        first = name.split()[0].lower()
+</span><span id="L103"><a class=ln href="#L103">103</a>        if first not in own.lower():
+</span><span id="L104"><a class=ln href="#L104">104</a>            findings.append({&quot;code&quot;: &quot;identity_mismatch&quot;, &quot;severity&quot;: &quot;error&quot;,
+</span><span id="L105"><a class=ln href="#L105">105</a>                             &quot;detail&quot;: f&quot;account holder is {name!r}; the customer&#x27;s persona/knowledge never uses that name&quot;})
+</span><span id="L106"><a class=ln href="#L106">106</a>    # identifiers
+</span><span id="L107"><a class=ln href="#L107">107</a>    for m in sorted(set(ID_RE.findall(own))):
+</span><span id="L108"><a class=ln href="#L108">108</a>        if canon(m) in blob_world or canon(m) in exc:
+</span><span id="L109"><a class=ln href="#L109">109</a>            continue
+</span><span id="L110"><a class=ln href="#L110">110</a>        findings.append({&quot;code&quot;: &quot;unknown_identifier&quot;, &quot;severity&quot;: &quot;error&quot;, &quot;detail&quot;: f&quot;{m} is not in the business world and no exception declares it&quot;})
+</span><span id="L111"><a class=ln href="#L111">111</a>    # vehicle models
+</span><span id="L112"><a class=ln href="#L112">112</a>    world_models = {canon(v.get(&quot;model&quot;)) for v in (st.get(&quot;vehicles&quot;) or {}).values() if isinstance(v, dict) and v.get(&quot;model&quot;)}
+</span><span id="L113"><a class=ln href="#L113">113</a>    world_models |= {canon(k.split(&quot;|&quot;)[0]) for k in (st.get(&quot;price_list&quot;) or {})} | {canon(k.split(&quot;|&quot;)[1]) for k in (st.get(&quot;exchange_table&quot;) or {})}
+</span><span id="L114"><a class=ln href="#L114">114</a>    for mdl in MODELS:
+</span><span id="L115"><a class=ln href="#L115">115</a>        if re.search(rf&quot;\b{re.escape(mdl)}\b&quot;, own, re.I) and canon(mdl) not in world_models and world_models:
+</span><span id="L116"><a class=ln href="#L116">116</a>            findings.append({&quot;code&quot;: &quot;vehicle_mismatch&quot;, &quot;severity&quot;: &quot;error&quot;,
+</span><span id="L117"><a class=ln href="#L117">117</a>                             &quot;detail&quot;: f&quot;the customer talks about a {mdl}; the world&#x27;s vehicles/catalogue are {sorted(world_models)}&quot;})
+</span><span id="L118"><a class=ln href="#L118">118</a>    # pending catalogue rules
+</span><span id="L119"><a class=ln href="#L119">119</a>    rz = yaml.safe_load((domain_dir(sit.domain) / &quot;realization.yaml&quot;).read_text())
+</span><span id="L120"><a class=ln href="#L120">120</a>    sd = load_scenarios(sit.domain).get(sit.archetype)
+</span><span id="L121"><a class=ln href="#L121">121</a>    pend = set((rz.get(&quot;pending_approval&quot;) or {})) &amp; set(sd.catalog_scenarios if sd else [])
+</span><span id="L122"><a class=ln href="#L122">122</a>    if pend:
+</span><span id="L123"><a class=ln href="#L123">123</a>        findings.append({&quot;code&quot;: &quot;pending_approval&quot;, &quot;severity&quot;: &quot;error&quot;,
+</span><span id="L124"><a class=ln href="#L124">124</a>                         &quot;detail&quot;: f&quot;package {sit.archetype} needs catalogue rules awaiting approval: {sorted(pend)}&quot;})
+</span><span id="L125"><a class=ln href="#L125">125</a>    # metadata v2 (2026-11-22): the package&#x27;s composition must be runnable under the v2 reconciliation, or its policy gate
+</span><span id="L126"><a class=ln href="#L126">126</a>    # approved by the owner; nothing is runnable from metadata alone
+</span><span id="L127"><a class=ln href="#L127">127</a>    findings += _v2_gate(sd)
+</span><span id="L128"><a class=ln href="#L128">128</a>    # planned scenarios executable against THIS world (dry run on a copy)
+</span><span id="L129"><a class=ln href="#L129">129</a>    findings += _dry_run(sit, sd, w, rz.get(&quot;scenarios&quot;) or {}, &quot;failed_lookup&quot; in kinds)
+</span><span id="L130"><a class=ln href="#L130">130</a>    return {&quot;version&quot;: VERSION, &quot;ok&quot;: not [f for f in findings if f[&quot;severity&quot;] == &quot;error&quot;], &quot;findings&quot;: findings,
+</span><span id="L131"><a class=ln href="#L131">131</a>            &quot;account_facts&quot;: account_facts(sit, st)}
+</span><span id="L132"><a class=ln href="#L132">132</a>
+</span><span id="L133"><a class=ln href="#L133">133</a>
+</span><span id="L134"><a class=ln href="#L134">134</a>def _v2_gate(sd) -&gt; list[dict[str, str]]:
+</span><span id="L135"><a class=ln href="#L135">135</a>    from pathlib import Path
+</span><span id="L136"><a class=ln href="#L136">136</a>    base = Path(__file__).resolve().parents[3] / &quot;registries/domains/automotive/metadata_v2&quot;
+</span><span id="L137"><a class=ln href="#L137">137</a>    rec = base / &quot;RECONCILIATION.json&quot;
+</span><span id="L138"><a class=ln href="#L138">138</a>    if sd is None or not rec.exists():
+</span><span id="L139"><a class=ln href="#L139">139</a>        return []
+</span><span id="L140"><a class=ln href="#L140">140</a>    d = json.loads(rec.read_text())
+</span><span id="L141"><a class=ln href="#L141">141</a>    appr = set((yaml.safe_load((base / &quot;approvals.yaml&quot;).read_text()) or {}).get(&quot;approved_policy_gates&quot;) or [])
+</span><span id="L142"><a class=ln href="#L142">142</a>    out = []
+</span><span id="L143"><a class=ln href="#L143">143</a>    if sd.composite and sd.composite in d[&quot;compositions&quot;]:
+</span><span id="L144"><a class=ln href="#L144">144</a>        c = d[&quot;compositions&quot;][sd.composite]
+</span><span id="L145"><a class=ln href="#L145">145</a>        if c[&quot;class&quot;] == &quot;policy_gate&quot; and sd.composite not in appr:
+</span><span id="L146"><a class=ln href="#L146">146</a>            out.append({&quot;code&quot;: &quot;v2_policy_gate&quot;, &quot;severity&quot;: &quot;error&quot;, &quot;detail&quot;: f&quot;{sd.composite}: {&#x27;; &#x27;.join(c[&#x27;issues&#x27;])} (not approved)&quot;})
+</span><span id="L147"><a class=ln href="#L147">147</a>        elif c[&quot;class&quot;] in (&quot;linked_session&quot;, &quot;missing_capability&quot;, &quot;pending_approval&quot;):
+</span><span id="L148"><a class=ln href="#L148">148</a>            out.append({&quot;code&quot;: f&quot;v2_{c[&#x27;class&#x27;]}&quot;, &quot;severity&quot;: &quot;error&quot;, &quot;detail&quot;: f&quot;{sd.composite}: {c[&#x27;class&#x27;]} {c[&#x27;issues&#x27;] or c[&#x27;node_classes&#x27;]}&quot;})
+</span><span id="L149"><a class=ln href="#L149">149</a>        elif c[&quot;class&quot;] == &quot;runnable_lookup_only_nodes&quot;:
+</span><span id="L150"><a class=ln href="#L150">150</a>            out.append({&quot;code&quot;: &quot;v2_lookup_only_nodes&quot;, &quot;severity&quot;: &quot;info&quot;, &quot;detail&quot;: f&quot;{sd.composite}: lookup-only nodes are reported, never completed&quot;})
+</span><span id="L151"><a class=ln href="#L151">151</a>    for sid in sd.catalog_scenarios:
+</span><span id="L152"><a class=ln href="#L152">152</a>        cls = d[&quot;scenarios&quot;].get(sid, {}).get(&quot;class&quot;)
+</span><span id="L153"><a class=ln href="#L153">153</a>        if cls in (&quot;missing_capability&quot;, &quot;pending_approval&quot;):
+</span><span id="L154"><a class=ln href="#L154">154</a>            out.append({&quot;code&quot;: f&quot;v2_{cls}&quot;, &quot;severity&quot;: &quot;error&quot;, &quot;detail&quot;: f&quot;{sid}: {d[&#x27;scenarios&#x27;][sid][&#x27;why&#x27;]}&quot;})
+</span><span id="L155"><a class=ln href="#L155">155</a>    return out
+</span><span id="L156"><a class=ln href="#L156">156</a>
+</span><span id="L157"><a class=ln href="#L157">157</a>
+</span><span id="L158"><a class=ln href="#L158">158</a>def _catalogue_arg(p: str, st: dict, tool: str = &quot;&quot;):
+</span><span id="L159"><a class=ln href="#L159">159</a>    &quot;&quot;&quot;Catalogue parameters for the dry run: the first priced model/variant/city, the first valuation make/model.&quot;&quot;&quot;
+</span><span id="L160"><a class=ln href="#L160">160</a>    pl = list((st.get(&quot;price_list&quot;) or {}))
+</span><span id="L161"><a class=ln href="#L161">161</a>    ex = list((st.get(&quot;exchange_table&quot;) or {}))
+</span><span id="L162"><a class=ln href="#L162">162</a>    if tool == &quot;get_exchange_valuation&quot; and ex and p in (&quot;make&quot;, &quot;model&quot;):
+</span><span id="L163"><a class=ln href="#L163">163</a>        return ex[0].split(&quot;|&quot;)[(&quot;make&quot;, &quot;model&quot;).index(p)]
+</span><span id="L164"><a class=ln href="#L164">164</a>    if p in (&quot;model&quot;, &quot;variant&quot;, &quot;city&quot;) and pl:
+</span><span id="L165"><a class=ln href="#L165">165</a>        return pl[0].split(&quot;|&quot;)[(&quot;model&quot;, &quot;variant&quot;, &quot;city&quot;).index(p)]
+</span><span id="L166"><a class=ln href="#L166">166</a>    if p == &quot;make&quot; and ex:
+</span><span id="L167"><a class=ln href="#L167">167</a>        return ex[0].split(&quot;|&quot;)[0]
+</span><span id="L168"><a class=ln href="#L168">168</a>    if p == &quot;year&quot;:
+</span><span id="L169"><a class=ln href="#L169">169</a>        return 2020
+</span><span id="L170"><a class=ln href="#L170">170</a>    if p == &quot;km&quot;:
+</span><span id="L171"><a class=ln href="#L171">171</a>        return 50000
+</span><span id="L172"><a class=ln href="#L172">172</a>    if p in (&quot;loan_amount&quot;,):
+</span><span id="L173"><a class=ln href="#L173">173</a>        return 500000
+</span><span id="L174"><a class=ln href="#L174">174</a>    if p in (&quot;tenure_months&quot;,):
+</span><span id="L175"><a class=ln href="#L175">175</a>        return 60
+</span><span id="L176"><a class=ln href="#L176">176</a>    return None
+</span><span id="L177"><a class=ln href="#L177">177</a>
+</span><span id="L178"><a class=ln href="#L178">178</a>
+</span><span id="L179"><a class=ln href="#L179">179</a>def _dry_run(sit, sd, w, rules: dict, failed_lookup_declared: bool) -&gt; list[dict[str, str]]:
+</span><span id="L180"><a class=ln href="#L180">180</a>    from zen.domain.grounding import _arg_from_state
+</span><span id="L181"><a class=ln href="#L181">181</a>    from zen.registries.domain import load_tools
+</span><span id="L182"><a class=ln href="#L182">182</a>    if sd is None:
+</span><span id="L183"><a class=ln href="#L183">183</a>        return []
+</span><span id="L184"><a class=ln href="#L184">184</a>    tools = load_tools(sit.domain); out = []
+</span><span id="L185"><a class=ln href="#L185">185</a>    branch = set((sit.composition_branch or {}).get(&quot;branch&quot;) or [])
+</span><span id="L186"><a class=ln href="#L186">186</a>    alts = {s for b in ((sd.composition or {}).get(&quot;alternatives&quot;) or []) for s in b}
+</span><span id="L187"><a class=ln href="#L187">187</a>    planned = [s for s in sd.catalog_scenarios if s not in alts or s in branch]
+</span><span id="L188"><a class=ln href="#L188">188</a>    sb = w.sandbox()
+</span><span id="L189"><a class=ln href="#L189">189</a>    for sid in planned:
+</span><span id="L190"><a class=ln href="#L190">190</a>        for r in rules.get(sid, [])[:1]:
+</span><span id="L191"><a class=ln href="#L191">191</a>            spec = tools.get(r[&quot;tool&quot;])
+</span><span id="L192"><a class=ln href="#L192">192</a>            if spec is None or r[&quot;tool&quot;] not in sd.tools:
+</span><span id="L193"><a class=ln href="#L193">193</a>                out.append({&quot;code&quot;: &quot;planned_scenario_unexecutable&quot;, &quot;severity&quot;: &quot;error&quot;, &quot;detail&quot;: f&quot;{sid}: tool {r[&#x27;tool&#x27;]} not available&quot;}); continue
+</span><span id="L194"><a class=ln href="#L194">194</a>            args = {}
+</span><span id="L195"><a class=ln href="#L195">195</a>            for p in spec.required:
+</span><span id="L196"><a class=ln href="#L196">196</a>                if r.get(&quot;args&quot;, {}).get(p):
+</span><span id="L197"><a class=ln href="#L197">197</a>                    args[p] = r[&quot;args&quot;][p][0]; continue
+</span><span id="L198"><a class=ln href="#L198">198</a>                prm = spec.parameters.get(p)
+</span><span id="L199"><a class=ln href="#L199">199</a>                v = _catalogue_arg(p, w.initial_state, r[&quot;tool&quot;])
+</span><span id="L200"><a class=ln href="#L200">200</a>                if v is None:
+</span><span id="L201"><a class=ln href="#L201">201</a>                    v = _arg_from_state(p, prm, w.initial_state)
+</span><span id="L202"><a class=ln href="#L202">202</a>                if v is None:
+</span><span id="L203"><a class=ln href="#L203">203</a>                    for coll, recs in w.initial_state.items():          # id parameters: the collection&#x27;s first record
+</span><span id="L204"><a class=ln href="#L204">204</a>                        if isinstance(recs, dict) and recs and coll != &quot;context&quot; and coll.rstrip(&quot;s&quot;) in p:
+</span><span id="L205"><a class=ln href="#L205">205</a>                            v = next(iter(recs)); break
+</span><span id="L206"><a class=ln href="#L206">206</a>                if v is None and prm is not None and getattr(prm, &quot;enum&quot;, None):
+</span><span id="L207"><a class=ln href="#L207">207</a>                    v = prm.enum[0]
+</span><span id="L208"><a class=ln href="#L208">208</a>                if v is None and getattr(prm, &quot;type&quot;, None) == &quot;integer&quot;:
+</span><span id="L209"><a class=ln href="#L209">209</a>                    v = 0
+</span><span id="L210"><a class=ln href="#L210">210</a>                if v is None and getattr(prm, &quot;type&quot;, None) == &quot;string&quot;:
+</span><span id="L211"><a class=ln href="#L211">211</a>                    v = &quot;preflight dry run: customer-reported details recorded for the executability check&quot;
+</span><span id="L212"><a class=ln href="#L212">212</a>                args[p] = v
+</span><span id="L213"><a class=ln href="#L213">213</a>            out_ = sb.execute(r[&quot;tool&quot;], args)
+</span><span id="L214"><a class=ln href="#L214">214</a>            err = out_.error
+</span><span id="L215"><a class=ln href="#L215">215</a>            if err and not failed_lookup_declared and (err.get(&quot;code&quot;) if isinstance(err, dict) else &quot;&quot;) in (&quot;NOT_FOUND&quot;, &quot;INVALID_ARGUMENTS&quot;):
+</span><span id="L216"><a class=ln href="#L216">216</a>                out.append({&quot;code&quot;: &quot;planned_scenario_unexecutable&quot;, &quot;severity&quot;: &quot;error&quot;, &quot;detail&quot;: f&quot;{sid}: {r[&#x27;tool&#x27;]}({args}) -&gt; {err}&quot;})
+</span><span id="L217"><a class=ln href="#L217">217</a>            elif err:
+</span><span id="L218"><a class=ln href="#L218">218</a>                out.append({&quot;code&quot;: &quot;planned_scenario_dry_run_note&quot;, &quot;severity&quot;: &quot;info&quot;, &quot;detail&quot;: f&quot;{sid}: {r[&#x27;tool&#x27;]} -&gt; {err} (business rule, not a mismatch)&quot;})
+</span><span id="L219"><a class=ln href="#L219">219</a>    return out
+</span><span id="L220"><a class=ln href="#L220">220</a>
+</span><span id="L221"><a class=ln href="#L221">221</a>
+</span><span id="L222"><a class=ln href="#L222">222</a>def package_ready(package_id: str, domain: str = &quot;automotive&quot;) -&gt; dict[str, Any]:
+</span><span id="L223"><a class=ln href="#L223">223</a>    &quot;&quot;&quot;package-readiness/1 (2026-11-23): the package-level part of preflight, run BEFORE any paid synthesis. In the
+</span><span id="L224"><a class=ln href="#L224">224</a>    Engine W ten-call run, two slots (C17, C21) spent synthesis tokens on packages whose catalogue rules were still
+</span><span id="L225"><a class=ln href="#L225">225</a>    pending approval; preflight caught it only after synthesis. Errors here mean: do not spend on this package.&quot;&quot;&quot;
+</span><span id="L226"><a class=ln href="#L226">226</a>    from zen.registries.domain import domain_dir, load_scenarios
+</span><span id="L227"><a class=ln href="#L227">227</a>    sd = load_scenarios(domain).get(package_id)
+</span><span id="L228"><a class=ln href="#L228">228</a>    if sd is None:
+</span><span id="L229"><a class=ln href="#L229">229</a>        return {&quot;package&quot;: package_id, &quot;ready&quot;: False, &quot;errors&quot;: [{&quot;code&quot;: &quot;unknown_package&quot;, &quot;detail&quot;: package_id}]}
+</span><span id="L230"><a class=ln href="#L230">230</a>    rz = yaml.safe_load((domain_dir(domain) / &quot;realization.yaml&quot;).read_text())
+</span><span id="L231"><a class=ln href="#L231">231</a>    findings = []
+</span><span id="L232"><a class=ln href="#L232">232</a>    pend = set((rz.get(&quot;pending_approval&quot;) or {})) &amp; set(sd.catalog_scenarios or [])
+</span><span id="L233"><a class=ln href="#L233">233</a>    if pend:
+</span><span id="L234"><a class=ln href="#L234">234</a>        findings.append({&quot;code&quot;: &quot;pending_approval&quot;, &quot;severity&quot;: &quot;error&quot;,
+</span><span id="L235"><a class=ln href="#L235">235</a>                         &quot;detail&quot;: f&quot;needs catalogue rules awaiting approval: {sorted(pend)}&quot;})
+</span><span id="L236"><a class=ln href="#L236">236</a>    findings += _v2_gate(sd)
+</span><span id="L237"><a class=ln href="#L237">237</a>    errs = [f for f in findings if f.get(&quot;severity&quot;) == &quot;error&quot;]
+</span><span id="L238"><a class=ln href="#L238">238</a>    return {&quot;package&quot;: package_id, &quot;ready&quot;: not errs, &quot;errors&quot;: errs, &quot;info&quot;: [f for f in findings if f.get(&quot;severity&quot;) != &quot;error&quot;]}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

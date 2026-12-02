@@ -1,0 +1,310 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/screen_stage1.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/screen_stage1.py</h1><div class=mut>296 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Stage 1 model screening (owner 2026-12-01): GOLD-T5 plans under a NEW seed, one factor at a time against the baseline, run in a
+</span><span id="L2"><a class=ln href="#L2">2</a>worker pool. Screening only: nothing is adopted here.
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>- each job = one setting x one plan, in its own process and folder (own events, ledger, call ids);
+</span><span id="L5"><a class=ln href="#L5">5</a>- one shared budget: every process writes its ledger under &lt;out&gt;, the governor locks in-flight reservations there, and the pool does not
+</span><span id="L6"><a class=ln href="#L6">6</a>  start a job unless spent + the expected rest of running jobs + this job fits the cap;
+</span><span id="L7"><a class=ln href="#L7">7</a>- one model check and one passing drift check are made or reused once and shared by all jobs;
+</span><span id="L8"><a class=ln href="#L8">8</a>- provider failures are recorded as infrastructure, retried once under a new run id, and never counted against a setting.
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>Usage: screen_stage1.py --out ~/zen_experiments/screen-s1 --cap-usd 12 [--mock] [--phase 1|2] [--settings a,b] [--price-only]&quot;&quot;&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>from __future__ import annotations
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>import argparse
+</span><span id="L14"><a class=ln href="#L14">14</a>import asyncio
+</span><span id="L15"><a class=ln href="#L15">15</a>import json
+</span><span id="L16"><a class=ln href="#L16">16</a>import os
+</span><span id="L17"><a class=ln href="#L17">17</a>import shutil
+</span><span id="L18"><a class=ln href="#L18">18</a>import sys
+</span><span id="L19"><a class=ln href="#L19">19</a>import time
+</span><span id="L20"><a class=ln href="#L20">20</a>from pathlib import Path
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;)); sys.path.insert(0, str(REPO / &quot;scripts&quot;))
+</span><span id="L23"><a class=ln href="#L23">23</a>BASE = {&quot;caller&quot;: &quot;engine-claude-opus&quot;, &quot;agent&quot;: &quot;vertex-gemini-4-neon&quot;, &quot;audit&quot;: &quot;engine-claude-opus&quot;}
+</span><span id="L24"><a class=ln href="#L24">24</a>SEED = 2602
+</span><span id="L25"><a class=ln href="#L25">25</a>PLAN_SOURCE = Path.home() / &quot;zen_experiments/gold-t5/plans.json&quot;
+</span><span id="L26"><a class=ln href="#L26">26</a>PHASE_PLANS = {1: [&quot;P2601-001&quot;, &quot;P2601-003&quot;], 2: [&quot;P2601-009&quot;]}        # hi booking-cancel, ta reschedule; third: ta estimate
+</span><span id="L27"><a class=ln href="#L27">27</a>DUPLICATE_WORLDS = [(&quot;P2601-000&quot;, &quot;P2601-008&quot;), (&quot;P2601-009&quot;, &quot;P2601-010&quot;)]
+</span><span id="L28"><a class=ln href="#L28">28</a># expected USD per call (GOLD-T5 ledger scaled by configured prices); replaced by observed costs as jobs finish
+</span><span id="L29"><a class=ln href="#L29">29</a>SETTINGS = [
+</span><span id="L30"><a class=ln href="#L30">30</a>    (&quot;baseline&quot;, &quot;-&quot;, {}, 0.39),
+</span><span id="L31"><a class=ln href="#L31">31</a>    # owner 2026-12-02 (Option F&#x27; wave 1): the SAME Opus caller (same alias, same deployment) over the Anthropic-protocol route that honours prompt caching.
+</span><span id="L32"><a class=ln href="#L32">32</a>    # Route equivalence is NOT established; this is a separate experimental candidate, never a replacement of the uncached baseline.
+</span><span id="L33"><a class=ln href="#L33">33</a>    (&quot;caller-opus-cached&quot;, &quot;caller&quot;, {&quot;caller&quot;: &quot;engine-claude-opus-cached&quot;}, 0.17),
+</span><span id="L34"><a class=ln href="#L34">34</a>    (&quot;caller-sonnet-low&quot;, &quot;caller&quot;, {&quot;caller&quot;: &quot;screen-sonnet-low&quot;}, 0.26),
+</span><span id="L35"><a class=ln href="#L35">35</a>    (&quot;caller-flash-low&quot;, &quot;caller&quot;, {&quot;caller&quot;: &quot;screen-flash38-low&quot;}, 0.22),
+</span><span id="L36"><a class=ln href="#L36">36</a>    (&quot;caller-lite-low&quot;, &quot;caller&quot;, {&quot;caller&quot;: &quot;screen-lite-low&quot;}, 0.19),
+</span><span id="L37"><a class=ln href="#L37">37</a>    (&quot;caller-gptoss-low&quot;, &quot;caller&quot;, {&quot;caller&quot;: &quot;screen-gptoss-low&quot;}, 0.18),
+</span><span id="L38"><a class=ln href="#L38">38</a>    # owner 2026-12-01 (&quot;try gemini hydrogen and sonnet combo&quot;): the original zen-v3 pairing. THREE roles change at once: the blocking audit
+</span><span id="L39"><a class=ln href="#L39">39</a>    # cannot stay Opus (family separation: no auditor shares the agent&#x27;s family), so Gemini 3.8 Flash audits.
+</span><span id="L40"><a class=ln href="#L40">40</a>    (&quot;combo-hydrogen-caller-sonnet-agent&quot;, &quot;combo&quot;, {&quot;caller&quot;: &quot;vertex-gemini-4-hydrogen&quot;, &quot;agent&quot;: &quot;litellm-sonnet&quot;, &quot;audit&quot;: &quot;vertex-gemini-3.8-flash&quot;}, 0.30),
+</span><span id="L41"><a class=ln href="#L41">41</a>    (&quot;agent-neon-low&quot;, &quot;agent&quot;, {&quot;agent&quot;: &quot;screen-neon-low&quot;}, 0.37),
+</span><span id="L42"><a class=ln href="#L42">42</a>    (&quot;agent-neon-medium&quot;, &quot;agent&quot;, {&quot;agent&quot;: &quot;screen-neon-medium&quot;}, 0.38),
+</span><span id="L43"><a class=ln href="#L43">43</a>    (&quot;agent-neon-dynamic&quot;, &quot;agent&quot;, {&quot;agent&quot;: &quot;screen-neon-dynamic&quot;}, 0.37),
+</span><span id="L44"><a class=ln href="#L44">44</a>    (&quot;agent-flash38-low&quot;, &quot;agent&quot;, {&quot;agent&quot;: &quot;screen-flash38-low&quot;}, 0.39),
+</span><span id="L45"><a class=ln href="#L45">45</a>    (&quot;agent-lite-low&quot;, &quot;agent&quot;, {&quot;agent&quot;: &quot;screen-lite-low&quot;}, 0.34),
+</span><span id="L46"><a class=ln href="#L46">46</a>    # amendment 27 (owner 2026-12-02): the paid pooled equivalence test, Control vs (b2). SAME roles; the arms differ ONLY in the engine profile (zen-v3-gold vs
+</span><span id="L47"><a class=ln href="#L47">47</a>    # zen-v3-gold-b2, key agent_prompt). Run with --phase 3 --plans-file &lt;40 plans&gt;; est. = mean measured cost per call (baseline pair 0.275, incl. audit).
+</span><span id="L48"><a class=ln href="#L48">48</a>    (&quot;equiv-control&quot;, &quot;prompt&quot;, {}, 0.28),
+</span><span id="L49"><a class=ln href="#L49">49</a>    (&quot;equiv-b2&quot;, &quot;prompt&quot;, {}, 0.28),
+</span><span id="L50"><a class=ln href="#L50">50</a>]
+</span><span id="L51"><a class=ln href="#L51">51</a>PROFILE_OF = {&quot;equiv-b2&quot;: &quot;zen-v3-gold-b2&quot;}            # every other setting runs the default GOLD profile
+</span><span id="L52"><a class=ln href="#L52">52</a>PHASE3_SEED = 2701
+</span><span id="L53"><a class=ln href="#L53">53</a>DROPPED = {&quot;caller-flash-minimal&quot;: &quot;thinking &#x27;off&#x27; (MINIMAL): Vertex answers HTTP 400 &#x27;Thinking level is unsupported: THINKING_LEVEL_MINIMAL&#x27;&quot;,
+</span><span id="L54"><a class=ln href="#L54">54</a>           &quot;agent-neon-minimal&quot;: &quot;thinking &#x27;off&#x27; (MINIMAL): Vertex answers HTTP 400 &#x27;Thinking level is unsupported: THINKING_LEVEL_MINIMAL&#x27;&quot;}   # owner 2026-12-01: dropped, noted in the report
+</span><span id="L55"><a class=ln href="#L55">55</a>VOID_PATTERNS = (&quot;is not a pickup line&quot;, &quot;does not follow the pickup line&quot;)         # opening-gate/2 failures on a pickup line the ENGINE chose (code, never a model)
+</span><span id="L56"><a class=ln href="#L56">56</a>CUT = [&quot;agent: Opus (barred from the agent role in code; costlier than the baseline)&quot;, &quot;agent: Sonnet (family-separation rule: the blocking audit is Anthropic)&quot;,
+</span><span id="L57"><a class=ln href="#L57">57</a>       &quot;agent: gemini-4-carbon (costlier than the baseline)&quot;, &quot;agent: gemini-4-hydrogen (judge and caller roles only)&quot;, &quot;DeepSeek (integrity hold), GLM and MiniMax (quarantined)&quot;,
+</span><span id="L58"><a class=ln href="#L58">58</a>       &quot;caller: Flash-Lite minimal (one Lite setting is enough to screen)&quot;]
+</span><span id="L59"><a class=ln href="#L59">59</a>OPTIONAL = {&quot;combo-hydrogen-caller-sonnet-agent&quot;, &quot;equiv-control&quot;, &quot;equiv-b2&quot;}          # runs only when named in --settings (owner: no combo run until confirmed)
+</span><span id="L60"><a class=ln href="#L60">60</a>PROVIDER_OF = lambda p: &quot;vertex&quot; if p.startswith((&quot;vertex-&quot;, &quot;screen-neon&quot;, &quot;screen-flash&quot;, &quot;screen-lite&quot;, &quot;screen-gptoss&quot;)) else &quot;proxy&quot;   # noqa: E731
+</span><span id="L61"><a class=ln href="#L61">61</a>PROVIDER_LIMIT = {&quot;proxy&quot;: 4, &quot;vertex&quot;: 4}
+</span><span id="L62"><a class=ln href="#L62">62</a>CHECK_BATCH = 3
+</span><span id="L63"><a class=ln href="#L63">63</a>JUDGE_RESERVE = 1.4          # adjudicator/auditor screening and model checks, kept free inside the cap
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>def plans_for(phase: int, source: Path = PLAN_SOURCE, plan_range: tuple[int, int] | None = None) -&gt; list[dict]:
+</span><span id="L67"><a class=ln href="#L67">67</a>    from zen.simulation.persona import draw
+</span><span id="L68"><a class=ln href="#L68">68</a>    if phase == 3:                                           # the equivalence test: plans come from a generated, pinned plans file (personas already drawn)
+</span><span id="L69"><a class=ln href="#L69">69</a>        ps = json.loads(Path(source).read_text()); a, b = plan_range or (0, len(ps))
+</span><span id="L70"><a class=ln href="#L70">70</a>        return [dict(p, seed=PHASE3_SEED) for p in ps[a:b]]
+</span><span id="L71"><a class=ln href="#L71">71</a>    all_ = {p[&quot;plan_id&quot;]: p for p in json.loads(source.read_text())}
+</span><span id="L72"><a class=ln href="#L72">72</a>    chosen = PHASE_PLANS[phase]
+</span><span id="L73"><a class=ln href="#L73">73</a>    for a, b in DUPLICATE_WORLDS:
+</span><span id="L74"><a class=ln href="#L74">74</a>        if a in chosen and b in chosen: raise ValueError(f&quot;duplicate-world pair selected: {a}, {b}&quot;)
+</span><span id="L75"><a class=ln href="#L75">75</a>    out = []
+</span><span id="L76"><a class=ln href="#L76">76</a>    for pid in chosen:
+</span><span id="L77"><a class=ln href="#L77">77</a>        p = json.loads(json.dumps(all_[pid])); p[&quot;plan_id&quot;] = pid.replace(&quot;P2601&quot;, f&quot;P{SEED}&quot;); p[&quot;source_plan&quot;] = pid
+</span><span id="L78"><a class=ln href="#L78">78</a>        p[&quot;persona&quot;] = draw(f&quot;v2|seed{SEED}|{p[&#x27;plan_id&#x27;]}&quot;, 1, language=p[&quot;language&quot;])[0]
+</span><span id="L79"><a class=ln href="#L79">79</a>        out.append(p)
+</span><span id="L80"><a class=ln href="#L80">80</a>    return out
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>def jobs_for(phase: int, only: list[str] | None, source: Path = PLAN_SOURCE, plan_range: tuple[int, int] | None = None) -&gt; list[dict]:
+</span><span id="L84"><a class=ln href="#L84">84</a>    out = []
+</span><span id="L85"><a class=ln href="#L85">85</a>    if phase == 3 and (not only or not set(only) &lt;= {&quot;equiv-control&quot;, &quot;equiv-b2&quot;}):
+</span><span id="L86"><a class=ln href="#L86">86</a>        raise ValueError(&quot;phase 3 runs only the equivalence arms: --settings equiv-control,equiv-b2&quot;)
+</span><span id="L87"><a class=ln href="#L87">87</a>    for p in plans_for(phase, source, plan_range):                       # plan-major: every setting gets its first plan before any gets a second
+</span><span id="L88"><a class=ln href="#L88">88</a>        for sid, factor, swap, est in SETTINGS:
+</span><span id="L89"><a class=ln href="#L89">89</a>            if (only and sid not in only) or (not only and sid in OPTIONAL): continue
+</span><span id="L90"><a class=ln href="#L90">90</a>            roles = {**BASE, **swap}
+</span><span id="L91"><a class=ln href="#L91">91</a>            out.append({&quot;id&quot;: f&quot;{sid}__{p[&#x27;plan_id&#x27;]}&quot;, &quot;setting&quot;: sid, &quot;factor&quot;: factor, &quot;plan&quot;: p, &quot;roles&quot;: roles, &quot;est_usd&quot;: est, &quot;profile&quot;: PROFILE_OF.get(sid, &quot;zen-v3-gold&quot;), &quot;seed&quot;: p.get(&quot;seed&quot;, SEED),
+</span><span id="L92"><a class=ln href="#L92">92</a>                        &quot;providers&quot;: sorted({PROVIDER_OF(roles[&quot;caller&quot;]), PROVIDER_OF(roles[&quot;agent&quot;]), PROVIDER_OF(roles[&quot;audit&quot;]), &quot;proxy&quot;}), &quot;status&quot;: &quot;waiting&quot;, &quot;attempt&quot;: 0})
+</span><span id="L93"><a class=ln href="#L93">93</a>    return out
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a>FIXED_ROLES = {&quot;planner&quot;: &quot;litellm-sonnet&quot;, &quot;tightener&quot;: &quot;vertex-gemini-4-neon&quot;, &quot;adjudicator&quot;: &quot;engine-claude-opus&quot;}      # hardcoded in v2_run.one_v3; never swapped
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>def check_isolation(jobs: list[dict], profiles: dict | None = None) -&gt; list[str]:
+</span><span id="L100"><a class=ln href="#L100">100</a>    &quot;&quot;&quot;owner 2026-12-01 (2): refuse a job whose NON-TESTED roles (gates, tightener, adjudicator, auditor, judge, and their models and thinking) differ from the
+</span><span id="L101"><a class=ln href="#L101">101</a>    baseline&#x27;s, apart from the factor under test. Compares profile names AND each profile&#x27;s stored config.&quot;&quot;&quot;
+</span><span id="L102"><a class=ln href="#L102">102</a>    if profiles is None:
+</span><span id="L103"><a class=ln href="#L103">103</a>        from zen.providers.base import load_profiles
+</span><span id="L104"><a class=ln href="#L104">104</a>        profiles = load_profiles()
+</span><span id="L105"><a class=ln href="#L105">105</a>    base = {**BASE}; bad = []
+</span><span id="L106"><a class=ln href="#L106">106</a>    cfg = lambda p: json.dumps(profiles.get(p), sort_keys=True, default=str)       # noqa: E731
+</span><span id="L107"><a class=ln href="#L107">107</a>    for j in jobs:
+</span><span id="L108"><a class=ln href="#L108">108</a>        roles = j[&quot;roles&quot;]; diff = [r for r in (&quot;caller&quot;, &quot;agent&quot;, &quot;audit&quot;) if roles.get(r) != base[r]]
+</span><span id="L109"><a class=ln href="#L109">109</a>        if j[&quot;factor&quot;] == &quot;combo&quot;: continue                       # a labelled combination changes several roles on purpose
+</span><span id="L110"><a class=ln href="#L110">110</a>        if j[&quot;setting&quot;] != &quot;baseline&quot; and j[&quot;factor&quot;] != &quot;prompt&quot; and len(diff) != 1: bad.append(f&quot;{j[&#x27;id&#x27;]}: changes {diff or &#x27;nothing&#x27;}; a one-factor setting changes exactly one role&quot;)
+</span><span id="L111"><a class=ln href="#L111">111</a>        if j[&quot;factor&quot;] in (&quot;caller&quot;, &quot;agent&quot;) and diff and diff != [j[&quot;factor&quot;]]: bad.append(f&quot;{j[&#x27;id&#x27;]}: factor {j[&#x27;factor&#x27;]} but {diff} differ from the baseline&quot;)
+</span><span id="L112"><a class=ln href="#L112">112</a>        for r in (&quot;caller&quot;, &quot;agent&quot;, &quot;audit&quot;):
+</span><span id="L113"><a class=ln href="#L113">113</a>            if r not in diff and cfg(roles[r]) != cfg(base[r]): bad.append(f&quot;{j[&#x27;id&#x27;]}: untested role {r} uses a profile with a different config&quot;)
+</span><span id="L114"><a class=ln href="#L114">114</a>        for r, pr in FIXED_ROLES.items():
+</span><span id="L115"><a class=ln href="#L115">115</a>            if cfg(pr) != cfg(FIXED_ROLES[r]): bad.append(f&quot;{j[&#x27;id&#x27;]}: fixed role {r} changed&quot;)
+</span><span id="L116"><a class=ln href="#L116">116</a>    src = (REPO / &quot;scripts/v2_run.py&quot;).read_text()
+</span><span id="L117"><a class=ln href="#L117">117</a>    bad += [f&quot;v2_run.py no longer hardcodes the fixed role {r}={p}&quot; for r, p in FIXED_ROLES.items() if f&#x27;&quot;{p}&quot;&#x27; not in src]
+</span><span id="L118"><a class=ln href="#L118">118</a>    return bad
+</span><span id="L119"><a class=ln href="#L119">119</a>
+</span><span id="L120"><a class=ln href="#L120">120</a>
+</span><span id="L121"><a class=ln href="#L121">121</a>def tree_state() -&gt; dict:
+</span><span id="L122"><a class=ln href="#L122">122</a>    &quot;&quot;&quot;the committed tree this run executes (owner 2026-12-01 item 3): HEAD and whether anything is uncommitted.&quot;&quot;&quot;
+</span><span id="L123"><a class=ln href="#L123">123</a>    import subprocess
+</span><span id="L124"><a class=ln href="#L124">124</a>    run = lambda *a: subprocess.run([&quot;git&quot;, *a], cwd=REPO, capture_output=True, text=True).stdout.strip()      # noqa: E731
+</span><span id="L125"><a class=ln href="#L125">125</a>    return {&quot;commit&quot;: run(&quot;rev-parse&quot;, &quot;HEAD&quot;), &quot;branch&quot;: run(&quot;rev-parse&quot;, &quot;--abbrev-ref&quot;, &quot;HEAD&quot;), &quot;dirty_files&quot;: [l for l in run(&quot;status&quot;, &quot;--porcelain&quot;).splitlines() if l.strip()]}
+</span><span id="L126"><a class=ln href="#L126">126</a>
+</span><span id="L127"><a class=ln href="#L127">127</a>
+</span><span id="L128"><a class=ln href="#L128">128</a>def ledger_rows(d: Path) -&gt; list[dict]:
+</span><span id="L129"><a class=ln href="#L129">129</a>    out = []
+</span><span id="L130"><a class=ln href="#L130">130</a>    for f in d.rglob(&quot;api_ledger.jsonl&quot;):
+</span><span id="L131"><a class=ln href="#L131">131</a>        for l in f.read_text().splitlines():
+</span><span id="L132"><a class=ln href="#L132">132</a>            if l.strip():
+</span><span id="L133"><a class=ln href="#L133">133</a>                try: out.append(json.loads(l))
+</span><span id="L134"><a class=ln href="#L134">134</a>                except json.JSONDecodeError: pass                # a line being written
+</span><span id="L135"><a class=ln href="#L135">135</a>    return out
+</span><span id="L136"><a class=ln href="#L136">136</a>
+</span><span id="L137"><a class=ln href="#L137">137</a>
+</span><span id="L138"><a class=ln href="#L138">138</a>def cost(d: Path) -&gt; float:
+</span><span id="L139"><a class=ln href="#L139">139</a>    return sum((r.get(&quot;cost_usd&quot;) or 0.0) or (r.get(&quot;worst_case_usd&quot;) or 0.0 if r.get(&quot;cost_unknown&quot;) else 0.0) for r in ledger_rows(d))
+</span><span id="L140"><a class=ln href="#L140">140</a>
+</span><span id="L141"><a class=ln href="#L141">141</a>
+</span><span id="L142"><a class=ln href="#L142">142</a>def save_state(out: Path, state: dict) -&gt; None:
+</span><span id="L143"><a class=ln href="#L143">143</a>    tmp = out / &quot;pool_state.tmp&quot;; tmp.write_text(json.dumps(state, indent=1, default=str)); tmp.replace(out / &quot;pool_state.json&quot;)
+</span><span id="L144"><a class=ln href="#L144">144</a>
+</span><span id="L145"><a class=ln href="#L145">145</a>
+</span><span id="L146"><a class=ln href="#L146">146</a>def classify(job_dir: Path, rc: int) -&gt; tuple[str, dict]:
+</span><span id="L147"><a class=ln href="#L147">147</a>    &quot;&quot;&quot;completed (a call file exists: gates judged it) | infra (provider / transport / process failure) | engine_failed (anything else).&quot;&quot;&quot;
+</span><span id="L148"><a class=ln href="#L148">148</a>    calls = sorted((job_dir / &quot;calls&quot;).glob(&quot;*.json&quot;)) if (job_dir / &quot;calls&quot;).exists() else []
+</span><span id="L149"><a class=ln href="#L149">149</a>    if calls:
+</span><span id="L150"><a class=ln href="#L150">150</a>        d = json.loads(calls[0].read_text())
+</span><span id="L151"><a class=ln href="#L151">151</a>        msgs = &quot; &quot;.join(str(i.get(&quot;message&quot;)) for i in (d.get(&quot;validation&quot;) or {}).get(&quot;issues&quot;) or [] if i.get(&quot;code&quot;) == &quot;opening_order&quot;)
+</span><span id="L152"><a class=ln href="#L152">152</a>        if &quot;opening&quot; in (d.get(&quot;gates&quot;) or {}) and any(x in msgs for x in VOID_PATTERNS):
+</span><span id="L153"><a class=ln href="#L153">153</a>            return &quot;void&quot;, {&quot;why&quot;: &quot;pipeline defect: the opening gate rejected the engine&#x27;s own pickup line&quot;, &quot;gates&quot;: sorted(d.get(&quot;gates&quot;) or {}), &quot;detail&quot;: msgs[:160]}
+</span><span id="L154"><a class=ln href="#L154">154</a>        return &quot;completed&quot;, {&quot;spotless_candidate&quot;: not d.get(&quot;gates&quot;), &quot;gates&quot;: sorted(d.get(&quot;gates&quot;) or {})}
+</span><span id="L155"><a class=ln href="#L155">155</a>    led = json.loads((job_dir / &quot;ledger.json&quot;).read_text()) if (job_dir / &quot;ledger.json&quot;).exists() else {}
+</span><span id="L156"><a class=ln href="#L156">156</a>    why = &quot; &quot;.join(str(r.get(&quot;reasons&quot;)) for r in led.get(&quot;rejected&quot;, []))
+</span><span id="L157"><a class=ln href="#L157">157</a>    errors = [r for r in ledger_rows(job_dir) if r.get(&quot;error&quot;)]
+</span><span id="L158"><a class=ln href="#L158">158</a>    if &quot;ProviderError&quot; in why or &quot;RateLimit&quot; in why or &quot;Timeout&quot; in why or (errors and any(r.get(&quot;status&quot;) in (408, 409, 429, 500, 502, 503, 529) for r in errors)):
+</span><span id="L159"><a class=ln href="#L159">159</a>        return &quot;infra&quot;, {&quot;why&quot;: why[:200], &quot;provider_errors&quot;: len(errors)}
+</span><span id="L160"><a class=ln href="#L160">160</a>    return &quot;engine_failed&quot;, {&quot;why&quot;: why[:200] or f&quot;exit {rc}&quot;}
+</span><span id="L161"><a class=ln href="#L161">161</a>
+</span><span id="L162"><a class=ln href="#L162">162</a>
+</span><span id="L163"><a class=ln href="#L163">163</a>async def run_job(out: Path, job: dict, a, env_base: dict) -&gt; None:
+</span><span id="L164"><a class=ln href="#L164">164</a>    name = job[&quot;id&quot;] + (f&quot;__r{job[&#x27;attempt&#x27;] + 1}&quot; if job[&quot;attempt&quot;] else &quot;&quot;)
+</span><span id="L165"><a class=ln href="#L165">165</a>    d = out / &quot;jobs&quot; / name; d.mkdir(parents=True, exist_ok=False); job[&quot;dir&quot;] = name
+</span><span id="L166"><a class=ln href="#L166">166</a>    (d / &quot;plans.json&quot;).write_text(json.dumps([job[&quot;plan&quot;]], ensure_ascii=False, indent=1))
+</span><span id="L167"><a class=ln href="#L167">167</a>    env = {**env_base, &quot;ZEN_CALLER_PROFILE&quot;: job[&quot;roles&quot;][&quot;caller&quot;], &quot;ZEN_AGENT_PROFILE&quot;: job[&quot;roles&quot;][&quot;agent&quot;], &quot;ZEN_AUDIT_PROFILES&quot;: job[&quot;roles&quot;][&quot;audit&quot;]}
+</span><span id="L168"><a class=ln href="#L168">168</a>    cmd = [sys.executable, str(REPO / &quot;scripts/v2_run.py&quot;), str(d), &quot;--calls&quot;, &quot;1&quot;, &quot;--seed&quot;, str(job.get(&quot;seed&quot;, SEED)), &quot;--resume-plans&quot;, str(d / &quot;plans.json&quot;), &quot;--start&quot;, &quot;0&quot;,
+</span><span id="L169"><a class=ln href="#L169">169</a>           &quot;--profile&quot;, job.get(&quot;profile&quot;, &quot;zen-v3-gold&quot;), &quot;--no-world-register&quot;, &quot;--live&quot;]
+</span><span id="L170"><a class=ln href="#L170">170</a>    cmd += [&quot;--mock&quot;] if a.mock else [&quot;--run-id&quot;, f&quot;screen-{name}&quot;, &quot;--budget-usd&quot;, str(a.cap_usd), &quot;--budget-dirs&quot;, str(getattr(a, &quot;budget_dir&quot;, None) or out)]
+</span><span id="L171"><a class=ln href="#L171">171</a>    with open(d / &quot;run.log&quot;, &quot;w&quot;) as log:
+</span><span id="L172"><a class=ln href="#L172">172</a>        proc = await asyncio.create_subprocess_exec(*cmd, cwd=REPO, env=env, stdout=log, stderr=log)
+</span><span id="L173"><a class=ln href="#L173">173</a>        rc = await proc.wait()
+</span><span id="L174"><a class=ln href="#L174">174</a>    job[&quot;status&quot;], job[&quot;result&quot;] = classify(d, rc); job[&quot;rc&quot;] = rc; job[&quot;cost_usd&quot;] = round(cost(d), 5); job[&quot;ended&quot;] = time.time()
+</span><span id="L175"><a class=ln href="#L175">175</a>
+</span><span id="L176"><a class=ln href="#L176">176</a>
+</span><span id="L177"><a class=ln href="#L177">177</a>async def pool(out: Path, jobs: list[dict], a, env_base: dict, runner=run_job) -&gt; dict:
+</span><span id="L178"><a class=ln href="#L178">178</a>    state = {&quot;cap_usd&quot;: a.cap_usd, &quot;concurrency&quot;: a.concurrency, &quot;jobs&quot;: jobs, &quot;started&quot;: time.time(), &quot;stopped&quot;: None, &quot;mock&quot;: a.mock}
+</span><span id="L179"><a class=ln href="#L179">179</a>    running: dict[asyncio.Task, dict] = {}; queue = list(jobs)
+</span><span id="L180"><a class=ln href="#L180">180</a>    while queue or running:
+</span><span id="L181"><a class=ln href="#L181">181</a>        for job in list(queue):
+</span><span id="L182"><a class=ln href="#L182">182</a>            if len(running) &gt;= a.concurrency or state[&quot;stopped&quot;]: break
+</span><span id="L183"><a class=ln href="#L183">183</a>            busy = {p: sum(p in j[&quot;providers&quot;] for j in running.values()) for p in PROVIDER_LIMIT}
+</span><span id="L184"><a class=ln href="#L184">184</a>            if any(busy[p] &gt;= PROVIDER_LIMIT[p] for p in job[&quot;providers&quot;]): continue
+</span><span id="L185"><a class=ln href="#L185">185</a>            done = [j for j in jobs if j[&quot;setting&quot;] == job[&quot;setting&quot;] and j.get(&quot;cost_usd&quot;) and j[&quot;status&quot;] == &quot;completed&quot;]
+</span><span id="L186"><a class=ln href="#L186">186</a>            est = max([j[&quot;cost_usd&quot;] for j in done] or [job[&quot;est_usd&quot;]])
+</span><span id="L187"><a class=ln href="#L187">187</a>            spent = cost(getattr(a, &quot;budget_dir&quot;, None) or out)
+</span><span id="L188"><a class=ln href="#L188">188</a>            rest = sum(max(0.0, j[&quot;expected_usd&quot;] - cost(out / &quot;jobs&quot; / j[&quot;dir&quot;])) if j.get(&quot;dir&quot;) else j[&quot;expected_usd&quot;] for j in running.values())
+</span><span id="L189"><a class=ln href="#L189">189</a>            if spent + rest + est + a.reserve_usd &gt; a.cap_usd:
+</span><span id="L190"><a class=ln href="#L190">190</a>                state[&quot;stopped&quot;] = {&quot;rule&quot;: &quot;projection over the cap&quot;, &quot;spent_usd&quot;: round(spent, 4), &quot;running_rest_usd&quot;: round(rest, 4), &quot;next_job&quot;: job[&quot;id&quot;],
+</span><span id="L191"><a class=ln href="#L191">191</a>                                    &quot;next_est_usd&quot;: round(est, 4), &quot;reserve_usd&quot;: a.reserve_usd, &quot;cap_usd&quot;: a.cap_usd}
+</span><span id="L192"><a class=ln href="#L192">192</a>                break
+</span><span id="L193"><a class=ln href="#L193">193</a>            queue.remove(job); job.update(status=&quot;running&quot;, expected_usd=est, started=time.time())
+</span><span id="L194"><a class=ln href="#L194">194</a>            running[asyncio.create_task(runner(out, job, a, env_base))] = job
+</span><span id="L195"><a class=ln href="#L195">195</a>            await asyncio.sleep(0)
+</span><span id="L196"><a class=ln href="#L196">196</a>        save_state(out, state)
+</span><span id="L197"><a class=ln href="#L197">197</a>        if not running: break
+</span><span id="L198"><a class=ln href="#L198">198</a>        finished, _ = await asyncio.wait(list(running), timeout=2.0, return_when=asyncio.FIRST_COMPLETED)
+</span><span id="L199"><a class=ln href="#L199">199</a>        for t in finished:
+</span><span id="L200"><a class=ln href="#L200">200</a>            job = running.pop(t)
+</span><span id="L201"><a class=ln href="#L201">201</a>            if t.exception(): job[&quot;status&quot;], job[&quot;result&quot;] = &quot;infra&quot;, {&quot;why&quot;: f&quot;{type(t.exception()).__name__}: {t.exception()}&quot;[:200]}
+</span><span id="L202"><a class=ln href="#L202">202</a>            if job[&quot;status&quot;] == &quot;infra&quot; and job[&quot;attempt&quot;] == 0 and not state[&quot;stopped&quot;]:
+</span><span id="L203"><a class=ln href="#L203">203</a>                retry = {k: v for k, v in job.items() if k not in (&quot;dir&quot;, &quot;result&quot;, &quot;rc&quot;, &quot;cost_usd&quot;, &quot;ended&quot;, &quot;started&quot;, &quot;expected_usd&quot;)}
+</span><span id="L204"><a class=ln href="#L204">204</a>                retry.update(attempt=1, status=&quot;waiting&quot;); jobs.append(retry); queue.append(retry); await asyncio.sleep(a.backoff_s)
+</span><span id="L205"><a class=ln href="#L205">205</a>        save_state(out, state)
+</span><span id="L206"><a class=ln href="#L206">206</a>    for job in queue: job[&quot;status&quot;] = &quot;not_started&quot;
+</span><span id="L207"><a class=ln href="#L207">207</a>    state[&quot;ended&quot;] = time.time(); save_state(out, state)
+</span><span id="L208"><a class=ln href="#L208">208</a>    return state
+</span><span id="L209"><a class=ln href="#L209">209</a>
+</span><span id="L210"><a class=ln href="#L210">210</a>
+</span><span id="L211"><a class=ln href="#L211">211</a>def environment(out: Path, a) -&gt; dict:
+</span><span id="L212"><a class=ln href="#L212">212</a>    env = {**os.environ, &quot;ZEN_AUDIT_PROFILES&quot;: &quot;engine-claude-opus&quot;, &quot;ZEN_DIAG_FP&quot;: &quot;0&quot;, &quot;ZEN_CALLER_REALISM&quot;: &quot;1&quot;,
+</span><span id="L213"><a class=ln href="#L213">213</a>           &quot;ZEN_ADJUDICATE&quot;: &quot;1&quot;, &quot;ZEN_PROJECT_RESERVE&quot;: &quot;0&quot;, &quot;ZEN_AUDIT_ALL&quot;: &quot;1&quot;, &quot;PYTHONPATH&quot;: str(REPO / &quot;src&quot;)}
+</span><span id="L214"><a class=ln href="#L214">214</a>    if not a.mock:
+</span><span id="L215"><a class=ln href="#L215">215</a>        env.update({&quot;ZEN_CANARY_FILE&quot;: str(a.canary_file), &quot;ZEN_DRIFT_FILE&quot;: str(a.drift_file)})
+</span><span id="L216"><a class=ln href="#L216">216</a>    return env
+</span><span id="L217"><a class=ln href="#L217">217</a>
+</span><span id="L218"><a class=ln href="#L218">218</a>
+</span><span id="L219"><a class=ln href="#L219">219</a>async def model_check(out: Path, a, jobs: list[dict]) -&gt; Path:
+</span><span id="L220"><a class=ln href="#L220">220</a>    &quot;&quot;&quot;one model check for every profile the jobs use (tool probe for every agent), before any call.&quot;&quot;&quot;
+</span><span id="L221"><a class=ln href="#L221">221</a>    from zen.providers.canary import run as canary
+</span><span id="L222"><a class=ln href="#L222">222</a>    profiles = sorted({&quot;litellm-sonnet&quot;, &quot;engine-claude-opus&quot;, &quot;vertex-gemini-4-neon&quot;} | {j[&quot;roles&quot;][r] for j in jobs for r in (&quot;caller&quot;, &quot;agent&quot;, &quot;audit&quot;)})
+</span><span id="L223"><a class=ln href="#L223">223</a>    agents = {j[&quot;roles&quot;][&quot;agent&quot;] for j in jobs}
+</span><span id="L224"><a class=ln href="#L224">224</a>    rows, spend = [], 0.0
+</span><span id="L225"><a class=ln href="#L225">225</a>    for i in range(0, len(profiles), CHECK_BATCH):            # canary/1 caps itself at $0.05 per run: check in small batches
+</span><span id="L226"><a class=ln href="#L226">226</a>        chunk = profiles[i:i + CHECK_BATCH]
+</span><span id="L227"><a class=ln href="#L227">227</a>        res = await canary(chunk, out / &quot;checks&quot; / f&quot;batch{i // CHECK_BATCH}&quot;, tool_probes=sorted(agents &amp; set(chunk)))
+</span><span id="L228"><a class=ln href="#L228">228</a>        rows += res[&quot;aliases&quot;]; spend += res[&quot;spend_usd&quot;]
+</span><span id="L229"><a class=ln href="#L229">229</a>    f = out / &quot;checks&quot; / &quot;CANARY.json&quot;; f.write_text(json.dumps({&quot;version&quot;: &quot;canary/1&quot;, &quot;spend_usd&quot;: round(spend, 6), &quot;aliases&quot;: rows}, indent=1))
+</span><span id="L230"><a class=ln href="#L230">230</a>    return f
+</span><span id="L231"><a class=ln href="#L231">231</a>
+</span><span id="L232"><a class=ln href="#L232">232</a>
+</span><span id="L233"><a class=ln href="#L233">233</a>def main() -&gt; None:
+</span><span id="L234"><a class=ln href="#L234">234</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;--out&quot;, required=True); ap.add_argument(&quot;--cap-usd&quot;, type=float, default=12.0)
+</span><span id="L235"><a class=ln href="#L235">235</a>    ap.add_argument(&quot;--phase&quot;, type=int, default=1, choices=[1, 2, 3]); ap.add_argument(&quot;--settings&quot;)
+</span><span id="L236"><a class=ln href="#L236">236</a>    ap.add_argument(&quot;--plans-file&quot;, help=&quot;phase 3: the pinned plans file&quot;); ap.add_argument(&quot;--plan-range&quot;, help=&quot;phase 3: a:b slice of the plans file (stage 1 = 0:10, stage 2 = 10:40)&quot;)
+</span><span id="L237"><a class=ln href="#L237">237</a>    ap.add_argument(&quot;--owner-cap-usd&quot;, type=float, default=12.0, help=&quot;the owner-approved ceiling for THIS experiment (screening default $12; the b2 equivalence test $24)&quot;); ap.add_argument(&quot;--concurrency&quot;, type=int, default=4)
+</span><span id="L238"><a class=ln href="#L238">238</a>    ap.add_argument(&quot;--reserve-usd&quot;, type=float, default=JUDGE_RESERVE); ap.add_argument(&quot;--backoff-s&quot;, type=float, default=20.0)
+</span><span id="L239"><a class=ln href="#L239">239</a>    ap.add_argument(&quot;--drift-file&quot;, default=str(Path.home() / &quot;zen_experiments/gold-t5/DRIFT_CHECK.json&quot;))
+</span><span id="L240"><a class=ln href="#L240">240</a>    ap.add_argument(&quot;--allow-dirty&quot;, action=&quot;store_true&quot;, help=&quot;tests only: run from an uncommitted tree&quot;)
+</span><span id="L241"><a class=ln href="#L241">241</a>    ap.add_argument(&quot;--reclassify&quot;, action=&quot;store_true&quot;, help=&quot;re-judge stored jobs (void detection); runs nothing&quot;)
+</span><span id="L242"><a class=ln href="#L242">242</a>    ap.add_argument(&quot;--budget-dir&quot;, help=&quot;shared budget folder (default: --out); a pool inside another pool&#x27;s folder counts against it&quot;)
+</span><span id="L243"><a class=ln href="#L243">243</a>    ap.add_argument(&quot;--mock&quot;, action=&quot;store_true&quot;); ap.add_argument(&quot;--price-only&quot;, action=&quot;store_true&quot;); a = ap.parse_args()
+</span><span id="L244"><a class=ln href="#L244">244</a>    a.budget_dir = Path(a.budget_dir).expanduser() if a.budget_dir else None
+</span><span id="L245"><a class=ln href="#L245">245</a>    if a.cap_usd &gt; a.owner_cap_usd: sys.exit(f&quot;the owner&#x27;s cap for this experiment is ${a.owner_cap_usd:g}&quot;)
+</span><span id="L246"><a class=ln href="#L246">246</a>    only = a.settings.split(&quot;,&quot;) if a.settings else None
+</span><span id="L247"><a class=ln href="#L247">247</a>    rng = tuple(int(x) for x in a.plan_range.split(&quot;:&quot;)) if a.plan_range else None
+</span><span id="L248"><a class=ln href="#L248">248</a>    jobs = jobs_for(a.phase, only, Path(a.plans_file).expanduser() if a.plans_file else PLAN_SOURCE, rng)
+</span><span id="L249"><a class=ln href="#L249">249</a>    bad = check_isolation(jobs)
+</span><span id="L250"><a class=ln href="#L250">250</a>    if bad: sys.exit(&quot;isolation check refused the run (no request sent):\n  &quot; + &quot;\n  &quot;.join(bad))
+</span><span id="L251"><a class=ln href="#L251">251</a>    ts = tree_state()
+</span><span id="L252"><a class=ln href="#L252">252</a>    if not a.mock and not a.price_only and ts[&quot;dirty_files&quot;] and not a.allow_dirty: sys.exit(f&quot;refused: the tree has {len(ts[&#x27;dirty_files&#x27;])} uncommitted file(s); run from a committed, certified tree (commit {ts[&#x27;commit&#x27;][:8]})&quot;)
+</span><span id="L253"><a class=ln href="#L253">253</a>    grid = {&quot;phase&quot;: a.phase, &quot;plans&quot;: (PHASE_PLANS[a.phase] if a.phase in PHASE_PLANS else sorted({j[&quot;plan&quot;][&quot;plan_id&quot;] for j in jobs})), &quot;seed&quot;: (PHASE3_SEED if a.phase == 3 else SEED), &quot;settings&quot;: len({j[&quot;setting&quot;] for j in jobs}), &quot;jobs&quot;: len(jobs),
+</span><span id="L254"><a class=ln href="#L254">254</a>            &quot;expected_generation_usd&quot;: round(sum(j[&quot;est_usd&quot;] for j in jobs), 2), &quot;reserve_usd&quot;: a.reserve_usd, &quot;cap_usd&quot;: a.cap_usd, &quot;cut&quot;: CUT}
+</span><span id="L255"><a class=ln href="#L255">255</a>    if a.price_only:
+</span><span id="L256"><a class=ln href="#L256">256</a>        print(json.dumps(grid, indent=1)); return
+</span><span id="L257"><a class=ln href="#L257">257</a>    out = Path(a.out).expanduser(); out.mkdir(parents=True, exist_ok=True)
+</span><span id="L258"><a class=ln href="#L258">258</a>    prior = json.loads((out / &quot;pool_state.json&quot;).read_text())[&quot;jobs&quot;] if (out / &quot;pool_state.json&quot;).exists() else []
+</span><span id="L259"><a class=ln href="#L259">259</a>    if a.reclassify:                                        # re-judge stored jobs with the current rules; nothing is deleted or re-run
+</span><span id="L260"><a class=ln href="#L260">260</a>        for j in prior:
+</span><span id="L261"><a class=ln href="#L261">261</a>            if j.get(&quot;dir&quot;) and j[&quot;status&quot;] in (&quot;completed&quot;, &quot;void&quot;):
+</span><span id="L262"><a class=ln href="#L262">262</a>                j[&quot;status&quot;], j[&quot;result&quot;] = classify(out / &quot;jobs&quot; / j[&quot;dir&quot;], j.get(&quot;rc&quot;, 0))
+</span><span id="L263"><a class=ln href="#L263">263</a>        save_state(out, {**json.loads((out / &quot;pool_state.json&quot;).read_text()), &quot;jobs&quot;: prior})
+</span><span id="L264"><a class=ln href="#L264">264</a>        c = {}
+</span><span id="L265"><a class=ln href="#L265">265</a>        for j in prior: c[j[&quot;status&quot;]] = c.get(j[&quot;status&quot;], 0) + 1
+</span><span id="L266"><a class=ln href="#L266">266</a>        print(json.dumps({&quot;reclassified&quot;: c})); return
+</span><span id="L267"><a class=ln href="#L267">267</a>    have = {j[&quot;id&quot;] for j in prior if j[&quot;status&quot;] in (&quot;completed&quot;, &quot;engine_failed&quot;)}          # a void job is NOT done: it is re-run
+</span><span id="L268"><a class=ln href="#L268">268</a>    jobs = [j for j in jobs if j[&quot;id&quot;] not in have]
+</span><span id="L269"><a class=ln href="#L269">269</a>    for j in jobs:                                           # a rerun of an unfinished job gets a new folder and run id
+</span><span id="L270"><a class=ln href="#L270">270</a>        j[&quot;attempt&quot;] = sum(1 for d in (out / &quot;jobs&quot;).glob(j[&quot;id&quot;] + &quot;*&quot;)) if (out / &quot;jobs&quot;).exists() else 0
+</span><span id="L271"><a class=ln href="#L271">271</a>    grid[&quot;tree&quot;] = ts; grid[&quot;audit_all&quot;] = True; grid[&quot;provisional_note&quot;] = &quot;phase 1 (commit 7f5b60a + 19 uncommitted files) is PROVISIONAL; this phase runs on the committed tree above&quot;
+</span><span id="L272"><a class=ln href="#L272">272</a>    (out / &quot;GRID.json&quot;).write_text(json.dumps(grid, indent=1))
+</span><span id="L273"><a class=ln href="#L273">273</a>    if not a.mock:
+</span><span id="L274"><a class=ln href="#L274">274</a>        if os.environ.get(&quot;ZEN_NO_SPEND&quot;) == &quot;1&quot;: sys.exit(&quot;spend-guard: ZEN_NO_SPEND=1 is set&quot;)
+</span><span id="L275"><a class=ln href="#L275">275</a>        from zen.providers.base import make_client
+</span><span id="L276"><a class=ln href="#L276">276</a>        for p in sorted({j[&quot;roles&quot;][r] for j in jobs for r in (&quot;caller&quot;, &quot;agent&quot;, &quot;audit&quot;)}): make_client(p, cache=False)   # LES-031: refuse at $0
+</span><span id="L277"><a class=ln href="#L277">277</a>        os.environ.update({&quot;ZEN_SPEND_CAP_USD&quot;: str(a.cap_usd), &quot;ZEN_BUDGET_LEDGER_DIRS&quot;: str(getattr(a, &quot;budget_dir&quot;, None) or out)})
+</span><span id="L278"><a class=ln href="#L278">278</a>        a.canary_file = asyncio.run(model_check(out, a, jobs))
+</span><span id="L279"><a class=ln href="#L279">279</a>        res = json.loads(Path(a.canary_file).read_text())
+</span><span id="L280"><a class=ln href="#L280">280</a>        failed = {r[&quot;alias&quot;] for r in res[&quot;aliases&quot;] if not r[&quot;passed&quot;]}
+</span><span id="L281"><a class=ln href="#L281">281</a>        for j in jobs:                                       # a setting whose model fails the check is dropped, never swapped
+</span><span id="L282"><a class=ln href="#L282">282</a>            bad = [j[&quot;roles&quot;][r] for r in (&quot;caller&quot;, &quot;agent&quot;, &quot;audit&quot;) if j[&quot;roles&quot;][r] in failed]
+</span><span id="L283"><a class=ln href="#L283">283</a>            if bad: j[&quot;status&quot;], j[&quot;result&quot;] = &quot;model_check_failed&quot;, {&quot;profiles&quot;: bad}
+</span><span id="L284"><a class=ln href="#L284">284</a>        if {&quot;engine-claude-opus&quot;, &quot;litellm-sonnet&quot;} &amp; failed: sys.exit(&quot;model check failed for a fixed role; nothing run&quot;)
+</span><span id="L285"><a class=ln href="#L285">285</a>    blocked = [j for j in jobs if j[&quot;status&quot;] == &quot;model_check_failed&quot;]
+</span><span id="L286"><a class=ln href="#L286">286</a>    state = asyncio.run(pool(out, [j for j in jobs if j[&quot;status&quot;] == &quot;waiting&quot;], a, environment(out, a)))
+</span><span id="L287"><a class=ln href="#L287">287</a>    keep = [j for j in prior if j[&quot;id&quot;] in have or j[&quot;status&quot;] in (&quot;void&quot;, &quot;model_check_failed&quot;)]      # voids stay in the record, never deleted
+</span><span id="L288"><a class=ln href="#L288">288</a>    state[&quot;jobs&quot;] = keep + [j for j in blocked if j[&quot;id&quot;] not in {k[&quot;id&quot;] for k in keep}] + state[&quot;jobs&quot;]; save_state(out, state)
+</span><span id="L289"><a class=ln href="#L289">289</a>    s = {}
+</span><span id="L290"><a class=ln href="#L290">290</a>    for j in state[&quot;jobs&quot;]: s[j[&quot;status&quot;]] = s.get(j[&quot;status&quot;], 0) + 1
+</span><span id="L291"><a class=ln href="#L291">291</a>    print(json.dumps({&quot;jobs&quot;: s, &quot;spent_usd&quot;: round(cost(out), 4), &quot;cap_usd&quot;: a.cap_usd, &quot;stopped&quot;: state[&quot;stopped&quot;],
+</span><span id="L292"><a class=ln href="#L292">292</a>                      &quot;wall_s&quot;: round(state[&quot;ended&quot;] - state[&quot;started&quot;], 1)}))
+</span><span id="L293"><a class=ln href="#L293">293</a>
+</span><span id="L294"><a class=ln href="#L294">294</a>
+</span><span id="L295"><a class=ln href="#L295">295</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L296"><a class=ln href="#L296">296</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

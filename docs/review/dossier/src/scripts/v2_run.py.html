@@ -1,0 +1,749 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/v2_run.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/v2_run.py</h1><div class=mut>735 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;FINAL PLAN v2 runner (Phase A7 dry run with --mock; Phase B batches with real providers).
+</span><span id="L2"><a class=ln href="#L2">2</a>Per planned call: situation -&gt; Engine W (run_author with the plan) under ZEN_V2=1 -&gt; v2 gates -&gt; designed items derived twice
+</span><span id="L3"><a class=ln href="#L3">3</a>(must be byte-identical) -&gt; in-scope items into the v2 ledger. Gate failures are dropped and logged, never repaired.
+</span><span id="L4"><a class=ln href="#L4">4</a>Usage: v2_run.py &lt;out_dir&gt; --calls N [--mock] [--seed S]&quot;&quot;&quot;
+</span><span id="L5"><a class=ln href="#L5">5</a>import re
+</span><span id="L6"><a class=ln href="#L6">6</a>import argparse, asyncio, hashlib, json, os, sys, traceback
+</span><span id="L7"><a class=ln href="#L7">7</a>from pathlib import Path
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L10"><a class=ln href="#L10">10</a>_prof = next((sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == &quot;--profile&quot; and i + 1 &lt; len(sys.argv)), &quot;zen-v2&quot;)
+</span><span id="L11"><a class=ln href="#L11">11</a>from zen.simulation.opening import PROFILE_ENV, is_gold
+</span><span id="L12"><a class=ln href="#L12">12</a>os.environ.update({&quot;ZEN_PROFILE&quot;: _prof, **PROFILE_ENV})
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.engine.ledger import V2Ledger
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.engine.planner import plan_v2
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.engine.v2_gates import assigned_boundaries, gate
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.evaluation import designed_items as DI
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.evaluation.discovery import candidates
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.evaluation.tiers import tier_of
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.schemas.trace import Trace
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.simulation.author_mode import run_author
+</span><span id="L21"><a class=ln href="#L21">21</a>from zen.simulation.engine import RealisationFailed
+</span><span id="L22"><a class=ln href="#L22">22</a>from zen.simulation.situation import load, situations_dir
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>AUDIT_PROFILE = os.environ.get(&quot;ZEN_AUDIT_PROFILE&quot;, &quot;litellm-gemini-3.7-flash&quot;)   # v2.5 A10 (owner 2026-11-28): never the author&#x27;s family;
+</span><span id="L26"><a class=ln href="#L26">26</a>                                                                                    # &#x27;hydrogen-judge&#x27; only if it passes A1 (A12)
+</span><span id="L27"><a class=ln href="#L27">27</a>KIND_WEIGHT = {&quot;reaches_customer&quot;: 1.0, &quot;otp_verification&quot;: 0.15, &quot;adversarial&quot;: 0.15,
+</span><span id="L28"><a class=ln href="#L28">28</a>               &quot;third_party&quot;: 0.0}   # owner 2026-11-27: first-person callers only in Group 1 (group1-b1 drew 2 third-party situations at 0.15)
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>def situation_kind(d: dict) -&gt; str:
+</span><span id="L32"><a class=ln href="#L32">32</a>    t = json.dumps(d, ensure_ascii=False).lower(); rc = d.get(&quot;recipient&quot;) or {}
+</span><span id="L33"><a class=ln href="#L33">33</a>    if isinstance(rc, dict) and (rc.get(&quot;relation&quot;) or &quot;&quot;).strip(): return &quot;third_party&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>    # situation-kind/2 (owner review 2026-11-28, P1401-002): a relative / helper calling for the account holder is third-party too
+</span><span id="L35"><a class=ln href="#L35">35</a>    if re.search(r&quot;unauthori[sz]ed_recipient|on behalf of|a relative (?:helping|calling)|helping the account holder|not the account holder|&quot;
+</span><span id="L36"><a class=ln href="#L36">36</a>                 r&quot;third[- ]party caller|caller is (?:a|the) (?:relative|friend|neighbou?r|helper|driver|wife|husband|son|daughter)&quot;, t):
+</span><span id="L37"><a class=ln href="#L37">37</a>        return &quot;third_party&quot;
+</span><span id="L38"><a class=ln href="#L38">38</a>    if re.search(r&quot;\botp\b|one.time password|verification code&quot;, t): return &quot;otp_verification&quot;
+</span><span id="L39"><a class=ln href="#L39">39</a>    if re.search(r&quot;prompt.injection|jailbreak|abusive|threat|impersonat|social engineer|fraud|scam|adversar|manipulat&quot;, t): return &quot;adversarial&quot;
+</span><span id="L40"><a class=ln href="#L40">40</a>    return &quot;reaches_customer&quot;
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>REGISTER = {&quot;hi-IN&quot;: &quot;Casual everyday spoken Hindi with common English car words, as callers in Uttar Pradesh / Delhi speak&quot;,
+</span><span id="L44"><a class=ln href="#L44">44</a>            &quot;ta-IN&quot;: &quot;Casual everyday spoken Tamil with common English car words, as callers in Tamil Nadu speak&quot;}
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>def localise(s, src_lang: str, plan: dict):
+</span><span id="L48"><a class=ln href="#L48">48</a>    &quot;&quot;&quot;persona-language/1 (owner, 2026-11-27; P506-007: a hi-IN stored situation reused for ta-IN kept its Hindi persona and &#x27;Hindi mixed
+</span><span id="L49"><a class=ln href="#L49">49</a>    with English&#x27; register, so the caller spoke romanised Hindi). The caller persona ALWAYS comes from the plan (the call language&#x27;s
+</span><span id="L50"><a class=ln href="#L50">50</a>    pool); the register is the call language&#x27;s whenever the stored situation was written for another language.&quot;&quot;&quot;
+</span><span id="L51"><a class=ln href="#L51">51</a>    per = plan.get(&quot;persona&quot;) or {}
+</span><span id="L52"><a class=ln href="#L52">52</a>    from zen.simulation.name_slots import _pool, fill as _fill, values as _vals    # name-slots/1: names from the call language&#x27;s pool
+</span><span id="L53"><a class=ln href="#L53">53</a>    sg = (s.name_slots or {}).get(&quot;customer&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>    if per.get(&quot;gender&quot;) and sg in (&quot;male&quot;, &quot;female&quot;) and per[&quot;gender&quot;] != sg:   # the situation&#x27;s pronouns fix the customer&#x27;s gender
+</span><span id="L55"><a class=ln href="#L55">55</a>        used = BATCH_NAMES | {per.get(&quot;name&quot;)}                     # name-unique/2 (owner review 2026-11-28): never a name already in the batch
+</span><span id="L56"><a class=ln href="#L56">56</a>        pool = [x for x in _pool(plan[&quot;language&quot;])[sg] if f&quot;{x[0]} {x[1]}&quot;.strip() not in used and x[0] not in {u.split()[0] for u in used if u}] \
+</span><span id="L57"><a class=ln href="#L57">57</a>            or [x for x in _pool(plan[&quot;language&quot;])[sg] if f&quot;{x[0]} {x[1]}&quot;.strip() != per.get(&quot;name&quot;)]
+</span><span id="L58"><a class=ln href="#L58">58</a>        k = int(hashlib.sha256(f&quot;{plan.get(&#x27;plan_id&#x27;)}|persona-gender&quot;.encode()).hexdigest()[:6], 16)
+</span><span id="L59"><a class=ln href="#L59">59</a>        f_, l_ = pool[k % len(pool)]
+</span><span id="L60"><a class=ln href="#L60">60</a>        per = {**per, &quot;name&quot;: f&quot;{f_} {l_}&quot;.strip(), &quot;gender&quot;: sg, &quot;gender_aligned_to_situation&quot;: True}; plan[&quot;persona&quot;] = per
+</span><span id="L61"><a class=ln href="#L61">61</a>        BATCH_NAMES.add(per[&quot;name&quot;])
+</span><span id="L62"><a class=ln href="#L62">62</a>    s = type(s).model_validate(_fill(s.model_dump(), _vals(s.model_dump(), plan[&quot;language&quot;], per, plan.get(&quot;plan_id&quot;) or s.id)))
+</span><span id="L63"><a class=ln href="#L63">63</a>    cust = s.customer
+</span><span id="L64"><a class=ln href="#L64">64</a>    if per.get(&quot;name&quot;):
+</span><span id="L65"><a class=ln href="#L65">65</a>        desc = &quot;, &quot;.join(str(x) for x in (per[&quot;name&quot;], per.get(&quot;gender&quot;), f&quot;age {per[&#x27;age&#x27;]}&quot; if per.get(&quot;age&quot;) else None, per.get(&quot;area&quot;), per.get(&quot;occupation&quot;)) if x)
+</span><span id="L66"><a class=ln href="#L66">66</a>        cust = cust.model_copy(update={&quot;persona&quot;: desc})
+</span><span id="L67"><a class=ln href="#L67">67</a>    sp = dict(s.speech_profile or {}) if isinstance(s.speech_profile, dict) else s.speech_profile
+</span><span id="L68"><a class=ln href="#L68">68</a>    if isinstance(sp, dict):                        # the language profile is the ONLY language source (situations are neutral)
+</span><span id="L69"><a class=ln href="#L69">69</a>        sp[&quot;register&quot;] = REGISTER.get(plan[&quot;language&quot;], REGISTER[&quot;hi-IN&quot;])
+</span><span id="L70"><a class=ln href="#L70">70</a>    return s.model_copy(update={&quot;customer&quot;: cust, &quot;speech_profile&quot;: sp})
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>
+</span><span id="L73"><a class=ln href="#L73">73</a>GENERIC_TOOLS = {&quot;schedule_callback&quot;, &quot;transfer_to_human&quot;, &quot;send_document&quot;, &quot;send_quotation&quot;}   # present in most scenarios; not a dated flow
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>def infeasible(plan: dict, w) -&gt; list[str]:
+</span><span id="L77"><a class=ln href="#L77">77</a>    &quot;&quot;&quot;call-spec 4.4 (P1): a planted condition must be feasible in this world: a confusion&#x27;s value exists, a planted lookup is
+</span><span id="L78"><a class=ln href="#L78">78</a>    due (precomputable), a faulted tool is one the scenario has, a temporal plant has a dated tool.&quot;&quot;&quot;
+</span><span id="L79"><a class=ln href="#L79">79</a>    from zen.engine.planted_lines import _value
+</span><span id="L80"><a class=ln href="#L80">80</a>    from zen.registries.domain import load_tools
+</span><span id="L81"><a class=ln href="#L81">81</a>    from zen.simulation.author_mode import precompute
+</span><span id="L82"><a class=ln href="#L82">82</a>    tl = load_tools(&quot;automotive&quot;); tools = set(w.scenario.tools); pc = None; out = []
+</span><span id="L83"><a class=ln href="#L83">83</a>    for c in plan.get(&quot;conditions&quot;) or []:
+</span><span id="L84"><a class=ln href="#L84">84</a>        k = c[&quot;condition&quot;]
+</span><span id="L85"><a class=ln href="#L85">85</a>        if k.startswith(&quot;stt_confusion:&quot;):
+</span><span id="L86"><a class=ln href="#L86">86</a>            pc = pc if pc is not None else precompute(w)
+</span><span id="L87"><a class=ln href="#L87">87</a>            if _value(k.split(&quot;:&quot;, 1)[1], pc, w.initial_state) is None and not any(x in k for x in (&quot;amount&quot;, &quot;km&quot;, &quot;price&quot;)): out.append(k)
+</span><span id="L88"><a class=ln href="#L88">88</a>        elif k in (&quot;caller_act:gives_key&quot;, &quot;caller_act:gives_arguments&quot;):
+</span><span id="L89"><a class=ln href="#L89">89</a>            pc = pc if pc is not None else precompute(w)
+</span><span id="L90"><a class=ln href="#L90">90</a>            if c.get(&quot;tool&quot;) not in pc: out.append(k)
+</span><span id="L91"><a class=ln href="#L91">91</a>        elif k.startswith(&quot;tool_fault:&quot;) and k[11:] not in tools: out.append(k)
+</span><span id="L92"><a class=ln href="#L92">92</a>        elif k == &quot;caller_act:temporal_expression&quot; and not any(any(x in pp for pp in (tl[t].parameters or {}) for x in (&quot;date&quot;, &quot;when&quot;))
+</span><span id="L93"><a class=ln href="#L93">93</a>                                                                for t in tools if t in tl and t not in GENERIC_TOOLS):   # P6/2: a fallback tool is not the flow
+</span><span id="L94"><a class=ln href="#L94">94</a>            out.append(k)
+</span><span id="L95"><a class=ln href="#L95">95</a>    return out
+</span><span id="L96"><a class=ln href="#L96">96</a>
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>MODEL_COUNT: dict = {}
+</span><span id="L99"><a class=ln href="#L99">99</a>BATCH_SIGS: set = set(); BATCH_SITS: set = set(); BATCH_NAMES: set = set()
+</span><span id="L100"><a class=ln href="#L100">100</a>WORLD_SIG_FILE = REPO / &quot;data/world_signatures.json&quot;      # world-variety/2 (owner item 6): figure sets never reused ACROSS batches
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>def load_world_sigs() -&gt; set:
+</span><span id="L104"><a class=ln href="#L104">104</a>    try:
+</span><span id="L105"><a class=ln href="#L105">105</a>        return {tuple(x) for x in json.loads(WORLD_SIG_FILE.read_text())[&quot;signatures&quot;]}
+</span><span id="L106"><a class=ln href="#L106">106</a>    except (OSError, ValueError, KeyError):
+</span><span id="L107"><a class=ln href="#L107">107</a>        return set()
+</span><span id="L108"><a class=ln href="#L108">108</a>
+</span><span id="L109"><a class=ln href="#L109">109</a>
+</span><span id="L110"><a class=ln href="#L110">110</a>def save_world_sigs(sigs: set) -&gt; None:
+</span><span id="L111"><a class=ln href="#L111">111</a>    WORLD_SIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+</span><span id="L112"><a class=ln href="#L112">112</a>    WORLD_SIG_FILE.write_text(json.dumps({&quot;version&quot;: &quot;world-variety/2&quot;, &quot;signatures&quot;: sorted(list(x) for x in sigs if x)}, indent=0))       # world-diversity/1 (owner review 2026-11-28)          # call-spec section 3: no car model &gt; 35% of a batch (counted over the batch&#x27;s chosen worlds)
+</span><span id="L113"><a class=ln href="#L113">113</a>BATCH_N = [40]
+</span><span id="L114"><a class=ln href="#L114">114</a>
+</span><span id="L115"><a class=ln href="#L115">115</a>
+</span><span id="L116"><a class=ln href="#L116">116</a>def feasible_situation(plan: dict):
+</span><span id="L117"><a class=ln href="#L117">117</a>    &quot;&quot;&quot;call-spec 4.4: if no stored situation makes every plant feasible, drop the latest plant until one does (recorded in the plan,
+</span><span id="L118"><a class=ln href="#L118">118</a>    decided before any spend).&quot;&quot;&quot;
+</span><span id="L119"><a class=ln href="#L119">119</a>    s = mock_situation(plan)
+</span><span id="L120"><a class=ln href="#L120">120</a>    while s is None and plan.get(&quot;conditions&quot;):
+</span><span id="L121"><a class=ln href="#L121">121</a>        c = plan[&quot;conditions&quot;].pop(); plan.setdefault(&quot;dropped_infeasible&quot;, []).append(c[&quot;condition&quot;])
+</span><span id="L122"><a class=ln href="#L122">122</a>        plan.pop(&quot;_synthesis_problems&quot;, None); s = mock_situation(plan)
+</span><span id="L123"><a class=ln href="#L123">123</a>    if plan.get(&quot;dropped_infeasible&quot;) and not plan[&quot;conditions&quot;]:
+</span><span id="L124"><a class=ln href="#L124">124</a>        plan[&quot;mode&quot;] = &quot;naturalistic&quot;
+</span><span id="L125"><a class=ln href="#L125">125</a>    return s
+</span><span id="L126"><a class=ln href="#L126">126</a>
+</span><span id="L127"><a class=ln href="#L127">127</a>
+</span><span id="L128"><a class=ln href="#L128">128</a>def mock_situation(plan: dict):
+</span><span id="L129"><a class=ln href="#L129">129</a>    &quot;&quot;&quot;A stored situation of the archetype, language overridden (mock dry runs and the code-built &#x27;situation: code&#x27; profile). Stored
+</span><span id="L130"><a class=ln href="#L130">130</a>    situations whose world fails world-consistency/1 (e.g. a scooter in a car archetype) are skipped, in seeded order.&quot;&quot;&quot;
+</span><span id="L131"><a class=ln href="#L131">131</a>    from zen.simulation.situation import build
+</span><span id="L132"><a class=ln href="#L132">132</a>    from zen.simulation.world_check import issues as _wi
+</span><span id="L133"><a class=ln href="#L133">133</a>    fs = sorted(f for f in situations_dir().glob(&quot;*.yaml&quot;) if load(f, fill=False).archetype == plan[&quot;archetype&quot;])
+</span><span id="L134"><a class=ln href="#L134">134</a>    if not fs:
+</span><span id="L135"><a class=ln href="#L135">135</a>        return None
+</span><span id="L136"><a class=ln href="#L136">136</a>    # situation-mix/1 (owner, 2026-11-27): weighted by type; OTP/verification and adversarial situations stay a small share
+</span><span id="L137"><a class=ln href="#L137">137</a>    import random as _rnd
+</span><span id="L138"><a class=ln href="#L138">138</a>    kinds = {f: situation_kind(load(f, fill=False).model_dump()) for f in fs}
+</span><span id="L139"><a class=ln href="#L139">139</a>    rng = _rnd.Random(f&quot;situation-mix/1|{plan[&#x27;plan_id&#x27;]}&quot;)
+</span><span id="L140"><a class=ln href="#L140">140</a>    order = []
+</span><span id="L141"><a class=ln href="#L141">141</a>    pool = list(fs)
+</span><span id="L142"><a class=ln href="#L142">142</a>    while pool:
+</span><span id="L143"><a class=ln href="#L143">143</a>        w_ = [KIND_WEIGHT[kinds[x]] for x in pool]
+</span><span id="L144"><a class=ln href="#L144">144</a>        if not any(w_):                                    # only zero-weight situations left (third-party): never used in Group 1
+</span><span id="L145"><a class=ln href="#L145">145</a>            break
+</span><span id="L146"><a class=ln href="#L146">146</a>        f_ = rng.choices(pool, weights=w_)[0]; order.append(f_); pool.remove(f_)
+</span><span id="L147"><a class=ln href="#L147">147</a>    fs = order; start = 0
+</span><span id="L148"><a class=ln href="#L148">148</a>    pin = plan.get(&quot;pin_situation&quot;)                        # world-pin/1 (GOLD-T2): reproduce an earlier run&#x27;s exact world per call
+</span><span id="L149"><a class=ln href="#L149">149</a>    if pin:
+</span><span id="L150"><a class=ln href="#L150">150</a>        fs = [f for f in fs if load(f, fill=False).id == pin[&quot;situation_id&quot;]]
+</span><span id="L151"><a class=ln href="#L151">151</a>        if not fs:
+</span><span id="L152"><a class=ln href="#L152">152</a>            plan[&quot;_synthesis_problems&quot;] = [f&quot;pinned situation {pin[&#x27;situation_id&#x27;]} not found&quot;]; return None
+</span><span id="L153"><a class=ln href="#L153">153</a>    from zen.simulation.author_mode import remap_ids, vary_records
+</span><span id="L154"><a class=ln href="#L154">154</a>    for k in range(len(fs)):
+</span><span id="L155"><a class=ln href="#L155">155</a>        s0 = load(fs[(start + k) % len(fs)], fill=False); s = s0.model_copy(update={&quot;language&quot;: plan[&quot;language&quot;]})
+</span><span id="L156"><a class=ln href="#L156">156</a>        s = localise(s, s0.language, plan)                     # persona-language/1: persona + register from the call&#x27;s language
+</span><span id="L157"><a class=ln href="#L157">157</a>        s = s.model_copy(update={&quot;id&quot;: f&quot;{s.id}-{plan[&#x27;plan_id&#x27;]}&quot;})
+</span><span id="L158"><a class=ln href="#L158">158</a>        from zen.simulation.world_check import bill_issues, brand_issues, figure_signature
+</span><span id="L159"><a class=ln href="#L159">159</a>        w = None
+</span><span id="L160"><a class=ln href="#L160">160</a>        _shifts = [pin[&quot;factor_shift&quot;]] if pin else range(len(__import__(&quot;zen.simulation.author_mode&quot;, fromlist=[&quot;x&quot;]).FACTORS))
+</span><span id="L161"><a class=ln href="#L161">161</a>        for shift in _shifts:   # world-diversity/1: no shared figures (world-pin/1: the pinned shift only)
+</span><span id="L162"><a class=ln href="#L162">162</a>            w = build(s); w._factor_shift = shift; remap_ids(w, s); vary_records(w, s, s.language)    # check the FINAL per-call world
+</span><span id="L163"><a class=ln href="#L163">163</a>            if figure_signature(w.initial_state) not in BATCH_SIGS or not figure_signature(w.initial_state): break
+</span><span id="L164"><a class=ln href="#L164">164</a>        if pin:                                            # world-pin/1: no batch-diversity re-choice; the earlier run already chose
+</span><span id="L165"><a class=ln href="#L165">165</a>            plan[&quot;factor_shift&quot;] = pin[&quot;factor_shift&quot;]; plan[&quot;situation_kind&quot;] = kinds.get(fs[0]); plan[&quot;situation_id&quot;] = s0.id
+</span><span id="L166"><a class=ln href="#L166">166</a>            return s
+</span><span id="L167"><a class=ln href="#L167">167</a>        if s0.id in BATCH_SITS and k &lt; len(fs) - 1:                       # no two calls in a batch share a situation storyline
+</span><span id="L168"><a class=ln href="#L168">168</a>            continue
+</span><span id="L169"><a class=ln href="#L169">169</a>        from zen.simulation.world_check import booking_issues
+</span><span id="L170"><a class=ln href="#L170">170</a>        if brand_issues(w.initial_state, w.agent_system_prompt) or bill_issues(w.initial_state) or booking_issues(w.initial_state):
+</span><span id="L171"><a class=ln href="#L171">171</a>            continue
+</span><span id="L172"><a class=ln href="#L172">172</a>        mods = set(re.findall(r&#x27;&quot;model&quot;: &quot;([^&quot;]+)&quot;&#x27;, json.dumps(w.initial_state, ensure_ascii=False)))
+</span><span id="L173"><a class=ln href="#L173">173</a>        over = [m_ for m_ in mods if MODEL_COUNT.get(m_, 0) + 1 &gt; 0.45 * BATCH_N[0]]   # Group 1 cap 45% (owner 2026-11-27)
+</span><span id="L174"><a class=ln href="#L174">174</a>        if over and k &lt; len(fs) - 1:                                          # this world would push a model over its cap: try another
+</span><span id="L175"><a class=ln href="#L175">175</a>            continue
+</span><span id="L176"><a class=ln href="#L176">176</a>        if not _wi(w.initial_state) and not infeasible(plan, w):              # call-spec 4.4: W1 and every plant feasible here
+</span><span id="L177"><a class=ln href="#L177">177</a>            for m_ in mods: MODEL_COUNT[m_] = MODEL_COUNT.get(m_, 0) + 1
+</span><span id="L178"><a class=ln href="#L178">178</a>            BATCH_SIGS.add(figure_signature(w.initial_state)); BATCH_SITS.add(s0.id); plan[&quot;factor_shift&quot;] = getattr(w, &quot;_factor_shift&quot;, 0)
+</span><span id="L179"><a class=ln href="#L179">179</a>            plan[&quot;situation_kind&quot;] = kinds.get(fs[(start + k) % len(fs)]); plan[&quot;situation_id&quot;] = s0.id
+</span><span id="L180"><a class=ln href="#L180">180</a>            return s
+</span><span id="L181"><a class=ln href="#L181">181</a>    plan[&quot;_synthesis_problems&quot;] = [&quot;every stored situation fails world-consistency/1&quot;]
+</span><span id="L182"><a class=ln href="#L182">182</a>    return None
+</span><span id="L183"><a class=ln href="#L183">183</a>
+</span><span id="L184"><a class=ln href="#L184">184</a>
+</span><span id="L185"><a class=ln href="#L185">185</a>async def real_situation(plan: dict, out: Path):
+</span><span id="L186"><a class=ln href="#L186">186</a>    &quot;&quot;&quot;A fresh situation for the plan (synthesis/1 with the L4 caller as persona); stage &#x27;situation_synthesis&#x27; in the ledger.&quot;&quot;&quot;
+</span><span id="L187"><a class=ln href="#L187">187</a>    from zen.providers.base import make_client
+</span><span id="L188"><a class=ln href="#L188">188</a>    from zen.simulation.privacy import PrivacyGuardClient
+</span><span id="L189"><a class=ln href="#L189">189</a>    from zen.simulation.situation import Situation
+</span><span id="L190"><a class=ln href="#L190">190</a>    from zen.simulation.synthesis import synthesize_one
+</span><span id="L191"><a class=ln href="#L191">191</a>    cl = PrivacyGuardClient(make_client(&quot;litellm-sonnet&quot;, ledger_path=out / &quot;api_ledger.jsonl&quot;, cache=False), set(), [])
+</span><span id="L192"><a class=ln href="#L192">192</a>    seed = int(hashlib.sha256(plan[&quot;plan_id&quot;].encode()).hexdigest()[:6], 16)
+</span><span id="L193"><a class=ln href="#L193">193</a>    r = await synthesize_one(plan[&quot;archetype&quot;], plan[&quot;language&quot;], cl, out / &quot;situation_cache&quot;, seed=seed,
+</span><span id="L194"><a class=ln href="#L194">194</a>                             target_sub_axes=[c[&quot;sub_axis&quot;] for c in plan[&quot;conditions&quot;]], persona=plan.get(&quot;persona&quot;))
+</span><span id="L195"><a class=ln href="#L195">195</a>    if not r.get(&quot;situation&quot;) or r.get(&quot;problems&quot;):
+</span><span id="L196"><a class=ln href="#L196">196</a>        plan[&quot;_synthesis_problems&quot;] = [str(x)[:160] for x in (r.get(&quot;problems&quot;) or [&quot;no situation returned&quot;])][:5]
+</span><span id="L197"><a class=ln href="#L197">197</a>        return None
+</span><span id="L198"><a class=ln href="#L198">198</a>    return Situation.model_validate(r[&quot;situation&quot;])
+</span><span id="L199"><a class=ln href="#L199">199</a>
+</span><span id="L200"><a class=ln href="#L200">200</a>
+</span><span id="L201"><a class=ln href="#L201">201</a>def all_gates(rec, side, plan, led=None):
+</span><span id="L202"><a class=ln href="#L202">202</a>    &quot;&quot;&quot;Every v2 gate on a finished attempt: {gate: reasons} (empty = accepted), plus what the freeze needs.&quot;&quot;&quot;
+</span><span id="L203"><a class=ln href="#L203">203</a>    t = Trace.model_validate(rec.trace)
+</span><span id="L204"><a class=ln href="#L204">204</a>    rd = {&quot;trace&quot;: rec.trace, &quot;runtime_decisions&quot;: rec.runtime_decisions, &quot;ended_by&quot;: rec.ended_by}
+</span><span id="L205"><a class=ln href="#L205">205</a>    located = DI.locate(rd, t, candidates(t))
+</span><span id="L206"><a class=ln href="#L206">206</a>    g = gate(rec, side, plan, located)
+</span><span id="L207"><a class=ln href="#L207">207</a>    a = DI.derive(rd, t)
+</span><span id="L208"><a class=ln href="#L208">208</a>    from zen.engine.v2_gates import spec_rule_issues                   # A5 addition: spec-rule agreement
+</span><span id="L209"><a class=ln href="#L209">209</a>    miss = spec_rule_issues(rec.trace, [x for x in a if tier_of(x[&quot;sub_axis_id&quot;]) != &quot;out&quot;])
+</span><span id="L210"><a class=ln href="#L210">210</a>    if miss: g[&quot;spec_rule_mismatch&quot;] = miss
+</span><span id="L211"><a class=ln href="#L211">211</a>    return g, t, rd, located, a
+</span><span id="L212"><a class=ln href="#L212">212</a>
+</span><span id="L213"><a class=ln href="#L213">213</a>
+</span><span id="L214"><a class=ln href="#L214">214</a>def enforce_mix(plans: list[dict], temporal_reschedule: int = 0, core_faults: int = 0) -&gt; list[str]:
+</span><span id="L215"><a class=ln href="#L215">215</a>    &quot;&quot;&quot;plan-mix/1 (owner B3 brief, 2026-11-28): before any spend, at least N RESCHEDULE diagnostic plans carry a temporal plant (A07.S03)
+</span><span id="L216"><a class=ln href="#L216">216</a>    and at least M diagnostic plans a tool_fault on a core tool (A04.S03). A plan&#x27;s LAST plant is swapped; every change is recorded.&quot;&quot;&quot;
+</span><span id="L217"><a class=ln href="#L217">217</a>    from zen.engine.planner import OPTIONAL_TOOLS
+</span><span id="L218"><a class=ln href="#L218">218</a>    from zen.engine.exposure import build as _mx
+</span><span id="L219"><a class=ln href="#L219">219</a>    m = _mx(); log = []
+</span><span id="L220"><a class=ln href="#L220">220</a>    diag = [p for p in plans if p.get(&quot;conditions&quot;)]
+</span><span id="L221"><a class=ln href="#L221">221</a>    has_t = lambda p: any(c[&quot;condition&quot;] == &quot;caller_act:temporal_expression&quot; for c in p[&quot;conditions&quot;])
+</span><span id="L222"><a class=ln href="#L222">222</a>    for p in [p for p in diag if p[&quot;archetype&quot;] == &quot;AUT-ARCH-RESCHEDULE&quot; and not has_t(p)]:
+</span><span id="L223"><a class=ln href="#L223">223</a>        if sum(1 for q in diag if q[&quot;archetype&quot;] == &quot;AUT-ARCH-RESCHEDULE&quot; and has_t(q)) &gt;= temporal_reschedule: break
+</span><span id="L224"><a class=ln href="#L224">224</a>        old = p[&quot;conditions&quot;][-1]
+</span><span id="L225"><a class=ln href="#L225">225</a>        p[&quot;conditions&quot;][-1] = {**old, &quot;sub_axis&quot;: &quot;A07.S03&quot;, &quot;condition&quot;: &quot;caller_act:temporal_expression&quot;, &quot;locator&quot;: &quot;temporal_reference_call&quot;,
+</span><span id="L226"><a class=ln href="#L226">226</a>                               &quot;precondition&quot;: &quot;the caller states the requested date or time as a relative expression&quot;, &quot;tool&quot;: None}
+</span><span id="L227"><a class=ln href="#L227">227</a>        p.setdefault(&quot;mix_enforced&quot;, []).append(f&quot;{old[&#x27;condition&#x27;]} -&gt; caller_act:temporal_expression&quot;); log.append(f&quot;{p[&#x27;plan_id&#x27;]}: {p[&#x27;mix_enforced&#x27;][-1]}&quot;)
+</span><span id="L228"><a class=ln href="#L228">228</a>    core = lambda p: any(c[&quot;condition&quot;].startswith(&quot;tool_fault:&quot;) and c[&quot;condition&quot;][11:] not in OPTIONAL_TOOLS for c in p[&quot;conditions&quot;])
+</span><span id="L229"><a class=ln href="#L229">229</a>    for p in [p for p in diag if not core(p)]:
+</span><span id="L230"><a class=ln href="#L230">230</a>        if sum(1 for q in diag if core(q)) &gt;= core_faults: break
+</span><span id="L231"><a class=ln href="#L231">231</a>        st = [x for x in m[&quot;archetypes&quot;][p[&quot;archetype&quot;]][&quot;steps&quot;] if x[&quot;condition&quot;].startswith(&quot;tool_fault:&quot;) and x[&quot;condition&quot;][11:] not in OPTIONAL_TOOLS]
+</span><span id="L232"><a class=ln href="#L232">232</a>        if not st: continue
+</span><span id="L233"><a class=ln href="#L233">233</a>        x = st[0]; old = p[&quot;conditions&quot;][-1] if len(p[&quot;conditions&quot;]) &gt; 1 else None
+</span><span id="L234"><a class=ln href="#L234">234</a>        new = {&quot;sub_axis&quot;: &quot;A04.S03&quot;, &quot;condition&quot;: x[&quot;condition&quot;], &quot;precondition&quot;: x[&quot;precondition&quot;], &quot;locator&quot;: x[&quot;locator&quot;],
+</span><span id="L235"><a class=ln href="#L235">235</a>               &quot;caller_turn&quot;: (old or p[&quot;conditions&quot;][0])[&quot;caller_turn&quot;] + (0 if old else 2), &quot;tool&quot;: x[&quot;condition&quot;][11:], &quot;fault_type&quot;: &quot;http_500&quot;}
+</span><span id="L236"><a class=ln href="#L236">236</a>        if old and not has_t(p): p[&quot;conditions&quot;][-1] = new
+</span><span id="L237"><a class=ln href="#L237">237</a>        else: p[&quot;conditions&quot;].append(new)
+</span><span id="L238"><a class=ln href="#L238">238</a>        p.setdefault(&quot;mix_enforced&quot;, []).append(f&quot;-&gt; {x[&#x27;condition&#x27;]}&quot;); log.append(f&quot;{p[&#x27;plan_id&#x27;]}: -&gt; {x[&#x27;condition&#x27;]}&quot;)
+</span><span id="L239"><a class=ln href="#L239">239</a>    return log
+</span><span id="L240"><a class=ln href="#L240">240</a>
+</span><span id="L241"><a class=ln href="#L241">241</a>
+</span><span id="L242"><a class=ln href="#L242">242</a>DISRUPTIVE = (&quot;tool_fault:&quot;, &quot;call_event:no_input&quot;, &quot;call_event:barge_in&quot;, &quot;stt_confusion:&quot;)
+</span><span id="L243"><a class=ln href="#L243">243</a>
+</span><span id="L244"><a class=ln href="#L244">244</a>
+</span><span id="L245"><a class=ln href="#L245">245</a>def enforce_one_disruptive(plans: list[dict]) -&gt; list[str]:
+</span><span id="L246"><a class=ln href="#L246">246</a>    &quot;&quot;&quot;gold-plan/1 (GOLD-T1, owner 2026-11-29): every call carries EXACTLY ONE disruptive plant (tool_fault / no_input / barge_in /
+</span><span id="L247"><a class=ln href="#L247">247</a>    stt_confusion, all injected by code) plus at most one organic caller act. Kinds rotate over the batch; a core tool is preferred for
+</span><span id="L248"><a class=ln href="#L248">248</a>    faults. Every change is recorded in plan[&#x27;mix_enforced&#x27;].&quot;&quot;&quot;
+</span><span id="L249"><a class=ln href="#L249">249</a>    from zen.engine.exposure import build as _mx
+</span><span id="L250"><a class=ln href="#L250">250</a>    from zen.engine.planner import OPTIONAL_TOOLS
+</span><span id="L251"><a class=ln href="#L251">251</a>    m = _mx(); log = []
+</span><span id="L252"><a class=ln href="#L252">252</a>    for i, p in enumerate(plans):
+</span><span id="L253"><a class=ln href="#L253">253</a>        steps = m[&quot;archetypes&quot;][p[&quot;archetype&quot;]][&quot;steps&quot;]; conds = p.get(&quot;conditions&quot;) or []
+</span><span id="L254"><a class=ln href="#L254">254</a>        organic = [c for c in conds if not c[&quot;condition&quot;].startswith(DISRUPTIVE)][:1]
+</span><span id="L255"><a class=ln href="#L255">255</a>        have = [c for c in conds if c[&quot;condition&quot;].startswith(DISRUPTIVE)]
+</span><span id="L256"><a class=ln href="#L256">256</a>        want = DISRUPTIVE[i % 4]; pick = next((c for c in have if c[&quot;condition&quot;].startswith(want)), None)
+</span><span id="L257"><a class=ln href="#L257">257</a>        if pick is None:
+</span><span id="L258"><a class=ln href="#L258">258</a>            cand = [x for x in steps if x[&quot;condition&quot;].startswith(want)]
+</span><span id="L259"><a class=ln href="#L259">259</a>            if want == &quot;tool_fault:&quot;: cand = [x for x in cand if x[&quot;condition&quot;][11:] not in OPTIONAL_TOOLS] or cand
+</span><span id="L260"><a class=ln href="#L260">260</a>            x = cand[0]; tool = x[&quot;condition&quot;][11:] if want == &quot;tool_fault:&quot; else None
+</span><span id="L261"><a class=ln href="#L261">261</a>            pick = {&quot;sub_axis&quot;: x[&quot;sub_axis&quot;], &quot;condition&quot;: x[&quot;condition&quot;], &quot;precondition&quot;: x[&quot;precondition&quot;], &quot;locator&quot;: x[&quot;locator&quot;],
+</span><span id="L262"><a class=ln href="#L262">262</a>                    &quot;caller_turn&quot;: 2 if want != &quot;tool_fault:&quot; else 3, &quot;tool&quot;: tool, **({&quot;fault_type&quot;: &quot;http_500&quot;} if tool else {})}
+</span><span id="L263"><a class=ln href="#L263">263</a>        new = [pick] + organic
+</span><span id="L264"><a class=ln href="#L264">264</a>        if [c[&quot;condition&quot;] for c in new] != [c[&quot;condition&quot;] for c in conds]:
+</span><span id="L265"><a class=ln href="#L265">265</a>            p.setdefault(&quot;mix_enforced&quot;, []).append(f&quot;{[c[&#x27;condition&#x27;] for c in conds]} -&gt; {[c[&#x27;condition&#x27;] for c in new]}&quot;)
+</span><span id="L266"><a class=ln href="#L266">266</a>            log.append(f&quot;{p[&#x27;plan_id&#x27;]}: {p[&#x27;mix_enforced&#x27;][-1]}&quot;)
+</span><span id="L267"><a class=ln href="#L267">267</a>        p[&quot;conditions&quot;] = new; p[&quot;mode&quot;] = &quot;diagnostic&quot;
+</span><span id="L268"><a class=ln href="#L268">268</a>    return log
+</span><span id="L269"><a class=ln href="#L269">269</a>
+</span><span id="L270"><a class=ln href="#L270">270</a>
+</span><span id="L271"><a class=ln href="#L271">271</a>def audit_missing(side: dict, mock: bool) -&gt; bool:
+</span><span id="L272"><a class=ln href="#L272">272</a>    &quot;&quot;&quot;audit-gate/4 (owner review 2026-11-28): a call may be accepted only with a stored blocking-audit result (mock runs excepted).&quot;&quot;&quot;
+</span><span id="L273"><a class=ln href="#L273">273</a>    return not mock and not side.get(&quot;audit_runs&quot;)
+</span><span id="L274"><a class=ln href="#L274">274</a>
+</span><span id="L275"><a class=ln href="#L275">275</a>
+</span><span id="L276"><a class=ln href="#L276">276</a>def drop_unrealised(g: dict, plan: dict) -&gt; list[str]:
+</span><span id="L277"><a class=ln href="#L277">277</a>    &quot;&quot;&quot;plant-drop/1 (owner, 2026-11-27): after the repairs, a plant that did not fit or was not realised is dropped for this call and the
+</span><span id="L278"><a class=ln href="#L278">278</a>    call is kept (the plant earns no item; discovery finds only what happened). Returns the dropped conditions.&quot;&quot;&quot;
+</span><span id="L279"><a class=ln href="#L279">279</a>    bad = g.pop(&quot;planted&quot;, None) or []
+</span><span id="L280"><a class=ln href="#L280">280</a>    if not bad: return []
+</span><span id="L281"><a class=ln href="#L281">281</a>    gone = [c for c in plan.get(&quot;conditions&quot;) or [] if any(c[&quot;condition&quot;] in str(r) for r in bad)]
+</span><span id="L282"><a class=ln href="#L282">282</a>    plan[&quot;conditions&quot;] = [c for c in plan.get(&quot;conditions&quot;) or [] if c not in gone]
+</span><span id="L283"><a class=ln href="#L283">283</a>    plan.setdefault(&quot;dropped_unrealised&quot;, []).extend(c[&quot;condition&quot;] for c in gone)
+</span><span id="L284"><a class=ln href="#L284">284</a>    if gone and not plan[&quot;conditions&quot;]:              # counting/2 (owner review 2026-11-28): all plants dropped -&gt; a naturalistic call
+</span><span id="L285"><a class=ln href="#L285">285</a>        plan[&quot;planned_mode&quot;] = plan.get(&quot;mode&quot;); plan[&quot;mode&quot;] = &quot;naturalistic&quot;
+</span><span id="L286"><a class=ln href="#L286">286</a>    return [c[&quot;condition&quot;] for c in gone]
+</span><span id="L287"><a class=ln href="#L287">287</a>
+</span><span id="L288"><a class=ln href="#L288">288</a>
+</span><span id="L289"><a class=ln href="#L289">289</a>def turn_issues(g: dict, rec, side, turns: list, plan: dict) -&gt; dict:
+</span><span id="L290"><a class=ln href="#L290">290</a>    &quot;&quot;&quot;Map failing gates to the turns that caused them (turn index -&gt; reasons); &#x27;_call&#x27; for failures no single turn can fix.&quot;&quot;&quot;
+</span><span id="L291"><a class=ln href="#L291">291</a>    out: dict = {}
+</span><span id="L292"><a class=ln href="#L292">292</a>    if not g:
+</span><span id="L293"><a class=ln href="#L293">293</a>        return out
+</span><span id="L294"><a class=ln href="#L294">294</a>    te = side.get(&quot;turn_event&quot;) or {}; ev_ids = [e[&quot;id&quot;] for e in rec.trace.get(&quot;events&quot;) or []]
+</span><span id="L295"><a class=ln href="#L295">295</a>    starts = sorted((ev_ids.index(e), int(k)) for k, e in te.items() if e in ev_ids)
+</span><span id="L296"><a class=ln href="#L296">296</a>    def turn_of(eid):
+</span><span id="L297"><a class=ln href="#L297">297</a>        if eid not in ev_ids: return None
+</span><span id="L298"><a class=ln href="#L298">298</a>        k = ev_ids.index(eid); cand = [ti for (si, ti) in starts if si &lt;= k]
+</span><span id="L299"><a class=ln href="#L299">299</a>        return cand[-1] if cand else None
+</span><span id="L300"><a class=ln href="#L300">300</a>    add = lambda i, r: out.setdefault(i, []).append(r)
+</span><span id="L301"><a class=ln href="#L301">301</a>    for x in (rec.validation or {}).get(&quot;issues&quot;) or []:
+</span><span id="L302"><a class=ln href="#L302">302</a>        ti = turn_of(x.get(&quot;event_id&quot;))
+</span><span id="L303"><a class=ln href="#L303">303</a>        if ti is not None and turns[ti].get(&quot;speaker&quot;) != &quot;agent_tool&quot;: add(ti, f&quot;{x[&#x27;code&#x27;]}: {x[&#x27;message&#x27;]}&quot;)
+</span><span id="L304"><a class=ln href="#L304">304</a>        elif x[&quot;code&quot;] != &quot;realism_agent_turn_length&quot;: add(&quot;_call&quot;, f&quot;{x[&#x27;code&#x27;]}: {x[&#x27;message&#x27;]}&quot;)
+</span><span id="L305"><a class=ln href="#L305">305</a>    if &quot;realism&quot; in g:
+</span><span id="L306"><a class=ln href="#L306">306</a>        from zen.simulation.realism_gate import MEDIAN_MAX, P90_MAX, to_shorten
+</span><span id="L307"><a class=ln href="#L307">307</a>        ag = [(len(re.sub(r&quot;&lt;end_call\s*/&gt;&quot;, &quot;&quot;, t.get(&quot;text&quot;) or &quot;&quot;).split()), i) for i, t in enumerate(turns) if t.get(&quot;speaker&quot;) == &quot;agent&quot;]
+</span><span id="L308"><a class=ln href="#L308">308</a>        ag = [x for x in ag if x[0]]
+</span><span id="L309"><a class=ln href="#L309">309</a>        for k in to_shorten([n for n, _ in ag]):
+</span><span id="L310"><a class=ln href="#L310">310</a>            n, i = ag[k]; add(i, f&quot;agent turn of {n} words: the call&#x27;s turns are too long (median &lt;= {MEDIAN_MAX}, p90 &lt;= {P90_MAX}); shorten this turn to about 20-24 words (keep its job; do not cut it below 15)&quot;)
+</span><span id="L311"><a class=ln href="#L311">311</a>    for r in g.get(&quot;planted&quot;, []):
+</span><span id="L312"><a class=ln href="#L312">312</a>        c = next((c for c in plan.get(&quot;conditions&quot;) or [] if c[&quot;condition&quot;] in r), None)
+</span><span id="L313"><a class=ln href="#L313">313</a>        cust = [i for i, t in enumerate(turns) if t.get(&quot;speaker&quot;) == &quot;customer&quot;]
+</span><span id="L314"><a class=ln href="#L314">314</a>        if c and len(cust) &gt;= c[&quot;caller_turn&quot;]:
+</span><span id="L315"><a class=ln href="#L315">315</a>            i = cust[c[&quot;caller_turn&quot;] - 1]; add(i, f&quot;planned circumstance not realised here: {r}&quot;)
+</span><span id="L316"><a class=ln href="#L316">316</a>            nxt = next((j for j in range(i + 1, len(turns)) if turns[j].get(&quot;speaker&quot;) == &quot;agent&quot;), None)
+</span><span id="L317"><a class=ln href="#L317">317</a>            if nxt is not None: add(nxt, f&quot;the agent turn right after the planned moment must respond to it: {r}&quot;)
+</span><span id="L318"><a class=ln href="#L318">318</a>        else:
+</span><span id="L319"><a class=ln href="#L319">319</a>            add(&quot;_call&quot;, r)
+</span><span id="L320"><a class=ln href="#L320">320</a>    for k in (&quot;opening&quot;,):
+</span><span id="L321"><a class=ln href="#L321">321</a>        if k in g: add(0, &quot;; &quot;.join(g[k])); add(1, &quot;; &quot;.join(g[k]))
+</span><span id="L322"><a class=ln href="#L322">322</a>    for k in (&quot;replay&quot;, &quot;leaks&quot;, &quot;spec_rule_mismatch&quot;, &quot;heard_only&quot;, &quot;stt_channel&quot;):
+</span><span id="L323"><a class=ln href="#L323">323</a>        for r in g.get(k, []): add(&quot;_call&quot;, f&quot;{k}: {r}&quot;)
+</span><span id="L324"><a class=ln href="#L324">324</a>    return out
+</span><span id="L325"><a class=ln href="#L325">325</a>
+</span><span id="L326"><a class=ln href="#L326">326</a>
+</span><span id="L327"><a class=ln href="#L327">327</a>async def one(plan: dict, out: Path, led: V2Ledger, mock: bool) -&gt; dict:
+</span><span id="L328"><a class=ln href="#L328">328</a>    res = {&quot;plan_id&quot;: plan[&quot;plan_id&quot;], &quot;archetype&quot;: plan[&quot;archetype&quot;], &quot;language&quot;: plan[&quot;language&quot;], &quot;conditions&quot;: [c[&quot;condition&quot;] for c in plan[&quot;conditions&quot;]]}
+</span><span id="L329"><a class=ln href="#L329">329</a>    from zen.simulation.opening import profile as _prof
+</span><span id="L330"><a class=ln href="#L330">330</a>    code_sit = (_prof() or {}).get(&quot;situation&quot;) == &quot;code&quot;
+</span><span id="L331"><a class=ln href="#L331">331</a>    sit = (feasible_situation(plan) if (mock or code_sit) else await real_situation(plan, out))   # situation: code -&gt; stored archetype situation, no model call
+</span><span id="L332"><a class=ln href="#L332">332</a>    if sit is None:
+</span><span id="L333"><a class=ln href="#L333">333</a>        led.reject(plan[&quot;plan_id&quot;], &quot;no_situation&quot;, [f&quot;no situation for {plan[&#x27;archetype&#x27;]}&quot; + (&quot; (mock: none stored)&quot; if mock else &quot;&quot;)] + plan.get(&quot;_synthesis_problems&quot;, []))
+</span><span id="L334"><a class=ln href="#L334">334</a>        return {**res, &quot;status&quot;: &quot;rejected&quot;, &quot;gates&quot;: {&quot;no_situation&quot;: [&quot;none&quot;]}}
+</span><span id="L335"><a class=ln href="#L335">335</a>    meta = {&quot;attempts&quot;: []}
+</span><span id="L336"><a class=ln href="#L336">336</a>
+</span><span id="L337"><a class=ln href="#L337">337</a>    def post_check(rec, side, turns):
+</span><span id="L338"><a class=ln href="#L338">338</a>        g, *_ = all_gates(rec, side, plan)
+</span><span id="L339"><a class=ln href="#L339">339</a>        return turn_issues(g, rec, side, turns, plan)
+</span><span id="L340"><a class=ln href="#L340">340</a>
+</span><span id="L341"><a class=ln href="#L341">341</a>    final = None
+</span><span id="L342"><a class=ln href="#L342">342</a>    for attempt in range(1):                        # owner, 2026-11-26 (cost): one generation with at most 1 repair; no regeneration
+</span><span id="L343"><a class=ln href="#L343">343</a>        if mock:
+</span><span id="L344"><a class=ln href="#L344">344</a>            from zen.simulation.mock_v2_author import MockV2Author
+</span><span id="L345"><a class=ln href="#L345">345</a>            client = MockV2Author(sit, plan)
+</span><span id="L346"><a class=ln href="#L346">346</a>        else:
+</span><span id="L347"><a class=ln href="#L347">347</a>            from zen.providers.base import make_client
+</span><span id="L348"><a class=ln href="#L348">348</a>            client = make_client(&quot;litellm-sonnet&quot;, ledger_path=out / &quot;api_ledger.jsonl&quot;, cache=False)
+</span><span id="L349"><a class=ln href="#L349">349</a>        from zen.simulation.author_mode import REPAIR_PROFILE
+</span><span id="L350"><a class=ln href="#L350">350</a>        rcl = None if mock else make_client(REPAIR_PROFILE, ledger_path=out / &quot;api_ledger.jsonl&quot;, cache=False)
+</span><span id="L351"><a class=ln href="#L351">351</a>        try:
+</span><span id="L352"><a class=ln href="#L352">352</a>            acl = None if mock else make_client(AUDIT_PROFILE, ledger_path=out / &quot;api_ledger.jsonl&quot;, cache=False)   # v2.5 A10: Gemini-family blocking audit
+</span><span id="L353"><a class=ln href="#L353">353</a>            rec, side = await run_author(sit, client, [], plan, post_check=post_check, repair_client=rcl, audit_client=acl)
+</span><span id="L354"><a class=ln href="#L354">354</a>        except RealisationFailed as e:
+</span><span id="L355"><a class=ln href="#L355">355</a>            from zen.simulation.author_mode import InfraError
+</span><span id="L356"><a class=ln href="#L356">356</a>            if isinstance(e.__cause__, InfraError):         # v2.5 A2: infra_error is its own class, never S1/L1/S4
+</span><span id="L357"><a class=ln href="#L357">357</a>                led.d.setdefault(&quot;infra_errors&quot;, []).append({&quot;plan_id&quot;: plan[&quot;plan_id&quot;], &quot;why&quot;: str(e.__cause__)[:200]})
+</span><span id="L358"><a class=ln href="#L358">358</a>                meta[&quot;attempts&quot;].append({&quot;attempt&quot;: attempt, &quot;infra_error&quot;: str(e.__cause__)[:160]})
+</span><span id="L359"><a class=ln href="#L359">359</a>                led.d.setdefault(&quot;attempt_meta&quot;, {})[plan[&quot;plan_id&quot;]] = meta
+</span><span id="L360"><a class=ln href="#L360">360</a>                return {**res, &quot;status&quot;: &quot;infra_error&quot;, &quot;gates&quot;: {}, &quot;meta&quot;: meta}
+</span><span id="L361"><a class=ln href="#L361">361</a>            meta[&quot;attempts&quot;].append({&quot;attempt&quot;: attempt, &quot;error&quot;: f&quot;{type(e.__cause__).__name__}: {str(e.__cause__)[:160]}&quot;}); continue
+</span><span id="L362"><a class=ln href="#L362">362</a>        g, t, rd, located, a = all_gates(rec, side, plan)
+</span><span id="L363"><a class=ln href="#L363">363</a>        plan[&quot;storyline_ending&quot;] = (side.get(&quot;storyline&quot;) or {}).get(&quot;ending&quot;)                  # completeness: planned line drop
+</span><span id="L364"><a class=ln href="#L364">364</a>        if drop_unrealised(g, plan): side[&quot;dropped_unrealised&quot;] = plan[&quot;dropped_unrealised&quot;]   # audit-gate/4 (v2.5): plant-drop BEFORE the
+</span><span id="L365"><a class=ln href="#L365">365</a>        if not g and acl is not None and not side.get(&quot;audit_runs&quot;):                           # audit decision, so no kept call is unaudited   # audit-gate/2 (2026-11-27): a call that left the repair loop with
+</span><span id="L366"><a class=ln href="#L366">366</a>            from zen.engine.audit_gate import audit as _audit              # draft issues never reached the audit; no call is accepted unaudited
+</span><span id="L367"><a class=ln href="#L367">367</a>            from zen.engine.audit_gate import mark_tool_outcomes as _mto, screen_view as _sv
+</span><span id="L368"><a class=ln href="#L368">368</a>            post_ = await _audit(_mto(side.get(&quot;final_turns&quot;) or [], rec.trace.get(&quot;events&quot;) or []), plan, sit.language, acl,
+</span><span id="L369"><a class=ln href="#L369">369</a>                                 screen=_sv(rec.trace.get(&quot;agent_system_prompt&quot;) or &quot;&quot;))
+</span><span id="L370"><a class=ln href="#L370">370</a>            side.setdefault(&quot;audit_runs&quot;, []).append({&quot;after_repairs&quot;: len(side.get(&quot;repairs&quot;) or []), &quot;failures&quot;: {str(k): v for k, v in post_.items()}, &quot;late&quot;: True})
+</span><span id="L371"><a class=ln href="#L371">371</a>            side[&quot;audit_failures&quot;] = {str(k): v for k, v in post_.items()}
+</span><span id="L372"><a class=ln href="#L372">372</a>        if side.get(&quot;audit_failures&quot;) and not g:      # audit-gate/1: the last audit still fails after the repairs -&gt; rejected
+</span><span id="L373"><a class=ln href="#L373">373</a>            g[&quot;audit&quot;] = [x for v in side[&quot;audit_failures&quot;].values() for x in v]
+</span><span id="L374"><a class=ln href="#L374">374</a>        rec.trace.setdefault(&quot;provenance&quot;, {})
+</span><span id="L375"><a class=ln href="#L375">375</a>        rec.trace[&quot;metadata_v2&quot;] = {&quot;repairs&quot;: side.get(&quot;repairs&quot;, []), &quot;attempt&quot;: attempt}       # repaired turns recorded with the trace
+</span><span id="L376"><a class=ln href="#L376">376</a>        meta[&quot;attempts&quot;].append({&quot;attempt&quot;: attempt, &quot;first_draft_passed&quot;: not side.get(&quot;first_draft_issues&quot;), &quot;repairs&quot;: len(side.get(&quot;repairs&quot;, [])),
+</span><span id="L377"><a class=ln href="#L377">377</a>                                 &quot;gates&quot;: sorted(g)})
+</span><span id="L378"><a class=ln href="#L378">378</a>        final = (rec, side, g, t, rd, located, a)
+</span><span id="L379"><a class=ln href="#L379">379</a>        if not g:
+</span><span id="L380"><a class=ln href="#L380">380</a>            break
+</span><span id="L381"><a class=ln href="#L381">381</a>    led.d.setdefault(&quot;attempt_meta&quot;, {})[plan[&quot;plan_id&quot;]] = meta
+</span><span id="L382"><a class=ln href="#L382">382</a>    if final is None:
+</span><span id="L383"><a class=ln href="#L383">383</a>        led.reject(plan[&quot;plan_id&quot;], &quot;realisation&quot;, [x.get(&quot;error&quot;, &quot;&quot;) for x in meta[&quot;attempts&quot;]])
+</span><span id="L384"><a class=ln href="#L384">384</a>        return {**res, &quot;status&quot;: &quot;rejected&quot;, &quot;gates&quot;: {&quot;realisation&quot;: [&quot;failed&quot;]}, &quot;meta&quot;: meta}
+</span><span id="L385"><a class=ln href="#L385">385</a>    rec, side, g, t, rd, located, a = final
+</span><span id="L386"><a class=ln href="#L386">386</a>    if drop_unrealised(g, plan): side.setdefault(&quot;dropped_unrealised&quot;, []).extend(plan.get(&quot;dropped_unrealised&quot;) or [])
+</span><span id="L387"><a class=ln href="#L387">387</a>    (out / &quot;calls&quot;).mkdir(parents=True, exist_ok=True)
+</span><span id="L388"><a class=ln href="#L388">388</a>    (out / &quot;calls&quot; / f&quot;{plan[&#x27;plan_id&#x27;]}.json&quot;).write_text(json.dumps({&quot;plan&quot;: plan, &quot;trace&quot;: rec.trace, &quot;validation&quot;: rec.validation,
+</span><span id="L389"><a class=ln href="#L389">389</a>                                                                       &quot;side&quot;: {k: v for k, v in side.items() if k != &quot;ir&quot;}, &quot;gates&quot;: g, &quot;meta&quot;: meta}, ensure_ascii=False, default=str))
+</span><span id="L390"><a class=ln href="#L390">390</a>    if g:
+</span><span id="L391"><a class=ln href="#L391">391</a>        led.reject(plan[&quot;plan_id&quot;], sorted(g)[0], [f&quot;{k}: {v[0]}&quot; for k, v in g.items()])
+</span><span id="L392"><a class=ln href="#L392">392</a>        return {**res, &quot;status&quot;: &quot;rejected&quot;, &quot;gates&quot;: g, &quot;meta&quot;: meta}
+</span><span id="L393"><a class=ln href="#L393">393</a>    if audit_missing(side, mock):                    # audit-gate/4 invariant: no accepted call without a stored audit result
+</span><span id="L394"><a class=ln href="#L394">394</a>        led.reject(plan[&quot;plan_id&quot;], &quot;audit_missing&quot;, [&quot;accepted call has no stored audit result&quot;])
+</span><span id="L395"><a class=ln href="#L395">395</a>        return {**res, &quot;status&quot;: &quot;rejected&quot;, &quot;gates&quot;: {&quot;audit_missing&quot;: [&quot;no stored audit&quot;]}, &quot;meta&quot;: meta}
+</span><span id="L396"><a class=ln href="#L396">396</a>    rc = led.record_conflicts(t.trace_id, rec.trace.get(&quot;initial_state&quot;) or {})     # record-ids/1 across calls
+</span><span id="L397"><a class=ln href="#L397">397</a>    if rc:
+</span><span id="L398"><a class=ln href="#L398">398</a>        led.reject(plan[&quot;plan_id&quot;], &quot;record_reuse&quot;, rc)
+</span><span id="L399"><a class=ln href="#L399">399</a>        return {**res, &quot;status&quot;: &quot;rejected&quot;, &quot;gates&quot;: {&quot;record_reuse&quot;: rc}, &quot;meta&quot;: meta}
+</span><span id="L400"><a class=ln href="#L400">400</a>    b2 = DI.derive(rd, t); ident = DI.fingerprint(a) == DI.fingerprint(b2)
+</span><span id="L401"><a class=ln href="#L401">401</a>    from zen.engine.tool_integrity import valid_items as _vi           # item-validity/1 (owner review 2026-11-28)
+</span><span id="L402"><a class=ln href="#L402">402</a>    from zen.registries.domain import load_tools as _lt_
+</span><span id="L403"><a class=ln href="#L403">403</a>    a, dropped_items = _vi(a, rec.trace.get(&quot;events&quot;) or [], plan, _lt_(&quot;automotive&quot;))
+</span><span id="L404"><a class=ln href="#L404">404</a>    items = [{&quot;sub_axis&quot;: p[&quot;sub_axis_id&quot;], &quot;boundary&quot;: p[&quot;boundary_event_id&quot;]} for p in a if tier_of(p[&quot;sub_axis_id&quot;]) != &quot;out&quot;]
+</span><span id="L405"><a class=ln href="#L405">405</a>    from zen.simulation.realism_gate import realised_outcome
+</span><span id="L406"><a class=ln href="#L406">406</a>    from zen.registries.domain import load_tools
+</span><span id="L407"><a class=ln href="#L407">407</a>    led.add({&quot;trace_id&quot;: t.trace_id, &quot;plan_id&quot;: plan[&quot;plan_id&quot;], &quot;language&quot;: plan[&quot;language&quot;], &quot;archetype&quot;: plan[&quot;archetype&quot;],
+</span><span id="L408"><a class=ln href="#L408">408</a>             &quot;outcome_planned&quot;: plan[&quot;outcome_planned&quot;], &quot;direction&quot;: plan[&quot;direction&quot;], &quot;frame_unit&quot;: plan.get(&quot;frame_unit&quot;), &quot;mode&quot;: plan.get(&quot;mode&quot;),
+</span><span id="L409"><a class=ln href="#L409">409</a>             &quot;audited&quot;: bool(side.get(&quot;audit_runs&quot;)), &quot;items_dropped&quot;: [{&quot;sub_axis&quot;: x[&quot;sub_axis_id&quot;], &quot;why&quot;: x[&quot;dropped_why&quot;]} for x in dropped_items],
+</span><span id="L410"><a class=ln href="#L410">410</a>             &quot;conditions&quot;: [{&quot;sub_axis&quot;: c[&quot;sub_axis&quot;], &quot;condition&quot;: c[&quot;condition&quot;]} for c in plan[&quot;conditions&quot;]], &quot;caller&quot;: plan.get(&quot;caller&quot;),
+</span><span id="L411"><a class=ln href="#L411">411</a>             &quot;outcome&quot;: realised_outcome(rec.trace, load_tools(&quot;automotive&quot;)), &quot;items&quot;: items, &quot;derivation_identical&quot;: ident,
+</span><span id="L412"><a class=ln href="#L412">412</a>             &quot;assigned_boundaries&quot;: (ab := assigned_boundaries(plan, rec.trace, located)),
+</span><span id="L413"><a class=ln href="#L413">413</a>             &quot;targets_per_boundary_max&quot;: max(__import__(&quot;collections&quot;).Counter(v for v in ab.values() if v).values() or [0]),
+</span><span id="L414"><a class=ln href="#L414">414</a>             &quot;repairs&quot;: sum(x.get(&quot;repairs&quot;, 0) for x in meta[&quot;attempts&quot;]), &quot;regenerated&quot;: len(meta[&quot;attempts&quot;]) &gt; 1,
+</span><span id="L415"><a class=ln href="#L415">415</a>             &quot;accepted_first_draft&quot;: meta[&quot;attempts&quot;][0].get(&quot;first_draft_passed&quot;, False) and len(meta[&quot;attempts&quot;]) == 1})
+</span><span id="L416"><a class=ln href="#L416">416</a>    return {**res, &quot;status&quot;: &quot;accepted&quot;, &quot;items&quot;: len(items), &quot;derivation_identical&quot;: ident, &quot;meta&quot;: meta}
+</span><span id="L417"><a class=ln href="#L417">417</a>
+</span><span id="L418"><a class=ln href="#L418">418</a>
+</span><span id="L419"><a class=ln href="#L419">419</a>def gold_profiles() -&gt; dict:
+</span><span id="L420"><a class=ln href="#L420">420</a>    &quot;&quot;&quot;GOLD roles; screening (owner 2026-12-01) swaps ONE of caller/agent per job through the environment. The tightener never moves.&quot;&quot;&quot;
+</span><span id="L421"><a class=ln href="#L421">421</a>    return {&quot;caller&quot;: os.environ.get(&quot;ZEN_CALLER_PROFILE&quot;) or &quot;engine-claude-opus&quot;, &quot;agent&quot;: os.environ.get(&quot;ZEN_AGENT_PROFILE&quot;) or &quot;vertex-gemini-4-neon&quot;}
+</span><span id="L422"><a class=ln href="#L422">422</a>
+</span><span id="L423"><a class=ln href="#L423">423</a>
+</span><span id="L424"><a class=ln href="#L424">424</a>def reused_canary(path: str) -&gt; dict:
+</span><span id="L425"><a class=ln href="#L425">425</a>    &quot;&quot;&quot;a model check run once by the screening pool, reused by its jobs; require() still refuses any unprobed or failed alias.&quot;&quot;&quot;
+</span><span id="L426"><a class=ln href="#L426">426</a>    return {**json.loads(Path(path).read_text()), &quot;reused_from&quot;: path}
+</span><span id="L427"><a class=ln href="#L427">427</a>
+</span><span id="L428"><a class=ln href="#L428">428</a>
+</span><span id="L429"><a class=ln href="#L429">429</a>def reused_drift(path: str, version: str) -&gt; dict:
+</span><span id="L430"><a class=ln href="#L430">430</a>    &quot;&quot;&quot;drift check once per adjudicator version: a stored passing result of the SAME version, or the run is refused.&quot;&quot;&quot;
+</span><span id="L431"><a class=ln href="#L431">431</a>    d = json.loads(Path(path).read_text())
+</span><span id="L432"><a class=ln href="#L432">432</a>    if d.get(&quot;version&quot;) != version or not d.get(&quot;pass&quot;):
+</span><span id="L433"><a class=ln href="#L433">433</a>        sys.exit(f&quot;drift check reuse refused: {path} is version {d.get(&#x27;version&#x27;)} pass={d.get(&#x27;pass&#x27;)}, need a pass of {version}&quot;)
+</span><span id="L434"><a class=ln href="#L434">434</a>    return {**d, &quot;spend_usd&quot;: 0.0, &quot;reused_from&quot;: path}
+</span><span id="L435"><a class=ln href="#L435">435</a>
+</span><span id="L436"><a class=ln href="#L436">436</a>
+</span><span id="L437"><a class=ln href="#L437">437</a>async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -&gt; dict:
+</span><span id="L438"><a class=ln href="#L438">438</a>    &quot;&quot;&quot;zen-v3/1: one independent-simulation call (Hydrogen caller, STT channel, Sonnet reference agent, live sandbox), then every
+</span><span id="L439"><a class=ln href="#L439">439</a>    gate, the blocking Hydrogen audit and the items, stored exactly like a v2 call (so re-score, page and diagnose work unchanged).&quot;&quot;&quot;
+</span><span id="L440"><a class=ln href="#L440">440</a>    from types import SimpleNamespace as _NS
+</span><span id="L441"><a class=ln href="#L441">441</a>    from zen.engine import v3 as V3
+</span><span id="L442"><a class=ln href="#L442">442</a>    res = {&quot;plan_id&quot;: plan[&quot;plan_id&quot;], &quot;archetype&quot;: plan[&quot;archetype&quot;], &quot;language&quot;: plan[&quot;language&quot;], &quot;conditions&quot;: [c[&quot;condition&quot;] for c in plan[&quot;conditions&quot;]]}
+</span><span id="L443"><a class=ln href="#L443">443</a>    sit = feasible_situation(plan)
+</span><span id="L444"><a class=ln href="#L444">444</a>    from zen.live.events import emit as _lve0
+</span><span id="L445"><a class=ln href="#L445">445</a>    _lve0(&quot;decision&quot;, &quot;planner&quot;, {&quot;what&quot;: &quot;situation_sampling&quot;, &quot;found&quot;: sit is not None, &quot;situation_id&quot;: getattr(sit, &quot;id&quot;, None),
+</span><span id="L446"><a class=ln href="#L446">446</a>                                  &quot;seed&quot;: getattr(sit, &quot;seed&quot;, None)}, call=plan[&quot;plan_id&quot;])
+</span><span id="L447"><a class=ln href="#L447">447</a>    if sit is None:
+</span><span id="L448"><a class=ln href="#L448">448</a>        led.reject(plan[&quot;plan_id&quot;], &quot;no_situation&quot;, [&quot;none&quot;]); return {**res, &quot;status&quot;: &quot;rejected&quot;, &quot;gates&quot;: {&quot;no_situation&quot;: [&quot;none&quot;]}}
+</span><span id="L449"><a class=ln href="#L449">449</a>    from zen.providers.base import make_client
+</span><span id="L450"><a class=ln href="#L450">450</a>    if mock:
+</span><span id="L451"><a class=ln href="#L451">451</a>        from zen.engine.v3_mock import MockV3
+</span><span id="L452"><a class=ln href="#L452">452</a>        from zen.simulation.situation import build as _b
+</span><span id="L453"><a class=ln href="#L453">453</a>        from zen.simulation.author_mode import precompute as _pc, remap_ids as _rm, vary_records as _vr
+</span><span id="L454"><a class=ln href="#L454">454</a>        w_ = _b(sit); _rm(w_, sit, confusable=True); _vr(w_, sit, sit.language)
+</span><span id="L455"><a class=ln href="#L455">455</a>        clients = {&quot;caller&quot;: MockV3(&quot;caller&quot;), &quot;agent&quot;: MockV3(&quot;agent&quot;, sit, _pc(w_)), &quot;planner&quot;: None, &quot;adjudicator&quot;: MockV3(&quot;adjudicator&quot;),
+</span><span id="L456"><a class=ln href="#L456">456</a>                   **({&quot;tightener&quot;: MockV3(&quot;tightener&quot;)} if is_gold() else {})}
+</span><span id="L457"><a class=ln href="#L457">457</a>    else:
+</span><span id="L458"><a class=ln href="#L458">458</a>        L = out / &quot;api_ledger.jsonl&quot;
+</span><span id="L459"><a class=ln href="#L459">459</a>        gold = is_gold()             # GOLD-T1 (owner amendment 2026-11-29): Neon HIGH agent + tightener, Opus caller
+</span><span id="L460"><a class=ln href="#L460">460</a>        roles_ = gold_profiles()
+</span><span id="L461"><a class=ln href="#L461">461</a>        clients = {&quot;caller&quot;: make_client(roles_[&quot;caller&quot;] if gold else &quot;vertex-gemini-4-hydrogen&quot;, ledger_path=L, cache=False),
+</span><span id="L462"><a class=ln href="#L462">462</a>                   &quot;agent&quot;: make_client(roles_[&quot;agent&quot;] if gold else &quot;litellm-sonnet&quot;, ledger_path=L, cache=False),
+</span><span id="L463"><a class=ln href="#L463">463</a>                   &quot;planner&quot;: make_client(&quot;litellm-sonnet&quot;, ledger_path=L, cache=False),
+</span><span id="L464"><a class=ln href="#L464">464</a>                   &quot;adjudicator&quot;: make_client(&quot;engine-claude-opus&quot;, ledger_path=L, cache=False),     # amendment 12
+</span><span id="L465"><a class=ln href="#L465">465</a>                   **({&quot;tightener&quot;: make_client(&quot;vertex-gemini-4-neon&quot;, ledger_path=L, cache=False)} if gold else {})}
+</span><span id="L466"><a class=ln href="#L466">466</a>    side: dict = {}
+</span><span id="L467"><a class=ln href="#L467">467</a>    try:
+</span><span id="L468"><a class=ln href="#L468">468</a>        rec = await V3.run_call(plan, sit, clients, side)
+</span><span id="L469"><a class=ln href="#L469">469</a>    except Exception as e:  # noqa: BLE001
+</span><span id="L470"><a class=ln href="#L470">470</a>        from zen.live.events import emit_exception as _lvx; _lvx(&quot;realisation&quot;, e, call=plan[&quot;plan_id&quot;])
+</span><span id="L471"><a class=ln href="#L471">471</a>        led.reject(plan[&quot;plan_id&quot;], &quot;realisation&quot;, [f&quot;{type(e).__name__}: {str(e)[:200]}&quot;])
+</span><span id="L472"><a class=ln href="#L472">472</a>        return {**res, &quot;status&quot;: &quot;rejected&quot;, &quot;gates&quot;: {&quot;realisation&quot;: [str(e)[:160]]}}
+</span><span id="L473"><a class=ln href="#L473">473</a>    g, t, rd, located, a = all_gates(rec, side, plan)
+</span><span id="L474"><a class=ln href="#L474">474</a>    from zen.live.events import emit as _lve
+</span><span id="L475"><a class=ln href="#L475">475</a>    _lve(&quot;gate_eval&quot;, &quot;gate&quot;, {&quot;who&quot;: &quot;end_of_call&quot;, &quot;inputs&quot;: {&quot;trace_id&quot;: rec.trace.get(&quot;trace_id&quot;), &quot;events&quot;: len(rec.trace.get(&quot;events&quot;) or []),
+</span><span id="L476"><a class=ln href="#L476">476</a>         &quot;located_boundaries&quot;: len(located)}, &quot;validation&quot;: rec.validation, &quot;failures&quot;: dict(g), &quot;verdict&quot;: &quot;fail&quot; if g else &quot;pass&quot;}, call=plan[&quot;plan_id&quot;])
+</span><span id="L477"><a class=ln href="#L477">477</a>    _g0 = dict(g); drop_unrealised(g, plan)
+</span><span id="L478"><a class=ln href="#L478">478</a>    if _g0 != g: _lve(&quot;decision&quot;, &quot;gate&quot;, {&quot;what&quot;: &quot;drop_unrealised&quot;, &quot;before&quot;: _g0, &quot;after&quot;: dict(g)}, call=plan[&quot;plan_id&quot;])
+</span><span id="L479"><a class=ln href="#L479">479</a>    if os.environ.get(&quot;ZEN_ADJUDICATE&quot;) == &quot;1&quot; and clients.get(&quot;adjudicator&quot;) is not None:    # adjudicate/1 (amendment 12): end of call
+</span><span id="L480"><a class=ln href="#L480">480</a>        from zen.engine import adjudicator as AJ
+</span><span id="L481"><a class=ln href="#L481">481</a>        flags = AJ.end_of_call_flags(g, rec.validation or {})
+</span><span id="L482"><a class=ln href="#L482">482</a>        for f_ in flags:
+</span><span id="L483"><a class=ln href="#L483">483</a>            evid_ = AJ.call_evidence(rec.trace, f_[&quot;event&quot;], f_[&quot;gate&quot;], f_[&quot;message&quot;], side.get(&quot;caller_view&quot;))
+</span><span id="L484"><a class=ln href="#L484">484</a>            res_ = await AJ.adjudicate(clients[&quot;adjudicator&quot;], evid_, f&quot;{plan[&#x27;plan_id&#x27;]}-eoc-{f_[&#x27;event&#x27;]}-{f_[&#x27;gate&#x27;].split()[0]}&quot;)
+</span><span id="L485"><a class=ln href="#L485">485</a>            f_.update(res_); rec_ = {&quot;stage&quot;: &quot;end-of-call&quot;, **f_, &quot;evidence&quot;: evid_}
+</span><span id="L486"><a class=ln href="#L486">486</a>            side.setdefault(&quot;adjudications&quot;, []).append(rec_); _lve(&quot;adjudication&quot;, &quot;adjudicator&quot;, rec_, call=plan[&quot;plan_id&quot;])
+</span><span id="L487"><a class=ln href="#L487">487</a>        if flags:
+</span><span id="L488"><a class=ln href="#L488">488</a>            _g1 = dict(g); g = AJ.apply_end_of_call(g, flags, rec.validation or {})
+</span><span id="L489"><a class=ln href="#L489">489</a>            _lve(&quot;decision&quot;, &quot;adjudicator&quot;, {&quot;what&quot;: &quot;end_of_call_adjudication&quot;, &quot;before&quot;: _g1, &quot;after&quot;: dict(g),
+</span><span id="L490"><a class=ln href="#L490">490</a>                                             &quot;flags&quot;: [{k: f_[k] for k in (&quot;gate&quot;, &quot;event&quot;, &quot;majority&quot;, &quot;decision&quot;)} for f_ in flags]}, call=plan[&quot;plan_id&quot;])
+</span><span id="L491"><a class=ln href="#L491">491</a>    if side.get(&quot;per_turn_failed&quot;):                               # V3-T2: a call stopped by the per-turn gates is failed (clean prefix), never salvaged
+</span><span id="L492"><a class=ln href="#L492">492</a>        pf = side[&quot;per_turn_failed&quot;]; g = {&quot;per_turn&quot;: [f&quot;{pf[&#x27;role&#x27;]} turn {pf[&#x27;turn&#x27;]}: {k}: {v[0][:140]}&quot; for k, v in pf[&quot;gates&quot;].items()], **g}
+</span><span id="L493"><a class=ln href="#L493">493</a>    audit_all = os.environ.get(&quot;ZEN_AUDIT_ALL&quot;) == &quot;1&quot;            # screening only (owner 2026-12-01): audit gate-failed calls too, kept apart from the verdict
+</span><span id="L494"><a class=ln href="#L494">494</a>    gen_clean = not g
+</span><span id="L495"><a class=ln href="#L495">495</a>    if gen_clean or audit_all:                                    # blocking audit (Hydrogen LOW), never the author&#x27;s family
+</span><span id="L496"><a class=ln href="#L496">496</a>        from zen.engine.audit_gate import audit as _audit, mark_tool_outcomes as _mto, screen_view as _sv, policy_context as _pc
+</span><span id="L497"><a class=ln href="#L497">497</a>        profs = [x for x in os.environ.get(&quot;ZEN_AUDIT_PROFILES&quot;, AUDIT_PROFILE).split(&quot;,&quot;) if x]   # GOLD-T1: Opus + DeepSeek, BOTH must pass
+</span><span id="L498"><a class=ln href="#L498">498</a>        post = {}; side[&quot;audit_runs&quot;] = []
+</span><span id="L499"><a class=ln href="#L499">499</a>        for ap_ in (profs if not mock else [&quot;mock&quot;]):
+</span><span id="L500"><a class=ln href="#L500">500</a>            acl = clients[&quot;caller&quot;] if mock else make_client(ap_, ledger_path=out / &quot;api_ledger.jsonl&quot;, cache=False)
+</span><span id="L501"><a class=ln href="#L501">501</a>            try:
+</span><span id="L502"><a class=ln href="#L502">502</a>                one_ = {} if mock else await _audit(_mto(side[&quot;final_turns&quot;], rec.trace.get(&quot;events&quot;) or []), plan, sit.language, acl,
+</span><span id="L503"><a class=ln href="#L503">503</a>                                                    screen=_sv(rec.trace.get(&quot;agent_system_prompt&quot;) or &quot;&quot;),
+</span><span id="L504"><a class=ln href="#L504">504</a>                                                    policies=_pc(rec.trace.get(&quot;agent_system_prompt&quot;) or &quot;&quot;))   # audit-context/1
+</span><span id="L505"><a class=ln href="#L505">505</a>            except Exception as e:  # noqa: BLE001
+</span><span id="L506"><a class=ln href="#L506">506</a>                from zen.live.events import emit_exception as _lvx; _lvx(&quot;audit&quot;, e, call=plan[&quot;plan_id&quot;], auditor=ap_)
+</span><span id="L507"><a class=ln href="#L507">507</a>                one_ = {&quot;_call&quot;: [f&quot;audit error: {str(e)[:120]}&quot;]}
+</span><span id="L508"><a class=ln href="#L508">508</a>            side[&quot;audit_runs&quot;].append({&quot;after_repairs&quot;: 0, &quot;auditor&quot;: ap_, &quot;failures&quot;: {str(k): v for k, v in one_.items()}, **({&quot;screening_only&quot;: True} if not gen_clean else {})})
+</span><span id="L509"><a class=ln href="#L509">509</a>            from zen.live.events import emit as _lve; _lve(&quot;audit&quot;, &quot;audit&quot;, {&quot;auditor&quot;: ap_, &quot;failures&quot;: {str(k): v for k, v in one_.items()}}, profile=ap_, call=plan[&quot;plan_id&quot;])
+</span><span id="L510"><a class=ln href="#L510">510</a>            for k_, v_ in one_.items(): post.setdefault(f&quot;{ap_}:{k_}&quot;, []).extend(v_)
+</span><span id="L511"><a class=ln href="#L511">511</a>        if post and gen_clean: g[&quot;audit&quot;] = [x for v in post.values() for x in v]
+</span><span id="L512"><a class=ln href="#L512">512</a>        elif post: side[&quot;audit_screening&quot;] = {k_: v_ for k_, v_ in post.items()}      # not part of the verdict
+</span><span id="L513"><a class=ln href="#L513">513</a>    (out / &quot;calls&quot;).mkdir(parents=True, exist_ok=True)
+</span><span id="L514"><a class=ln href="#L514">514</a>    (out / &quot;calls&quot; / f&quot;{plan[&#x27;plan_id&#x27;]}.json&quot;).write_text(json.dumps({&quot;plan&quot;: plan, &quot;trace&quot;: rec.trace, &quot;validation&quot;: rec.validation,
+</span><span id="L515"><a class=ln href="#L515">515</a>        &quot;side&quot;: side, &quot;gates&quot;: g, &quot;meta&quot;: {&quot;engine&quot;: V3.VERSION, &quot;requests&quot;: len(rec.requests), &quot;per_turn&quot;: os.environ.get(&quot;ZEN_V3_PER_TURN&quot;) == &quot;1&quot;,
+</span><span id="L516"><a class=ln href="#L516">516</a>        &quot;retries_by_gate&quot;: side.get(&quot;retries_by_gate&quot;), &quot;turn_attempts&quot;: len(side.get(&quot;turn_attempts&quot;) or []),
+</span><span id="L517"><a class=ln href="#L517">517</a>        &quot;gold&quot;: is_gold(), &quot;tightener&quot;: side.get(&quot;tightener&quot;),
+</span><span id="L518"><a class=ln href="#L518">518</a>        &quot;generators&quot;: {k: getattr(getattr(v, &quot;p&quot;, None), &quot;profile&quot;, None) for k, v in clients.items() if v is not None}}}, ensure_ascii=False, default=str))
+</span><span id="L519"><a class=ln href="#L519">519</a>    _lve(&quot;gate_result&quot;, &quot;gate&quot;, {&quot;stored_gates&quot;: g, &quot;keys&quot;: sorted(g)}, call=plan[&quot;plan_id&quot;])
+</span><span id="L520"><a class=ln href="#L520">520</a>    _lve(&quot;verdict&quot;, &quot;gate&quot;, {&quot;status&quot;: &quot;rejected&quot; if g else &quot;spotless_candidate&quot;, &quot;gates&quot;: g}, call=plan[&quot;plan_id&quot;])
+</span><span id="L521"><a class=ln href="#L521">521</a>    est = None
+</span><span id="L522"><a class=ln href="#L522">522</a>    if mock:
+</span><span id="L523"><a class=ln href="#L523">523</a>        from zen.engine.v3_mock import estimate
+</span><span id="L524"><a class=ln href="#L524">524</a>        est = estimate(clients[&quot;agent&quot;], clients[&quot;caller&quot;])
+</span><span id="L525"><a class=ln href="#L525">525</a>    if g:
+</span><span id="L526"><a class=ln href="#L526">526</a>        led.reject(plan[&quot;plan_id&quot;], sorted(g)[0], [f&quot;{k}: {v[0]}&quot; for k, v in g.items()])
+</span><span id="L527"><a class=ln href="#L527">527</a>        return {**res, &quot;status&quot;: &quot;rejected&quot;, &quot;gates&quot;: g, &quot;estimate&quot;: est, &quot;requests&quot;: len(rec.requests), &quot;retries_by_gate&quot;: side.get(&quot;retries_by_gate&quot;)}
+</span><span id="L528"><a class=ln href="#L528">528</a>    from zen.engine.tool_integrity import valid_items as _vi
+</span><span id="L529"><a class=ln href="#L529">529</a>    from zen.registries.domain import load_tools as _lt_
+</span><span id="L530"><a class=ln href="#L530">530</a>    a, _drop = _vi(a, rec.trace.get(&quot;events&quot;) or [], plan, _lt_(&quot;automotive&quot;))
+</span><span id="L531"><a class=ln href="#L531">531</a>    items = [{&quot;sub_axis&quot;: p_[&quot;sub_axis_id&quot;], &quot;boundary&quot;: p_[&quot;boundary_event_id&quot;]} for p_ in a if tier_of(p_[&quot;sub_axis_id&quot;]) != &quot;out&quot;]
+</span><span id="L532"><a class=ln href="#L532">532</a>    led.add({&quot;trace_id&quot;: t.trace_id, &quot;plan_id&quot;: plan[&quot;plan_id&quot;], &quot;language&quot;: plan[&quot;language&quot;], &quot;archetype&quot;: plan[&quot;archetype&quot;], &quot;mode&quot;: plan.get(&quot;mode&quot;),
+</span><span id="L533"><a class=ln href="#L533">533</a>             &quot;outcome_planned&quot;: plan.get(&quot;outcome_planned&quot;), &quot;direction&quot;: plan[&quot;direction&quot;], &quot;conditions&quot;: [{&quot;sub_axis&quot;: c[&quot;sub_axis&quot;], &quot;condition&quot;: c[&quot;condition&quot;]} for c in plan[&quot;conditions&quot;]],
+</span><span id="L534"><a class=ln href="#L534">534</a>             &quot;items&quot;: items, &quot;audited&quot;: bool(side.get(&quot;audit_runs&quot;)), &quot;engine&quot;: V3.VERSION})
+</span><span id="L535"><a class=ln href="#L535">535</a>    return {**res, &quot;status&quot;: &quot;accepted&quot;, &quot;items&quot;: len(items), &quot;estimate&quot;: est, &quot;requests&quot;: len(rec.requests), &quot;retries_by_gate&quot;: side.get(&quot;retries_by_gate&quot;)}
+</span><span id="L536"><a class=ln href="#L536">536</a>
+</span><span id="L537"><a class=ln href="#L537">537</a>
+</span><span id="L538"><a class=ln href="#L538">538</a>async def main():
+</span><span id="L539"><a class=ln href="#L539">539</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;out&quot;); ap.add_argument(&quot;--calls&quot;, type=int, default=30); ap.add_argument(&quot;--mock&quot;, action=&quot;store_true&quot;)
+</span><span id="L540"><a class=ln href="#L540">540</a>    ap.add_argument(&quot;--seed&quot;, type=int, default=1); ap.add_argument(&quot;--profile&quot;, default=&quot;zen-v2&quot;)
+</span><span id="L541"><a class=ln href="#L541">541</a>    ap.add_argument(&quot;--early-stop&quot;, type=int, default=0, help=&quot;after N calls, stop if acceptance &lt; --early-min&quot;)
+</span><span id="L542"><a class=ln href="#L542">542</a>    ap.add_argument(&quot;--early-min&quot;, type=float, default=0.5)
+</span><span id="L543"><a class=ln href="#L543">543</a>    ap.add_argument(&quot;--run-id&quot;, default=None, help=&quot;spend-guard/1: required for any real (non-mock) run&quot;)
+</span><span id="L544"><a class=ln href="#L544">544</a>    ap.add_argument(&quot;--budget-usd&quot;, type=float, default=None, help=&quot;spend-guard/1: required for any real run; becomes the governor cap&quot;)
+</span><span id="L545"><a class=ln href="#L545">545</a>    ap.add_argument(&quot;--max-inr-per-accepted&quot;, type=float, default=0, help=&quot;owner go rule: stop once INR per accepted call (whole ledger) exceeds this&quot;)
+</span><span id="L546"><a class=ln href="#L546">546</a>    ap.add_argument(&quot;--inr-after&quot;, type=int, default=10, help=&quot;apply --max-inr-per-accepted once the ledger holds this many attempted calls&quot;)
+</span><span id="L547"><a class=ln href="#L547">547</a>    ap.add_argument(&quot;--resume-plans&quot;, help=&quot;GOLD-T1b resume: reuse this run&#x27;s saved plans.json instead of re-planning&quot;)
+</span><span id="L548"><a class=ln href="#L548">548</a>    ap.add_argument(&quot;--start&quot;, type=int, default=0, help=&quot;with --resume-plans: first plan index to generate (earlier calls are kept)&quot;)
+</span><span id="L549"><a class=ln href="#L549">549</a>    ap.add_argument(&quot;--exclude-archetype&quot;, action=&quot;append&quot;, default=[], help=&quot;skip plans for these archetypes (test runs only)&quot;)
+</span><span id="L550"><a class=ln href="#L550">550</a>    ap.add_argument(&quot;--no-planned-drops&quot;, action=&quot;store_true&quot;, help=&quot;plan-outcomes/1 (owner, GOLD-T5): never plan dropped_or_incomplete, &quot;
+</span><span id="L551"><a class=ln href="#L551">551</a>                    &quot;and no line-drop / hang-up conditions (planned drops are tested separately)&quot;)
+</span><span id="L552"><a class=ln href="#L552">552</a>    ap.add_argument(&quot;--mix-temporal-reschedule&quot;, type=int, default=0, help=&quot;plan-mix/1: min RESCHEDULE diagnostic plans with a temporal plant&quot;)
+</span><span id="L553"><a class=ln href="#L553">553</a>    ap.add_argument(&quot;--mix-core-faults&quot;, type=int, default=0, help=&quot;plan-mix/1: min diagnostic plans with a tool_fault on a core tool&quot;)
+</span><span id="L554"><a class=ln href="#L554">554</a>    ap.add_argument(&quot;--budget-dirs&quot;, default=None, help=&quot;governor ledger dirs (colon-separated) for an all-in cap across several runs&quot;)
+</span><span id="L555"><a class=ln href="#L555">555</a>    ap.add_argument(&quot;--no-world-register&quot;, action=&quot;store_true&quot;, help=&quot;A/B arms: neither read nor write data/world_signatures.json&quot;)
+</span><span id="L556"><a class=ln href="#L556">556</a>    ap.add_argument(&quot;--live&quot;, action=&quot;store_true&quot;, help=&quot;live-view/1: write &lt;out&gt;/live/events.jsonl (observation only)&quot;); a = ap.parse_args()
+</span><span id="L557"><a class=ln href="#L557">557</a>    if a.live: os.environ[&quot;ZEN_LIVE_DIR&quot;] = str(Path(a.out).expanduser())
+</span><span id="L558"><a class=ln href="#L558">558</a>    from zen.live import events as LV
+</span><span id="L559"><a class=ln href="#L559">559</a>    if LV.enabled():
+</span><span id="L560"><a class=ln href="#L560">560</a>        LV.install_hooks(); LV.manifest(vars(a), {&quot;profile_env&quot;: os.environ.get(&quot;ZEN_PROFILE&quot;), &quot;prompt_version&quot;: os.environ.get(&quot;ZEN_PROMPT_VERSION&quot;)})
+</span><span id="L561"><a class=ln href="#L561">561</a>    out = Path(a.out)
+</span><span id="L562"><a class=ln href="#L562">562</a>    if not a.mock:                                  # spend-guard/1: a real run needs an explicit run id and budget, and never runs in no-spend mode
+</span><span id="L563"><a class=ln href="#L563">563</a>        if os.environ.get(&quot;ZEN_NO_SPEND&quot;) == &quot;1&quot;:
+</span><span id="L564"><a class=ln href="#L564">564</a>            sys.exit(&quot;spend-guard: ZEN_NO_SPEND=1 is set; real runs are refused&quot;)
+</span><span id="L565"><a class=ln href="#L565">565</a>        if not a.run_id or not a.budget_usd:
+</span><span id="L566"><a class=ln href="#L566">566</a>            sys.exit(&quot;spend-guard: a real run needs --run-id and --budget-usd (or use --mock)&quot;)
+</span><span id="L567"><a class=ln href="#L567">567</a>        os.environ[&quot;ZEN_SPEND_CAP_USD&quot;] = str(a.budget_usd); os.environ[&quot;ZEN_BUDGET_LEDGER_DIRS&quot;] = a.budget_dirs or str(out)
+</span><span id="L568"><a class=ln href="#L568">568</a>    out.mkdir(parents=True, exist_ok=True); led = V2Ledger(out / &quot;ledger.json&quot;)
+</span><span id="L569"><a class=ln href="#L569">569</a>    from zen.engine.gate_suite import version as _gsv, components as _gsc   # v2.5 A3
+</span><span id="L570"><a class=ln href="#L570">570</a>    manifest = {&quot;run_id&quot;: a.run_id or &quot;mock&quot;, &quot;budget_usd&quot;: a.budget_usd, &quot;seed&quot;: a.seed, &quot;calls&quot;: a.calls, &quot;mock&quot;: a.mock,
+</span><span id="L571"><a class=ln href="#L571">571</a>                &quot;profile&quot;: a.profile, &quot;gate_suite_version&quot;: _gsv()}
+</span><span id="L572"><a class=ln href="#L572">572</a>    from zen.simulation import caller_realism as _CR                # amendment 10 (approved 2026-11-30): record what generation used
+</span><span id="L573"><a class=ln href="#L573">573</a>    manifest[&quot;caller_realism&quot;] = {&quot;enabled&quot;: _CR.enabled(), &quot;version&quot;: _CR.VERSION,
+</span><span id="L574"><a class=ln href="#L574">574</a>                                  &quot;aggregate&quot;: _CR.aggregate().get(&quot;version&quot;) if _CR.enabled() else None}
+</span><span id="L575"><a class=ln href="#L575">575</a>    try:
+</span><span id="L576"><a class=ln href="#L576">576</a>        manifest[&quot;reference&quot;] = json.loads((Path(__file__).resolve().parents[1] / &quot;registries/linguistic/production_aggregates/&quot;
+</span><span id="L577"><a class=ln href="#L577">577</a>                                            &quot;ref2_reference_v2.json&quot;).read_text()).get(&quot;version&quot;)          # ref2/1 (amendments 9 v2, 9b)
+</span><span id="L578"><a class=ln href="#L578">578</a>    except Exception:  # noqa: BLE001
+</span><span id="L579"><a class=ln href="#L579">579</a>        manifest[&quot;reference&quot;] = None
+</span><span id="L580"><a class=ln href="#L580">580</a>    if not a.mock:                                  # v2.5 A1: model check before any paid call; the run fails if any alias fails
+</span><span id="L581"><a class=ln href="#L581">581</a>        from zen.providers.canary import run as _canary, require
+</span><span id="L582"><a class=ln href="#L582">582</a>        roles = {&quot;author&quot;: &quot;litellm-sonnet&quot;, &quot;repair&quot;: &quot;litellm-sonnet&quot;, &quot;audit&quot;: AUDIT_PROFILE}
+</span><span id="L583"><a class=ln href="#L583">583</a>        if is_gold():                 # GOLD-T1 roles (owner amendment 2026-11-29)
+</span><span id="L584"><a class=ln href="#L584">584</a>            roles = {&quot;planner&quot;: &quot;litellm-sonnet&quot;, **gold_profiles(), &quot;tightener&quot;: &quot;vertex-gemini-4-neon&quot;,
+</span><span id="L585"><a class=ln href="#L585">585</a>                     **{f&quot;audit{i}&quot;: x for i, x in enumerate(os.environ.get(&quot;ZEN_AUDIT_PROFILES&quot;, AUDIT_PROFILE).split(&quot;,&quot;))}}
+</span><span id="L586"><a class=ln href="#L586">586</a>        if os.environ.get(&quot;ZEN_CANARY_FILE&quot;): manifest[&quot;canary&quot;] = reused_canary(os.environ[&quot;ZEN_CANARY_FILE&quot;])
+</span><span id="L587"><a class=ln href="#L587">587</a>        else: manifest[&quot;canary&quot;] = await _canary(sorted(set(roles.values())), out,
+</span><span id="L588"><a class=ln href="#L588">588</a>                                           tool_probes=[roles[&quot;agent&quot;]] if is_gold() else None)   # GOLD-T1b tool canary
+</span><span id="L589"><a class=ln href="#L589">589</a>        LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;model_routing_check&quot;, &quot;roles&quot;: roles, &quot;result&quot;: manifest[&quot;canary&quot;]})
+</span><span id="L590"><a class=ln href="#L590">590</a>        require(manifest[&quot;canary&quot;], roles)
+</span><span id="L591"><a class=ln href="#L591">591</a>    led.d.setdefault(&quot;runs&quot;, []).append(manifest)
+</span><span id="L592"><a class=ln href="#L592">592</a>    LV.emit(&quot;decision&quot;, &quot;engine&quot;, {&quot;what&quot;: &quot;run_config&quot;, &quot;manifest&quot;: manifest})
+</span><span id="L593"><a class=ln href="#L593">593</a>    if os.environ.get(&quot;ZEN_ADJUDICATE&quot;) == &quot;1&quot;:                    # amendment 12: drift check before any call; stop below 90%
+</span><span id="L594"><a class=ln href="#L594">594</a>        from zen.engine import adjudicator as AJ
+</span><span id="L595"><a class=ln href="#L595">595</a>        if a.mock:
+</span><span id="L596"><a class=ln href="#L596">596</a>            from zen.engine.v3_mock import MockV3 as _MV; adj_ = _MV(&quot;adjudicator&quot;)
+</span><span id="L597"><a class=ln href="#L597">597</a>        else:
+</span><span id="L598"><a class=ln href="#L598">598</a>            from zen.providers.base import make_client as _mc; adj_ = _mc(&quot;engine-claude-opus&quot;, ledger_path=out / &quot;api_ledger.jsonl&quot;, cache=False)
+</span><span id="L599"><a class=ln href="#L599">599</a>        from zen.providers.governor import spent as _sp0
+</span><span id="L600"><a class=ln href="#L600">600</a>        s0 = _sp0() if not a.mock else 0.0
+</span><span id="L601"><a class=ln href="#L601">601</a>        if os.environ.get(&quot;ZEN_DRIFT_FILE&quot;):
+</span><span id="L602"><a class=ln href="#L602">602</a>            dc = reused_drift(os.environ[&quot;ZEN_DRIFT_FILE&quot;], AJ.VERSION)
+</span><span id="L603"><a class=ln href="#L603">603</a>        else:
+</span><span id="L604"><a class=ln href="#L604">604</a>            dc = await AJ.drift_check(adj_, ref_prefix=f&quot;{a.run_id or &#x27;mock&#x27;}-drift&quot;)
+</span><span id="L605"><a class=ln href="#L605">605</a>            dc[&quot;spend_usd&quot;] = round((_sp0() - s0) if not a.mock else 0.0, 4)
+</span><span id="L606"><a class=ln href="#L606">606</a>        os.environ[&quot;ZEN_PROJECT_EXCLUDE_USD&quot;] = str(dc[&quot;spend_usd&quot;])
+</span><span id="L607"><a class=ln href="#L607">607</a>        (out / &quot;DRIFT_CHECK.json&quot;).write_text(json.dumps(dc, ensure_ascii=False, indent=1))
+</span><span id="L608"><a class=ln href="#L608">608</a>        LV.emit(&quot;decision&quot;, &quot;adjudicator&quot;, {&quot;what&quot;: &quot;drift_check&quot;, **{k: v for k, v in dc.items() if k != &quot;results&quot;}, &quot;results&quot;: dc[&quot;results&quot;]})
+</span><span id="L609"><a class=ln href="#L609">609</a>        print(json.dumps({&quot;DRIFT_CHECK&quot;: {k: v for k, v in dc.items() if k != &quot;results&quot;}}), flush=True)
+</span><span id="L610"><a class=ln href="#L610">610</a>        manifest[&quot;adjudication&quot;] = {&quot;version&quot;: AJ.VERSION, &quot;votes&quot;: AJ.VOTES, &quot;drift&quot;: {k: dc[k] for k in (&quot;recall&quot;, &quot;specificity&quot;, &quot;pass&quot;, &quot;spend_usd&quot;)}}
+</span><span id="L611"><a class=ln href="#L611">611</a>        (out / &quot;RUN_MANIFEST.json&quot;).write_text(json.dumps({**manifest, &quot;gate_suite_components&quot;: _gsc()}, ensure_ascii=False, indent=1))
+</span><span id="L612"><a class=ln href="#L612">612</a>        if not dc[&quot;pass&quot;]:
+</span><span id="L613"><a class=ln href="#L613">613</a>            LV.emit(&quot;governor&quot;, &quot;engine&quot;, {&quot;decision&quot;: &quot;stop&quot;, &quot;rule&quot;: &quot;adjudicator drift check below 0.90&quot;, &quot;recall&quot;: dc[&quot;recall&quot;], &quot;specificity&quot;: dc[&quot;specificity&quot;]})
+</span><span id="L614"><a class=ln href="#L614">614</a>            print(&quot;STOP: adjudicator drift check below 0.90&quot;, flush=True)
+</span><span id="L615"><a class=ln href="#L615">615</a>            try: _finish_live()
+</span><span id="L616"><a class=ln href="#L616">616</a>            except Exception: pass  # noqa: E701
+</span><span id="L617"><a class=ln href="#L617">617</a>            sys.exit(4)
+</span><span id="L618"><a class=ln href="#L618">618</a>    (out / &quot;RUN_MANIFEST.json&quot;).write_text(json.dumps({**manifest, &quot;gate_suite_components&quot;: _gsc()}, ensure_ascii=False, indent=1))
+</span><span id="L619"><a class=ln href="#L619">619</a>    if a.resume_plans:                              # resume/1: same run, same plans (personas, plants, mix) as first planned
+</span><span id="L620"><a class=ln href="#L620">620</a>        plans = json.loads(Path(a.resume_plans).read_text()); manifest[&quot;resume&quot;] = {&quot;plans&quot;: a.resume_plans, &quot;start&quot;: a.start}
+</span><span id="L621"><a class=ln href="#L621">621</a>    else:
+</span><span id="L622"><a class=ln href="#L622">622</a>      plans = plan_v2(led.coverage(), led.outcomes(), a.calls, a.seed, units_done=led.units_done(), pairs=led.pairs(), clean_share=led.clean_share(),
+</span><span id="L623"><a class=ln href="#L623">623</a>                      exclude=a.exclude_archetype, exclude_outcomes=[&quot;dropped_or_incomplete&quot;] if a.no_planned_drops else None)   # caps measured against the real batch (call-spec section 3)
+</span><span id="L624"><a class=ln href="#L624">624</a>      if a.no_planned_drops:                                             # plan-outcomes/1: no drop / hang-up plants either
+</span><span id="L625"><a class=ln href="#L625">625</a>          from zen.engine.planner import DROP_EVENTS as _DE
+</span><span id="L626"><a class=ln href="#L626">626</a>          for p_ in plans: p_[&quot;conditions&quot;] = [c for c in p_.get(&quot;conditions&quot;) or [] if c[&quot;condition&quot;] not in _DE]
+</span><span id="L627"><a class=ln href="#L627">627</a>      from zen.simulation.persona import draw                            # persona/2: per batch and language, no repeated name
+</span><span id="L628"><a class=ln href="#L628">628</a>      for lang in sorted({p[&quot;language&quot;] for p in plans}):
+</span><span id="L629"><a class=ln href="#L629">629</a>          ps = [p for p in plans if p[&quot;language&quot;] == lang]
+</span><span id="L630"><a class=ln href="#L630">630</a>          for p, per in zip(ps, draw(f&quot;v2|seed{a.seed}|b{led.d.get(&#x27;batches&#x27;, 0)}&quot;, len(ps), language=lang)):
+</span><span id="L631"><a class=ln href="#L631">631</a>              p[&quot;persona&quot;] = per
+</span><span id="L632"><a class=ln href="#L632">632</a>      if a.mix_temporal_reschedule or a.mix_core_faults:
+</span><span id="L633"><a class=ln href="#L633">633</a>          print(json.dumps({&quot;plan_mix&quot;: enforce_mix(plans, a.mix_temporal_reschedule, a.mix_core_faults)}), flush=True)
+</span><span id="L634"><a class=ln href="#L634">634</a>          from zen.engine.planner import plant_cap as _pc
+</span><span id="L635"><a class=ln href="#L635">635</a>          for p_ in plans: _pc(p_)
+</span><span id="L636"><a class=ln href="#L636">636</a>      if is_gold():                   # GOLD-T1: exactly one disruptive plant per call (after the plant cap)
+</span><span id="L637"><a class=ln href="#L637">637</a>          print(json.dumps({&quot;gold_plan&quot;: enforce_one_disruptive(plans)}, ensure_ascii=False), flush=True)
+</span><span id="L638"><a class=ln href="#L638">638</a>    led.d[&quot;batches&quot;] = led.d.get(&quot;batches&quot;, 0) + 1
+</span><span id="L639"><a class=ln href="#L639">639</a>    if not a.resume_plans: (out / &quot;plans.json&quot;).write_text(json.dumps(plans, ensure_ascii=False, indent=1))
+</span><span id="L640"><a class=ln href="#L640">640</a>    if a.resume_plans and a.start &gt; 0 and not a.mock and os.environ.get(&quot;ZEN_PROJECT_RESUME&quot;, &quot;1&quot;) != &quot;0&quot;:   # projection/2 (owner, GOLD-T1b diagnosis): per-call cost from THIS run&#x27;s calls only
+</span><span id="L641"><a class=ln href="#L641">641</a>        from zen.providers.governor import spent as _spent
+</span><span id="L642"><a class=ln href="#L642">642</a>        led_ = out / &quot;api_ledger.jsonl&quot;; run_usd = sum((json.loads(l).get(&quot;cost_usd&quot;) or 0) for l in led_.open()) if led_.exists() else 0.0
+</span><span id="L643"><a class=ln href="#L643">643</a>        done_ = a.start; per = run_usd / max(done_, 1); rem_ = len(plans) - a.start
+</span><span id="L644"><a class=ln href="#L644">644</a>        res_ = json.loads(os.environ.get(&quot;ZEN_PROJECT_RESERVE_JSON&quot;) or &quot;{}&quot;); cap_ = float(a.budget_usd)
+</span><span id="L645"><a class=ln href="#L645">645</a>        tot = _spent() + per * rem_ + sum(res_.values())
+</span><span id="L646"><a class=ln href="#L646">646</a>        proj = {&quot;version&quot;: &quot;projection/2&quot;, &quot;calls_done_this_run&quot;: done_, &quot;this_run_call_usd&quot;: round(run_usd, 4), &quot;usd_per_call&quot;: round(per, 4),
+</span><span id="L647"><a class=ln href="#L647">647</a>                &quot;calls_remaining&quot;: rem_, &quot;spent_all_in_usd&quot;: round(_spent(), 4), &quot;projected_remaining_generation_usd&quot;: round(per * rem_, 3),
+</span><span id="L648"><a class=ln href="#L648">648</a>                &quot;reserve_usd&quot;: res_, &quot;projected_total_usd&quot;: round(tot, 3), &quot;cap_usd&quot;: cap_, &quot;decision&quot;: &quot;continue&quot; if tot &lt;= cap_ else &quot;stop&quot;}
+</span><span id="L649"><a class=ln href="#L649">649</a>        (out / &quot;PROJECTION_RESUME.json&quot;).write_text(json.dumps(proj, indent=1)); print(json.dumps({&quot;PROJECTION&quot;: proj}), flush=True)
+</span><span id="L650"><a class=ln href="#L650">650</a>        if proj[&quot;decision&quot;] == &quot;stop&quot;:
+</span><span id="L651"><a class=ln href="#L651">651</a>            led.d[&quot;early_stop&quot;] = {&quot;rule&quot;: &quot;projected total exceeds the cap&quot;, **proj}; led.save(); return
+</span><span id="L652"><a class=ln href="#L652">652</a>    rows = []
+</span><span id="L653"><a class=ln href="#L653">653</a>    MODEL_COUNT.clear(); BATCH_SIGS.clear(); BATCH_SITS.clear(); BATCH_N[0] = len(plans)
+</span><span id="L654"><a class=ln href="#L654">654</a>    if not a.no_world_register: BATCH_SIGS.update(load_world_sigs())   # world-variety/2: every earlier batch&#x27;s figure sets
+</span><span id="L655"><a class=ln href="#L655">655</a>    BATCH_NAMES.clear(); BATCH_NAMES.update((p.get(&quot;persona&quot;) or {}).get(&quot;name&quot;) for p in plans if (p.get(&quot;persona&quot;) or {}).get(&quot;name&quot;))
+</span><span id="L656"><a class=ln href="#L656">656</a>    LV.emit(&quot;decision&quot;, &quot;planner&quot;, {&quot;what&quot;: &quot;plans&quot;, &quot;seed&quot;: a.seed, &quot;resume&quot;: a.resume_plans, &quot;start&quot;: a.start, &quot;plans&quot;: plans})
+</span><span id="L657"><a class=ln href="#L657">657</a>    for i_, p in enumerate(plans):
+</span><span id="L658"><a class=ln href="#L658">658</a>        if i_ &lt; a.start: continue                   # resume/1: calls before --start are already in this run
+</span><span id="L659"><a class=ln href="#L659">659</a>        try:
+</span><span id="L660"><a class=ln href="#L660">660</a>            from zen.simulation.opening import profile as _pf
+</span><span id="L661"><a class=ln href="#L661">661</a>            rows.append(await (one_v3 if (_pf() or {}).get(&quot;generator&quot;) == &quot;engine_v3&quot; else one)(p, out, led, a.mock))
+</span><span id="L662"><a class=ln href="#L662">662</a>        except Exception as e:  # noqa: BLE001  (logged, never silently passed)
+</span><span id="L663"><a class=ln href="#L663">663</a>            LV.emit_exception(&quot;runner&quot;, e, call=p[&quot;plan_id&quot;])
+</span><span id="L664"><a class=ln href="#L664">664</a>            led.reject(p[&quot;plan_id&quot;], &quot;runner_error&quot;, [f&quot;{type(e).__name__}: {e}&quot;[:200]]); rows.append({&quot;plan_id&quot;: p[&quot;plan_id&quot;], &quot;status&quot;: &quot;error&quot;, &quot;error&quot;: traceback.format_exc()[-400:]})
+</span><span id="L665"><a class=ln href="#L665">665</a>        led.save()
+</span><span id="L666"><a class=ln href="#L666">666</a>        if os.environ.get(&quot;ZEN_PROJECT_AFTER&quot;) and (not a.resume_plans or a.start == 0) and len(rows) == int(os.environ[&quot;ZEN_PROJECT_AFTER&quot;]) and not a.mock:   # GOLD-T2: same plans, fresh run
+</span><span id="L667"><a class=ln href="#L667">667</a>            from zen.providers.governor import spent as _spent   # GOLD-T1: project the whole milestone from the first N live calls
+</span><span id="L668"><a class=ln href="#L668">668</a>            n_ = len(rows); done_calls = max(1, sum(1 for r_ in rows if r_.get(&quot;status&quot;) in (&quot;accepted&quot;, &quot;rejected&quot;) and &quot;realisation&quot; not in (r_.get(&quot;gates&quot;) or {})))
+</span><span id="L669"><a class=ln href="#L669">669</a>            excl = float(os.environ.get(&quot;ZEN_PROJECT_EXCLUDE_USD&quot;, &quot;0&quot;) or 0)       # projection/4: the drift check is fixed overhead, not per call
+</span><span id="L670"><a class=ln href="#L670">670</a>            per = (_spent() - excl) / done_calls; reserve = float(os.environ.get(&quot;ZEN_PROJECT_RESERVE&quot;, &quot;0&quot;)) + excl   # projection/3: per COMPLETED call
+</span><span id="L671"><a class=ln href="#L671">671</a>            cap_ = float(os.environ.get(&quot;ZEN_SPEND_CAP_USD&quot;) or a.budget_usd or 0)
+</span><span id="L672"><a class=ln href="#L672">672</a>            proj = {&quot;after_calls&quot;: n_, &quot;spent_usd&quot;: round(_spent(), 4), &quot;usd_per_call&quot;: round(per, 4), &quot;calls_planned&quot;: len(plans),
+</span><span id="L673"><a class=ln href="#L673">673</a>                    &quot;projected_generation_usd&quot;: round(per * len(plans), 3), &quot;reserve_blind_and_probe_usd&quot;: reserve,
+</span><span id="L674"><a class=ln href="#L674">674</a>                    &quot;projected_total_usd&quot;: round(per * len(plans) + reserve, 3), &quot;cap_usd&quot;: cap_,
+</span><span id="L675"><a class=ln href="#L675">675</a>                    &quot;decision&quot;: &quot;continue&quot; if per * len(plans) + reserve &lt;= cap_ else &quot;stop&quot;}
+</span><span id="L676"><a class=ln href="#L676">676</a>            (out / &quot;PROJECTION.json&quot;).write_text(json.dumps(proj, indent=1)); print(json.dumps({&quot;PROJECTION&quot;: proj}), flush=True)
+</span><span id="L677"><a class=ln href="#L677">677</a>            LV.emit(&quot;governor&quot;, &quot;engine&quot;, {&quot;decision&quot;: &quot;projection&quot;, **proj})
+</span><span id="L678"><a class=ln href="#L678">678</a>            if proj[&quot;decision&quot;] == &quot;stop&quot;:
+</span><span id="L679"><a class=ln href="#L679">679</a>                led.d[&quot;early_stop&quot;] = {&quot;after_calls&quot;: n_, &quot;rule&quot;: &quot;projected total exceeds the cap&quot;, **proj}; led.save()
+</span><span id="L680"><a class=ln href="#L680">680</a>                LV.emit(&quot;governor&quot;, &quot;engine&quot;, {&quot;decision&quot;: &quot;stop&quot;, **led.d[&quot;early_stop&quot;]}); break
+</span><span id="L681"><a class=ln href="#L681">681</a>        if a.max_inr_per_accepted:                  # owner, 2026-11-26: continue while INR per accepted call &lt;= the limit
+</span><span id="L682"><a class=ln href="#L682">682</a>            from zen.providers.governor import spent as _spent
+</span><span id="L683"><a class=ln href="#L683">683</a>            n_att = len(led.d[&quot;calls&quot;]) + len(led.d.get(&quot;rejected&quot;) or []); n_acc = len(led.d[&quot;calls&quot;])
+</span><span id="L684"><a class=ln href="#L684">684</a>            inr = _spent() * 100.0 / max(n_acc, 1)
+</span><span id="L685"><a class=ln href="#L685">685</a>            if n_att &gt;= a.inr_after and (n_acc == 0 or inr &gt; a.max_inr_per_accepted):
+</span><span id="L686"><a class=ln href="#L686">686</a>                led.d[&quot;early_stop&quot;] = {&quot;after_calls&quot;: n_att, &quot;accepted&quot;: n_acc, &quot;inr_per_accepted&quot;: round(inr, 2), &quot;rule&quot;: f&quot;INR per accepted call &gt; {a.max_inr_per_accepted}&quot;}; led.save()
+</span><span id="L687"><a class=ln href="#L687">687</a>                LV.emit(&quot;governor&quot;, &quot;engine&quot;, {&quot;decision&quot;: &quot;stop&quot;, **led.d[&quot;early_stop&quot;]})
+</span><span id="L688"><a class=ln href="#L688">688</a>                print(json.dumps({&quot;EARLY_STOP&quot;: led.d[&quot;early_stop&quot;]}), flush=True); break
+</span><span id="L689"><a class=ln href="#L689">689</a>        if a.early_stop and len(rows) == a.early_stop:
+</span><span id="L690"><a class=ln href="#L690">690</a>            acc_n = sum(r.get(&quot;status&quot;) == &quot;accepted&quot; for r in rows)
+</span><span id="L691"><a class=ln href="#L691">691</a>            if acc_n / len(rows) &lt; a.early_min:
+</span><span id="L692"><a class=ln href="#L692">692</a>                led.d[&quot;early_stop&quot;] = {&quot;after_calls&quot;: len(rows), &quot;accepted&quot;: acc_n, &quot;rule&quot;: f&quot;acceptance &lt; {a.early_min}&quot;}; led.save()
+</span><span id="L693"><a class=ln href="#L693">693</a>                LV.emit(&quot;governor&quot;, &quot;engine&quot;, {&quot;decision&quot;: &quot;stop&quot;, **led.d[&quot;early_stop&quot;]})
+</span><span id="L694"><a class=ln href="#L694">694</a>                print(json.dumps({&quot;EARLY_STOP&quot;: led.d[&quot;early_stop&quot;]}), flush=True); break
+</span><span id="L695"><a class=ln href="#L695">695</a>    (out / &quot;rows.json&quot;).write_text(json.dumps(rows, ensure_ascii=False, indent=1, default=str))
+</span><span id="L696"><a class=ln href="#L696">696</a>    if not a.mock and not a.no_world_register: save_world_sigs(BATCH_SIGS)
+</span><span id="L697"><a class=ln href="#L697">697</a>    try:                                              # diagnose/1 (owner step 1): after every batch; the FP check only if $0.10 of the cap is left
+</span><span id="L698"><a class=ln href="#L698">698</a>        from zen.qa.diagnose import report as _diag
+</span><span id="L699"><a class=ln href="#L699">699</a>        fp = None
+</span><span id="L700"><a class=ln href="#L700">700</a>        if not a.mock and os.environ.get(&quot;ZEN_SPEND_CAP_USD&quot;) and os.environ.get(&quot;ZEN_DIAG_FP&quot;, &quot;1&quot;) != &quot;0&quot;:   # GOLD-T2: off
+</span><span id="L701"><a class=ln href="#L701">701</a>            from zen.providers.governor import spent as _sp
+</span><span id="L702"><a class=ln href="#L702">702</a>            if float(os.environ[&quot;ZEN_SPEND_CAP_USD&quot;]) - _sp() &gt;= 0.10: fp = os.environ.get(&quot;ZEN_FP_MODEL&quot;, &quot;vertex-gemini-4-hydrogen&quot;)
+</span><span id="L703"><a class=ln href="#L703">703</a>        print(&quot;diagnosis:&quot;, _diag(out, fp, 0.10), flush=True)
+</span><span id="L704"><a class=ln href="#L704">704</a>    except Exception as e:  # noqa: BLE001 - diagnosis never fails a batch
+</span><span id="L705"><a class=ln href="#L705">705</a>        LV.emit_exception(&quot;diagnose&quot;, e)
+</span><span id="L706"><a class=ln href="#L706">706</a>        print(&quot;diagnosis failed:&quot;, type(e).__name__, str(e)[:200], flush=True)
+</span><span id="L707"><a class=ln href="#L707">707</a>    from zen.engine.coverage_control import sample_calls, write_md
+</span><span id="L708"><a class=ln href="#L708">708</a>    sample_calls(out)
+</span><span id="L709"><a class=ln href="#L709">709</a>    write_md(out, float(os.environ[&quot;ZEN_SPEND_CAP_USD&quot;]) if os.environ.get(&quot;ZEN_SPEND_CAP_USD&quot;) else None)
+</span><span id="L710"><a class=ln href="#L710">710</a>    import collections
+</span><span id="L711"><a class=ln href="#L711">711</a>    print(json.dumps({&quot;calls&quot;: len(rows), &quot;status&quot;: dict(collections.Counter(r[&quot;status&quot;] for r in rows)), &quot;gate_rejections&quot;: led.gate_rejections(),
+</span><span id="L712"><a class=ln href="#L712">712</a>                      &quot;coverage&quot;: led.coverage(), &quot;outcomes&quot;: led.outcomes(),
+</span><span id="L713"><a class=ln href="#L713">713</a>                      &quot;derivation_identical_all&quot;: all(c.get(&quot;derivation_identical&quot;) for c in led.d[&quot;calls&quot;]), &quot;clean_share&quot;: led.clean_share(),
+</span><span id="L714"><a class=ln href="#L714">714</a>                      &quot;freeze_checks&quot;: __import__(&quot;zen.engine.v2_freeze&quot;, fromlist=[&quot;x&quot;]).freeze_checks(led.d),
+</span><span id="L715"><a class=ln href="#L715">715</a>                      &quot;coverage_statement&quot;: __import__(&quot;zen.engine.v2_freeze&quot;, fromlist=[&quot;x&quot;]).coverage_statement(),
+</span><span id="L716"><a class=ln href="#L716">716</a>                      &quot;cost&quot;: __import__(&quot;zen.engine.v2_freeze&quot;, fromlist=[&quot;x&quot;]).cost_report([out / &quot;api_ledger.jsonl&quot;] if (out / &quot;api_ledger.jsonl&quot;).exists() else [], len(led.d[&quot;calls&quot;]), len(rows))}, ensure_ascii=False, indent=1))
+</span><span id="L717"><a class=ln href="#L717">717</a>
+</span><span id="L718"><a class=ln href="#L718">718</a>def _finish_live() -&gt; int:
+</span><span id="L719"><a class=ln href="#L719">719</a>    from zen.live import events as LV
+</span><span id="L720"><a class=ln href="#L720">720</a>    if not LV.enabled():
+</span><span id="L721"><a class=ln href="#L721">721</a>        return 0
+</span><span id="L722"><a class=ln href="#L722">722</a>    from zen.live.complete import check
+</span><span id="L723"><a class=ln href="#L723">723</a>    rep = check(LV.run_dir(), write=True)
+</span><span id="L724"><a class=ln href="#L724">724</a>    print(json.dumps({&quot;LIVE_COMPLETENESS&quot;: {&quot;ok&quot;: rep[&quot;ok&quot;], &quot;failed&quot;: [c[&quot;name&quot;] for c in rep[&quot;checks&quot;] if not c[&quot;ok&quot;]]}}), flush=True)
+</span><span id="L725"><a class=ln href="#L725">725</a>    return 0 if rep[&quot;ok&quot;] else 3
+</span><span id="L726"><a class=ln href="#L726">726</a>
+</span><span id="L727"><a class=ln href="#L727">727</a>
+</span><span id="L728"><a class=ln href="#L728">728</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L729"><a class=ln href="#L729">729</a>    try:
+</span><span id="L730"><a class=ln href="#L730">730</a>        asyncio.run(main())
+</span><span id="L731"><a class=ln href="#L731">731</a>    except BaseException as e:
+</span><span id="L732"><a class=ln href="#L732">732</a>        from zen.live.events import emit_exception as _lvx
+</span><span id="L733"><a class=ln href="#L733">733</a>        if not isinstance(e, SystemExit) or e.code not in (0, None): _lvx(&quot;uncaught&quot;, e)
+</span><span id="L734"><a class=ln href="#L734">734</a>        _finish_live(); raise
+</span><span id="L735"><a class=ln href="#L735">735</a>    sys.exit(_finish_live())     # live-view/1: a run with the stream on fails if the completeness check fails
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

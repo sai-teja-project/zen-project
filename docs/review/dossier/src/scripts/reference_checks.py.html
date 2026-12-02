@@ -1,0 +1,49 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/reference_checks.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/reference_checks.py</h1><div class=mut>35 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Generalised reference-quality checks over a run&#x27;s accepted calls (report only; never edits traces).
+</span><span id="L2"><a class=ln href="#L2">2</a>1 argument provenance: tokens in string arguments of MUTATING tool calls that appear nowhere in the agent-visible prefix
+</span><span id="L3"><a class=ln href="#L3">3</a>  (system prompt incl. records/context, recognised speech, tool results) -&gt; possible unconfirmed enrichment
+</span><span id="L4"><a class=ln href="#L4">4</a>2 commitment without support: agent speech after the last tool result that promises a future action no tool performed
+</span><span id="L5"><a class=ln href="#L5">5</a>  (lexicon-free: flags agent turns containing a future-tense commitment marker list per language is NOT used; instead
+</span><span id="L6"><a class=ln href="#L6">6</a>  we flag turns that follow the final mutating tool and contain no tool-grounded value -- heuristic, for human review)
+</span><span id="L7"><a class=ln href="#L7">7</a>Usage: python scripts/reference_checks.py &lt;run&gt;&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>import json, re, sys
+</span><span id="L9"><a class=ln href="#L9">9</a>from pathlib import Path
+</span><span id="L10"><a class=ln href="#L10">10</a>from zen.checkpoints.interface import render
+</span><span id="L11"><a class=ln href="#L11">11</a>from zen.registries.domain import load_tools
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.schemas.trace import Trace
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.storage.store import Dataset, read_jsonl
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>name = sys.argv[1]; R = Path(&quot;data/runs&quot;) / name
+</span><span id="L16"><a class=ln href="#L16">16</a>acc = {a[&quot;trace_id&quot;] for a in json.load(open(R / &quot;ledger.json&quot;))[&quot;accepted&quot;]}
+</span><span id="L17"><a class=ln href="#L17">17</a>tok = lambda s: {w.lower() for w in re.findall(r&quot;[\w]+&quot;, s or &quot;&quot;) if len(w) &gt; 3 and not w.isdigit()}
+</span><span id="L18"><a class=ln href="#L18">18</a>out = []
+</span><span id="L19"><a class=ln href="#L19">19</a>for t in read_jsonl(Dataset(name).raw, Trace):
+</span><span id="L20"><a class=ln href="#L20">20</a>    if t.trace_id not in acc:
+</span><span id="L21"><a class=ln href="#L21">21</a>        continue
+</span><span id="L22"><a class=ln href="#L22">22</a>    tools = load_tools(t.domain)
+</span><span id="L23"><a class=ln href="#L23">23</a>    for i, e in enumerate(t.events):
+</span><span id="L24"><a class=ln href="#L24">24</a>        if e.type != &quot;tool_call&quot; or not getattr(tools.get(e.tool_name), &quot;mutating&quot;, False):
+</span><span id="L25"><a class=ln href="#L25">25</a>            continue
+</span><span id="L26"><a class=ln href="#L26">26</a>        seen = tok(t.agent_system_prompt) | set().union(*[tok(m.content or &quot;&quot;) | tok(json.dumps(m.tool_calls or [], ensure_ascii=False)) for m in render(t.events[:i])])
+</span><span id="L27"><a class=ln href="#L27">27</a>        for k, v in (e.arguments or {}).items():
+</span><span id="L28"><a class=ln href="#L28">28</a>            if isinstance(v, str) and k not in (&quot;idempotency_key&quot;, &quot;summary&quot;, &quot;description&quot;):
+</span><span id="L29"><a class=ln href="#L29">29</a>                new = sorted(tok(v) - seen)
+</span><span id="L30"><a class=ln href="#L30">30</a>                if new:
+</span><span id="L31"><a class=ln href="#L31">31</a>                    out.append({&quot;trace&quot;: t.trace_id, &quot;language&quot;: t.language, &quot;event&quot;: e.id, &quot;tool&quot;: e.tool_name, &quot;argument&quot;: k,
+</span><span id="L32"><a class=ln href="#L32">32</a>                                &quot;unseen_tokens&quot;: new, &quot;check&quot;: &quot;argument_provenance&quot;})
+</span><span id="L33"><a class=ln href="#L33">33</a>(R / &quot;export&quot;).mkdir(exist_ok=True)
+</span><span id="L34"><a class=ln href="#L34">34</a>(R / &quot;export&quot; / &quot;REFERENCE_CHECKS.json&quot;).write_text(json.dumps({&quot;note&quot;: &quot;heuristic flags for human review; not defects until verified&quot;, &quot;flags&quot;: out}, ensure_ascii=False, indent=1))
+</span><span id="L35"><a class=ln href="#L35">35</a>for x in out: print(x)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

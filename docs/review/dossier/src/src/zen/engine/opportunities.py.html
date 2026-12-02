@@ -1,0 +1,82 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/opportunities.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/opportunities.py</h1><div class=mut>68 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Scenario-to-sub-axis opportunity map with per-sub-axis opportunity contracts.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Contract = authoritative definition + conditions (rubric triggers/applicability) + scope + compatible scenarios +
+</span><span id="L4"><a class=ln href="#L4">4</a>diagnostic levers (structural target conditions, faults) + status (supported / unsupported / no_rubric).
+</span><span id="L5"><a class=ln href="#L5">5</a>Compatibility prior per (scenario, sub-axis): realised discovery history if any, else scenario hints, else weak.
+</span><span id="L6"><a class=ln href="#L6">6</a>Intended opportunities come from here; coverage is only ever awarded from verified discovery.&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>from __future__ import annotations
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>import collections
+</span><span id="L10"><a class=ln href="#L10">10</a>import glob
+</span><span id="L11"><a class=ln href="#L11">11</a>import json
+</span><span id="L12"><a class=ln href="#L12">12</a>from functools import lru_cache
+</span><span id="L13"><a class=ln href="#L13">13</a>from typing import Any
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>import yaml
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.paths import PROMPTS
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>ROOT = PROMPTS.parent
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a># diagnostic levers already implemented (targets.SPEC + fault plans); variants are generation guidance only
+</span><span id="L22"><a class=ln href="#L22">22</a>LEVERS = {&quot;A04.S01&quot;: [&quot;A04.S01.V07&quot;, &quot;A04.S01.V02&quot;, &quot;A04.S01.V01&quot;, &quot;A04.S01.V04&quot;], &quot;A06.S02&quot;: [&quot;A06.S02.V01&quot;],
+</span><span id="L23"><a class=ln href="#L23">23</a>          &quot;A06.S01&quot;: [&quot;A06.S01.V01&quot;], &quot;A04.S03&quot;: [&quot;A04.S03.V01&quot;], &quot;A07.S03&quot;: [&quot;A07.S03.V01&quot;], &quot;A07.S06&quot;: [&quot;A07.S06.V06&quot;],
+</span><span id="L24"><a class=ln href="#L24">24</a>          &quot;A08.S02&quot;: [&quot;A08.S02.V01&quot;], &quot;A03.S05&quot;: [&quot;A03.S05.V04&quot;], &quot;A05.S05&quot;: [&quot;A05.S05.V04&quot;]}
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>@lru_cache(maxsize=1)
+</span><span id="L28"><a class=ln href="#L28">28</a>def history() -&gt; dict[tuple[str, str], int]:
+</span><span id="L29"><a class=ln href="#L29">29</a>    &quot;&quot;&quot;Realised (verified) opportunities per (scenario, sub-axis) across existing discovery records.&quot;&quot;&quot;
+</span><span id="L30"><a class=ln href="#L30">30</a>    c = collections.Counter()
+</span><span id="L31"><a class=ln href="#L31">31</a>    for f in glob.glob(str(ROOT / &quot;data&quot; / &quot;experiments&quot; / &quot;discovery&quot; / &quot;*.json&quot;)):
+</span><span id="L32"><a class=ln href="#L32">32</a>        try:
+</span><span id="L33"><a class=ln href="#L33">33</a>            for x in json.load(open(f)):
+</span><span id="L34"><a class=ln href="#L34">34</a>                for v in x.get(&quot;verified&quot;, []):
+</span><span id="L35"><a class=ln href="#L35">35</a>                    c[(x[&quot;scenario&quot;], v[&quot;sub_axis_id&quot;])] += 1
+</span><span id="L36"><a class=ln href="#L36">36</a>        except Exception:
+</span><span id="L37"><a class=ln href="#L37">37</a>            pass
+</span><span id="L38"><a class=ln href="#L38">38</a>    return dict(c)
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>def faults(domain: str) -&gt; dict:
+</span><span id="L42"><a class=ln href="#L42">42</a>    from zen.domains import load
+</span><span id="L43"><a class=ln href="#L43">43</a>    return load(domain).faults()
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>@lru_cache(maxsize=8)
+</span><span id="L47"><a class=ln href="#L47">47</a>def opportunity_map(domain: str = &quot;automotive&quot;) -&gt; dict[str, Any]:
+</span><span id="L48"><a class=ln href="#L48">48</a>    from zen.engine.registry import compile_registry
+</span><span id="L49"><a class=ln href="#L49">49</a>    from zen.registries.taxonomy import load_taxonomy
+</span><span id="L50"><a class=ln href="#L50">50</a>    rub = yaml.safe_load((ROOT / &quot;registries/evaluation/subaxis_rubrics/active_draft.yaml&quot;).read_text())[&quot;rubrics&quot;]
+</span><span id="L51"><a class=ln href="#L51">51</a>    uns = yaml.safe_load((ROOT / &quot;registries/evaluation/subaxis_rubrics/unsupported.yaml&quot;).read_text())[&quot;rubrics&quot;]
+</span><span id="L52"><a class=ln href="#L52">52</a>    reg = compile_registry(domain); h = history(); out = {}; FAULTS = faults(domain)
+</span><span id="L53"><a class=ln href="#L53">53</a>    for a in load_taxonomy().axes:
+</span><span id="L54"><a class=ln href="#L54">54</a>        for s in a.sub_axes:
+</span><span id="L55"><a class=ln href="#L55">55</a>            r = rub.get(s.id, {})
+</span><span id="L56"><a class=ln href="#L56">56</a>            status = &quot;unsupported&quot; if s.id in uns else (&quot;supported&quot; if s.id in rub else &quot;no_rubric&quot;)
+</span><span id="L57"><a class=ln href="#L57">57</a>            compat = {}
+</span><span id="L58"><a class=ln href="#L58">58</a>            for sid, e in reg[&quot;executable&quot;].items():
+</span><span id="L59"><a class=ln href="#L59">59</a>                hist = h.get((sid, s.id), 0)
+</span><span id="L60"><a class=ln href="#L60">60</a>                hinted = any(v.startswith(s.id + &quot;.&quot;) for v in e[&quot;opportunity_hints&quot;])
+</span><span id="L61"><a class=ln href="#L61">61</a>                compat[sid] = {&quot;realised_before&quot;: hist, &quot;hinted&quot;: hinted,
+</span><span id="L62"><a class=ln href="#L62">62</a>                               &quot;prior&quot;: (hist + 1) / (hist + 3) if hist else (0.3 if hinted else 0.05)}
+</span><span id="L63"><a class=ln href="#L63">63</a>            out[s.id] = {&quot;axis&quot;: a.id, &quot;name&quot;: s.name, &quot;definition&quot;: (s.definition or &quot;&quot;)[:400], &quot;status&quot;: status,
+</span><span id="L64"><a class=ln href="#L64">64</a>                         &quot;conditions&quot;: (r.get(&quot;triggers&quot;) or []) + (r.get(&quot;applicability&quot;) or []),
+</span><span id="L65"><a class=ln href="#L65">65</a>                         &quot;scope&quot;: r.get(&quot;evaluation_scope&quot;) or [], &quot;unsupported_reason&quot;: uns.get(s.id, {}).get(&quot;unsupported_reason&quot;),
+</span><span id="L66"><a class=ln href="#L66">66</a>                         &quot;variants_as_guidance&quot;: [v.name for v in s.variants], &quot;diagnostic_levers&quot;: LEVERS.get(s.id, []),
+</span><span id="L67"><a class=ln href="#L67">67</a>                         &quot;faults&quot;: FAULTS.get(s.id, {}), &quot;compatible&quot;: compat}
+</span><span id="L68"><a class=ln href="#L68">68</a>    return out
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

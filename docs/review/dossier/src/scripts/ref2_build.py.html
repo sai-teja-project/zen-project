@@ -1,0 +1,185 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/ref2_build.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/ref2_build.py</h1><div class=mut>171 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;REF-2 build (owner 2026-11-30; no API spend; code only). Reads the private pool (~/zen_private_prod/ref2/pool.jsonl, built by
+</span><span id="L2"><a class=ln href="#L2">2</a>~/zen_private_prod/ref2/build_pool.py from the local production extracts) and writes ONLY counts and aggregates to
+</span><span id="L3"><a class=ln href="#L3">3</a>registries/linguistic/production_aggregates/*_v2.json. No call text is printed or written outside ~/zen_private_prod.
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>Steps:
+</span><span id="L6"><a class=ln href="#L6">6</a>1. Slices = language (hi, ta) x domain. Each slice is sampled up to SAMPLE_CAP calls, stratified by (month, direction, scenario) where
+</span><span id="L7"><a class=ln href="#L7">7</a>   the extract has them (proportional allocation, fixed seed); the real available counts are reported.
+</span><span id="L8"><a class=ln href="#L8">8</a>2. Good-call rules ref2-good-call/1 (src/zen/evaluation/ref2_rules.py, committed before any result): per rule, how many calls fail it
+</span><span id="L9"><a class=ln href="#L9">9</a>   on its own, and how many it removes in sequence. &quot;all&quot; keeps every sampled call.
+</span><span id="L10"><a class=ln href="#L10">10</a>3. ref2-metrics/1 aggregates with 95% bootstrap CIs by call, for good and all, per slice. Slice status by good-call count:
+</span><span id="L11"><a class=ln href="#L11">11</a>   0 -&gt; &quot;0 good calls: no production reference&quot; (no aggregate, no substitute); 1-29 -&gt; &quot;low-n: indicative only&quot; (aggregates with
+</span><span id="L12"><a class=ln href="#L12">12</a>   their wide CIs, never pass/fail); &gt;= 30 -&gt; normal. &quot;all calls (unfiltered)&quot; is reported separately and is never a reference.
+</span><span id="L13"><a class=ln href="#L13">13</a>4. Reference per language for GOLD-T3: automotive if &gt;= 30 good calls; otherwise (owner rule) all service-domain calls of that language.
+</span><span id="L14"><a class=ln href="#L14">14</a>   Fallback (owner rule): each statistic is compared across the domains PRESENT in that language (every domain with &gt;= 1 good
+</span><span id="L15"><a class=ln href="#L15">15</a>   call): all 95% CIs overlap -&gt; &quot;domain-stable&quot;, pooled value; otherwise &quot;domain-sensitive, no automotive evidence&quot;, the closest
+</span><span id="L16"><a class=ln href="#L16">16</a>   domain (by which Hindi counterpart is nearest Hindi automotive) with a x2 tolerance, excluded from pass/fail. The Hindi stability
+</span><span id="L17"><a class=ln href="#L17">17</a>   result is recorded next to it as a check. Identity and consent rates are policy-governed: never pass/fail.
+</span><span id="L18"><a class=ln href="#L18">18</a>Usage: ref2_build.py [--B 1000]&quot;&quot;&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>import collections, json, random, sys
+</span><span id="L20"><a class=ln href="#L20">20</a>from pathlib import Path
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L23"><a class=ln href="#L23">23</a>POOL = Path.home() / &quot;zen_private_prod/ref2/pool.jsonl&quot;
+</span><span id="L24"><a class=ln href="#L24">24</a>OUT = REPO / &quot;registries/linguistic/production_aggregates&quot;
+</span><span id="L25"><a class=ln href="#L25">25</a>SAMPLE_CAP = 200; SEED = 2026; LANGS = (&quot;hi&quot;, &quot;ta&quot;); MIN_N = 30; MIN_UNITS = 20   # a statistic on &lt; 20 turns/units is report-only
+</span><span id="L26"><a class=ln href="#L26">26</a>POLICY_GOVERNED = {&quot;q_kind_rate.identity&quot;, &quot;q_kind_rate.consent&quot;, &quot;q_kind_rate.safety&quot;}   # correct behaviour (identity, consent, safety; read-backs sit in missing_value) = scenario policy, not production
+</span><span id="L27"><a class=ln href="#L27">27</a>SERVICE = {&quot;automotive&quot;, &quot;real_estate&quot;, &quot;dental_health&quot;, &quot;education&quot;, &quot;finance&quot;, &quot;ecommerce_delivery&quot;}   # labelled service domains
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>LOW = &quot;low-n: indicative only&quot;; ZERO = &quot;0 good calls: no production reference&quot;
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>def status(n): return ZERO if n == 0 else LOW if n &lt; MIN_N else &quot;normal&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>def stratified(calls, cap, seed):
+</span><span id="L37"><a class=ln href="#L37">37</a>    if len(calls) &lt;= cap: return list(calls)
+</span><span id="L38"><a class=ln href="#L38">38</a>    r = random.Random(seed); strata = collections.defaultdict(list)
+</span><span id="L39"><a class=ln href="#L39">39</a>    for c in calls: strata[(c.get(&quot;month&quot;), c.get(&quot;direction&quot;), c.get(&quot;scenario&quot;) not in (None, &quot;none&quot;))].append(c)
+</span><span id="L40"><a class=ln href="#L40">40</a>    out = []
+</span><span id="L41"><a class=ln href="#L41">41</a>    for k, v in sorted(strata.items(), key=lambda kv: str(kv[0])):
+</span><span id="L42"><a class=ln href="#L42">42</a>        r.shuffle(v); out += v[:max(1, round(cap * len(v) / len(calls)))]
+</span><span id="L43"><a class=ln href="#L43">43</a>    r.shuffle(out); return out[:cap]
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>def main(B=1000):
+</span><span id="L47"><a class=ln href="#L47">47</a>    from zen.evaluation import ref2_metrics as M
+</span><span id="L48"><a class=ln href="#L48">48</a>    from zen.evaluation.ref2_rules import RULES, VERSION as RV, evaluate
+</span><span id="L49"><a class=ln href="#L49">49</a>    pool = collections.defaultdict(list); avail = collections.Counter(); strata_avail = collections.defaultdict(collections.Counter)
+</span><span id="L50"><a class=ln href="#L50">50</a>    for ln in open(POOL, encoding=&quot;utf-8&quot;):
+</span><span id="L51"><a class=ln href="#L51">51</a>        c = json.loads(ln)
+</span><span id="L52"><a class=ln href="#L52">52</a>        if c[&quot;language&quot;] not in LANGS: continue
+</span><span id="L53"><a class=ln href="#L53">53</a>        avail[(c[&quot;language&quot;], c[&quot;domain&quot;])] += 1
+</span><span id="L54"><a class=ln href="#L54">54</a>        if c[&quot;domain&quot;] in SERVICE:
+</span><span id="L55"><a class=ln href="#L55">55</a>            pool[(c[&quot;language&quot;], c[&quot;domain&quot;])].append(c)
+</span><span id="L56"><a class=ln href="#L56">56</a>            strata_avail[f&quot;{c[&#x27;language&#x27;]}/{c[&#x27;domain&#x27;]}&quot;].update([f&quot;month={c.get(&#x27;month&#x27;)}&quot;, f&quot;direction={c.get(&#x27;direction&#x27;)}&quot;,
+</span><span id="L57"><a class=ln href="#L57">57</a>                                                                    f&quot;scenario={&#x27;yes&#x27; if c.get(&#x27;scenario&#x27;) not in (None, &#x27;none&#x27;) else &#x27;no&#x27;}&quot;])
+</span><span id="L58"><a class=ln href="#L58">58</a>    slices = {}; rules_report = {}
+</span><span id="L59"><a class=ln href="#L59">59</a>    for (lang, dom), calls in sorted(pool.items()):
+</span><span id="L60"><a class=ln href="#L60">60</a>        smp = stratified(calls, SAMPLE_CAP, SEED); label = f&quot;{lang}/{dom}&quot;
+</span><span id="L61"><a class=ln href="#L61">61</a>        ev = [(c, evaluate(c[&quot;turns&quot;], c.get(&quot;duration&quot;), c.get(&quot;outcome&quot;))) for c in smp]
+</span><span id="L62"><a class=ln href="#L62">62</a>        alone = {n: sum(1 for _, e in ev if not e[n]) for n, _ in RULES}
+</span><span id="L63"><a class=ln href="#L63">63</a>        seq = {}; left = list(ev)
+</span><span id="L64"><a class=ln href="#L64">64</a>        for n, _ in RULES:
+</span><span id="L65"><a class=ln href="#L65">65</a>            before = len(left); left = [x for x in left if x[1][n]]; seq[n] = before - len(left)
+</span><span id="L66"><a class=ln href="#L66">66</a>        r5 = collections.Counter(str(e[&quot;R5_outcome_not_failed_or_angry&quot;]) for _, e in ev)
+</span><span id="L67"><a class=ln href="#L67">67</a>        good = [c for c, e in ev if e[&quot;good&quot;]]
+</span><span id="L68"><a class=ln href="#L68">68</a>        rules_report[label] = {&quot;available&quot;: len(calls), &quot;sampled&quot;: len(smp), &quot;removed_alone&quot;: alone, &quot;removed_in_sequence&quot;: seq,
+</span><span id="L69"><a class=ln href="#L69">69</a>                               &quot;R5_outcome&quot;: {&quot;not_applicable_no_field&quot;: r5.get(&quot;None&quot;, 0), &quot;failed&quot;: r5.get(&quot;False&quot;, 0)},
+</span><span id="L70"><a class=ln href="#L70">70</a>                               &quot;good&quot;: len(good), &quot;status&quot;: status(len(good))}
+</span><span id="L71"><a class=ln href="#L71">71</a>        fg = [M.features(c[&quot;turns&quot;]) for c in good]; fa = [M.features(c[&quot;turns&quot;]) for c, _ in ev]
+</span><span id="L72"><a class=ln href="#L72">72</a>        slices[label] = {&quot;source_slice&quot;: label, &quot;status&quot;: status(len(good)),
+</span><span id="L73"><a class=ln href="#L73">73</a>                         &quot;good&quot;: ({**M.aggregate(fg, B), &quot;label&quot;: &quot;good calls (reference)&quot; if len(good) &gt;= MIN_N else f&quot;good calls ({LOW}; never pass/fail)&quot;}
+</span><span id="L74"><a class=ln href="#L74">74</a>                                  if len(good) else {&quot;n_calls&quot;: 0, &quot;label&quot;: ZERO}),
+</span><span id="L75"><a class=ln href="#L75">75</a>                         &quot;all&quot;: {**M.aggregate(fa, B), &quot;label&quot;: &quot;all calls (unfiltered): NOT a reference&quot;}}
+</span><span id="L76"><a class=ln href="#L76">76</a>        print(label, &quot;available&quot;, len(calls), &quot;sampled&quot;, len(smp), &quot;good&quot;, len(good), status(len(good)), flush=True)
+</span><span id="L77"><a class=ln href="#L77">77</a>    # domain stability + reference per language
+</span><span id="L78"><a class=ln href="#L78">78</a>    ref = {}
+</span><span id="L79"><a class=ln href="#L79">79</a>    stab_hi = {}
+</span><span id="L80"><a class=ln href="#L80">80</a>    for lang in LANGS:
+</span><span id="L81"><a class=ln href="#L81">81</a>        doms = [l for l, s in slices.items() if l.startswith(lang + &quot;/&quot;) and s[&quot;status&quot;] == &quot;normal&quot;]
+</span><span id="L82"><a class=ln href="#L82">82</a>        auto = f&quot;{lang}/automotive&quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>        auto_ok = auto in slices and slices[auto][&quot;status&quot;] == &quot;normal&quot;
+</span><span id="L84"><a class=ln href="#L84">84</a>        stat_names = sorted({k for l in doms for k in slices[l][&quot;good&quot;].get(&quot;stats&quot;, {})})
+</span><span id="L85"><a class=ln href="#L85">85</a>        stab = {}
+</span><span id="L86"><a class=ln href="#L86">86</a>        for k in stat_names:
+</span><span id="L87"><a class=ln href="#L87">87</a>            vals = [slices[l][&quot;good&quot;][&quot;stats&quot;].get(k) for l in doms]
+</span><span id="L88"><a class=ln href="#L88">88</a>            ok = [M.overlap(a, b) for i, a in enumerate(vals) for b in vals[i + 1:]]
+</span><span id="L89"><a class=ln href="#L89">89</a>            stab[k] = None if len(doms) &lt; 2 or any(o is None for o in ok) else all(ok)
+</span><span id="L90"><a class=ln href="#L90">90</a>        if lang == &quot;hi&quot;: stab_hi = stab
+</span><span id="L91"><a class=ln href="#L91">91</a>        if auto_ok:
+</span><span id="L92"><a class=ln href="#L92">92</a>            ref[lang] = {&quot;basis&quot;: auto, &quot;fallback&quot;: False, &quot;domains_compared&quot;: doms,
+</span><span id="L93"><a class=ln href="#L93">93</a>                         &quot;stats&quot;: {k: {**v, &quot;source_slice&quot;: auto, &quot;n_calls&quot;: slices[auto][&quot;good&quot;][&quot;n_calls&quot;], &quot;label&quot;: &quot;automotive&quot;,
+</span><span id="L94"><a class=ln href="#L94">94</a>                                       &quot;domain_stable&quot;: stab.get(k), &quot;domains_compared&quot;: {l: slices[l][&quot;good&quot;][&quot;n_calls&quot;] for l in doms},
+</span><span id="L95"><a class=ln href="#L95">95</a>                                       &quot;use_in_pass_fail&quot;: (v.get(&quot;n_units&quot;) or 0) &gt;= MIN_UNITS} for k, v in slices[auto][&quot;good&quot;][&quot;stats&quot;].items()}}
+</span><span id="L96"><a class=ln href="#L96">96</a>            continue
+</span><span id="L97"><a class=ln href="#L97">97</a>        # fallback (owner rule): all service-domain calls of the language. Each statistic is compared across the domains PRESENT
+</span><span id="L98"><a class=ln href="#L98">98</a>        # (every domain of the language with &gt;= 1 good call); all pairwise 95% CIs overlap -&gt; &quot;domain-stable&quot;, pooled value; otherwise
+</span><span id="L99"><a class=ln href="#L99">99</a>        # &quot;domain-sensitive, no automotive evidence&quot;, closest domain with a x2 tolerance, excluded from pass/fail.
+</span><span id="L100"><a class=ln href="#L100">100</a>        present_any = [l for l, sl in slices.items() if l.startswith(lang + &quot;/&quot;) and sl[&quot;good&quot;].get(&quot;n_calls&quot;, 0) &gt; 0]
+</span><span id="L101"><a class=ln href="#L101">101</a>        # owner: a slice with &lt; 30 good calls is never used in any pass/fail criterion, so it cannot establish domain stability
+</span><span id="L102"><a class=ln href="#L102">102</a>        # either (stability makes a statistic pass/fail-eligible). Stability is tested only between domains with &gt;= 30 good calls;
+</span><span id="L103"><a class=ln href="#L103">103</a>        # the literal reading (all domains present) is recorded next to it for the owner&#x27;s decision.
+</span><span id="L104"><a class=ln href="#L104">104</a>        present = [l for l in present_any if slices[l][&quot;good&quot;][&quot;n_calls&quot;] &gt;= MIN_N]
+</span><span id="L105"><a class=ln href="#L105">105</a>        pooled_calls = [c for (l, d), cs in pool.items() if l == lang for c in stratified(cs, SAMPLE_CAP, SEED)]
+</span><span id="L106"><a class=ln href="#L106">106</a>        good = [c for c in pooled_calls if evaluate(c[&quot;turns&quot;], c.get(&quot;duration&quot;), c.get(&quot;outcome&quot;))[&quot;good&quot;]]
+</span><span id="L107"><a class=ln href="#L107">107</a>        agg = M.aggregate([M.features(c[&quot;turns&quot;]) for c in good], B) if good else {&quot;n_calls&quot;: 0}
+</span><span id="L108"><a class=ln href="#L108">108</a>        compared = {l: slices[l][&quot;good&quot;][&quot;n_calls&quot;] for l in present_any}
+</span><span id="L109"><a class=ln href="#L109">109</a>        low_partners = [l for l, n in compared.items() if n &lt; MIN_N]
+</span><span id="L110"><a class=ln href="#L110">110</a>        st = {}
+</span><span id="L111"><a class=ln href="#L111">111</a>        for k, v in (agg.get(&quot;stats&quot;) or {}).items():
+</span><span id="L112"><a class=ln href="#L112">112</a>            vals = [slices[l][&quot;good&quot;][&quot;stats&quot;].get(k) for l in present]
+</span><span id="L113"><a class=ln href="#L113">113</a>            ok = [M.overlap(x, y) for i, x in enumerate(vals) for y in vals[i + 1:]]
+</span><span id="L114"><a class=ln href="#L114">114</a>            stable = None if len(present) &lt; 2 or any(o is None for o in ok) else all(ok)
+</span><span id="L115"><a class=ln href="#L115">115</a>            hi_check = stab_hi.get(k)
+</span><span id="L116"><a class=ln href="#L116">116</a>            lv = [slices[l][&quot;good&quot;][&quot;stats&quot;].get(k) for l in present_any]
+</span><span id="L117"><a class=ln href="#L117">117</a>            lok = [M.overlap(x, y) for i, x in enumerate(lv) for y in lv[i + 1:]]
+</span><span id="L118"><a class=ln href="#L118">118</a>            literal = None if len(present_any) &lt; 2 or any(o is None for o in lok) else all(lok)
+</span><span id="L119"><a class=ln href="#L119">119</a>            lit = {&quot;domains&quot;: compared, &quot;stable&quot;: literal, &quot;would_be_pass_fail&quot;: bool(literal) and status(agg[&quot;n_calls&quot;]) == &quot;normal&quot;
+</span><span id="L120"><a class=ln href="#L120">120</a>                   and (v.get(&quot;n_units&quot;) or 0) &gt;= MIN_UNITS and k not in POLICY_GOVERNED}
+</span><span id="L121"><a class=ln href="#L121">121</a>            if stable:
+</span><span id="L122"><a class=ln href="#L122">122</a>                st[k] = {**v, &quot;source_slice&quot;: f&quot;{lang}/all service domains (pooled)&quot;, &quot;n_calls&quot;: agg[&quot;n_calls&quot;], &quot;label&quot;: &quot;domain-stable&quot;,
+</span><span id="L123"><a class=ln href="#L123">123</a>                         &quot;domains_compared&quot;: {l: compared[l] for l in present}, &quot;low_n_partners&quot;: low_partners, &quot;hindi_stability_check&quot;: hi_check,
+</span><span id="L124"><a class=ln href="#L124">124</a>                         &quot;literal_rule_reading&quot;: lit, &quot;use_in_pass_fail&quot;: status(agg[&quot;n_calls&quot;]) == &quot;normal&quot; and (v.get(&quot;n_units&quot;) or 0) &gt;= MIN_UNITS}
+</span><span id="L125"><a class=ln href="#L125">125</a>                continue
+</span><span id="L126"><a class=ln href="#L126">126</a>            # closest domain: among the domains present (automotive excluded: &lt; 30), the one whose HINDI counterpart is nearest to Hindi
+</span><span id="L127"><a class=ln href="#L127">127</a>            # automotive on this statistic; if no Hindi evidence, the largest present domain
+</span><span id="L128"><a class=ln href="#L128">128</a>            cand = [l for l in present if not l.endswith(&quot;/automotive&quot;)] or present or present_any
+</span><span id="L129"><a class=ln href="#L129">129</a>            hv = lambda d: ((slices.get(f&quot;hi/{d}&quot;) or {}).get(&quot;good&quot;, {}).get(&quot;stats&quot;, {}).get(k) or {}).get(&quot;value&quot;)
+</span><span id="L130"><a class=ln href="#L130">130</a>            ha = hv(&quot;automotive&quot;)
+</span><span id="L131"><a class=ln href="#L131">131</a>            scored = [(abs(hv(l.split(&quot;/&quot;)[1]) - ha), l) for l in cand if ha is not None and hv(l.split(&quot;/&quot;)[1]) is not None
+</span><span id="L132"><a class=ln href="#L132">132</a>                      and slices.get(&quot;hi/&quot; + l.split(&quot;/&quot;)[1], {}).get(&quot;status&quot;) == &quot;normal&quot;]
+</span><span id="L133"><a class=ln href="#L133">133</a>            closest = min(scored)[1] if scored else max(cand, key=lambda l: compared[l])
+</span><span id="L134"><a class=ln href="#L134">134</a>            base = slices[closest][&quot;good&quot;][&quot;stats&quot;].get(k) or v; ci = M.band(base)
+</span><span id="L135"><a class=ln href="#L135">135</a>            wide = [max(0.0, round(ci[0] - (ci[1] - ci[0]) / 2, 3)), round(ci[1] + (ci[1] - ci[0]) / 2, 3)] if ci else None   # x2 width, &gt;= 0
+</span><span id="L136"><a class=ln href="#L136">136</a>            st[k] = {**base, &quot;tolerance_ci95_x2&quot;: wide, &quot;source_slice&quot;: closest, &quot;n_calls&quot;: compared[closest],
+</span><span id="L137"><a class=ln href="#L137">137</a>                     &quot;closest_by&quot;: &quot;Hindi counterpart nearest Hindi automotive&quot; if scored else &quot;largest present domain&quot;,
+</span><span id="L138"><a class=ln href="#L138">138</a>                     &quot;closest_slice_status&quot;: status(compared[closest]),
+</span><span id="L139"><a class=ln href="#L139">139</a>                     &quot;label&quot;: &quot;domain-sensitive, no automotive evidence&quot; if stable is False else
+</span><span id="L140"><a class=ln href="#L140">140</a>                              &quot;domain stability untested (fewer than two domains with &gt;= 30 good calls), no automotive evidence&quot;,
+</span><span id="L141"><a class=ln href="#L141">141</a>                     &quot;domains_compared&quot;: {l: compared[l] for l in present}, &quot;low_n_partners&quot;: low_partners, &quot;hindi_stability_check&quot;: hi_check,
+</span><span id="L142"><a class=ln href="#L142">142</a>                     &quot;literal_rule_reading&quot;: lit, &quot;use_in_pass_fail&quot;: False}
+</span><span id="L143"><a class=ln href="#L143">143</a>        ref[lang] = {&quot;basis&quot;: f&quot;{lang}/all service domains&quot;, &quot;fallback&quot;: True, &quot;automotive_good_calls&quot;: slices.get(auto, {}).get(&quot;good&quot;, {}).get(&quot;n_calls&quot;, 0),
+</span><span id="L144"><a class=ln href="#L144">144</a>                     &quot;pooled_good_calls&quot;: agg[&quot;n_calls&quot;], &quot;domains_compared&quot;: compared, &quot;stats&quot;: st}
+</span><span id="L145"><a class=ln href="#L145">145</a>    # correct behaviour comes from our scenario policies, never from production (owner): policy-governed statistics never gate
+</span><span id="L146"><a class=ln href="#L146">146</a>    for lang in ref:
+</span><span id="L147"><a class=ln href="#L147">147</a>        for k in POLICY_GOVERNED:
+</span><span id="L148"><a class=ln href="#L148">148</a>            if k in ref[lang][&quot;stats&quot;]:
+</span><span id="L149"><a class=ln href="#L149">149</a>                ref[lang][&quot;stats&quot;][k].update(policy_governed=True, use_in_pass_fail=False)
+</span><span id="L150"><a class=ln href="#L150">150</a>    # every aggregate carries its source slice and n
+</span><span id="L151"><a class=ln href="#L151">151</a>    for l, sl in slices.items():
+</span><span id="L152"><a class=ln href="#L152">152</a>        for side in (&quot;good&quot;, &quot;all&quot;):
+</span><span id="L153"><a class=ln href="#L153">153</a>            for k, v in (sl[side].get(&quot;stats&quot;) or {}).items():
+</span><span id="L154"><a class=ln href="#L154">154</a>                v.update(source_slice=f&quot;{l} ({&#x27;good calls&#x27; if side == &#x27;good&#x27; else &#x27;all calls, unfiltered: not a reference&#x27;})&quot;, n_calls=sl[side][&quot;n_calls&quot;])
+</span><span id="L155"><a class=ln href="#L155">155</a>                if side == &quot;good&quot; and sl[side][&quot;n_calls&quot;] &lt; MIN_N: v.update(label=LOW, use_in_pass_fail=False)
+</span><span id="L156"><a class=ln href="#L156">156</a>    common = {&quot;version&quot;: &quot;ref2/2&quot;, &quot;metrics&quot;: M.VERSION, &quot;rules&quot;: RV, &quot;principle&quot;: &quot;ranges, not targets (CLAUDE.md)&quot;}
+</span><span id="L157"><a class=ln href="#L157">157</a>    (OUT / &quot;ref2_slices_v2.json&quot;).write_text(json.dumps({**common, &quot;slices&quot;: slices}, ensure_ascii=False, indent=1))
+</span><span id="L158"><a class=ln href="#L158">158</a>    (OUT / &quot;ref2_reference_v2.json&quot;).write_text(json.dumps({**common, &quot;reference&quot;: ref}, ensure_ascii=False, indent=1))
+</span><span id="L159"><a class=ln href="#L159">159</a>    from zen.evaluation.question_mix import VERSION as QV
+</span><span id="L160"><a class=ln href="#L160">160</a>    man = {**common, &quot;question_mix&quot;: QV, &quot;source&quot;: &quot;local read-only extracts of the production Mongo in ~/zen_private_prod &quot;
+</span><span id="L161"><a class=ln href="#L161">161</a>           &quot;(auto_sample, agent_sample, interactions-2026-11-20, multilingual, balanced_good_calls, good_calls); a fresh stratified Mongo &quot;
+</span><span id="L162"><a class=ln href="#L162">162</a>           &quot;pull was not possible here (no MONGODB_URI / tunnel)&quot;, &quot;sample_cap_per_slice&quot;: SAMPLE_CAP, &quot;seed&quot;: SEED,
+</span><span id="L163"><a class=ln href="#L163">163</a>           &quot;available_hi_ta_by_domain&quot;: {f&quot;{l}/{d}&quot;: n for (l, d), n in sorted(avail.items())}, &quot;strata_available&quot;: strata_avail,
+</span><span id="L164"><a class=ln href="#L164">164</a>           &quot;rules&quot;: rules_report, &quot;slice_status_rule&quot;: &quot;0 -&gt; 0 good calls: no production reference (no substitute); 1-29 -&gt; low-n: indicative only (never pass/fail); &gt;= 30 -&gt; normal. &#x27;all&#x27; = all calls (unfiltered), never part of the reference&quot;,
+</span><span id="L165"><a class=ln href="#L165">165</a>           &quot;language_detection&quot;: &quot;script + Hindi/Marathi marker words (build_pool.py); domain: agent-level keyword vote, auto_agents.json, call_labels_v1&quot;}
+</span><span id="L166"><a class=ln href="#L166">166</a>    (OUT / &quot;ref2_manifest_v2.json&quot;).write_text(json.dumps(man, ensure_ascii=False, indent=1, default=str))
+</span><span id="L167"><a class=ln href="#L167">167</a>    print(json.dumps({l: {&quot;basis&quot;: v[&quot;basis&quot;], &quot;fallback&quot;: v[&quot;fallback&quot;]} for l, v in ref.items()}))
+</span><span id="L168"><a class=ln href="#L168">168</a>
+</span><span id="L169"><a class=ln href="#L169">169</a>
+</span><span id="L170"><a class=ln href="#L170">170</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L171"><a class=ln href="#L171">171</a>    main(int(sys.argv[sys.argv.index(&quot;--B&quot;) + 1]) if &quot;--B&quot; in sys.argv else 1000)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

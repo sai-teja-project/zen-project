@@ -1,0 +1,145 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/simulation/derived_totals.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/simulation/derived_totals.py</h1><div class=mut>131 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;derived-totals/1 (v2.5 A5, owner 2026-11-28): code computes the totals an agent may state, so the author never has to add up.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>From every precomputed tool result (and the records) code derives subtotals, approval-state sums, base + pending combinations, GST,
+</span><span id="L4"><a class=ln href="#L4">4</a>rounding and balance. They are added to the tool results the author sees (key `derived_totals`) and so become part of the G1 allowlist
+</span><span id="L5"><a class=ln href="#L5">5</a>(the draft figure check and the validator both read the precomputed results). Pure code; no model call.
+</span><span id="L6"><a class=ln href="#L6">6</a>Grounded in group1-b1 P1101-004 (19,920 = 14,800 + 2,240 + 2,880), -023 (27,690; 32,370) and -033 (7,680; 29,880).&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>from __future__ import annotations
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>import itertools
+</span><span id="L10"><a class=ln href="#L10">10</a>from typing import Any
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>VERSION = &quot;derived-totals/2&quot;
+</span><span id="L13"><a class=ln href="#L13">13</a>AMOUNT_KEYS = (&quot;amount&quot;, &quot;price&quot;, &quot;cost&quot;, &quot;charge&quot;, &quot;total&quot;, &quot;value&quot;, &quot;fee&quot;)
+</span><span id="L14"><a class=ln href="#L14">14</a>BASE_KEYS = (&quot;original_estimate&quot;, &quot;estimate&quot;, &quot;base_amount&quot;, &quot;subtotal&quot;, &quot;invoice_total&quot;, &quot;total&quot;)
+</span><span id="L15"><a class=ln href="#L15">15</a>GST_KEYS = (&quot;gst_rate&quot;, &quot;gst_percent&quot;, &quot;gst_pct&quot;, &quot;tax_rate&quot;, &quot;tax_percent&quot;)
+</span><span id="L16"><a class=ln href="#L16">16</a>PAID_KEYS = (&quot;paid&quot;, &quot;amount_paid&quot;, &quot;advance&quot;, &quot;advance_paid&quot;, &quot;deposit&quot;, &quot;booking_amount&quot;)
+</span><span id="L17"><a class=ln href="#L17">17</a>MAX_SUBSETS = 6                  # item lists longer than this get only the per-state sums (no subset explosion)
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>def _num(v: Any) -&gt; float | None:
+</span><span id="L21"><a class=ln href="#L21">21</a>    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>def _amount(it: dict) -&gt; float | None:
+</span><span id="L25"><a class=ln href="#L25">25</a>    for k in AMOUNT_KEYS:
+</span><span id="L26"><a class=ln href="#L26">26</a>        for kk, v in it.items():
+</span><span id="L27"><a class=ln href="#L27">27</a>            if kk == k or kk.endswith(&quot;_&quot; + k):
+</span><span id="L28"><a class=ln href="#L28">28</a>                n = _num(v)
+</span><span id="L29"><a class=ln href="#L29">29</a>                if n is not None: return n
+</span><span id="L30"><a class=ln href="#L30">30</a>    return None
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>def _item_lists(o: Any, path: str = &quot;&quot;):
+</span><span id="L34"><a class=ln href="#L34">34</a>    if isinstance(o, dict):
+</span><span id="L35"><a class=ln href="#L35">35</a>        for k, v in o.items():
+</span><span id="L36"><a class=ln href="#L36">36</a>            yield from _item_lists(v, f&quot;{path}.{k}&quot; if path else k)
+</span><span id="L37"><a class=ln href="#L37">37</a>    elif isinstance(o, list) and o and all(isinstance(x, dict) for x in o):
+</span><span id="L38"><a class=ln href="#L38">38</a>        if sum(_amount(x) is not None for x in o) &gt;= 2:
+</span><span id="L39"><a class=ln href="#L39">39</a>            yield path, o
+</span><span id="L40"><a class=ln href="#L40">40</a>        for i, x in enumerate(o):
+</span><span id="L41"><a class=ln href="#L41">41</a>            yield from _item_lists(x, f&quot;{path}[{i}]&quot;)
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>def derive(payload: Any) -&gt; dict[str, int | float]:
+</span><span id="L45"><a class=ln href="#L45">45</a>    &quot;&quot;&quot;Named derived figures for one tool result or record set. Deterministic (sorted keys); values are rounded to the rupee.&quot;&quot;&quot;
+</span><span id="L46"><a class=ln href="#L46">46</a>    out: dict[str, float] = {}
+</span><span id="L47"><a class=ln href="#L47">47</a>    if not isinstance(payload, (dict, list)):
+</span><span id="L48"><a class=ln href="#L48">48</a>        return {}
+</span><span id="L49"><a class=ln href="#L49">49</a>    top = payload if isinstance(payload, dict) else {}
+</span><span id="L50"><a class=ln href="#L50">50</a>    base = next((_num(top.get(k)) for k in BASE_KEYS if _num(top.get(k)) is not None), None)
+</span><span id="L51"><a class=ln href="#L51">51</a>    for path, items in _item_lists(payload):
+</span><span id="L52"><a class=ln href="#L52">52</a>        amts = [(x, _amount(x)) for x in items if _amount(x) is not None]
+</span><span id="L53"><a class=ln href="#L53">53</a>        name = path.split(&quot;.&quot;)[-1] or &quot;items&quot;
+</span><span id="L54"><a class=ln href="#L54">54</a>        out[f&quot;{name}.sum_all&quot;] = sum(a for _, a in amts)
+</span><span id="L55"><a class=ln href="#L55">55</a>        states: dict[str, float] = {}
+</span><span id="L56"><a class=ln href="#L56">56</a>        for x, a in amts:
+</span><span id="L57"><a class=ln href="#L57">57</a>            st = next((str(x[k]) for k in (&quot;approval&quot;, &quot;status&quot;, &quot;state&quot;) if isinstance(x.get(k), str)), None)
+</span><span id="L58"><a class=ln href="#L58">58</a>            if st: states[st] = states.get(st, 0.0) + a
+</span><span id="L59"><a class=ln href="#L59">59</a>        for st, s in sorted(states.items()):
+</span><span id="L60"><a class=ln href="#L60">60</a>            out[f&quot;{name}.sum_{st}&quot;] = s
+</span><span id="L61"><a class=ln href="#L61">61</a>        if len(amts) &lt;= MAX_SUBSETS:                       # every combination of 2+ items (what &quot;if you approve X and Y&quot; totals to)
+</span><span id="L62"><a class=ln href="#L62">62</a>            for r in range(2, len(amts) + 1):
+</span><span id="L63"><a class=ln href="#L63">63</a>                for comb in itertools.combinations(range(len(amts)), r):
+</span><span id="L64"><a class=ln href="#L64">64</a>                    ids = &quot;+&quot;.join(str(amts[i][0].get(&quot;item_id&quot;) or amts[i][0].get(&quot;id&quot;) or i) for i in comb)
+</span><span id="L65"><a class=ln href="#L65">65</a>                    out[f&quot;{name}.sum[{ids}]&quot;] = sum(amts[i][1] for i in comb)
+</span><span id="L66"><a class=ln href="#L66">66</a>        if base is not None:                               # base + each non-approved item, base + all non-approved items
+</span><span id="L67"><a class=ln href="#L67">67</a>            pend = [(x, a) for x, a in amts if str(x.get(&quot;approval&quot;) or x.get(&quot;status&quot;) or &quot;&quot;) not in (&quot;approved&quot;, &quot;paid&quot;, &quot;done&quot;)]
+</span><span id="L68"><a class=ln href="#L68">68</a>            already = any(abs(a - base) &lt; 1e-9 for _, a in amts)
+</span><span id="L69"><a class=ln href="#L69">69</a>            for x, a in pend:
+</span><span id="L70"><a class=ln href="#L70">70</a>                out[f&quot;base+{x.get(&#x27;item_id&#x27;) or x.get(&#x27;id&#x27;) or &#x27;item&#x27;}&quot;] = base + a
+</span><span id="L71"><a class=ln href="#L71">71</a>            if pend:
+</span><span id="L72"><a class=ln href="#L72">72</a>                out[&quot;base+all_pending&quot;] = base + sum(a for _, a in pend)
+</span><span id="L73"><a class=ln href="#L73">73</a>            if not already:
+</span><span id="L74"><a class=ln href="#L74">74</a>                out[&quot;base+sum_all&quot;] = base + sum(a for _, a in amts)
+</span><span id="L75"><a class=ln href="#L75">75</a>    rate = next((_num(top.get(k)) for k in GST_KEYS if _num(top.get(k)) is not None), None)
+</span><span id="L76"><a class=ln href="#L76">76</a>    taxable = base if base is not None else out.get(next((k for k in out if k.endswith(&quot;.sum_all&quot;)), &quot;&quot;), None)
+</span><span id="L77"><a class=ln href="#L77">77</a>    if rate is not None and taxable is not None:
+</span><span id="L78"><a class=ln href="#L78">78</a>        r = rate / 100.0 if rate &gt; 1 else rate
+</span><span id="L79"><a class=ln href="#L79">79</a>        out[&quot;gst&quot;] = taxable * r; out[&quot;total_with_gst&quot;] = taxable * (1 + r)
+</span><span id="L80"><a class=ln href="#L80">80</a>    paid = next((_num(top.get(k)) for k in PAID_KEYS if _num(top.get(k)) is not None), None)
+</span><span id="L81"><a class=ln href="#L81">81</a>    tot = out.get(&quot;total_with_gst&quot;, base)
+</span><span id="L82"><a class=ln href="#L82">82</a>    if paid is not None and tot is not None:
+</span><span id="L83"><a class=ln href="#L83">83</a>        out[&quot;balance&quot;] = tot - paid
+</span><span id="L84"><a class=ln href="#L84">84</a>    return {k: int(round(v)) for k, v in sorted(out.items())}
+</span><span id="L85"><a class=ln href="#L85">85</a>
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>DEDUCT_KEYS = (&quot;cancellation_deduction&quot;, &quot;cancellation_fee&quot;, &quot;cancellation_charge&quot;, &quot;deduction&quot;, &quot;penalty&quot;, &quot;processing_fee&quot;)
+</span><span id="L88"><a class=ln href="#L88">88</a>TOTAL_KEYS = (&quot;total&quot;, &quot;invoice_total&quot;, &quot;bill_total&quot;, &quot;final_total&quot;, &quot;ex_showroom&quot;, &quot;on_road_price&quot;, &quot;price&quot;, &quot;revised_total&quot;)
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>def derive_nested(o, path: str = &quot;&quot;) -&gt; dict[str, int]:
+</span><span id="L92"><a class=ln href="#L92">92</a>    &quot;&quot;&quot;derived-totals/2 (owner item b, 2026-11-28): the per-record figures an agent may state, at every nesting level:
+</span><span id="L93"><a class=ln href="#L93">93</a>    net_refund = amount_paid - deduction; refund_after_fee; balance = total - paid (when no balance is stored); paid + balance.&quot;&quot;&quot;
+</span><span id="L94"><a class=ln href="#L94">94</a>    out: dict[str, float] = {}
+</span><span id="L95"><a class=ln href="#L95">95</a>    if isinstance(o, dict):
+</span><span id="L96"><a class=ln href="#L96">96</a>        n = lambda k: _num(o.get(k))
+</span><span id="L97"><a class=ln href="#L97">97</a>        paid = next((n(k) for k in PAID_KEYS + (&quot;amount_paid&quot;,) if n(k) is not None), None)
+</span><span id="L98"><a class=ln href="#L98">98</a>        ded = next((n(k) for k in DEDUCT_KEYS if n(k) is not None), None)
+</span><span id="L99"><a class=ln href="#L99">99</a>        tot = next((n(k) for k in TOTAL_KEYS if n(k) is not None), None)
+</span><span id="L100"><a class=ln href="#L100">100</a>        tag = path or &quot;record&quot;
+</span><span id="L101"><a class=ln href="#L101">101</a>        if paid is not None and ded is not None: out[f&quot;{tag}.net_refund&quot;] = paid - ded
+</span><span id="L102"><a class=ln href="#L102">102</a>        if paid is not None and tot is not None:
+</span><span id="L103"><a class=ln href="#L103">103</a>            out[f&quot;{tag}.balance&quot;] = tot - paid
+</span><span id="L104"><a class=ln href="#L104">104</a>        if paid is not None and n(&quot;balance_due&quot;) is not None: out[f&quot;{tag}.paid_plus_balance&quot;] = paid + n(&quot;balance_due&quot;)
+</span><span id="L105"><a class=ln href="#L105">105</a>        for k, v in o.items():
+</span><span id="L106"><a class=ln href="#L106">106</a>            if isinstance(v, (dict, list)): out.update(derive_nested(v, k))
+</span><span id="L107"><a class=ln href="#L107">107</a>    elif isinstance(o, list):
+</span><span id="L108"><a class=ln href="#L108">108</a>        for v in o: out.update(derive_nested(v, path))
+</span><span id="L109"><a class=ln href="#L109">109</a>    return {k: int(round(v)) for k, v in out.items()}
+</span><span id="L110"><a class=ln href="#L110">110</a>
+</span><span id="L111"><a class=ln href="#L111">111</a>
+</span><span id="L112"><a class=ln href="#L112">112</a>def add_to_precomputed(pc: dict[str, Any], initial_state: Any = None) -&gt; dict[str, Any]:
+</span><span id="L113"><a class=ln href="#L113">113</a>    &quot;&quot;&quot;Put `derived_totals` into every precomputed result that has any, and a records-level entry. Returns pc (mutated).&quot;&quot;&quot;
+</span><span id="L114"><a class=ln href="#L114">114</a>    for t, x in pc.items():
+</span><span id="L115"><a class=ln href="#L115">115</a>        d = {**derive(x.get(&quot;returns&quot;)), **derive_nested(x.get(&quot;returns&quot;))}
+</span><span id="L116"><a class=ln href="#L116">116</a>        if d:
+</span><span id="L117"><a class=ln href="#L117">117</a>            x[&quot;derived_totals&quot;] = d
+</span><span id="L118"><a class=ln href="#L118">118</a>    if initial_state is not None:
+</span><span id="L119"><a class=ln href="#L119">119</a>        d = {**derive(initial_state), **derive_nested(initial_state)}
+</span><span id="L120"><a class=ln href="#L120">120</a>        if d:
+</span><span id="L121"><a class=ln href="#L121">121</a>            pc[&quot;_records_derived_totals&quot;] = {&quot;derived_totals&quot;: d, &quot;note&quot;: &quot;computed by code from the records&quot;}
+</span><span id="L122"><a class=ln href="#L122">122</a>    return pc
+</span><span id="L123"><a class=ln href="#L123">123</a>
+</span><span id="L124"><a class=ln href="#L124">124</a>
+</span><span id="L125"><a class=ln href="#L125">125</a>def figures(pc: dict[str, Any]) -&gt; set[str]:
+</span><span id="L126"><a class=ln href="#L126">126</a>    &quot;&quot;&quot;Every derived figure as a digit string (the G1 allowlist entries this module adds).&quot;&quot;&quot;
+</span><span id="L127"><a class=ln href="#L127">127</a>    out = set()
+</span><span id="L128"><a class=ln href="#L128">128</a>    for x in pc.values():
+</span><span id="L129"><a class=ln href="#L129">129</a>        for v in ((x or {}).get(&quot;derived_totals&quot;) or {}).values():
+</span><span id="L130"><a class=ln href="#L130">130</a>            out.add(str(v))
+</span><span id="L131"><a class=ln href="#L131">131</a>    return out
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

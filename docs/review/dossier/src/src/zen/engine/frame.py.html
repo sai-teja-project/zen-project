@@ -1,0 +1,144 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/frame.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/frame.py</h1><div class=mut>130 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;sampling-frame/1 (FINAL PLAN A4 addition, L1-L4). Catalog-only structural frame, condition placement rules, pairwise
+</span><span id="L2"><a class=ln href="#L2">2</a>coverage cells and caller sampling, all seeded and recorded in the manifest.
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>L1 frame: every EXECUTABLE composite &gt;= 1 call and every executable catalog scenario &gt;= 2 calls; units come only from
+</span><span id="L5"><a class=ln href="#L5">5</a>   registries/domains/automotive/catalog.yaml (never invented). A unit is executable when one archetype&#x27;s catalog_scenarios
+</span><span id="L6"><a class=ln href="#L6">6</a>   cover all its scenarios; the others are listed as blocked with the missing scenarios. Beyond the floor, calls are
+</span><span id="L7"><a class=ln href="#L7">7</a>   weighted by use case x direction from the production aggregates (call-mix/1 code-only aggregate, production_aggregates/call_mix_v1.json: direction
+</span><span id="L8"><a class=ln href="#L8">8</a>   outbound 0.737 / inbound 0.209; use case AUT-01 0.332, AUT-02 0.025, AUT-05 0.014, AUT-04 0.003, AUT-06 0.003,
+</span><span id="L9"><a class=ln href="#L9">9</a>   &#x27;other&#x27; 0.623). Unknown cells: uniform, with a floor per use case.
+</span><span id="L10"><a class=ln href="#L10">10</a>L2 conditions: &lt;= 3 per call, &gt;= 2 turns apart; entity faults only on entity turns, cut-offs only on agent replies longer
+</span><span id="L11"><a class=ln href="#L11">11</a>   than one sentence (gate); target clean share of checkpoints 30% +/- 5 (planner steers by the ledger&#x27;s running share).
+</span><span id="L12"><a class=ln href="#L12">12</a>   Fault type per use case: hotspot entities are NOT measured -&gt; uniform over eligible conditions (recorded as assumed).
+</span><span id="L13"><a class=ln href="#L13">13</a>L3 pairwise covering: each in-scope sub-axis x use case (where the exposure map has a step), x direction, x language &gt;= 1.
+</span><span id="L14"><a class=ln href="#L14">14</a>L4 caller: traits / environment / code-mix sampled from configs/sampling/automotive_all.yaml with its constraints
+</span><span id="L15"><a class=ln href="#L15">15</a>   (that file says &#x27;planning defaults, not measured call-mix frequencies&#x27; -&gt; every caller dimension recorded as assumed).&quot;&quot;&quot;
+</span><span id="L16"><a class=ln href="#L16">16</a>from __future__ import annotations
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>import hashlib
+</span><span id="L19"><a class=ln href="#L19">19</a>import json
+</span><span id="L20"><a class=ln href="#L20">20</a>import random
+</span><span id="L21"><a class=ln href="#L21">21</a>from functools import lru_cache
+</span><span id="L22"><a class=ln href="#L22">22</a>from typing import Any
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>import yaml
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>VERSION = &quot;sampling-frame/1&quot;
+</span><span id="L27"><a class=ln href="#L27">27</a>UC_FLOOR = 0.05            # per executable use case, before renormalisation (unknown -&gt; uniform with this floor)
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>def _root():
+</span><span id="L31"><a class=ln href="#L31">31</a>    from zen.paths import PROMPTS
+</span><span id="L32"><a class=ln href="#L32">32</a>    return PROMPTS.parent
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>@lru_cache(maxsize=1)
+</span><span id="L36"><a class=ln href="#L36">36</a>def catalog() -&gt; dict[str, Any]:
+</span><span id="L37"><a class=ln href="#L37">37</a>    return yaml.safe_load((_root() / &quot;registries/domains/automotive/catalog.yaml&quot;).read_text())
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>@lru_cache(maxsize=1)
+</span><span id="L41"><a class=ln href="#L41">41</a>def production() -&gt; dict[str, Any]:
+</span><span id="L42"><a class=ln href="#L42">42</a>    from zen.engine.call_mix import fields                    # call-mix/1: code-only aggregate (production_labels/ retired)
+</span><span id="L43"><a class=ln href="#L43">43</a>    return {k: {c: x for c, x in v.items() if not c.startswith(&quot;_&quot;)} for k, v in fields().items()}
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>def _uc(sid: str) -&gt; str:
+</span><span id="L47"><a class=ln href="#L47">47</a>    return sid.split(&quot;-S&quot;)[0]
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>@lru_cache(maxsize=1)
+</span><span id="L51"><a class=ln href="#L51">51</a>def frame() -&gt; dict[str, Any]:
+</span><span id="L52"><a class=ln href="#L52">52</a>    from zen.registries.domain import load_scenarios
+</span><span id="L53"><a class=ln href="#L53">53</a>    from zen.simulation.grounding_preflight import package_ready      # package-readiness/1: never plan an unready package
+</span><span id="L54"><a class=ln href="#L54">54</a>    arch = load_scenarios(&quot;automotive&quot;); ready = {a for a in arch if package_ready(a)[&quot;ready&quot;]}
+</span><span id="L55"><a class=ln href="#L55">55</a>    cov = {a: set(v.catalog_scenarios or []) for a, v in arch.items() if a in ready}
+</span><span id="L56"><a class=ln href="#L56">56</a>    unready = {a: set(v.catalog_scenarios or []) for a, v in arch.items() if a not in ready}
+</span><span id="L57"><a class=ln href="#L57">57</a>    cat = catalog(); scen = {s[&quot;id&quot;]: {**s, &quot;use_case&quot;: u[&quot;id&quot;]} for u in cat[&quot;use_cases&quot;] for s in u[&quot;scenarios&quot;]}
+</span><span id="L58"><a class=ln href="#L58">58</a>    def best(need: set[str], direction: str | None = None) -&gt; str | None:
+</span><span id="L59"><a class=ln href="#L59">59</a>        ok = [a for a in sorted(cov) if need &lt;= cov[a] and (direction is None or arch[a].direction == direction)]   # never change the catalog&#x27;s direction
+</span><span id="L60"><a class=ln href="#L60">60</a>        return min(ok, key=lambda a: (len(cov[a]), a)) if ok else None        # tightest covering archetype
+</span><span id="L61"><a class=ln href="#L61">61</a>    units, blocked = [], []
+</span><span id="L62"><a class=ln href="#L62">62</a>    for c in cat[&quot;composites&quot;]:
+</span><span id="L63"><a class=ln href="#L63">63</a>        need = set(c[&quot;scenarios&quot;]); a = best(need, c.get(&quot;direction&quot;))
+</span><span id="L64"><a class=ln href="#L64">64</a>        if a: units.append({&quot;unit&quot;: c[&quot;id&quot;], &quot;kind&quot;: &quot;composite&quot;, &quot;floor&quot;: 1, &quot;archetype&quot;: a, &quot;scenarios&quot;: c[&quot;scenarios&quot;], &quot;flow&quot;: c[&quot;flow&quot;],
+</span><span id="L65"><a class=ln href="#L65">65</a>                            &quot;use_case&quot;: _uc(c[&quot;scenarios&quot;][0]), &quot;direction&quot;: c.get(&quot;direction&quot;) or arch[a].direction})
+</span><span id="L66"><a class=ln href="#L66">66</a>        else: blocked.append({&quot;unit&quot;: c[&quot;id&quot;], &quot;kind&quot;: &quot;composite&quot;, &quot;reason&quot;: (&quot;covering package awaits the owner&#x27;s approval of its catalogue rules&quot;
+</span><span id="L67"><a class=ln href="#L67">67</a>                              if any(need &lt;= v for v in unready.values()) else (&quot;no executable archetype covers &quot; + &quot;, &quot;.join(sorted(need - set().union(*cov.values()))))
+</span><span id="L68"><a class=ln href="#L68">68</a>                              if need - set().union(*cov.values()) else f&quot;covering archetype has the other direction (catalog: {c.get(&#x27;direction&#x27;)})&quot;)})
+</span><span id="L69"><a class=ln href="#L69">69</a>    for sid, s in sorted(scen.items()):
+</span><span id="L70"><a class=ln href="#L70">70</a>        a = best({sid}, s.get(&quot;direction&quot;))
+</span><span id="L71"><a class=ln href="#L71">71</a>        if a: units.append({&quot;unit&quot;: sid, &quot;kind&quot;: &quot;scenario&quot;, &quot;floor&quot;: 2, &quot;archetype&quot;: a, &quot;scenarios&quot;: [sid], &quot;flow&quot;: s[&quot;name&quot;],
+</span><span id="L72"><a class=ln href="#L72">72</a>                            &quot;use_case&quot;: s[&quot;use_case&quot;], &quot;direction&quot;: s.get(&quot;direction&quot;) or arch[a].direction})
+</span><span id="L73"><a class=ln href="#L73">73</a>        else: blocked.append({&quot;unit&quot;: sid, &quot;kind&quot;: &quot;scenario&quot;, &quot;reason&quot;: f&quot;covering archetype has the other direction (catalog: {s.get(&#x27;direction&#x27;)})&quot; if any(sid in v for v in cov.values())
+</span><span id="L74"><a class=ln href="#L74">74</a>                              else &quot;covering package awaits the owner&#x27;s approval of its catalogue rules&quot; if any(sid in v for v in unready.values())
+</span><span id="L75"><a class=ln href="#L75">75</a>                              else &quot;no executable archetype has this catalog scenario&quot;})
+</span><span id="L76"><a class=ln href="#L76">76</a>    return {&quot;version&quot;: VERSION, &quot;units&quot;: units, &quot;blocked&quot;: blocked,
+</span><span id="L77"><a class=ln href="#L77">77</a>            &quot;counts&quot;: {&quot;composites_total&quot;: len(cat[&quot;composites&quot;]), &quot;composites_executable&quot;: sum(u[&quot;kind&quot;] == &quot;composite&quot; for u in units),
+</span><span id="L78"><a class=ln href="#L78">78</a>                       &quot;scenarios_total&quot;: len(scen), &quot;scenarios_executable&quot;: sum(u[&quot;kind&quot;] == &quot;scenario&quot; for u in units)}}
+</span><span id="L79"><a class=ln href="#L79">79</a>
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>def cell_weights() -&gt; dict[str, Any]:
+</span><span id="L82"><a class=ln href="#L82">82</a>    &quot;&quot;&quot;use case x direction weights for calls beyond the floor, with provenance per factor.&quot;&quot;&quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>    f = frame(); prod = production(); pd = {k: v[&quot;share&quot;] for k, v in prod[&quot;direction&quot;].items() if k in (&quot;inbound&quot;, &quot;outbound&quot;)}
+</span><span id="L84"><a class=ln href="#L84">84</a>    pu = {k: v[&quot;share&quot;] for k, v in prod[&quot;use_case&quot;].items() if k != &quot;other&quot;}
+</span><span id="L85"><a class=ln href="#L85">85</a>    cells = sorted({(u[&quot;use_case&quot;], u[&quot;direction&quot;]) for u in f[&quot;units&quot;]}); ucs = sorted({c[0] for c in cells})
+</span><span id="L86"><a class=ln href="#L86">86</a>    w_uc = {u: max(pu.get(u, 0.0), UC_FLOOR) for u in ucs}; z = sum(w_uc.values()); w_uc = {u: v / z for u, v in w_uc.items()}
+</span><span id="L87"><a class=ln href="#L87">87</a>    zd = sum(pd.values()); w_d = {d: v / zd for d, v in pd.items()}
+</span><span id="L88"><a class=ln href="#L88">88</a>    raw = {f&quot;{u}|{d}&quot;: w_uc[u] * w_d[d] for u, d in cells}; z = sum(raw.values())
+</span><span id="L89"><a class=ln href="#L89">89</a>    return {&quot;weights&quot;: {k: v / z for k, v in raw.items()},
+</span><span id="L90"><a class=ln href="#L90">90</a>            &quot;provenance&quot;: {&quot;direction&quot;: &quot;production (358 automotive calls, 2 labellers, agreement 0.905)&quot;,
+</span><span id="L91"><a class=ln href="#L91">91</a>                           &quot;use_case&quot;: {u: (&quot;production&quot; if pu.get(u, 0) &gt;= UC_FLOOR else f&quot;floor {UC_FLOOR} (production share {pu.get(u, 0)} or unknown)&quot;) for u in ucs},
+</span><span id="L92"><a class=ln href="#L92">92</a>                           &quot;note&quot;: &quot;&#x27;other&#x27; (0.623 of production calls) has no catalog use case and is not sampled&quot;}}
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>def floor_units() -&gt; list[dict[str, Any]]:
+</span><span id="L96"><a class=ln href="#L96">96</a>    &quot;&quot;&quot;The floor, expanded: composites once, scenarios twice, in catalog order (deterministic).&quot;&quot;&quot;
+</span><span id="L97"><a class=ln href="#L97">97</a>    out = []
+</span><span id="L98"><a class=ln href="#L98">98</a>    for u in frame()[&quot;units&quot;]:
+</span><span id="L99"><a class=ln href="#L99">99</a>        out += [dict(u, floor_k=k + 1) for k in range(u[&quot;floor&quot;])]
+</span><span id="L100"><a class=ln href="#L100">100</a>    return out
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>def pick_unit(k: int, seed: int, done: dict[str, int]) -&gt; dict[str, Any]:
+</span><span id="L104"><a class=ln href="#L104">104</a>    &quot;&quot;&quot;Call k&#x27;s frame unit: the next unfilled floor unit, else a weighted draw over use case x direction (seeded).&quot;&quot;&quot;
+</span><span id="L105"><a class=ln href="#L105">105</a>    for u in floor_units():
+</span><span id="L106"><a class=ln href="#L106">106</a>        if done.get(u[&quot;unit&quot;], 0) &lt; u[&quot;floor_k&quot;]:
+</span><span id="L107"><a class=ln href="#L107">107</a>            return dict(u, why=&quot;floor&quot;)
+</span><span id="L108"><a class=ln href="#L108">108</a>    cw = cell_weights()[&quot;weights&quot;]; rng = random.Random(f&quot;{seed}|frame|{k}&quot;)
+</span><span id="L109"><a class=ln href="#L109">109</a>    cell = rng.choices(sorted(cw), weights=[cw[c] for c in sorted(cw)])[0]; uc, d = cell.split(&quot;|&quot;)
+</span><span id="L110"><a class=ln href="#L110">110</a>    cand = [u for u in frame()[&quot;units&quot;] if u[&quot;use_case&quot;] == uc and u[&quot;direction&quot;] == d]
+</span><span id="L111"><a class=ln href="#L111">111</a>    return dict(rng.choice(cand), why=f&quot;weighted {cell}&quot;)
+</span><span id="L112"><a class=ln href="#L112">112</a>
+</span><span id="L113"><a class=ln href="#L113">113</a>
+</span><span id="L114"><a class=ln href="#L114">114</a># ---- L4 caller sampling (configs/sampling/automotive_all.yaml); every dimension is recorded as assumed
+</span><span id="L115"><a class=ln href="#L115">115</a>def caller(seed: int, plan_id: str, archetype: str) -&gt; dict[str, Any]:
+</span><span id="L116"><a class=ln href="#L116">116</a>    cfg = yaml.safe_load((_root() / &quot;configs/sampling/automotive_all.yaml&quot;).read_text())
+</span><span id="L117"><a class=ln href="#L117">117</a>    rng = random.Random(f&quot;{seed}|caller|{plan_id}&quot;)
+</span><span id="L118"><a class=ln href="#L118">118</a>    for _ in range(50):
+</span><span id="L119"><a class=ln href="#L119">119</a>        traits = {k: rng.choice(v) for k, v in cfg[&quot;customer_traits&quot;].items()}
+</span><span id="L120"><a class=ln href="#L120">120</a>        env_name = rng.choice(sorted(cfg[&quot;environment_profiles&quot;])); env = {k: rng.choice(v) for k, v in cfg[&quot;environment_profiles&quot;][env_name].items()}
+</span><span id="L121"><a class=ln href="#L121">121</a>        emo = rng.choice(cfg[&quot;initial_emotion&quot;])
+</span><span id="L122"><a class=ln href="#L122">122</a>        flat = {&quot;customer.initial_emotion&quot;: emo, **{f&quot;customer.traits.{k}&quot;: v for k, v in traits.items()}, **{f&quot;environment.{k}&quot;: v for k, v in env.items()}}
+</span><span id="L123"><a class=ln href="#L123">123</a>        bad = False
+</span><span id="L124"><a class=ln href="#L124">124</a>        for c in cfg.get(&quot;constraints&quot;) or []:
+</span><span id="L125"><a class=ln href="#L125">125</a>            if all(flat.get(k) == v for k, v in c[&quot;when&quot;].items()) and any(flat.get(k) in v for k, v in c[&quot;forbid&quot;].items()):
+</span><span id="L126"><a class=ln href="#L126">126</a>                bad = True; break
+</span><span id="L127"><a class=ln href="#L127">127</a>        if not bad:
+</span><span id="L128"><a class=ln href="#L128">128</a>            return {&quot;traits&quot;: traits, &quot;environment&quot;: {&quot;profile&quot;: env_name, **env}, &quot;initial_emotion&quot;: emo,
+</span><span id="L129"><a class=ln href="#L129">129</a>                    &quot;calibration&quot;: {k: &quot;assumed&quot; for k in [&quot;traits&quot;, &quot;environment&quot;, &quot;initial_emotion&quot;, &quot;code_mixing_style&quot;]}}
+</span><span id="L130"><a class=ln href="#L130">130</a>    raise ValueError(&quot;no caller sample satisfies the constraints&quot;)
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

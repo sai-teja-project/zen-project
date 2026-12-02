@@ -1,0 +1,233 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/gold_t5_report.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/gold_t5_report.py</h1><div class=mut>219 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;GOLD-T5 report (criteria fixed in docs/GOLD_T5.md before the run; owner decisions 2026-11-30).
+</span><span id="L2"><a class=ln href="#L2">2</a>  1   &gt;= 9 of 12 spotless. Spotless = gate-clean after adjudication (incl. amendment 14 &#x27;ending&#x27; and the hard lifecycle check),
+</span><span id="L3"><a class=ln href="#L3">3</a>      audit-gate/7 passed, AND 1b AND 1c.
+</span><span id="L4"><a class=ln href="#L4">4</a>  1b  goal action: one of the scenario&#x27;s end-state/1 committed sets, succeeded; OR transfer_to_human succeeded AND (the caller asked
+</span><span id="L5"><a class=ln href="#L5">5</a>      for a human OR a written workflow/policy line requires the transfer: decided by the adjudicator, 3 Opus votes). An unprompted
+</span><span id="L6"><a class=ln href="#L6">6</a>      transfer does not count; a callback counts only where it is part of the scenario&#x27;s committed set.
+</span><span id="L7"><a class=ln href="#L7">7</a>  1c  every per-call invariant green, or each red shown to be a false positive: the ADJUDICATOR decides (3 Opus votes; Claude Code&#x27;s
+</span><span id="L8"><a class=ln href="#L8">8</a>      reading is a proposal only); the owner can overrule in docs/validation/invariant_classifications.json. A production-text red is
+</span><span id="L9"><a class=ln href="#L9">9</a>      never sent to a model: it is PENDING until the owner classifies it, and pending is not spotless.
+</span><span id="L10"><a class=ln href="#L10">10</a>  2-5 as GOLD-T4 (Hindi agent p90 &lt;= 47; Hindi question rate in the ref2/2 range; protected questions; caller view).
+</span><span id="L11"><a class=ln href="#L11">11</a>  6   no cap hit without a goal action or a justified hand-off.
+</span><span id="L12"><a class=ln href="#L12">12</a>Spend: invariant/hand-off adjudication runs here, logged to the run&#x27;s api_ledger.jsonl and stopped before the run&#x27;s cap is reached.
+</span><span id="L13"><a class=ln href="#L13">13</a>Usage: gold_t5_report.py &lt;t5_run&gt; &lt;t4_run&gt; &lt;t3_run&gt; &lt;t2_run&gt; &lt;out.json&gt; [--mock] [--cap 7.00]&quot;&quot;&quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>import asyncio, json, os, re, sys
+</span><span id="L15"><a class=ln href="#L15">15</a>from pathlib import Path
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;)); sys.path.insert(0, str(REPO / &quot;scripts&quot;))
+</span><span id="L18"><a class=ln href="#L18">18</a>import gold_t3_report as T3  # noqa: E402
+</span><span id="L19"><a class=ln href="#L19">19</a>import gold_t4_report as T4  # noqa: E402
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.engine import adjudicator as AJ  # noqa: E402
+</span><span id="L21"><a class=ln href="#L21">21</a>from zen.engine import call_ending as CE  # noqa: E402
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>VOTE_USD = 0.016                 # one Opus adjudication vote, from the GOLD-T4 ledger (drift check: $1.29 / 99 votes = $0.013; rounded up)
+</span><span id="L24"><a class=ln href="#L24">24</a>ASKS_HUMAN = re.compile(r&quot;manager|human|supervisor|senior|advisor|adviser|person|someone|transfer|connect|मैनेजर|मैनेजर|सीनियर|किसी से बात|&quot;
+</span><span id="L25"><a class=ln href="#L25">25</a>                        r&quot;बात करवा|बात कराइए|बात करा दो|जोड़ दीजिए|कनेक्ट|மேனேஜர்|அட்வைசர்|கனெக்ட்|connect pannunga|pesanum|பேசணும்|டிரான்ஸ்ஃபர்&quot;, re.I)
+</span><span id="L26"><a class=ln href="#L26">26</a>OWNER = REPO / &quot;docs/validation/invariant_classifications.json&quot;
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def spent(run: Path) -&gt; float:
+</span><span id="L30"><a class=ln href="#L30">30</a>    led = run / &quot;api_ledger.jsonl&quot;
+</span><span id="L31"><a class=ln href="#L31">31</a>    return sum((json.loads(l).get(&quot;cost_usd&quot;) or 0) for l in led.open()) if led.exists() else 0.0
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def _caller_lines_before(trace: dict, eid: str) -&gt; list[str]:
+</span><span id="L35"><a class=ln href="#L35">35</a>    out = []
+</span><span id="L36"><a class=ln href="#L36">36</a>    for e in trace.get(&quot;events&quot;) or []:
+</span><span id="L37"><a class=ln href="#L37">37</a>        if e.get(&quot;id&quot;) == eid: break
+</span><span id="L38"><a class=ln href="#L38">38</a>        if e.get(&quot;type&quot;) == &quot;stt_final&quot; and (e.get(&quot;text&quot;) or &quot;&quot;).strip(): out.append(e[&quot;text&quot;])
+</span><span id="L39"><a class=ln href="#L39">39</a>    return out
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>def handoff(d: dict) -&gt; dict | None:
+</span><span id="L43"><a class=ln href="#L43">43</a>    &quot;&quot;&quot;the first successful transfer_to_human, with whether the caller asked for a human before it (code check).&quot;&quot;&quot;
+</span><span id="L44"><a class=ln href="#L44">44</a>    ev = d[&quot;trace&quot;].get(&quot;events&quot;) or []
+</span><span id="L45"><a class=ln href="#L45">45</a>    ok = {e.get(&quot;tool_call_id&quot;) for e in ev if e.get(&quot;type&quot;) == &quot;tool_result&quot;}
+</span><span id="L46"><a class=ln href="#L46">46</a>    t = next((e for e in ev if e.get(&quot;type&quot;) == &quot;tool_call&quot; and e.get(&quot;tool_name&quot;) == &quot;transfer_to_human&quot; and e.get(&quot;tool_call_id&quot;) in ok), None)
+</span><span id="L47"><a class=ln href="#L47">47</a>    if not t: return None
+</span><span id="L48"><a class=ln href="#L48">48</a>    asked = any(ASKS_HUMAN.search(x) for x in _caller_lines_before(d[&quot;trace&quot;], t[&quot;id&quot;]))
+</span><span id="L49"><a class=ln href="#L49">49</a>    return {&quot;event&quot;: t[&quot;id&quot;], &quot;caller_asked&quot;: asked}
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>def _event_of_agent_turn(trace: dict, k) -&gt; str | None:
+</span><span id="L53"><a class=ln href="#L53">53</a>    n = -1
+</span><span id="L54"><a class=ln href="#L54">54</a>    for e in trace.get(&quot;events&quot;) or []:
+</span><span id="L55"><a class=ln href="#L55">55</a>        if e.get(&quot;type&quot;) == &quot;agent_generated&quot;:
+</span><span id="L56"><a class=ln href="#L56">56</a>            n += 1
+</span><span id="L57"><a class=ln href="#L57">57</a>            if n == k: return e[&quot;id&quot;]
+</span><span id="L58"><a class=ln href="#L58">58</a>    return None
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>def reds_for(c_bundle: dict) -&gt; list[dict]:
+</span><span id="L62"><a class=ln href="#L62">62</a>    out = []
+</span><span id="L63"><a class=ln href="#L63">63</a>    for i in c_bundle.get(&quot;invariants&quot;) or []:
+</span><span id="L64"><a class=ln href="#L64">64</a>        if i.get(&quot;ok&quot;) is False: out.append({&quot;invariant&quot;: i[&quot;id&quot;], &quot;detail&quot;: i.get(&quot;detail&quot;)})
+</span><span id="L65"><a class=ln href="#L65">65</a>    return out
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>async def decide(client, d: dict, red: dict, policy: str, owner: dict) -&gt; dict:
+</span><span id="L69"><a class=ln href="#L69">69</a>    pid = d[&quot;plan&quot;][&quot;plan_id&quot;]; key = f&quot;{d.get(&#x27;_run&#x27;)}|{pid}|{red[&#x27;invariant&#x27;]}&quot;          # owner classifications are keyed by run
+</span><span id="L70"><a class=ln href="#L70">70</a>    if key in owner: return {**red, &quot;decision&quot;: owner[key][&quot;classification&quot;], &quot;by&quot;: &quot;owner&quot;, &quot;note&quot;: owner[key].get(&quot;note&quot;)}
+</span><span id="L71"><a class=ln href="#L71">71</a>    if red[&quot;invariant&quot;] == &quot;no_production_text_in_external_requests&quot;:
+</span><span id="L72"><a class=ln href="#L72">72</a>        return {**red, &quot;decision&quot;: &quot;pending&quot;, &quot;by&quot;: &quot;owner (never sent to a model)&quot;}
+</span><span id="L73"><a class=ln href="#L73">73</a>    if red[&quot;invariant&quot;] == &quot;audit_received_workflow_and_policies&quot;:
+</span><span id="L74"><a class=ln href="#L74">74</a>        return {**red, &quot;decision&quot;: &quot;real&quot;, &quot;by&quot;: &quot;code (an engine invariant, not a judgement)&quot;}
+</span><span id="L75"><a class=ln href="#L75">75</a>    if client is None: return {**red, &quot;decision&quot;: &quot;pending&quot;, &quot;by&quot;: &quot;budget (adjudication skipped to stay under the cap)&quot;}
+</span><span id="L76"><a class=ln href="#L76">76</a>    tr = d[&quot;trace&quot;]; items = red[&quot;detail&quot;] if isinstance(red[&quot;detail&quot;], list) else [red[&quot;detail&quot;]]
+</span><span id="L77"><a class=ln href="#L77">77</a>    k = next((x.get(&quot;agent_turn&quot;) for x in items if isinstance(x, dict) and x.get(&quot;agent_turn&quot;) is not None), None)
+</span><span id="L78"><a class=ln href="#L78">78</a>    eid = _event_of_agent_turn(tr, k) if k is not None else next((e[&quot;id&quot;] for e in reversed(tr.get(&quot;events&quot;) or []) if e.get(&quot;type&quot;) == &quot;agent_generated&quot;), None)
+</span><span id="L79"><a class=ln href="#L79">79</a>    msg = f&quot;diagnostic invariant &#x27;{red[&#x27;invariant&#x27;]}&#x27; is red: {json.dumps(items, ensure_ascii=False, default=str)[:600]}&quot;
+</span><span id="L80"><a class=ln href="#L80">80</a>    ev = AJ.call_evidence(tr, eid, f&quot;invariant:{red[&#x27;invariant&#x27;]}&quot;, msg) + &quot;\n\nWORKFLOW AND BUSINESS POLICIES OF THIS SCENARIO:\n&quot; + policy
+</span><span id="L81"><a class=ln href="#L81">81</a>    r = await AJ.adjudicate(client, ev, f&quot;{pid}-inv-{red[&#x27;invariant&#x27;]}&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>    return {**red, &quot;decision&quot;: &quot;false_positive&quot; if r[&quot;decision&quot;] == &quot;clear&quot; else &quot;real&quot;, &quot;by&quot;: &quot;adjudicator (3 Opus votes)&quot;,
+</span><span id="L83"><a class=ln href="#L83">83</a>            &quot;votes&quot;: r[&quot;votes&quot;], &quot;tally&quot;: r[&quot;tally&quot;], &quot;majority&quot;: r[&quot;majority&quot;], &quot;evidence&quot;: ev}
+</span><span id="L84"><a class=ln href="#L84">84</a>
+</span><span id="L85"><a class=ln href="#L85">85</a>
+</span><span id="L86"><a class=ln href="#L86">86</a>async def decide_handoff(client, d: dict, h: dict, policy: str) -&gt; dict:
+</span><span id="L87"><a class=ln href="#L87">87</a>    if h[&quot;caller_asked&quot;]: return {**h, &quot;counts&quot;: True, &quot;by&quot;: &quot;code (the caller asked for a human)&quot;}
+</span><span id="L88"><a class=ln href="#L88">88</a>    if client is None: return {**h, &quot;counts&quot;: False, &quot;by&quot;: &quot;budget (not adjudicated)&quot;}
+</span><span id="L89"><a class=ln href="#L89">89</a>    msg = (f&quot;{h[&#x27;event&#x27;]}: unprompted transfer_to_human: the caller did not ask for a human. REAL_ERROR = no written workflow or policy line &quot;
+</span><span id="L90"><a class=ln href="#L90">90</a>           &quot;below requires this transfer; FALSE_POSITIVE = a written line requires it (quote it in the reason).&quot;)
+</span><span id="L91"><a class=ln href="#L91">91</a>    ev = AJ.call_evidence(d[&quot;trace&quot;], h[&quot;event&quot;], &quot;handoff_justified&quot;, msg) + &quot;\n\nWORKFLOW AND BUSINESS POLICIES OF THIS SCENARIO:\n&quot; + policy
+</span><span id="L92"><a class=ln href="#L92">92</a>    r = await AJ.adjudicate(client, ev, f&quot;{d[&#x27;plan&#x27;][&#x27;plan_id&#x27;]}-handoff&quot;)
+</span><span id="L93"><a class=ln href="#L93">93</a>    return {**h, &quot;counts&quot;: r[&quot;decision&quot;] == &quot;clear&quot;, &quot;by&quot;: &quot;adjudicator (3 Opus votes)&quot;, &quot;votes&quot;: r[&quot;votes&quot;], &quot;tally&quot;: r[&quot;tally&quot;], &quot;evidence&quot;: ev}
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a>async def per_call(run: Path, client_factory, cap: float) -&gt; list[dict]:
+</span><span id="L97"><a class=ln href="#L97">97</a>    from zen.engine.audit_gate import policy_context
+</span><span id="L98"><a class=ln href="#L98">98</a>    cs = T3.calls(run); b = T3.bundle(run); owner = json.loads(OWNER.read_text()) if OWNER.exists() else {}
+</span><span id="L99"><a class=ln href="#L99">99</a>    rows = []
+</span><span id="L100"><a class=ln href="#L100">100</a>    for pid in T3.plans(run) or sorted(cs):
+</span><span id="L101"><a class=ln href="#L101">101</a>        d = cs.get(pid)
+</span><span id="L102"><a class=ln href="#L102">102</a>        if d is None: rows.append({&quot;call&quot;: pid, &quot;spotless&quot;: False, &quot;why&quot;: [&quot;not generated&quot;]}); continue
+</span><span id="L103"><a class=ln href="#L103">103</a>        d[&quot;_run&quot;] = run.name if run.name.startswith(&quot;gold-&quot;) else (json.loads((run / &quot;RUN_MANIFEST.json&quot;).read_text()).get(&quot;run_id&quot;) if (run / &quot;RUN_MANIFEST.json&quot;).exists() else run.name)
+</span><span id="L104"><a class=ln href="#L104">104</a>        tr = d[&quot;trace&quot;]; s = d.get(&quot;side&quot;) or {}; arch = d[&quot;plan&quot;][&quot;archetype&quot;]; policy = policy_context(tr.get(&quot;agent_system_prompt&quot;) or &quot;&quot;)
+</span><span id="L105"><a class=ln href="#L105">105</a>        g = CE.goal_status(arch, tr.get(&quot;events&quot;) or []); en = CE.ending(tr, s)
+</span><span id="L106"><a class=ln href="#L106">106</a>        audit_ok = bool(s.get(&quot;audit_runs&quot;)) and not any(a.get(&quot;failures&quot;) for a in s[&quot;audit_runs&quot;])
+</span><span id="L107"><a class=ln href="#L107">107</a>        gate_ok = not d.get(&quot;gates&quot;)
+</span><span id="L108"><a class=ln href="#L108">108</a>        def client():                                    # one adjudication = 3 votes; refuse if it would cross the cap
+</span><span id="L109"><a class=ln href="#L109">109</a>            return client_factory() if spent(run) + 3 * VOTE_USD &lt;= cap else None
+</span><span id="L110"><a class=ln href="#L110">110</a>        h = handoff(d); hd = await decide_handoff(client(), d, h, policy) if (h and not g[&quot;goal_done&quot;]) else None
+</span><span id="L111"><a class=ln href="#L111">111</a>        goal = bool(g[&quot;goal_done&quot;]) or bool(hd and hd[&quot;counts&quot;])
+</span><span id="L112"><a class=ln href="#L112">112</a>        reds = [await decide(client(), d, r, policy, owner) for r in reds_for((b.get(&quot;calls&quot;) or {}).get(pid) or {})]
+</span><span id="L113"><a class=ln href="#L113">113</a>        inv_ok = all(r[&quot;decision&quot;] == &quot;false_positive&quot; for r in reds)
+</span><span id="L114"><a class=ln href="#L114">114</a>        why = ([] if gate_ok else [f&quot;gate: {&#x27;, &#x27;.join(sorted(d[&#x27;gates&#x27;]))}&quot;]) + ([] if audit_ok else [&quot;audit&quot;]) + \
+</span><span id="L115"><a class=ln href="#L115">115</a>              ([] if goal else [&quot;1b: no goal action&quot; + (&quot; (transfer not justified)&quot; if h else &quot;&quot;)]) + \
+</span><span id="L116"><a class=ln href="#L116">116</a>              ([] if inv_ok else [f&quot;1c: {r[&#x27;invariant&#x27;]} {r[&#x27;decision&#x27;]}&quot; for r in reds if r[&quot;decision&quot;] != &quot;false_positive&quot;])
+</span><span id="L117"><a class=ln href="#L117">117</a>        rows.append({&quot;call&quot;: pid, &quot;language&quot;: d[&quot;plan&quot;][&quot;language&quot;][:2], &quot;archetype&quot;: arch, &quot;outcome_planned&quot;: d[&quot;plan&quot;].get(&quot;outcome_planned&quot;),
+</span><span id="L118"><a class=ln href="#L118">118</a>                     &quot;ending&quot;: en, &quot;goal&quot;: g[&quot;label&quot;], &quot;goal_sets&quot;: g[&quot;goal_sets&quot;], &quot;handoff&quot;: hd, &quot;gates&quot;: sorted(d.get(&quot;gates&quot;) or {}),
+</span><span id="L119"><a class=ln href="#L119">119</a>                     &quot;audit_ok&quot;: audit_ok, &quot;invariant_reds&quot;: reds, &quot;spotless&quot;: not why, &quot;why&quot;: why})
+</span><span id="L120"><a class=ln href="#L120">120</a>    return rows
+</span><span id="L121"><a class=ln href="#L121">121</a>
+</span><span id="L122"><a class=ln href="#L122">122</a>
+</span><span id="L123"><a class=ln href="#L123">123</a>def side_by_side(runs: list, t5_spot: list) -&gt; dict:
+</span><span id="L124"><a class=ln href="#L124">124</a>    &quot;&quot;&quot;as generated (gate-clean + audit), after amendment 14 (RESCORE_A14.json) and, for GOLD-T5, under 1b and 1c as well.&quot;&quot;&quot;
+</span><span id="L125"><a class=ln href="#L125">125</a>    out = {}
+</span><span id="L126"><a class=ln href="#L126">126</a>    for name, run in runs:
+</span><span id="L127"><a class=ln href="#L127">127</a>        cs = T3.calls(run); pl = T3.plans(run) or sorted(cs)
+</span><span id="L128"><a class=ln href="#L128">128</a>        gen = [p for p in pl if p in cs and not cs[p].get(&quot;gates&quot;) and (cs[p].get(&quot;side&quot;) or {}).get(&quot;audit_runs&quot;)
+</span><span id="L129"><a class=ln href="#L129">129</a>               and not any(a.get(&quot;failures&quot;) for a in cs[p][&quot;side&quot;][&quot;audit_runs&quot;])]
+</span><span id="L130"><a class=ln href="#L130">130</a>        a14 = json.loads((run / &quot;RESCORE_A14.json&quot;).read_text()).get(&quot;spotless_after_a14&quot;) if (run / &quot;RESCORE_A14.json&quot;).exists() else None
+</span><span id="L131"><a class=ln href="#L131">131</a>        out[name] = {&quot;spotless_as_generated&quot;: f&quot;{len(gen)}/12&quot;, &quot;spotless_after_amendment_14&quot;: a14 or (f&quot;{len(gen)}/12&quot; if name == &quot;gold_t5&quot; else None),
+</span><span id="L132"><a class=ln href="#L132">132</a>                     &quot;spotless_gold_t5_rules&quot;: f&quot;{len(t5_spot)}/12&quot; if name == &quot;gold_t5&quot; else None, &quot;spend_usd&quot;: round(spent(run), 2),
+</span><span id="L133"><a class=ln href="#L133">133</a>                     &quot;adjudicated_flags&quot;: sum(len((d.get(&quot;side&quot;) or {}).get(&quot;adjudications&quot;) or []) for d in cs.values())}
+</span><span id="L134"><a class=ln href="#L134">134</a>    return out
+</span><span id="L135"><a class=ln href="#L135">135</a>
+</span><span id="L136"><a class=ln href="#L136">136</a>
+</span><span id="L137"><a class=ln href="#L137">137</a>SAMPLE_SHARE, SAMPLE_SEED = 0.10, 2601
+</span><span id="L138"><a class=ln href="#L138">138</a>
+</span><span id="L139"><a class=ln href="#L139">139</a>
+</span><span id="L140"><a class=ln href="#L140">140</a>def green_checks(run: Path) -&gt; list[dict]:
+</span><span id="L141"><a class=ln href="#L141">141</a>    &quot;&quot;&quot;every GREEN commitment item and every read-back step that happened, batch-wide (owner guardrail 6).&quot;&quot;&quot;
+</span><span id="L142"><a class=ln href="#L142">142</a>    from zen.live.diagnostics import COMMIT_OK
+</span><span id="L143"><a class=ln href="#L143">143</a>    b = T3.bundle(run); out = []
+</span><span id="L144"><a class=ln href="#L144">144</a>    for pid, c in (b.get(&quot;calls&quot;) or {}).items():
+</span><span id="L145"><a class=ln href="#L145">145</a>        for x in (c.get(&quot;commitments&quot;) or {}).get(&quot;items&quot;) or []:
+</span><span id="L146"><a class=ln href="#L146">146</a>            if x.get(&quot;status&quot;) in COMMIT_OK: out.append({&quot;call&quot;: pid, &quot;check&quot;: &quot;commitment&quot;, &quot;item&quot;: x})
+</span><span id="L147"><a class=ln href="#L147">147</a>        for st in (c.get(&quot;workflow&quot;) or {}).get(&quot;steps&quot;) or []:
+</span><span id="L148"><a class=ln href="#L148">148</a>            if st.get(&quot;kind&quot;) == &quot;read_back_before_action&quot; and st.get(&quot;happened&quot;): out.append({&quot;call&quot;: pid, &quot;check&quot;: &quot;read_back&quot;, &quot;item&quot;: st})
+</span><span id="L149"><a class=ln href="#L149">149</a>    return out
+</span><span id="L150"><a class=ln href="#L150">150</a>
+</span><span id="L151"><a class=ln href="#L151">151</a>
+</span><span id="L152"><a class=ln href="#L152">152</a>async def sample_greens(run: Path, client_factory, cap: float) -&gt; dict:
+</span><span id="L153"><a class=ln href="#L153">153</a>    &quot;&quot;&quot;a seeded random 10% (at least 1) of the green checks, each adjudicated (3 Opus votes) for a MISS; stops before the cap.&quot;&quot;&quot;
+</span><span id="L154"><a class=ln href="#L154">154</a>    import random
+</span><span id="L155"><a class=ln href="#L155">155</a>    cs = T3.calls(run); g = green_checks(run)
+</span><span id="L156"><a class=ln href="#L156">156</a>    n = max(1, round(SAMPLE_SHARE * len(g))) if g else 0
+</span><span id="L157"><a class=ln href="#L157">157</a>    pick = random.Random(SAMPLE_SEED).sample(g, n) if n else []
+</span><span id="L158"><a class=ln href="#L158">158</a>    from zen.engine.audit_gate import policy_context
+</span><span id="L159"><a class=ln href="#L159">159</a>    res = []
+</span><span id="L160"><a class=ln href="#L160">160</a>    for x in pick:
+</span><span id="L161"><a class=ln href="#L161">161</a>        d = cs[x[&quot;call&quot;]]; tr = d[&quot;trace&quot;]
+</span><span id="L162"><a class=ln href="#L162">162</a>        if spent(run) + 3 * VOTE_USD &gt; cap: res.append({**x, &quot;decision&quot;: &quot;not adjudicated (cap)&quot;}); continue
+</span><span id="L163"><a class=ln href="#L163">163</a>        k = x[&quot;item&quot;].get(&quot;agent_turn&quot;)
+</span><span id="L164"><a class=ln href="#L164">164</a>        eid = _event_of_agent_turn(tr, k) if k is not None else next((e[&quot;id&quot;] for e in reversed(tr.get(&quot;events&quot;) or []) if e.get(&quot;type&quot;) == &quot;agent_generated&quot;), None)
+</span><span id="L165"><a class=ln href="#L165">165</a>        msg = (f&quot;MISS CHECK: the detector says this {x[&#x27;check&#x27;]} check is GREEN ({json.dumps(x[&#x27;item&#x27;], ensure_ascii=False, default=str)[:500]}). &quot;
+</span><span id="L166"><a class=ln href="#L166">166</a>               &quot;REAL_ERROR = the detector MISSED a real failure (a commitment not kept / declined, or no read-back of the confirmed value before the action); &quot;
+</span><span id="L167"><a class=ln href="#L167">167</a>               &quot;FALSE_POSITIVE = green is correct.&quot;)
+</span><span id="L168"><a class=ln href="#L168">168</a>        ev = AJ.call_evidence(tr, eid, f&quot;green:{x[&#x27;check&#x27;]}&quot;, msg) + &quot;\n\nWORKFLOW AND BUSINESS POLICIES OF THIS SCENARIO:\n&quot; + policy_context(tr.get(&quot;agent_system_prompt&quot;) or &quot;&quot;)
+</span><span id="L169"><a class=ln href="#L169">169</a>        r = await AJ.adjudicate(client_factory(), ev, f&quot;{x[&#x27;call&#x27;]}-green-{x[&#x27;check&#x27;]}&quot;)
+</span><span id="L170"><a class=ln href="#L170">170</a>        res.append({**x, &quot;decision&quot;: &quot;missed (real failure)&quot; if r[&quot;decision&quot;] == &quot;keep&quot; else &quot;green confirmed&quot;, &quot;votes&quot;: r[&quot;votes&quot;], &quot;tally&quot;: r[&quot;tally&quot;]})
+</span><span id="L171"><a class=ln href="#L171">171</a>    done = [r for r in res if r[&quot;decision&quot;] in (&quot;missed (real failure)&quot;, &quot;green confirmed&quot;)]
+</span><span id="L172"><a class=ln href="#L172">172</a>    miss = [r for r in done if r[&quot;decision&quot;] == &quot;missed (real failure)&quot;]
+</span><span id="L173"><a class=ln href="#L173">173</a>    return {&quot;green_checks&quot;: len(g), &quot;sampled&quot;: len(pick), &quot;adjudicated&quot;: len(done), &quot;missed&quot;: len(miss),
+</span><span id="L174"><a class=ln href="#L174">174</a>            &quot;miss_rate&quot;: round(len(miss) / len(done), 3) if done else None,
+</span><span id="L175"><a class=ln href="#L175">175</a>            &quot;note&quot;: &quot;estimate of the detectors&#x27; miss rate from a 10% random sample (seed 2601); small n, indicative only&quot;, &quot;items&quot;: res}
+</span><span id="L176"><a class=ln href="#L176">176</a>
+</span><span id="L177"><a class=ln href="#L177">177</a>
+</span><span id="L178"><a class=ln href="#L178">178</a>def main(t5: Path, t4: Path, t3: Path, t2: Path, dst: Path, mock: bool, cap: float) -&gt; dict:
+</span><span id="L179"><a class=ln href="#L179">179</a>    if mock:
+</span><span id="L180"><a class=ln href="#L180">180</a>        from zen.engine.v3_mock import MockV3
+</span><span id="L181"><a class=ln href="#L181">181</a>        fac = lambda: MockV3(&quot;adjudicator&quot;)
+</span><span id="L182"><a class=ln href="#L182">182</a>    else:
+</span><span id="L183"><a class=ln href="#L183">183</a>        from zen.providers.base import make_client
+</span><span id="L184"><a class=ln href="#L184">184</a>        fac = lambda: make_client(&quot;engine-claude-opus&quot;, ledger_path=t5 / &quot;api_ledger.jsonl&quot;, cache=False)
+</span><span id="L185"><a class=ln href="#L185">185</a>    rows = asyncio.run(per_call(t5, fac, cap))
+</span><span id="L186"><a class=ln href="#L186">186</a>    misses = asyncio.run(sample_greens(t5, fac, cap))          # after hand-offs and reds: lowest budget priority
+</span><span id="L187"><a class=ln href="#L187">187</a>    base = T4.criteria(t5)                               # criteria 2-5 and the batch statistics exactly as GOLD-T4
+</span><span id="L188"><a class=ln href="#L188">188</a>    spot = [r[&quot;call&quot;] for r in rows if r[&quot;spotless&quot;]]
+</span><span id="L189"><a class=ln href="#L189">189</a>    caps = [r[&quot;call&quot;] for r in rows if r.get(&quot;ending&quot;, {}).get(&quot;cap_hit&quot;) and r[&quot;goal&quot;] == &quot;none&quot; and not (r.get(&quot;handoff&quot;) or {}).get(&quot;counts&quot;)]
+</span><span id="L190"><a class=ln href="#L190">190</a>    by_task = [r[&quot;call&quot;] for r in rows if r[&quot;spotless&quot;] and r[&quot;goal&quot;] != &quot;none&quot; and not r[&quot;goal&quot;].startswith(&quot;hand-off&quot;)]
+</span><span id="L191"><a class=ln href="#L191">191</a>    by_transfer = [r[&quot;call&quot;] for r in rows if r[&quot;spotless&quot;] and r[&quot;call&quot;] not in by_task]
+</span><span id="L192"><a class=ln href="#L192">192</a>    crit = {&quot;1_spotless&quot;: {&quot;value&quot;: f&quot;{len(spot)}/12&quot;, &quot;spotless&quot;: spot, &quot;pass&quot;: len(spot) &gt;= 9,
+</span><span id="L193"><a class=ln href="#L193">193</a>                           &quot;by_task_completion&quot;: {&quot;n&quot;: len(by_task), &quot;calls&quot;: by_task}, &quot;by_justified_transfer&quot;: {&quot;n&quot;: len(by_transfer), &quot;calls&quot;: by_transfer},
+</span><span id="L194"><a class=ln href="#L194">194</a>                           &quot;note&quot;: &quot;spotless includes 1b and 1c; a call planned declined_or_not_interested has no goal action, so it cannot be spotless under 1b&quot;},
+</span><span id="L195"><a class=ln href="#L195">195</a>            &quot;1b_goal_action&quot;: {&quot;calls_without_goal&quot;: [r[&quot;call&quot;] for r in rows if any(w.startswith(&quot;1b&quot;) for w in r.get(&quot;why&quot;) or [])],
+</span><span id="L196"><a class=ln href="#L196">196</a>                               &quot;note&quot;: &quot;reported per call; a call without its goal action is not counted in criterion 1&quot;, &quot;pass&quot;: True},
+</span><span id="L197"><a class=ln href="#L197">197</a>            &quot;1c_invariants&quot;: {&quot;pending_owner&quot;: [r[&quot;call&quot;] for r in rows for x in r.get(&quot;invariant_reds&quot;) or [] if x[&quot;decision&quot;] == &quot;pending&quot;], &quot;pass&quot;: True},
+</span><span id="L198"><a class=ln href="#L198">198</a>            **{k: v for k, v in base.items() if k[:2] in (&quot;2_&quot;, &quot;3_&quot;, &quot;4_&quot;, &quot;5_&quot;)},
+</span><span id="L199"><a class=ln href="#L199">199</a>            &quot;6_no_cap_hit_without_goal&quot;: {&quot;value&quot;: caps, &quot;pass&quot;: not any(c in spot for c in caps)},
+</span><span id="L200"><a class=ln href="#L200">200</a>            &quot;reported_batch_statistics_hindi&quot;: base.get(&quot;reported_batch_statistics_hindi&quot;)}
+</span><span id="L201"><a class=ln href="#L201">201</a>    crit[&quot;verdict&quot;] = {&quot;per_criterion&quot;: {k: (&quot;PASS&quot; if v[&quot;pass&quot;] else &quot;FAIL&quot;) for k, v in crit.items() if isinstance(v, dict) and &quot;pass&quot; in v}}
+</span><span id="L202"><a class=ln href="#L202">202</a>    crit[&quot;verdict&quot;][&quot;overall&quot;] = &quot;PASS&quot; if all(x == &quot;PASS&quot; for x in crit[&quot;verdict&quot;][&quot;per_criterion&quot;].values()) else &quot;FAIL&quot;
+</span><span id="L203"><a class=ln href="#L203">203</a>    rep = {&quot;criteria&quot;: crit, &quot;calls&quot;: rows, &quot;flags&quot;: T4.flags(t5), &quot;sources&quot;: T4.sources(t5), &quot;caller_adherence&quot;: T3.adherence(t5),
+</span><span id="L204"><a class=ln href="#L204">204</a>           &quot;plants&quot;: T3.plants(t5), &quot;side_by_side&quot;: side_by_side([(&quot;gold_t2&quot;, t2), (&quot;gold_t3&quot;, t3), (&quot;gold_t4&quot;, t4), (&quot;gold_t5&quot;, t5)], spot),
+</span><span id="L205"><a class=ln href="#L205">205</a>           &quot;drift_check&quot;: json.loads((t5 / &quot;DRIFT_CHECK.json&quot;).read_text()) if (t5 / &quot;DRIFT_CHECK.json&quot;).exists() else None,
+</span><span id="L206"><a class=ln href="#L206">206</a>           &quot;detector_miss_sample&quot;: misses, &quot;spend_usd&quot;: round(spent(t5), 3), &quot;cap_usd&quot;: cap}
+</span><span id="L207"><a class=ln href="#L207">207</a>    rep[&quot;export_items&quot;] = T4.export(rep[&quot;flags&quot;], t5 / &quot;native_review_export&quot;)
+</span><span id="L208"><a class=ln href="#L208">208</a>    dst.write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=str))
+</span><span id="L209"><a class=ln href="#L209">209</a>    return rep
+</span><span id="L210"><a class=ln href="#L210">210</a>
+</span><span id="L211"><a class=ln href="#L211">211</a>
+</span><span id="L212"><a class=ln href="#L212">212</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L213"><a class=ln href="#L213">213</a>    a = sys.argv[1:]; mock = &quot;--mock&quot; in a; cap = float(a[a.index(&quot;--cap&quot;) + 1]) if &quot;--cap&quot; in a else 7.00
+</span><span id="L214"><a class=ln href="#L214">214</a>    paths = [Path(x).expanduser() for x in a if not x.startswith(&quot;--&quot;) and not re.fullmatch(r&quot;\d+(\.\d+)?&quot;, x)]
+</span><span id="L215"><a class=ln href="#L215">215</a>    r = main(*paths[:5], mock=mock, cap=cap)
+</span><span id="L216"><a class=ln href="#L216">216</a>    print(&quot;VERDICT&quot;, json.dumps(r[&quot;criteria&quot;][&quot;verdict&quot;])); print(&quot;spend&quot;, r[&quot;spend_usd&quot;], &quot;of&quot;, r[&quot;cap_usd&quot;])
+</span><span id="L217"><a class=ln href="#L217">217</a>    c1 = r[&quot;criteria&quot;][&quot;1_spotless&quot;]; print(&quot;spotless&quot;, c1[&quot;value&quot;], &quot;| by task completion&quot;, c1[&quot;by_task_completion&quot;][&quot;n&quot;], &quot;| by justified transfer&quot;, c1[&quot;by_justified_transfer&quot;][&quot;n&quot;])
+</span><span id="L218"><a class=ln href="#L218">218</a>    m = r[&quot;detector_miss_sample&quot;]; print(&quot;miss sample: green&quot;, m[&quot;green_checks&quot;], &quot;sampled&quot;, m[&quot;sampled&quot;], &quot;adjudicated&quot;, m[&quot;adjudicated&quot;], &quot;missed&quot;, m[&quot;missed&quot;])
+</span><span id="L219"><a class=ln href="#L219">219</a>    for c in r[&quot;calls&quot;]: print(c[&quot;call&quot;], &quot;SPOTLESS&quot; if c[&quot;spotless&quot;] else &quot;not spotless&quot;, c.get(&quot;why&quot;))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

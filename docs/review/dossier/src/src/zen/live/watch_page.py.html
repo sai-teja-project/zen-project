@@ -1,0 +1,247 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/live/watch_page.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/live/watch_page.py</h1><div class=mut>233 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;live-view/2 /watch: a lightweight, auto-refreshing plain-HTML page for live review (no JS, no stream, &lt; 200 KB).
+</span><span id="L2"><a class=ln href="#L2">2</a>Newest calls first. The current call shows: scenario, language, plants, pending beat; each turn as caller said -&gt; STT heard (diff
+</span><span id="L3"><a class=ln href="#L3">3</a>marked) -&gt; agent final text with a provenance badge; tool calls (arguments, short result); every gate pass/fail with rule, evidence
+</span><span id="L4"><a class=ln href="#L4">4</a>and retry count; commitments open/fulfilled; required workflow steps done/missing; world-consistency alerts; running cost.
+</span><span id="L5"><a class=ln href="#L5">5</a>Finished calls show the verdict, the first failing check and its source (provisional; the full attribution is in diagnostics).&quot;&quot;&quot;
+</span><span id="L6"><a class=ln href="#L6">6</a>from __future__ import annotations
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>import html
+</span><span id="L9"><a class=ln href="#L9">9</a>import json
+</span><span id="L10"><a class=ln href="#L10">10</a>import re
+</span><span id="L11"><a class=ln href="#L11">11</a>import threading
+</span><span id="L12"><a class=ln href="#L12">12</a>from pathlib import Path
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>MAX_BYTES = 190_000
+</span><span id="L15"><a class=ln href="#L15">15</a>REFRESH_S = 5
+</span><span id="L16"><a class=ln href="#L16">16</a>_cache: dict = {}
+</span><span id="L17"><a class=ln href="#L17">17</a>_lock = threading.Lock()
+</span><span id="L18"><a class=ln href="#L18">18</a>E = lambda x: html.escape(str(x if x is not None else &quot;&quot;))
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>from zen.live.fonts import PLACEHOLDER, font_css  # noqa: E402  (owner fix 7: inlined Indic fonts)
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>def _short(x, n=160) -&gt; str:
+</span><span id="L25"><a class=ln href="#L25">25</a>    s = x if isinstance(x, str) else json.dumps(x, ensure_ascii=False, default=str)
+</span><span id="L26"><a class=ln href="#L26">26</a>    return s if len(s) &lt;= n else s[:n] + &quot;…&quot;
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def _diff(a: str, b: str) -&gt; str:
+</span><span id="L30"><a class=ln href="#L30">30</a>    from zen.live.diagnostics import word_diff
+</span><span id="L31"><a class=ln href="#L31">31</a>    out = []
+</span><span id="L32"><a class=ln href="#L32">32</a>    for op, t in word_diff(a or &quot;&quot;, b or &quot;&quot;):
+</span><span id="L33"><a class=ln href="#L33">33</a>        out.append(E(t) if op == &quot;=&quot; else f&quot;&lt;del&gt;{E(t)}&lt;/del&gt;&quot; if op == &quot;-&quot; else f&quot;&lt;ins&gt;{E(t)}&lt;/ins&gt;&quot;)
+</span><span id="L34"><a class=ln href="#L34">34</a>    return &quot; &quot;.join(out)
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>def _calls(ev: list[dict]) -&gt; dict[str, list[dict]]:
+</span><span id="L38"><a class=ln href="#L38">38</a>    by: dict[str, list[dict]] = {}
+</span><span id="L39"><a class=ln href="#L39">39</a>    for e in ev:
+</span><span id="L40"><a class=ln href="#L40">40</a>        if e.get(&quot;call_id&quot;): by.setdefault(e[&quot;call_id&quot;], []).append(e)
+</span><span id="L41"><a class=ln href="#L41">41</a>    return by
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>def _source(evs: list[dict]) -&gt; tuple[str, str]:
+</span><span id="L45"><a class=ln href="#L45">45</a>    &quot;&quot;&quot;(first failing check, provisional source).&quot;&quot;&quot;
+</span><span id="L46"><a class=ln href="#L46">46</a>    gr = [e for e in evs if e.get(&quot;type&quot;) == &quot;gate_result&quot;]
+</span><span id="L47"><a class=ln href="#L47">47</a>    g = ((gr[-1].get(&quot;payload&quot;) or {}).get(&quot;stored_gates&quot;) or {}) if gr else {}
+</span><span id="L48"><a class=ln href="#L48">48</a>    if not g:
+</span><span id="L49"><a class=ln href="#L49">49</a>        return &quot;-&quot;, &quot;-&quot;
+</span><span id="L50"><a class=ln href="#L50">50</a>    first = sorted(g)[0]
+</span><span id="L51"><a class=ln href="#L51">51</a>    if &quot;per_turn&quot; in g:
+</span><span id="L52"><a class=ln href="#L52">52</a>        r = str((g[&quot;per_turn&quot;] or [&quot;&quot;])[0]); first = &quot;per_turn: &quot; + r[:120]
+</span><span id="L53"><a class=ln href="#L53">53</a>        return first, &quot;caller&quot; if r.startswith(&quot;customer&quot;) else &quot;agent (per-turn gate; check for a gate false positive)&quot;
+</span><span id="L54"><a class=ln href="#L54">54</a>    if &quot;realisation&quot; in g or &quot;runner_error&quot; in g:
+</span><span id="L55"><a class=ln href="#L55">55</a>        return first, &quot;engine&quot;
+</span><span id="L56"><a class=ln href="#L56">56</a>    if first == &quot;audit&quot; or set(g) == {&quot;audit&quot;}:
+</span><span id="L57"><a class=ln href="#L57">57</a>        return &quot;audit: &quot; + str((g.get(&quot;audit&quot;) or [&quot;&quot;])[0])[:120], &quot;audit finding (agent or caller; see diagnostics)&quot;
+</span><span id="L58"><a class=ln href="#L58">58</a>    return f&quot;{first}: {str((g[first] or [&#x27;&#x27;])[0])[:120]}&quot;, &quot;gate (agent unless shown as a false positive in diagnostics)&quot;
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>def _current(pid: str, evs: list[dict]) -&gt; str:
+</span><span id="L62"><a class=ln href="#L62">62</a>    from zen.engine.audit_gate import policy_context
+</span><span id="L63"><a class=ln href="#L63">63</a>    from zen.engine.question_kinds import kinds
+</span><span id="L64"><a class=ln href="#L64">64</a>    from zen.live.diagnostics import STEP_RX, _commit_kinds, KIND_TOOLS, IDV, _flat
+</span><span id="L65"><a class=ln href="#L65">65</a>    plan = next(((e.get(&quot;payload&quot;) or {}) for e in evs if e.get(&quot;type&quot;) == &quot;plan&quot;), {})
+</span><span id="L66"><a class=ln href="#L66">66</a>    beats = next((((e.get(&quot;payload&quot;) or {}).get(&quot;beats&quot;)) for e in evs if e.get(&quot;type&quot;) == &quot;storyline&quot;), []) or []
+</span><span id="L67"><a class=ln href="#L67">67</a>    done = {(e.get(&quot;payload&quot;) or {}).get(&quot;beat&quot;, {}).get(&quot;k&quot;) for e in evs if e.get(&quot;type&quot;) == &quot;decision&quot; and (e.get(&quot;payload&quot;) or {}).get(&quot;what&quot;) == &quot;beat_check&quot; and (e.get(&quot;payload&quot;) or {}).get(&quot;advanced&quot;)}
+</span><span id="L68"><a class=ln href="#L68">68</a>    pending = next((b for b in beats if b.get(&quot;k&quot;) not in done), None)
+</span><span id="L69"><a class=ln href="#L69">69</a>    sysp = next((((e.get(&quot;payload&quot;) or {}).get(&quot;request&quot;) or {}).get(&quot;system&quot;) for e in evs if e.get(&quot;type&quot;) == &quot;request&quot; and e.get(&quot;role&quot;) == &quot;agent&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>                 and isinstance((e.get(&quot;payload&quot;) or {}).get(&quot;request&quot;), dict) and e[&quot;payload&quot;][&quot;request&quot;].get(&quot;system&quot;)), &quot;&quot;) or &quot;&quot;
+</span><span id="L71"><a class=ln href="#L71">71</a>    cost = sum(float(((e.get(&quot;payload&quot;) or {}).get(&quot;cost&quot;) or {}).get(&quot;usd&quot;) or 0) for e in evs if e.get(&quot;type&quot;) == &quot;request&quot;)
+</span><span id="L72"><a class=ln href="#L72">72</a>    h = [f&quot;&lt;h2&gt;Current call {E(pid)}&lt;/h2&gt;&lt;p&gt;&lt;b&gt;{E(plan.get(&#x27;archetype&#x27;))}&lt;/b&gt; · {E(plan.get(&#x27;language&#x27;))} · {E(plan.get(&#x27;direction&#x27;))} · &quot;
+</span><span id="L73"><a class=ln href="#L73">73</a>         f&quot;plants: {E(&#x27;, &#x27;.join(c.get(&#x27;condition&#x27;, &#x27;&#x27;) for c in plan.get(&#x27;conditions&#x27;) or []) or &#x27;none&#x27;)} · pending beat: &quot;
+</span><span id="L74"><a class=ln href="#L74">74</a>         f&quot;&lt;b&gt;{E((pending or {}).get(&#x27;kind&#x27;) or &#x27;none&#x27;)}&lt;/b&gt; {E((pending or {}).get(&#x27;line&#x27;) or &#x27;&#x27;)} · cost so far &lt;b&gt;${cost:.3f}&lt;/b&gt;&lt;/p&gt;&quot;]
+</span><span id="L75"><a class=ln href="#L75">75</a>    # timeline
+</span><span id="L76"><a class=ln href="#L76">76</a>    rows = []; agent_texts = []; tools_called = []; turn_badge: dict = {}
+</span><span id="L77"><a class=ln href="#L77">77</a>    for e in evs:
+</span><span id="L78"><a class=ln href="#L78">78</a>        p = e.get(&quot;payload&quot;) if isinstance(e.get(&quot;payload&quot;), dict) else {}
+</span><span id="L79"><a class=ln href="#L79">79</a>        if e.get(&quot;type&quot;) == &quot;tighten&quot; and p.get(&quot;verdict&quot;) == &quot;accepted&quot;: turn_badge[e.get(&quot;turn&quot;)] = &quot;tightener&quot;
+</span><span id="L80"><a class=ln href="#L80">80</a>        if e.get(&quot;type&quot;) == &quot;decision&quot; and p.get(&quot;what&quot;) == &quot;loanword_normaliser&quot; and p.get(&quot;changes&quot;) and e.get(&quot;turn&quot;) not in turn_badge:
+</span><span id="L81"><a class=ln href="#L81">81</a>            turn_badge.setdefault((&quot;n&quot;, e.get(&quot;turn&quot;)), &quot;normaliser&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>    said = None
+</span><span id="L83"><a class=ln href="#L83">83</a>    for e in evs:
+</span><span id="L84"><a class=ln href="#L84">84</a>        t, p = e.get(&quot;type&quot;), (e.get(&quot;payload&quot;) if isinstance(e.get(&quot;payload&quot;), dict) else {})
+</span><span id="L85"><a class=ln href="#L85">85</a>        if t == &quot;caller_said&quot;:
+</span><span id="L86"><a class=ln href="#L86">86</a>            said = p.get(&quot;text&quot;); bi = p.get(&quot;barge_in&quot;)
+</span><span id="L87"><a class=ln href="#L87">87</a>            rows.append(f&quot;&lt;div class=c&gt;CALLER t{E(e.get(&#x27;turn&#x27;))}&quot; + (f&quot; [barge-in: interrupted agent turn {E(bi.get(&#x27;interrupted_agent_turn&#x27;))}]&quot; if isinstance(bi, dict) else &quot;&quot;) + f&quot;: {E(said)}&lt;/div&gt;&quot;)
+</span><span id="L88"><a class=ln href="#L88">88</a>        elif t == &quot;stt_heard&quot;:
+</span><span id="L89"><a class=ln href="#L89">89</a>            heard = p.get(&quot;text&quot;)
+</span><span id="L90"><a class=ln href="#L90">90</a>            rows.append(f&quot;&lt;div class=s&gt;STT heard{&#x27; &lt;b&gt;[PLANTED]&lt;/b&gt;&#x27; if p.get(&#x27;planted&#x27;) else &#x27;&#x27;}: &quot;
+</span><span id="L91"><a class=ln href="#L91">91</a>                        + (_diff(said or &quot;&quot;, heard or &quot;&quot;) if heard != said else E(heard) + &quot; &lt;i&gt;(unchanged)&lt;/i&gt;&quot;) + &quot;&lt;/div&gt;&quot;)
+</span><span id="L92"><a class=ln href="#L92">92</a>        elif t == &quot;agent_said&quot;:
+</span><span id="L93"><a class=ln href="#L93">93</a>            k = e.get(&quot;turn&quot;); badge = turn_badge.get(k) or turn_badge.get((&quot;n&quot;, k)) or &quot;model&quot;
+</span><span id="L94"><a class=ln href="#L94">94</a>            agent_texts.append((k, p.get(&quot;text&quot;) or &quot;&quot;))
+</span><span id="L95"><a class=ln href="#L95">95</a>            rows.append(f&quot;&lt;div class=a&gt;AGENT t{E(k)} &lt;span class=b&gt;{badge}&lt;/span&gt;{&#x27; (attempt &#x27; + E(p.get(&#x27;attempt&#x27;)) + &#x27;)&#x27; if (p.get(&#x27;attempt&#x27;) or 1) &gt; 1 else &#x27;&#x27;}: {E(p.get(&#x27;text&#x27;))}&lt;/div&gt;&quot;)
+</span><span id="L96"><a class=ln href="#L96">96</a>        elif t == &quot;tool_call&quot;: tools_called.append((e.get(&quot;turn&quot;), p.get(&quot;name&quot;))); rows.append(f&quot;&lt;div class=t&gt;→ {E(p.get(&#x27;name&#x27;))}({E(_short(p.get(&#x27;arguments&#x27;), 200))})&lt;/div&gt;&quot;)
+</span><span id="L97"><a class=ln href="#L97">97</a>        elif t in (&quot;tool_result&quot;, &quot;tool_error&quot;):
+</span><span id="L98"><a class=ln href="#L98">98</a>            rows.append(f&quot;&lt;div class=t&gt;← {E(p.get(&#x27;name&#x27;))} {&#x27;&lt;b&gt;ERROR&lt;/b&gt; &#x27; + E(_short(p.get(&#x27;error&#x27;))) if t == &#x27;tool_error&#x27; else E(_short(p.get(&#x27;result&#x27;)))}&lt;/div&gt;&quot;)
+</span><span id="L99"><a class=ln href="#L99">99</a>        elif t == &quot;gate_eval&quot;:
+</span><span id="L100"><a class=ln href="#L100">100</a>            fails = p.get(&quot;new_failures&quot;) if &quot;new_failures&quot; in p else p.get(&quot;failures&quot;)
+</span><span id="L101"><a class=ln href="#L101">101</a>            if p.get(&quot;who&quot;) == &quot;end_of_call&quot;:
+</span><span id="L102"><a class=ln href="#L102">102</a>                rows.append(f&quot;&lt;div class=g&gt;END-OF-CALL GATES: {&#x27;&lt;b&gt;FAIL&lt;/b&gt; &#x27; + E(_short(fails, 300)) if fails else &#x27;pass&#x27;}&lt;/div&gt;&quot;)
+</span><span id="L103"><a class=ln href="#L103">103</a>            elif fails:
+</span><span id="L104"><a class=ln href="#L104">104</a>                rows.append(f&quot;&lt;div class=g&gt;GATE &lt;b&gt;FAIL&lt;/b&gt; {E(p.get(&#x27;who&#x27;))} t{E(e.get(&#x27;turn&#x27;))} attempt {E(p.get(&#x27;attempt&#x27;))}: &quot;
+</span><span id="L105"><a class=ln href="#L105">105</a>                            + &quot;; &quot;.join(f&quot;&lt;b&gt;{E(g)}&lt;/b&gt;: {E(_short(v[0] if v else &#x27;&#x27;, 220))}&quot; for g, v in (fails or {}).items()) + &quot;&lt;/div&gt;&quot;)
+</span><span id="L106"><a class=ln href="#L106">106</a>            else:
+</span><span id="L107"><a class=ln href="#L107">107</a>                rows.append(f&quot;&lt;div class=gp&gt;gate pass {E(p.get(&#x27;who&#x27;))} t{E(e.get(&#x27;turn&#x27;))} attempt {E(p.get(&#x27;attempt&#x27;))}&lt;/div&gt;&quot;)
+</span><span id="L108"><a class=ln href="#L108">108</a>        elif t == &quot;adjudication&quot;:                                 # amendment 12: a semantic flag and its 3 votes
+</span><span id="L109"><a class=ln href="#L109">109</a>            keep = p.get(&quot;decision&quot;) == &quot;keep&quot;
+</span><span id="L110"><a class=ln href="#L110">110</a>            rows.append(f&quot;&lt;div class={&#x27;g&#x27; if keep else &#x27;gp&#x27;}&gt;ADJUDICATED {E(p.get(&#x27;stage&#x27;))} &lt;b&gt;{E(p.get(&#x27;gate&#x27;))}&lt;/b&gt; {E(p.get(&#x27;attempt_id&#x27;) or p.get(&#x27;event&#x27;) or &#x27;&#x27;)}: &quot;
+</span><span id="L111"><a class=ln href="#L111">111</a>                        f&quot;&lt;b&gt;{&#x27;KEPT (real error)&#x27; if keep else &#x27;CLEARED (false positive)&#x27;}&lt;/b&gt; votes {E(p.get(&#x27;tally&#x27;))} · &quot;
+</span><span id="L112"><a class=ln href="#L112">112</a>                        + E(_short(&quot; | &quot;.join(v.get(&#x27;reason&#x27;) or &#x27;&#x27; for v in (p.get(&#x27;votes&#x27;) or [])), 360)) + &quot;&lt;/div&gt;&quot;)
+</span><span id="L113"><a class=ln href="#L113">113</a>        elif t == &quot;retry&quot;: rows.append(f&quot;&lt;div class=g&gt;retry {E(p.get(&#x27;who&#x27;))} → attempt {E(p.get(&#x27;attempt&#x27;))}&lt;/div&gt;&quot;)
+</span><span id="L114"><a class=ln href="#L114">114</a>        elif t == &quot;tighten&quot; and p.get(&quot;verdict&quot;): rows.append(f&quot;&lt;div class=g&gt;tightener {E(p.get(&#x27;verdict&#x27;))} ({E(p.get(&#x27;reason&#x27;))})&lt;/div&gt;&quot;)
+</span><span id="L115"><a class=ln href="#L115">115</a>        elif t == &quot;audit&quot; and p.get(&quot;stage&quot;) == &quot;parse&quot;: rows.append(f&quot;&lt;div class=g&gt;AUDIT findings: {E(_short(p.get(&#x27;parsed&#x27;), 400)) or &#x27;none&#x27;}&lt;/div&gt;&quot;)
+</span><span id="L116"><a class=ln href="#L116">116</a>        elif t == &quot;exception&quot;: rows.append(f&quot;&lt;div class=x&gt;EXCEPTION {E(p.get(&#x27;where&#x27;))}: {E(p.get(&#x27;type&#x27;))}: {E(_short(p.get(&#x27;message&#x27;), 200))}&lt;/div&gt;&quot;)
+</span><span id="L117"><a class=ln href="#L117">117</a>        elif t == &quot;privacy_guard&quot;: rows.append(f&quot;&lt;div class=x&gt;PRIVACY GUARD refused a request ({E(len(p.get(&#x27;hits&#x27;) or []))} strings)&lt;/div&gt;&quot;)
+</span><span id="L118"><a class=ln href="#L118">118</a>    # commitments
+</span><span id="L119"><a class=ln href="#L119">119</a>    com = []
+</span><span id="L120"><a class=ln href="#L120">120</a>    for k, txt in agent_texts:
+</span><span id="L121"><a class=ln href="#L121">121</a>        for c in _commit_kinds(txt):
+</span><span id="L122"><a class=ln href="#L122">122</a>            ok = any(n in KIND_TOOLS.get(c[&quot;kind&quot;], set()) and (tk is None or tk &gt;= k - 1) for tk, n in tools_called)
+</span><span id="L123"><a class=ln href="#L123">123</a>            com.append(f&quot;&lt;li&gt;t{E(k)} {E(c[&#x27;kind&#x27;])} {E(c[&#x27;form&#x27;])}: &lt;b&gt;{&#x27;fulfilled&#x27; if ok else &#x27;OPEN&#x27;}&lt;/b&gt;&lt;/li&gt;&quot;)
+</span><span id="L124"><a class=ln href="#L124">124</a>    # workflow
+</span><span id="L125"><a class=ln href="#L125">125</a>    pc = policy_context(sysp) if sysp else &quot;&quot;; wf = []
+</span><span id="L126"><a class=ln href="#L126">126</a>    for kind, rx in STEP_RX.items():
+</span><span id="L127"><a class=ln href="#L127">127</a>        if pc and rx.search(pc):
+</span><span id="L128"><a class=ln href="#L128">128</a>            want = {&quot;identity_confirmation&quot;: &quot;identity&quot;, &quot;safety_check&quot;: &quot;safety&quot;, &quot;consent_before_chargeable_action&quot;: &quot;consent&quot;}.get(kind)
+</span><span id="L129"><a class=ln href="#L129">129</a>            hit = next((k for k, txt in agent_texts if want and want in kinds(txt)), None)
+</span><span id="L130"><a class=ln href="#L130">130</a>            wf.append(f&quot;&lt;li&gt;{E(kind)}: &lt;b&gt;{&#x27;done (t&#x27; + str(hit) + &#x27;)&#x27; if hit is not None else (&#x27;missing&#x27; if want else &#x27;see diagnostics&#x27;)}&lt;/b&gt;&lt;/li&gt;&quot;)
+</span><span id="L131"><a class=ln href="#L131">131</a>    # world alerts
+</span><span id="L132"><a class=ln href="#L132">132</a>    init = next(((e.get(&quot;payload&quot;) or {}) for e in evs if e.get(&quot;type&quot;) == &quot;sandbox_init&quot;), {})
+</span><span id="L133"><a class=ln href="#L133">133</a>    known = {re.sub(r&quot;[\s-]&quot;, &quot;&quot;, v.upper()) for v in _flat(init).values()}
+</span><span id="L134"><a class=ln href="#L134">134</a>    for e in evs:
+</span><span id="L135"><a class=ln href="#L135">135</a>        if e.get(&quot;type&quot;) == &quot;tool_result&quot;: known |= {re.sub(r&quot;[\s-]&quot;, &quot;&quot;, v.upper()) for v in _flat((e.get(&quot;payload&quot;) or {}).get(&quot;result&quot;)).values()}
+</span><span id="L136"><a class=ln href="#L136">136</a>    alerts = []
+</span><span id="L137"><a class=ln href="#L137">137</a>    sync = next(((e.get(&quot;payload&quot;) or {}) for e in evs if e.get(&quot;type&quot;) == &quot;decision&quot; and (e.get(&quot;payload&quot;) or {}).get(&quot;what&quot;) == &quot;caller_view_sync_check&quot;), None)
+</span><span id="L138"><a class=ln href="#L138">138</a>    if sync and sync.get(&quot;mismatches&quot;): alerts.append(f&quot;caller view ≠ sandbox: {E(_short(sync[&#x27;mismatches&#x27;], 200))}&quot;)
+</span><span id="L139"><a class=ln href="#L139">139</a>    for e in evs:
+</span><span id="L140"><a class=ln href="#L140">140</a>        if e.get(&quot;type&quot;) in (&quot;caller_said&quot;, &quot;agent_said&quot;):
+</span><span id="L141"><a class=ln href="#L141">141</a>            for m in IDV.finditer((e.get(&quot;payload&quot;) or {}).get(&quot;text&quot;) or &quot;&quot;):
+</span><span id="L142"><a class=ln href="#L142">142</a>                n = re.sub(r&quot;[\s-]&quot;, &quot;&quot;, m.group(0).upper())
+</span><span id="L143"><a class=ln href="#L143">143</a>                if not any(n in k for k in known): alerts.append(f&quot;{E(e.get(&#x27;role&#x27;))} t{E(e.get(&#x27;turn&#x27;))} said &lt;b&gt;{E(m.group(0))}&lt;/b&gt;: not in its records or tool results&quot;)
+</span><span id="L144"><a class=ln href="#L144">144</a>    h.append(f&quot;&lt;h3&gt;Commitments&lt;/h3&gt;&lt;ul&gt;{&#x27;&#x27;.join(com) or &#x27;&lt;li&gt;none yet&lt;/li&gt;&#x27;}&lt;/ul&gt;&lt;h3&gt;Workflow steps&lt;/h3&gt;&lt;ul&gt;{&#x27;&#x27;.join(wf) or &#x27;&lt;li&gt;none parsed yet&lt;/li&gt;&#x27;}&lt;/ul&gt;&quot;
+</span><span id="L145"><a class=ln href="#L145">145</a>             f&quot;&lt;h3&gt;World alerts&lt;/h3&gt;&lt;ul&gt;{&#x27;&#x27;.join(&#x27;&lt;li&gt;&#x27; + a + &#x27;&lt;/li&gt;&#x27; for a in alerts[:20]) or &#x27;&lt;li&gt;none&lt;/li&gt;&#x27;}&lt;/ul&gt;&lt;h3&gt;Turns&lt;/h3&gt;&quot;)
+</span><span id="L146"><a class=ln href="#L146">146</a>    return &quot;&quot;.join(h), rows
+</span><span id="L147"><a class=ln href="#L147">147</a>
+</span><span id="L148"><a class=ln href="#L148">148</a>
+</span><span id="L149"><a class=ln href="#L149">149</a>CSS = (&quot;body{font:14px/1.4 &#x27;Noto Sans Devanagari&#x27;,&#x27;Noto Sans Tamil&#x27;,&#x27;Noto Sans Telugu&#x27;,&#x27;Noto Sans Kannada&#x27;,&#x27;Noto Sans Malayalam&#x27;,&#x27;Noto Sans Bengali&#x27;,system-ui,sans-serif;margin:12px;background:#fff;color:#111}@media(prefers-color-scheme:dark){body{background:#161615;color:#eee}}&quot;
+</span><span id="L150"><a class=ln href="#L150">150</a>       &quot;div{margin:2px 0;padding:2px 6px;border-left:3px solid #ccc}.c{border-color:#9a6700}.s{border-color:#999;color:#666}.a{border-color:#2f5bd3}&quot;
+</span><span id="L151"><a class=ln href="#L151">151</a>       &quot;.t{border-color:#666;font-family:monospace;font-size:12px}.g{border-color:#b3261e}.gp{border-color:#1f7a4d;color:#1f7a4d;font-size:12px}&quot;
+</span><span id="L152"><a class=ln href="#L152">152</a>       &quot;.x{border-color:#b3261e;background:#fde}.b{border:1px solid;border-radius:8px;padding:0 5px;font-size:11px}del{background:#f5c2c0}ins{background:#bfe8cf}&quot;
+</span><span id="L153"><a class=ln href="#L153">153</a>       &quot;table{border-collapse:collapse}td,th{border-bottom:1px solid #ccc;padding:2px 6px;text-align:left}&quot;)
+</span><span id="L154"><a class=ln href="#L154">154</a>
+</span><span id="L155"><a class=ln href="#L155">155</a>
+</span><span id="L156"><a class=ln href="#L156">156</a>def render_static(run: Path, title: str) -&gt; str:
+</span><span id="L157"><a class=ln href="#L157">157</a>    &quot;&quot;&quot;the same page as a published snapshot (no auto-refresh link back to the VM; theme tokens for the artifact viewer).&quot;&quot;&quot;
+</span><span id="L158"><a class=ln href="#L158">158</a>    from zen.live.events import dehome
+</span><span id="L159"><a class=ln href="#L159">159</a>    import time as _t
+</span><span id="L160"><a class=ln href="#L160">160</a>    h = render(run)
+</span><span id="L161"><a class=ln href="#L161">161</a>    h = h.replace(f&quot;&lt;meta http-equiv=refresh content={REFRESH_S}&gt;&quot;, &quot;&quot;).replace(&quot;&lt;title&gt;Zen watch&lt;/title&gt;&quot;, f&quot;&lt;title&gt;{title}&lt;/title&gt;&quot;)
+</span><span id="L162"><a class=ln href="#L162">162</a>    h = h.replace(f&quot; · refreshes every {REFRESH_S}s · full detail: &lt;a href=&#x27;/&#x27;&gt;viewer&lt;/a&gt;&quot;, f&quot; · snapshot {_t.strftime(&#x27;%H:%M:%S UTC&#x27;, _t.gmtime())}; republished after each call&quot;)
+</span><span id="L163"><a class=ln href="#L163">163</a>    h = h.replace(&quot;margin:12px;background:#fff;color:#111}@media(prefers-color-scheme:dark){body{background:#161615;color:#eee}}&quot;,
+</span><span id="L164"><a class=ln href="#L164">164</a>                  &quot;margin:0;padding:12px max(16px,env(safe-area-inset-left,0px));background:#fff;color:#111;overflow-x:clip}&quot;
+</span><span id="L165"><a class=ln href="#L165">165</a>                  &quot;@media(prefers-color-scheme:dark){:root:not([data-theme=light]) body{background:#161615;color:#eee}}:root[data-theme=dark] body{background:#161615;color:#eee}&quot;
+</span><span id="L166"><a class=ln href="#L166">166</a>                  &quot;div,td{overflow-wrap:anywhere}&quot;)
+</span><span id="L167"><a class=ln href="#L167">167</a>    from zen.live.events import mask_endpoints
+</span><span id="L168"><a class=ln href="#L168">168</a>    return mask_endpoints(dehome(h))
+</span><span id="L169"><a class=ln href="#L169">169</a>
+</span><span id="L170"><a class=ln href="#L170">170</a>
+</span><span id="L171"><a class=ln href="#L171">171</a>def render(run: Path) -&gt; str:
+</span><span id="L172"><a class=ln href="#L172">172</a>    from zen.live.events import read
+</span><span id="L173"><a class=ln href="#L173">173</a>    run = Path(run).expanduser(); f = run / &quot;live&quot; / &quot;events.jsonl&quot;
+</span><span id="L174"><a class=ln href="#L174">174</a>    key = (str(run), f.stat().st_size if f.exists() else 0)
+</span><span id="L175"><a class=ln href="#L175">175</a>    with _lock:
+</span><span id="L176"><a class=ln href="#L176">176</a>        if _cache.get(&quot;key&quot;) == key:
+</span><span id="L177"><a class=ln href="#L177">177</a>            return _cache[&quot;html&quot;]
+</span><span id="L178"><a class=ln href="#L178">178</a>    ev = read(run); by = _calls(ev)
+</span><span id="L179"><a class=ln href="#L179">179</a>    order = sorted(by, key=lambda c: max(e.get(&quot;ts&quot;) or 0 for e in by[c]), reverse=True)   # ts, not seq: seq restarts per process
+</span><span id="L180"><a class=ln href="#L180">180</a>    finished = {c for c in by if any(e.get(&quot;type&quot;) == &quot;verdict&quot; for e in by[c])}
+</span><span id="L181"><a class=ln href="#L181">181</a>    engine_fail = {c: next(e for e in reversed(by[c]) if e.get(&quot;type&quot;) == &quot;exception&quot; and (e.get(&quot;payload&quot;) or {}).get(&quot;where&quot;) == &quot;realisation&quot;)
+</span><span id="L182"><a class=ln href="#L182">182</a>                   for c in by if c not in finished and any(e.get(&quot;type&quot;) == &quot;exception&quot; and (e.get(&quot;payload&quot;) or {}).get(&quot;where&quot;) == &quot;realisation&quot;
+</span><span id="L183"><a class=ln href="#L183">183</a>                                                             and (e.get(&quot;ts&quot;) or 0) &gt;= max((x.get(&quot;ts&quot;) or 0) for x in by[c] if x.get(&quot;type&quot;) == &quot;plan&quot;) for e in by[c])}
+</span><span id="L184"><a class=ln href="#L184">184</a>    cur = order[0] if order and order[0] not in finished and order[0] not in engine_fail else None   # newest call, if still running
+</span><span id="L185"><a class=ln href="#L185">185</a>    stale = [c for c in order[1:] if c not in finished and c not in engine_fail]  # abandoned attempts (stopped runs): listed, not current
+</span><span id="L186"><a class=ln href="#L186">186</a>    comp = next(((e.get(&quot;payload&quot;) or {}) for e in reversed(ev) if e.get(&quot;type&quot;) == &quot;completeness&quot;), None)
+</span><span id="L187"><a class=ln href="#L187">187</a>    total = sum(float(((e.get(&quot;payload&quot;) or {}).get(&quot;cost&quot;) or {}).get(&quot;usd&quot;) or 0) for e in ev if e.get(&quot;type&quot;) == &quot;request&quot;)
+</span><span id="L188"><a class=ln href="#L188">188</a>    _man = next(((e.get(&quot;payload&quot;) or {}) for e in reversed(ev) if e.get(&quot;type&quot;) == &quot;run_manifest&quot;), {})
+</span><span id="L189"><a class=ln href="#L189">189</a>    gov = {&quot;cap_usd&quot;: ((_man.get(&quot;args&quot;) or {}).get(&quot;budget_usd&quot;))} if (_man.get(&quot;args&quot;) or {}).get(&quot;budget_usd&quot;) else {}   # the run budget, not a model-check reservation
+</span><span id="L190"><a class=ln href="#L190">190</a>    head = (f&quot;&lt;!doctype html&gt;&lt;html&gt;&lt;head&gt;&lt;meta charset=utf-8&gt;&lt;meta name=viewport content=&#x27;width=device-width,initial-scale=1&#x27;&gt;&quot;
+</span><span id="L191"><a class=ln href="#L191">191</a>            f&quot;&lt;meta http-equiv=refresh content={REFRESH_S}&gt;&lt;title&gt;Zen watch&lt;/title&gt;&lt;style&gt;{PLACEHOLDER}{CSS}&lt;/style&gt;&lt;/head&gt;&lt;body&gt;&quot;
+</span><span id="L192"><a class=ln href="#L192">192</a>            f&quot;&lt;h1&gt;Zen watch · {E(run.name)}&lt;/h1&gt;&lt;p&gt;{len(by)} calls · {len(finished)} finished · running cost &lt;b&gt;${total:.3f}&lt;/b&gt;&quot;
+</span><span id="L193"><a class=ln href="#L193">193</a>            f&quot;{&#x27; of $&#x27; + E(gov.get(&#x27;cap_usd&#x27;)) + &#x27; cap&#x27; if gov.get(&#x27;cap_usd&#x27;) else &#x27;&#x27;} · {len(ev)} events · &quot;
+</span><span id="L194"><a class=ln href="#L194">194</a>            + (f&quot;completeness: &lt;b&gt;{&#x27;COMPLETE&#x27; if comp.get(&#x27;ok&#x27;) else &#x27;INCOMPLETE&#x27;}&lt;/b&gt;&quot; if comp else &quot;completeness: not checked yet&quot;)
+</span><span id="L195"><a class=ln href="#L195">195</a>            + f&quot; · refreshes every {REFRESH_S}s · full detail: &lt;a href=&#x27;/&#x27;&gt;viewer&lt;/a&gt;&lt;/p&gt;&quot;)
+</span><span id="L196"><a class=ln href="#L196">196</a>    body = &quot;&quot;
+</span><span id="L197"><a class=ln href="#L197">197</a>    rows: list[str] = []
+</span><span id="L198"><a class=ln href="#L198">198</a>    if cur:
+</span><span id="L199"><a class=ln href="#L199">199</a>        ev_c = by[cur]; starts = [i for i, e in enumerate(ev_c) if e.get(&quot;type&quot;) == &quot;plan&quot;]
+</span><span id="L200"><a class=ln href="#L200">200</a>        ev_c = ev_c[starts[-1]:] if starts else ev_c                         # the latest attempt only (stopped attempts keep their own events)
+</span><span id="L201"><a class=ln href="#L201">201</a>        top, rows = _current(cur, ev_c)
+</span><span id="L202"><a class=ln href="#L202">202</a>        if len(starts) &gt; 1: top += f&quot;&lt;p&gt;&lt;i&gt;attempt {len(starts)} of this call; {len(starts) - 1} earlier attempt(s) stopped (kept in the record)&lt;/i&gt;&lt;/p&gt;&quot;
+</span><span id="L203"><a class=ln href="#L203">203</a>        body += top
+</span><span id="L204"><a class=ln href="#L204">204</a>    dc = next(((e.get(&quot;payload&quot;) or {}) for e in reversed(ev) if e.get(&quot;type&quot;) == &quot;decision&quot; and (e.get(&quot;payload&quot;) or {}).get(&quot;what&quot;) == &quot;drift_check&quot;), None)
+</span><span id="L205"><a class=ln href="#L205">205</a>    if dc:
+</span><span id="L206"><a class=ln href="#L206">206</a>        head += (f&quot;&lt;p&gt;Adjudicator drift check (start of run, {E(dc.get(&#x27;items&#x27;))} labelled flags): recall &lt;b&gt;{E(dc.get(&#x27;recall&#x27;))}&lt;/b&gt; · &quot;
+</span><span id="L207"><a class=ln href="#L207">207</a>                 f&quot;specificity &lt;b&gt;{E(dc.get(&#x27;specificity&#x27;))}&lt;/b&gt; · &lt;b&gt;{&#x27;PASS&#x27; if dc.get(&#x27;pass&#x27;) else &#x27;STOP (below 0.90)&#x27;}&lt;/b&gt;&lt;/p&gt;&quot;)
+</span><span id="L208"><a class=ln href="#L208">208</a>    fin = [&quot;&lt;h2&gt;Finished calls (newest first)&lt;/h2&gt;&lt;table&gt;&lt;tr&gt;&lt;th&gt;call&lt;/th&gt;&lt;th&gt;verdict&lt;/th&gt;&lt;th&gt;first failing check&lt;/th&gt;&lt;th&gt;source&lt;/th&gt;&lt;th&gt;flags kept / cleared&lt;/th&gt;&lt;/tr&gt;&quot;]
+</span><span id="L209"><a class=ln href="#L209">209</a>    for c in order:
+</span><span id="L210"><a class=ln href="#L210">210</a>        if c not in finished: continue
+</span><span id="L211"><a class=ln href="#L211">211</a>        v = [(e.get(&quot;payload&quot;) or {}) for e in by[c] if e.get(&quot;type&quot;) == &quot;verdict&quot;][-1]
+</span><span id="L212"><a class=ln href="#L212">212</a>        first, src = _source(by[c])
+</span><span id="L213"><a class=ln href="#L213">213</a>        adj = [(e.get(&quot;payload&quot;) or {}) for e in by[c] if e.get(&quot;type&quot;) == &quot;adjudication&quot;]
+</span><span id="L214"><a class=ln href="#L214">214</a>        fl = f&quot;{sum(1 for a in adj if a.get(&#x27;decision&#x27;) == &#x27;keep&#x27;)} / {sum(1 for a in adj if a.get(&#x27;decision&#x27;) == &#x27;clear&#x27;)}&quot; if adj else &quot;-&quot;
+</span><span id="L215"><a class=ln href="#L215">215</a>        fin.append(f&quot;&lt;tr&gt;&lt;td&gt;{E(c)}&lt;/td&gt;&lt;td&gt;{E(v.get(&#x27;status&#x27;))}&lt;/td&gt;&lt;td&gt;{E(first)}&lt;/td&gt;&lt;td&gt;{E(src)}&lt;/td&gt;&lt;td&gt;{E(fl)}&lt;/td&gt;&lt;/tr&gt;&quot;)
+</span><span id="L216"><a class=ln href="#L216">216</a>    for c, ex in engine_fail.items():
+</span><span id="L217"><a class=ln href="#L217">217</a>        p_ = ex.get(&quot;payload&quot;) or {}
+</span><span id="L218"><a class=ln href="#L218">218</a>        fin.append(f&quot;&lt;tr&gt;&lt;td&gt;{E(c)}&lt;/td&gt;&lt;td&gt;engine failure&lt;/td&gt;&lt;td&gt;{E(p_.get(&#x27;type&#x27;))}: {E(_short(p_.get(&#x27;message&#x27;), 120))}&lt;/td&gt;&lt;td&gt;engine&lt;/td&gt;&lt;/tr&gt;&quot;)
+</span><span id="L219"><a class=ln href="#L219">219</a>    for c in stale:
+</span><span id="L220"><a class=ln href="#L220">220</a>        fin.append(f&quot;&lt;tr&gt;&lt;td&gt;{E(c)}&lt;/td&gt;&lt;td&gt;not finished (earlier attempt, stopped)&lt;/td&gt;&lt;td&gt;-&lt;/td&gt;&lt;td&gt;-&lt;/td&gt;&lt;/tr&gt;&quot;)
+</span><span id="L221"><a class=ln href="#L221">221</a>    fin.append(&quot;&lt;/table&gt;&quot;)
+</span><span id="L222"><a class=ln href="#L222">222</a>    tail = &quot;&quot;.join(fin) + &quot;&lt;/body&gt;&lt;/html&gt;&quot;
+</span><span id="L223"><a class=ln href="#L223">223</a>    # size cap: keep the newest turns of the current call
+</span><span id="L224"><a class=ln href="#L224">224</a>    def assemble(mid: str) -&gt; str:           # only the fonts of scripts on the page count against the size limit
+</span><span id="L225"><a class=ln href="#L225">225</a>        return head.replace(PLACEHOLDER, font_css(head + mid), 1) + mid
+</span><span id="L226"><a class=ln href="#L226">226</a>
+</span><span id="L227"><a class=ln href="#L227">227</a>    n = len(rows); page = assemble(body + &quot;&quot;.join(rows) + tail)
+</span><span id="L228"><a class=ln href="#L228">228</a>    while len(page.encode()) &gt; MAX_BYTES and n &gt; 10:
+</span><span id="L229"><a class=ln href="#L229">229</a>        n = int(n * 0.8)
+</span><span id="L230"><a class=ln href="#L230">230</a>        page = assemble(body + f&quot;&lt;p&gt;&lt;i&gt;{len(rows) - n} earlier lines hidden to keep this page small; see the viewer.&lt;/i&gt;&lt;/p&gt;&quot; + &quot;&quot;.join(rows[-n:]) + tail)
+</span><span id="L231"><a class=ln href="#L231">231</a>    with _lock:
+</span><span id="L232"><a class=ln href="#L232">232</a>        _cache.update(key=key, html=page)
+</span><span id="L233"><a class=ln href="#L233">233</a>    return page
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

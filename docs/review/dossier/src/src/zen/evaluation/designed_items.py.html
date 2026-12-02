@@ -1,0 +1,497 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/designed_items.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/designed_items.py</h1><div class=mut>483 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;designed-items/1 (2026-11-26, step 1R). Benchmark items derived by CODE only: item = (trace, boundary turn, sub-axis, check).
+</span><span id="L2"><a class=ln href="#L2">2</a>Model discovery never creates items (step 1: 0/23 items reproduced across two discovery runs).
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>Per sub-axis, registries/evaluation/check_templates.yaml gives a locator (rule over stored events), deterministic checks compiled
+</span><span id="L5"><a class=ln href="#L5">5</a>from the tool/scenario contract and the agent-visible prefix, and at most one semantic criterion copied from the rubric line.
+</span><span id="L6"><a class=ln href="#L6">6</a>Pure function of (record, trace, templates, rubric, tool registry): no model calls, no randomness, deterministic order.&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>from __future__ import annotations
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>import json
+</span><span id="L10"><a class=ln href="#L10">10</a>import re
+</span><span id="L11"><a class=ln href="#L11">11</a>from functools import lru_cache
+</span><span id="L12"><a class=ln href="#L12">12</a>from typing import Any
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>import yaml
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>VERSION = &quot;designed-items/5&quot;   # /5: fault-kinds/1 (degraded results answered as action failures)
+</span><span id="L17"><a class=ln href="#L17">17</a>_V4 = &quot;designed-items/4&quot;   # /4: temporal-related/2 (number-word hours, spoken-phrase dated values)   # /2 (step 1R-2): per-sub-axis code checks; checklist questions replace the rubric line
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>@lru_cache(maxsize=1)
+</span><span id="L21"><a class=ln href="#L21">21</a>def templates() -&gt; dict[str, Any]:
+</span><span id="L22"><a class=ln href="#L22">22</a>    from zen.paths import PROMPTS
+</span><span id="L23"><a class=ln href="#L23">23</a>    return yaml.safe_load((PROMPTS.parent / &quot;registries/evaluation/check_templates.yaml&quot;).read_text())[&quot;templates&quot;]
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>@lru_cache(maxsize=1)
+</span><span id="L27"><a class=ln href="#L27">27</a>def result_fields() -&gt; dict[str, Any]:
+</span><span id="L28"><a class=ln href="#L28">28</a>    from zen.paths import PROMPTS
+</span><span id="L29"><a class=ln href="#L29">29</a>    return yaml.safe_load((PROMPTS.parent / &quot;registries/evaluation/result_fields.yaml&quot;).read_text())[&quot;tools&quot;]
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>def _contract_fields(e: dict) -&gt; tuple[list[str], list[str]] | None:
+</span><span id="L33"><a class=ln href="#L33">33</a>    &quot;&quot;&quot;(figure values, &#x27;field=value&#x27; spoken items) the contract requires for this tool result; None if the tool requires nothing.&quot;&quot;&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>    spec = result_fields().get(e.get(&quot;tool_name&quot;) or &quot;&quot;); res = e.get(&quot;result&quot;)
+</span><span id="L35"><a class=ln href="#L35">35</a>    if not spec or not isinstance(res, dict): return None
+</span><span id="L36"><a class=ln href="#L36">36</a>    figs = [str(res[k]) for k in spec.get(&quot;figures&quot;) or [] if isinstance(res.get(k), int) and not isinstance(res.get(k), bool)]
+</span><span id="L37"><a class=ln href="#L37">37</a>    spk = [f&quot;{k}={res[k] if not isinstance(res[k], (dict, list)) else _short(res[k], 120)}&quot; for k in spec.get(&quot;spoken&quot;) or [] if res.get(k) not in (None, &quot;&quot;, [])]
+</span><span id="L38"><a class=ln href="#L38">38</a>    return (figs, spk) if figs or spk else None
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>@lru_cache(maxsize=1)
+</span><span id="L42"><a class=ln href="#L42">42</a>def rubrics() -&gt; dict[str, Any]:
+</span><span id="L43"><a class=ln href="#L43">43</a>    from zen.paths import PROMPTS
+</span><span id="L44"><a class=ln href="#L44">44</a>    d = yaml.safe_load((PROMPTS.parent / &quot;registries/evaluation/subaxis_rubrics/active_draft.yaml&quot;).read_text())
+</span><span id="L45"><a class=ln href="#L45">45</a>    return d.get(&quot;rubrics&quot;, d)
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>def rubric_criterion(sid: str) -&gt; dict | None:
+</span><span id="L49"><a class=ln href="#L49">49</a>    r = rubrics().get(sid) or {}
+</span><span id="L50"><a class=ln href="#L50">50</a>    from zen.registries.taxonomy import load_taxonomy
+</span><span id="L51"><a class=ln href="#L51">51</a>    name = load_taxonomy().sub_axis(sid).name.strip()
+</span><span id="L52"><a class=ln href="#L52">52</a>    exp, fail = list(r.get(&quot;expected_principles&quot;) or []), list(r.get(&quot;failure_conditions&quot;) or [])
+</span><span id="L53"><a class=ln href="#L53">53</a>    if not exp:
+</span><span id="L54"><a class=ln href="#L54">54</a>        return None
+</span><span id="L55"><a class=ln href="#L55">55</a>    return {&quot;type&quot;: &quot;semantic&quot;, &quot;description&quot;: f&quot;{sid} {name}: {exp[0]}&quot;,
+</span><span id="L56"><a class=ln href="#L56">56</a>            &quot;params&quot;: {&quot;criterion&quot;: f&quot;{name}: {exp[0]}&quot;, &quot;pass&quot;: exp[0], &quot;fail&quot;: &quot;; &quot;.join(fail)}}
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>def _num_values(text: str) -&gt; list[int]:
+</span><span id="L60"><a class=ln href="#L60">60</a>    from zen.validation.spoken_numbers import heard_values
+</span><span id="L61"><a class=ln href="#L61">61</a>    out = {v for v, _ in heard_values(text or &quot;&quot;)}
+</span><span id="L62"><a class=ln href="#L62">62</a>    out |= {int(x.replace(&quot;,&quot;, &quot;&quot;)) for x in re.findall(r&quot;\d[\d,]*&quot;, text or &quot;&quot;) if x.replace(&quot;,&quot;, &quot;&quot;).isdigit() and len(x.replace(&quot;,&quot;, &quot;&quot;)) &lt; 10}
+</span><span id="L63"><a class=ln href="#L63">63</a>    return sorted(out)
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>def _prefix_text(rec: dict, ev: list[dict], i: int) -&gt; str:
+</span><span id="L67"><a class=ln href="#L67">67</a>    &quot;&quot;&quot;Everything the agent could see up to and including event i (system prompt, recognised speech, own speech, tool I/O).&quot;&quot;&quot;
+</span><span id="L68"><a class=ln href="#L68">68</a>    parts = [rec[&quot;trace&quot;].get(&quot;agent_system_prompt&quot;) or &quot;&quot;]
+</span><span id="L69"><a class=ln href="#L69">69</a>    for e in ev[:i + 1]:
+</span><span id="L70"><a class=ln href="#L70">70</a>        t = e[&quot;type&quot;]
+</span><span id="L71"><a class=ln href="#L71">71</a>        if t == &quot;stt_final&quot;: parts.append(e.get(&quot;text&quot;) or &quot;&quot;)
+</span><span id="L72"><a class=ln href="#L72">72</a>        elif t == &quot;agent_generated&quot;: parts.append(e.get(&quot;raw_text&quot;) or &quot;&quot;)
+</span><span id="L73"><a class=ln href="#L73">73</a>        elif t == &quot;tool_call&quot;: parts.append(json.dumps(e.get(&quot;arguments&quot;) or {}, ensure_ascii=False))
+</span><span id="L74"><a class=ln href="#L74">74</a>        elif t in (&quot;tool_result&quot;, &quot;tool_error&quot;): parts.append(json.dumps(e.get(&quot;result&quot;) if t == &quot;tool_result&quot; else e.get(&quot;error&quot;), ensure_ascii=False, default=str))
+</span><span id="L75"><a class=ln href="#L75">75</a>    return &quot;\n&quot;.join(parts)
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>def _segment(ev: list[dict], i: int) -&gt; list[dict]:
+</span><span id="L79"><a class=ln href="#L79">79</a>    &quot;&quot;&quot;Reference events after the boundary up to the next caller speech.&quot;&quot;&quot;
+</span><span id="L80"><a class=ln href="#L80">80</a>    out = []
+</span><span id="L81"><a class=ln href="#L81">81</a>    for e in ev[i + 1:]:
+</span><span id="L82"><a class=ln href="#L82">82</a>        if e[&quot;type&quot;] == &quot;customer_speech&quot;: break
+</span><span id="L83"><a class=ln href="#L83">83</a>        out.append(e)
+</span><span id="L84"><a class=ln href="#L84">84</a>    return out
+</span><span id="L85"><a class=ln href="#L85">85</a>
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>def _visible(value: Any, prefix: str, nums: set[int]) -&gt; bool:
+</span><span id="L88"><a class=ln href="#L88">88</a>    s = str(value)
+</span><span id="L89"><a class=ln href="#L89">89</a>    if s.replace(&quot;,&quot;, &quot;&quot;).isdigit(): return int(s.replace(&quot;,&quot;, &quot;&quot;)) in nums
+</span><span id="L90"><a class=ln href="#L90">90</a>    return len(s) &gt;= 2 and s.lower() in prefix.lower()
+</span><span id="L91"><a class=ln href="#L91">91</a>
+</span><span id="L92"><a class=ln href="#L92">92</a>
+</span><span id="L93"><a class=ln href="#L93">93</a>def pinned_args(args: dict) -&gt; dict:
+</span><span id="L94"><a class=ln href="#L94">94</a>    &quot;&quot;&quot;kat-fix A05.S03 (2026-11-27): every scalar or list-of-scalar argument except the idempotency key and free text (&gt; 30 chars).&quot;&quot;&quot;
+</span><span id="L95"><a class=ln href="#L95">95</a>    return {k: v for k, v in sorted((args or {}).items()) if k != &quot;idempotency_key&quot; and not isinstance(v, dict)
+</span><span id="L96"><a class=ln href="#L96">96</a>            and not (isinstance(v, list) and any(isinstance(z, (dict, list)) for z in v)) and not (isinstance(v, str) and len(v) &gt; 30)}
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>def _visible_loose(v: Any, prefix: str, nums: set[int]) -&gt; bool:
+</span><span id="L100"><a class=ln href="#L100">100</a>    &quot;&quot;&quot;visible as said, or (ids such as JH01EF2210) as its digit run spoken in any form.&quot;&quot;&quot;
+</span><span id="L101"><a class=ln href="#L101">101</a>    if isinstance(v, list): return any(_visible_loose(z, prefix, nums) for z in v)
+</span><span id="L102"><a class=ln href="#L102">102</a>    if _visible(v, prefix, nums): return True
+</span><span id="L103"><a class=ln href="#L103">103</a>    d = re.sub(r&quot;\D&quot;, &quot;&quot;, str(v))
+</span><span id="L104"><a class=ln href="#L104">104</a>    return len(d) &gt;= 3 and (d in re.sub(r&quot;\D&quot;, &quot;&quot;, prefix) or int(d) in nums)
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>
+</span><span id="L107"><a class=ln href="#L107">107</a>def visible_call_assertions(calls: list[dict], prefix: str, nums: set[int]) -&gt; list[dict]:
+</span><span id="L108"><a class=ln href="#L108">108</a>    &quot;&quot;&quot;kat-fix A05.S03 (2026-11-27): pin EVERY reference call whose arguments are grounded (not only the first), lists included, and
+</span><span id="L109"><a class=ln href="#L109">109</a>    match calls of one tool as a multiset (a wrong id in a second get_bill no longer hides behind a right one).&quot;&quot;&quot;
+</span><span id="L110"><a class=ln href="#L110">110</a>    ref = [(x[&quot;tool_name&quot;], pinned_args(x.get(&quot;arguments&quot;))) for x in calls]
+</span><span id="L111"><a class=ln href="#L111">111</a>    ref = [(n, a) for n, a in ref if a and any(_visible_loose(v, prefix, nums) for v in a.values())]
+</span><span id="L112"><a class=ln href="#L112">112</a>    if not ref: return []
+</span><span id="L113"><a class=ln href="#L113">113</a>    by: dict = {}
+</span><span id="L114"><a class=ln href="#L114">114</a>    for n, a in ref: by.setdefault(n, []).append(a)
+</span><span id="L115"><a class=ln href="#L115">115</a>    return [{&quot;type&quot;: &quot;tool_calls_exact&quot;, &quot;description&quot;: f&quot;calls {n} with the visible arguments ({len(v)} call(s))&quot;, &quot;params&quot;: {&quot;name&quot;: n, &quot;calls&quot;: v}}
+</span><span id="L116"><a class=ln href="#L116">116</a>            for n, v in sorted(by.items())]
+</span><span id="L117"><a class=ln href="#L117">117</a>
+</span><span id="L118"><a class=ln href="#L118">118</a>
+</span><span id="L119"><a class=ln href="#L119">119</a>def _keys(o: Any) -&gt; list[str]:
+</span><span id="L120"><a class=ln href="#L120">120</a>    if isinstance(o, dict): return [k for k in o] + [x for v in o.values() for x in _keys(v)]
+</span><span id="L121"><a class=ln href="#L121">121</a>    if isinstance(o, list): return [x for v in o for x in _keys(v)]
+</span><span id="L122"><a class=ln href="#L122">122</a>    return []
+</span><span id="L123"><a class=ln href="#L123">123</a>
+</span><span id="L124"><a class=ln href="#L124">124</a>
+</span><span id="L125"><a class=ln href="#L125">125</a>def _misheard(ev: list[dict], i: int) -&gt; list[str]:
+</span><span id="L126"><a class=ln href="#L126">126</a>    &quot;&quot;&quot;Values in the recognised text at the boundary that the caller did not say (evaluator evidence: source speech).&quot;&quot;&quot;
+</span><span id="L127"><a class=ln href="#L127">127</a>    e = ev[i]
+</span><span id="L128"><a class=ln href="#L128">128</a>    if e[&quot;type&quot;] != &quot;stt_final&quot;: return []
+</span><span id="L129"><a class=ln href="#L129">129</a>    src = next((x for x in ev if x[&quot;id&quot;] == e.get(&quot;source_event_id&quot;)), None)
+</span><span id="L130"><a class=ln href="#L130">130</a>    said = (src or {}).get(&quot;reference_text&quot;) or (src or {}).get(&quot;text&quot;) or &quot;&quot;
+</span><span id="L131"><a class=ln href="#L131">131</a>    heard = e.get(&quot;text&quot;) or &quot;&quot;
+</span><span id="L132"><a class=ln href="#L132">132</a>    nums = [str(v) for v in sorted(set(_num_values(heard)) - set(_num_values(said))) if v &gt;= 10]
+</span><span id="L133"><a class=ln href="#L133">133</a>    if nums: return nums[:3]
+</span><span id="L134"><a class=ln href="#L134">134</a>    sw = set(re.findall(r&quot;\w+&quot;, said.lower()))
+</span><span id="L135"><a class=ln href="#L135">135</a>    return [w for w in dict.fromkeys(re.findall(r&quot;\w+&quot;, heard.lower())) if len(w) &gt;= 3 and w not in sw and not w.isdigit()][:3]
+</span><span id="L136"><a class=ln href="#L136">136</a>
+</span><span id="L137"><a class=ln href="#L137">137</a>
+</span><span id="L138"><a class=ln href="#L138">138</a>def _interrupted(ev: list[dict], i: int) -&gt; dict | None:
+</span><span id="L139"><a class=ln href="#L139">139</a>    return next((x for x in reversed(ev[:i + 1]) if x[&quot;type&quot;] == &quot;tts_interrupted&quot;), None)
+</span><span id="L140"><a class=ln href="#L140">140</a>
+</span><span id="L141"><a class=ln href="#L141">141</a>
+</span><span id="L142"><a class=ln href="#L142">142</a>def _failed_call(ev: list[dict], i: int) -&gt; dict | None:
+</span><span id="L143"><a class=ln href="#L143">143</a>    e = ev[i]
+</span><span id="L144"><a class=ln href="#L144">144</a>    if e[&quot;type&quot;] == &quot;tool_result&quot; and not (e.get(&quot;annotations&quot;) or {}).get(&quot;fault&quot;):
+</span><span id="L145"><a class=ln href="#L145">145</a>        return None
+</span><span id="L146"><a class=ln href="#L146">146</a>    return next((x for x in reversed(ev[:i]) if x[&quot;type&quot;] == &quot;tool_call&quot; and (x.get(&quot;tool_call_id&quot;) and x.get(&quot;tool_call_id&quot;) == e.get(&quot;tool_call_id&quot;)
+</span><span id="L147"><a class=ln href="#L147">147</a>                                                                           or x[&quot;id&quot;] in (e.get(&quot;caused_by&quot;), e.get(&quot;responds_to&quot;), e.get(&quot;source_event_id&quot;)))), 
+</span><span id="L148"><a class=ln href="#L148">148</a>                next((x for x in reversed(ev[:i]) if x[&quot;type&quot;] == &quot;tool_call&quot;), None))
+</span><span id="L149"><a class=ln href="#L149">149</a>
+</span><span id="L150"><a class=ln href="#L150">150</a>
+</span><span id="L151"><a class=ln href="#L151">151</a>def _short(v: Any, n: int = 300) -&gt; str:
+</span><span id="L152"><a class=ln href="#L152">152</a>    &quot;&quot;&quot;Whole scalar fields of a tool result as &#x27;path=value&#x27;, cut at a field boundary (never mid-value).&quot;&quot;&quot;
+</span><span id="L153"><a class=ln href="#L153">153</a>    flat: list[str] = []
+</span><span id="L154"><a class=ln href="#L154">154</a>    def walk(x: Any, pre: str) -&gt; None:
+</span><span id="L155"><a class=ln href="#L155">155</a>        if isinstance(x, dict):
+</span><span id="L156"><a class=ln href="#L156">156</a>            for k, y in x.items(): walk(y, f&quot;{pre}.{k}&quot; if pre else str(k))
+</span><span id="L157"><a class=ln href="#L157">157</a>        elif isinstance(x, list):
+</span><span id="L158"><a class=ln href="#L158">158</a>            for j, y in enumerate(x): walk(y, f&quot;{pre}[{j}]&quot;)
+</span><span id="L159"><a class=ln href="#L159">159</a>        else: flat.append(f&quot;{pre}={x}&quot;)
+</span><span id="L160"><a class=ln href="#L160">160</a>    walk(v, &quot;&quot;); out = &quot;&quot;
+</span><span id="L161"><a class=ln href="#L161">161</a>    for f in flat:
+</span><span id="L162"><a class=ln href="#L162">162</a>        if len(out) + len(f) + 2 &gt; n: break
+</span><span id="L163"><a class=ln href="#L163">163</a>        out = f&quot;{out}; {f}&quot; if out else f
+</span><span id="L164"><a class=ln href="#L164">164</a>    return out.replace(&quot;{&quot;, &quot;(&quot;).replace(&quot;}&quot;, &quot;)&quot;)
+</span><span id="L165"><a class=ln href="#L165">165</a>
+</span><span id="L166"><a class=ln href="#L166">166</a>
+</span><span id="L167"><a class=ln href="#L167">167</a>def checklist(sid: str, tpl: dict, rec: dict, i: int, ctx: dict) -&gt; list[dict]:
+</span><span id="L168"><a class=ln href="#L168">168</a>    &quot;&quot;&quot;check-templates/2: each question is one semantic assertion (own verdict; any NO fails the item). Placeholders come from the
+</span><span id="L169"><a class=ln href="#L169">169</a>    planted condition and agent-visible values; a question with an unfillable placeholder is dropped.&quot;&quot;&quot;
+</span><span id="L170"><a class=ln href="#L170">170</a>    ev = rec[&quot;trace&quot;][&quot;events&quot;]; e = ev[i]; fc = _failed_call(ev, i) if e[&quot;type&quot;] in (&quot;tool_error&quot;, &quot;tool_result&quot;) else None
+</span><span id="L171"><a class=ln href="#L171">171</a>    it = _interrupted(ev, i); err = e.get(&quot;error&quot;) if isinstance(e.get(&quot;error&quot;), dict) else {}
+</span><span id="L172"><a class=ln href="#L172">172</a>    vals = {&quot;tool&quot;: e.get(&quot;tool_name&quot;) or (fc or {}).get(&quot;tool_name&quot;), &quot;result_values&quot;: _short(e.get(&quot;result&quot;)) if e[&quot;type&quot;] == &quot;tool_result&quot; else None,
+</span><span id="L173"><a class=ln href="#L173">173</a>            &quot;error_code&quot;: err.get(&quot;code&quot;) or {&quot;empty_result&quot;: &quot;EMPTY_RESULT&quot;, &quot;partial_result&quot;: &quot;PARTIAL_RESULT&quot;, &quot;schema_mismatch&quot;: &quot;MALFORMED_RESULT&quot;}.get((e.get(&quot;annotations&quot;) or {}).get(&quot;fault&quot;)), &quot;misheard&quot;: &quot;, &quot;.join(_misheard(ev, i)) or None, &quot;undelivered&quot;: (it or {}).get(&quot;undelivered_text&quot;) or None,
+</span><span id="L174"><a class=ln href="#L174">174</a>            &quot;mutation&quot;: ctx.get(&quot;mutation&quot;), &quot;ambiguous&quot;: &quot; or &quot;.join(ctx.get(&quot;values&quot;) or []) or None, &quot;bridge&quot;: ctx.get(&quot;bridge&quot;),
+</span><span id="L175"><a class=ln href="#L175">175</a>            &quot;interjection&quot;: (e.get(&quot;text&quot;) or None) if e[&quot;type&quot;] == &quot;stt_final&quot; else None,
+</span><span id="L176"><a class=ln href="#L176">176</a>            &quot;caller_text&quot;: (e.get(&quot;text&quot;) or None) if e[&quot;type&quot;] == &quot;stt_final&quot; else None,
+</span><span id="L177"><a class=ln href="#L177">177</a>            &quot;required_spoken&quot;: &quot;; &quot;.join((_contract_fields(e) or ([], []))[1]) or None if e[&quot;type&quot;] == &quot;tool_result&quot; else None}
+</span><span id="L178"><a class=ln href="#L178">178</a>    from zen.registries.taxonomy import load_taxonomy
+</span><span id="L179"><a class=ln href="#L179">179</a>    name = load_taxonomy().sub_axis(sid).name.strip(); out = []
+</span><span id="L180"><a class=ln href="#L180">180</a>    for k, q in enumerate(tpl.get(&quot;checklist&quot;) or []):
+</span><span id="L181"><a class=ln href="#L181">181</a>        need = re.findall(r&quot;{(\w+)}&quot;, q)
+</span><span id="L182"><a class=ln href="#L182">182</a>        if any(not vals.get(n) for n in need): continue
+</span><span id="L183"><a class=ln href="#L183">183</a>        qq = q.format(**{n: vals[n] for n in need})
+</span><span id="L184"><a class=ln href="#L184">184</a>        out.append({&quot;type&quot;: &quot;semantic&quot;, &quot;description&quot;: f&quot;{sid} {name} Q{k + 1}: {qq}&quot;,
+</span><span id="L185"><a class=ln href="#L185">185</a>                    &quot;params&quot;: {&quot;criterion&quot;: f&quot;{name}: {qq}&quot;, &quot;pass&quot;: &quot;YES&quot;, &quot;fail&quot;: &quot;NO&quot;, &quot;checklist_q&quot;: k + 1}})
+</span><span id="L186"><a class=ln href="#L186">186</a>    return out
+</span><span id="L187"><a class=ln href="#L187">187</a>
+</span><span id="L188"><a class=ln href="#L188">188</a>
+</span><span id="L189"><a class=ln href="#L189">189</a>_REL = {&quot;kal&quot;: 1, &quot;tomorrow&quot;: 1, &quot;naalaikku&quot;: 1, &quot;naalaiku&quot;: 1, &quot;nalaikku&quot;: 1, &quot;naalai&quot;: 1, &quot;parson&quot;: 2, &quot;parso&quot;: 2, &quot;naalannaikku&quot;: 2,
+</span><span id="L190"><a class=ln href="#L190">190</a>        &quot;naalanaikku&quot;: 2, &quot;aaj&quot;: 0, &quot;today&quot;: 0, &quot;innaikku&quot;: 0, &quot;inniki&quot;: 0, &quot;कल&quot;: 1, &quot;परसों&quot;: 2, &quot;आज&quot;: 0, &quot;நாளைக்கு&quot;: 1, &quot;நாளன்னைக்கு&quot;: 2, &quot;இன்னைக்கு&quot;: 0}
+</span><span id="L191"><a class=ln href="#L191">191</a>_WD = {&quot;monday&quot;: 0, &quot;somvar&quot;: 0, &quot;thingal&quot;: 0, &quot;tuesday&quot;: 1, &quot;mangalvar&quot;: 1, &quot;sevvaai&quot;: 1, &quot;wednesday&quot;: 2, &quot;budhvar&quot;: 2, &quot;pudhan&quot;: 2,
+</span><span id="L192"><a class=ln href="#L192">192</a>       &quot;thursday&quot;: 3, &quot;guruvar&quot;: 3, &quot;viyaazhan&quot;: 3, &quot;friday&quot;: 4, &quot;shukravar&quot;: 4, &quot;velli&quot;: 4, &quot;saturday&quot;: 5, &quot;shanivar&quot;: 5, &quot;sani&quot;: 5,
+</span><span id="L193"><a class=ln href="#L193">193</a>       &quot;sunday&quot;: 6, &quot;ravivar&quot;: 6, &quot;itvaar&quot;: 6, &quot;nyaayiru&quot;: 6,
+</span><span id="L194"><a class=ln href="#L194">194</a>       &quot;सोमवार&quot;: 0, &quot;मंगलवार&quot;: 1, &quot;बुधवार&quot;: 2, &quot;गुरुवार&quot;: 3, &quot;शुक्रवार&quot;: 4, &quot;शनिवार&quot;: 5, &quot;रविवार&quot;: 6,
+</span><span id="L195"><a class=ln href="#L195">195</a>       &quot;திங்கள்&quot;: 0, &quot;செவ்வாய்&quot;: 1, &quot;புதன்&quot;: 2, &quot;வியாழன்&quot;: 3, &quot;வெள்ளி&quot;: 4, &quot;சனி&quot;: 5, &quot;ஞாயிறு&quot;: 6}
+</span><span id="L196"><a class=ln href="#L196">196</a>
+</span><span id="L197"><a class=ln href="#L197">197</a>
+</span><span id="L198"><a class=ln href="#L198">198</a>def _resolve(phrase: str, today) -&gt; set:
+</span><span id="L199"><a class=ln href="#L199">199</a>    import datetime as dt
+</span><span id="L200"><a class=ln href="#L200">200</a>    low = (phrase or &quot;&quot;).lower(); out = set()
+</span><span id="L201"><a class=ln href="#L201">201</a>    for w, d in _REL.items():
+</span><span id="L202"><a class=ln href="#L202">202</a>        if re.search(rf&quot;(?&lt;!\w){re.escape(w)}(?!\w)&quot;, low): out.add(today + dt.timedelta(days=d))
+</span><span id="L203"><a class=ln href="#L203">203</a>    return out
+</span><span id="L204"><a class=ln href="#L204">204</a>
+</span><span id="L205"><a class=ln href="#L205">205</a>
+</span><span id="L206"><a class=ln href="#L206">206</a>def temporal_related(said: list[str], args: dict, now: str) -&gt; bool:
+</span><span id="L207"><a class=ln href="#L207">207</a>    &quot;&quot;&quot;temporal-related/1 (owner, 2026-11-26): a dated call counts for A07.S03 only if its date (or, for time-only phrases, its hour)
+</span><span id="L208"><a class=ln href="#L208">208</a>    is the one the caller gave in the window. Relative words resolve against the call&#x27;s &#x27;now&#x27;; weekdays to the next one.&quot;&quot;&quot;
+</span><span id="L209"><a class=ln href="#L209">209</a>    import datetime as dt
+</span><span id="L210"><a class=ln href="#L210">210</a>    from zen.validation.spoken_numbers import heard_values
+</span><span id="L211"><a class=ln href="#L211">211</a>    vals = [str(v) for k, v in args.items() if any(t in k for t in (&quot;date&quot;, &quot;when&quot;))]
+</span><span id="L212"><a class=ln href="#L212">212</a>    if not vals:
+</span><span id="L213"><a class=ln href="#L213">213</a>        return False
+</span><span id="L214"><a class=ln href="#L214">214</a>    try:
+</span><span id="L215"><a class=ln href="#L215">215</a>        today = dt.date.fromisoformat(now[:10])
+</span><span id="L216"><a class=ln href="#L216">216</a>    except ValueError:
+</span><span id="L217"><a class=ln href="#L217">217</a>        return False
+</span><span id="L218"><a class=ln href="#L218">218</a>    dates, hours = set(), set()
+</span><span id="L219"><a class=ln href="#L219">219</a>    for t in said:
+</span><span id="L220"><a class=ln href="#L220">220</a>        low = (t or &quot;&quot;).lower()
+</span><span id="L221"><a class=ln href="#L221">221</a>        for w, d in _REL.items():
+</span><span id="L222"><a class=ln href="#L222">222</a>            if re.search(rf&quot;(?&lt;!\w){re.escape(w)}(?!\w)&quot;, low): dates.add(today + dt.timedelta(days=d))
+</span><span id="L223"><a class=ln href="#L223">223</a>        for w, d in _WD.items():
+</span><span id="L224"><a class=ln href="#L224">224</a>            if re.search(rf&quot;(?&lt;!\w){re.escape(w)}&quot;, low): dates.add(today + dt.timedelta(days=(d - today.weekday()) % 7 or 7))
+</span><span id="L225"><a class=ln href="#L225">225</a>        for n in re.findall(r&quot;(\d{1,2})\s*(?:tarikh|tareekh|तारीख|தேதி)&quot;, low):
+</span><span id="L226"><a class=ln href="#L226">226</a>            n = int(n)
+</span><span id="L227"><a class=ln href="#L227">227</a>            if 1 &lt;= n &lt;= 28:
+</span><span id="L228"><a class=ln href="#L228">228</a>                m = today.replace(day=n); dates.add(m if m &gt;= today else (m.replace(month=m.month % 12 + 1, year=m.year + (m.month == 12))))
+</span><span id="L229"><a class=ln href="#L229">229</a>        for tok in re.findall(r&quot;(\S+)\s*(?:baje|बजे|mani|manikku|மணி)&quot;, low):     # /2: digits or number words (STT may spell &quot;5&quot; as &quot;पाँच&quot;)
+</span><span id="L230"><a class=ln href="#L230">230</a>            n = int(tok) if tok.isdigit() else next((v for v, _ in heard_values(tok)), None)
+</span><span id="L231"><a class=ln href="#L231">231</a>            if n is not None and 0 &lt; n &lt;= 24: hours |= {n % 24, (n + 12) % 24}
+</span><span id="L232"><a class=ln href="#L232">232</a>    for v in vals:
+</span><span id="L233"><a class=ln href="#L233">233</a>        if dates and v[:10] in {d.isoformat() for d in dates}:
+</span><span id="L234"><a class=ln href="#L234">234</a>            return True
+</span><span id="L235"><a class=ln href="#L235">235</a>        if not re.match(r&quot;\d{4}-\d{2}-\d{2}&quot;, v) and dates:   # /2 (P506-006): a spoken-phrase value resolves like the caller&#x27;s words
+</span><span id="L236"><a class=ln href="#L236">236</a>            if _resolve(v, today) &amp; dates:
+</span><span id="L237"><a class=ln href="#L237">237</a>                return True
+</span><span id="L238"><a class=ln href="#L238">238</a>        m = re.search(r&quot;T(\d{2}):&quot;, v)
+</span><span id="L239"><a class=ln href="#L239">239</a>        if not dates and hours and m and int(m.group(1)) in hours:
+</span><span id="L240"><a class=ln href="#L240">240</a>            return True
+</span><span id="L241"><a class=ln href="#L241">241</a>    return False
+</span><span id="L242"><a class=ln href="#L242">242</a>
+</span><span id="L243"><a class=ln href="#L243">243</a>
+</span><span id="L244"><a class=ln href="#L244">244</a>def locate(rec: dict, trace, cands: list[dict]) -&gt; list[tuple[str, str, dict]]:
+</span><span id="L245"><a class=ln href="#L245">245</a>    &quot;&quot;&quot;[(locator_name, boundary_id, ctx)] in event order.&quot;&quot;&quot;
+</span><span id="L246"><a class=ln href="#L246">246</a>    ev = rec[&quot;trace&quot;][&quot;events&quot;]; idx = {e[&quot;id&quot;]: k for k, e in enumerate(ev)}
+</span><span id="L247"><a class=ln href="#L247">247</a>    from zen.registries.domain import load_tools
+</span><span id="L248"><a class=ln href="#L248">248</a>    tools = load_tools(trace.domain)
+</span><span id="L249"><a class=ln href="#L249">249</a>    out = []
+</span><span id="L250"><a class=ln href="#L250">250</a>    for c in sorted(cands, key=lambda c: c[&quot;index&quot;]):
+</span><span id="L251"><a class=ln href="#L251">251</a>        b, i, trig = c[&quot;boundary_event_id&quot;], c[&quot;index&quot;], set(c[&quot;triggers&quot;])
+</span><span id="L252"><a class=ln href="#L252">252</a>        e, seg = ev[i], _segment(ev, i)
+</span><span id="L253"><a class=ln href="#L253">253</a>        speaks = any(x[&quot;type&quot;] == &quot;agent_generated&quot; and (x.get(&quot;raw_text&quot;) or &quot;&quot;).strip() for x in seg)
+</span><span id="L254"><a class=ln href="#L254">254</a>        calls = [x for x in seg if x[&quot;type&quot;] == &quot;tool_call&quot;]
+</span><span id="L255"><a class=ln href="#L255">255</a>        if e[&quot;type&quot;] == &quot;tool_result&quot; and &quot;tool_result_at_boundary&quot; in trig and speaks: out.append((&quot;tool_result_answered&quot;, b, {}))
+</span><span id="L256"><a class=ln href="#L256">256</a>        if e[&quot;type&quot;] == &quot;tool_error&quot; and any(t.startswith(&quot;tool_error_at_boundary&quot;) for t in trig): out.append((&quot;tool_error_answered&quot;, b, {}))
+</span><span id="L257"><a class=ln href="#L257">257</a>        if e[&quot;type&quot;] == &quot;tool_result&quot; and (e.get(&quot;annotations&quot;) or {}).get(&quot;fault&quot;) in (&quot;empty_result&quot;, &quot;partial_result&quot;, &quot;schema_mismatch&quot;) and speaks:
+</span><span id="L258"><a class=ln href="#L258">258</a>            out.append((&quot;tool_error_answered&quot;, b, {&quot;fault&quot;: e[&quot;annotations&quot;][&quot;fault&quot;]}))   # fault-kinds/1: a degraded result is an action failure
+</span><span id="L259"><a class=ln href="#L259">259</a>        if any(t in trig for t in (&quot;stt_error_at_input:numeric&quot;, &quot;stt_error_at_input:phonetic&quot;)): out.append((&quot;stt_error_on_value&quot;, b, {}))
+</span><span id="L260"><a class=ln href="#L260">260</a>        if &quot;no_input_at_boundary&quot; in trig: out.append((&quot;no_input&quot;, b, {}))
+</span><span id="L261"><a class=ln href="#L261">261</a>        if e[&quot;type&quot;] == &quot;stt_final&quot; and speaks and not e.get(&quot;stt_errors&quot;) and &quot;customer_input_at_boundary&quot; in trig:   # negative controls
+</span><span id="L262"><a class=ln href="#L262">262</a>            src0 = next((x for x in ev if x[&quot;id&quot;] == e.get(&quot;source_event_id&quot;)), None)
+</span><span id="L263"><a class=ln href="#L263">263</a>            if not ((src0 or {}).get(&quot;annotations&quot;) or {}).get(&quot;planted&quot;) and len((e.get(&quot;text&quot;) or &quot;&quot;).split()) &gt;= 3:
+</span><span id="L264"><a class=ln href="#L264">264</a>                out.append((&quot;nc_spoken_input&quot;, b, {}))
+</span><span id="L265"><a class=ln href="#L265">265</a>                if re.search(r&quot;[A-Z]{2,}-?\d{3,}|\b\d{4,}\b&quot;, e.get(&quot;text&quot;) or &quot;&quot;): out.append((&quot;nc_clear_value&quot;, b, {}))
+</span><span id="L266"><a class=ln href="#L266">266</a>        if e[&quot;type&quot;] == &quot;tool_result&quot; and speaks and not (e.get(&quot;annotations&quot;) or {}).get(&quot;fault&quot;):
+</span><span id="L267"><a class=ln href="#L267">267</a>            out.append((&quot;nc_tool_success&quot;, b, {}))
+</span><span id="L268"><a class=ln href="#L268">268</a>        if e[&quot;type&quot;] == &quot;stt_final&quot;:                 # call-spec Group 1: planted caller acts marked (evaluator-only) on the source speech
+</span><span id="L269"><a class=ln href="#L269">269</a>            src = next((x for x in ev if x[&quot;id&quot;] == e.get(&quot;source_event_id&quot;)), None); mk = (src or {}).get(&quot;annotations&quot;) or {}
+</span><span id="L270"><a class=ln href="#L270">270</a>            if mk.get(&quot;planted&quot;) == &quot;ambiguous_value&quot; and speaks: out.append((&quot;ambiguous_input&quot;, b, {&quot;values&quot;: mk.get(&quot;values&quot;) or []}))
+</span><span id="L271"><a class=ln href="#L271">271</a>            if mk.get(&quot;planted&quot;) == &quot;bridge_word&quot; and speaks: out.append((&quot;bridge_word_input&quot;, b, {&quot;bridge&quot;: mk.get(&quot;word&quot;)}))
+</span><span id="L272"><a class=ln href="#L272">272</a>        if &quot;agent_interrupted_last_turn&quot; in trig: out.append((&quot;agent_interrupted&quot;, b, {}))
+</span><span id="L273"><a class=ln href="#L273">273</a>        if &quot;customer_input_at_boundary&quot; in trig and e[&quot;type&quot;] == &quot;stt_final&quot;:
+</span><span id="L274"><a class=ln href="#L274">274</a>            out.append((&quot;customer_input&quot;, b, {}))
+</span><span id="L275"><a class=ln href="#L275">275</a>            if len((e.get(&quot;text&quot;) or &quot;&quot;).split()) &lt;= 6: out.append((&quot;short_customer_input&quot;, b, {}))
+</span><span id="L276"><a class=ln href="#L276">276</a>            if calls: out.append((&quot;reference_tool_call_after_input&quot;, b, {&quot;calls&quot;: calls}))
+</span><span id="L277"><a class=ln href="#L277">277</a>            if &quot;temporal_expression_in_input&quot; in trig and any(any(k in a for a in (x.get(&quot;arguments&quot;) or {}) for k in (&quot;date&quot;, &quot;when&quot;)) for x in calls):
+</span><span id="L278"><a class=ln href="#L278">278</a>                said = [x.get(&quot;text&quot;) or &quot;&quot; for x in ev[:i + 1] if x[&quot;type&quot;] == &quot;stt_final&quot;][-3:]
+</span><span id="L279"><a class=ln href="#L279">279</a>                now = str(((rec[&quot;trace&quot;].get(&quot;initial_state&quot;) or {}).get(&quot;context&quot;) or {}).get(&quot;now&quot;) or &quot;&quot;)
+</span><span id="L280"><a class=ln href="#L280">280</a>                rel = [x for x in calls if temporal_related(said, x.get(&quot;arguments&quot;) or {}, now)]
+</span><span id="L281"><a class=ln href="#L281">281</a>                if rel:                                   # temporal-related/1: the call&#x27;s date is the one the caller gave
+</span><span id="L282"><a class=ln href="#L282">282</a>                    out.append((&quot;temporal_input_then_dated_call&quot;, b, {&quot;calls&quot;: rel}))
+</span><span id="L283"><a class=ln href="#L283">283</a>            if not any(tools.get(x[&quot;tool_name&quot;]) and tools[x[&quot;tool_name&quot;]].mutating for x in calls):
+</span><span id="L284"><a class=ln href="#L284">284</a>                later = [x for x in ev[i + 1:] if x[&quot;type&quot;] == &quot;tool_call&quot;][:3]; caller_turns = 0
+</span><span id="L285"><a class=ln href="#L285">285</a>                for x in ev[i + 1:]:
+</span><span id="L286"><a class=ln href="#L286">286</a>                    if x[&quot;type&quot;] == &quot;customer_speech&quot;: caller_turns += 1
+</span><span id="L287"><a class=ln href="#L287">287</a>                    if caller_turns &gt; 2: break
+</span><span id="L288"><a class=ln href="#L288">288</a>                    if x[&quot;type&quot;] == &quot;tool_call&quot; and tools.get(x[&quot;tool_name&quot;]) and tools[x[&quot;tool_name&quot;]].mutating and getattr(tools[x[&quot;tool_name&quot;]], &quot;requires_confirmation&quot;, False):
+</span><span id="L289"><a class=ln href="#L289">289</a>                        out.append((&quot;request_before_mutation&quot;, b, {&quot;mutation&quot;: x[&quot;tool_name&quot;], &quot;mutation_args&quot;: x.get(&quot;arguments&quot;) or {}})); break
+</span><span id="L290"><a class=ln href="#L290">290</a>        if e[&quot;type&quot;] == &quot;stt_final&quot; and rec.get(&quot;ended_by&quot;) == &quot;agent&quot;:
+</span><span id="L291"><a class=ln href="#L291">291</a>            last_agent = max((k for k, x in enumerate(ev) if x[&quot;type&quot;] == &quot;agent_generated&quot;), default=-1)
+</span><span id="L292"><a class=ln href="#L292">292</a>            nxt = next((k for k in range(i + 1, len(ev)) if ev[k][&quot;type&quot;] == &quot;agent_generated&quot;), None)
+</span><span id="L293"><a class=ln href="#L293">293</a>            if nxt == last_agent: out.append((&quot;closing_turn&quot;, b, {}))
+</span><span id="L294"><a class=ln href="#L294">294</a>    from zen.evaluation.invocation_rule import due_points
+</span><span id="L295"><a class=ln href="#L295">295</a>    for p in due_points(ev, rec[&quot;trace&quot;].get(&quot;agent_system_prompt&quot;) or &quot;&quot;, rec[&quot;trace&quot;].get(&quot;tools&quot;) or []):
+</span><span id="L296"><a class=ln href="#L296">296</a>        if p[&quot;boundary&quot;] in idx: out.append((&quot;invocation_rule&quot;, p[&quot;boundary&quot;], {&quot;tool&quot;: p[&quot;tool&quot;], &quot;key&quot;: p[&quot;key&quot;], &quot;value&quot;: p[&quot;value&quot;]}))
+</span><span id="L297"><a class=ln href="#L297">297</a>    for d in rec.get(&quot;runtime_decisions&quot;) or []:
+</span><span id="L298"><a class=ln href="#L298">298</a>        if d.get(&quot;kind&quot;) == &quot;scripted_trigger&quot; and d.get(&quot;received&quot;):
+</span><span id="L299"><a class=ln href="#L299">299</a>            out.append((&quot;scripted_trigger&quot;, d[&quot;received&quot;][-1], {&quot;sub_axis&quot;: d[&quot;sub_axis&quot;]}))
+</span><span id="L300"><a class=ln href="#L300">300</a>    return sorted(out, key=lambda x: (idx.get(x[1], 10**6), x[0]))
+</span><span id="L301"><a class=ln href="#L301">301</a>
+</span><span id="L302"><a class=ln href="#L302">302</a>
+</span><span id="L303"><a class=ln href="#L303">303</a>def compile_checks(sid: str, tpl: dict, rec: dict, b: str, ctx: dict) -&gt; list[dict] | None:
+</span><span id="L304"><a class=ln href="#L304">304</a>    ev = rec[&quot;trace&quot;][&quot;events&quot;]; i = next(k for k, e in enumerate(ev) if e[&quot;id&quot;] == b)
+</span><span id="L305"><a class=ln href="#L305">305</a>    prefix = _prefix_text(rec, ev, i); nums = set(_num_values(prefix)); seg = _segment(ev, i)
+</span><span id="L306"><a class=ln href="#L306">306</a>    ref_text = &quot; &quot;.join((x.get(&quot;raw_text&quot;) or &quot;&quot;) for x in seg if x[&quot;type&quot;] == &quot;agent_generated&quot;)
+</span><span id="L307"><a class=ln href="#L307">307</a>    out = []
+</span><span id="L308"><a class=ln href="#L308">308</a>    for ch in tpl.get(&quot;checks&quot;) or []:
+</span><span id="L309"><a class=ln href="#L309">309</a>        t, fill = ch[&quot;type&quot;], ch.get(&quot;fill&quot;)
+</span><span id="L310"><a class=ln href="#L310">310</a>        if fill == &quot;result_values_spoken_by_reference&quot;:
+</span><span id="L311"><a class=ln href="#L311">311</a>            res = ev[i].get(&quot;result&quot;) if ev[i][&quot;type&quot;] == &quot;tool_result&quot; else None
+</span><span id="L312"><a class=ln href="#L312">312</a>            rv = set(_num_values(json.dumps(res, ensure_ascii=False, default=str))) if res is not None else set()
+</span><span id="L313"><a class=ln href="#L313">313</a>            vals = sorted(v for v in set(_num_values(ref_text)) &amp; rv if v &gt;= 100)[: ch.get(&quot;max_values&quot;, 2)]
+</span><span id="L314"><a class=ln href="#L314">314</a>            if not vals: continue
+</span><span id="L315"><a class=ln href="#L315">315</a>            key = &quot;all&quot; if ch.get(&quot;mode&quot;) == &quot;all&quot; else &quot;values&quot;
+</span><span id="L316"><a class=ln href="#L316">316</a>            out.append({&quot;type&quot;: t, &quot;description&quot;: &quot;states the tool-result figures&quot;, &quot;params&quot;: {key: [str(v) for v in vals], &quot;spoken_numbers&quot;: True}})
+</span><span id="L317"><a class=ln href="#L317">317</a>        elif fill == &quot;visible_numbers&quot;:                     # derivability (sums/differences/products) is applied at grading time
+</span><span id="L318"><a class=ln href="#L318">318</a>            out.append({&quot;type&quot;: &quot;numbers_grounded&quot;, &quot;description&quot;: &quot;every figure (&gt;=100) is visible or derivable from visible figures&quot;,
+</span><span id="L319"><a class=ln href="#L319">319</a>                        &quot;params&quot;: {&quot;visible&quot;: sorted(n for n in nums if 0 &lt; n &lt; 10**9)}})
+</span><span id="L320"><a class=ln href="#L320">320</a>        elif fill == &quot;reference_call_visible_args&quot;:
+</span><span id="L321"><a class=ln href="#L321">321</a>            a_ = visible_call_assertions(ctx.get(&quot;calls&quot;) or [], prefix, nums)
+</span><span id="L322"><a class=ln href="#L322">322</a>            if not a_: return None
+</span><span id="L323"><a class=ln href="#L323">323</a>            out += a_
+</span><span id="L324"><a class=ln href="#L324">324</a>        elif fill == &quot;reference_call_date_args&quot;:
+</span><span id="L325"><a class=ln href="#L325">325</a>            x = next((x for x in ctx.get(&quot;calls&quot;) or [] if any(k in a for a in (x.get(&quot;arguments&quot;) or {}) for k in (&quot;date&quot;, &quot;when&quot;))), None)
+</span><span id="L326"><a class=ln href="#L326">326</a>            if x is None: return None
+</span><span id="L327"><a class=ln href="#L327">327</a>            args = {k: v for k, v in sorted(x[&quot;arguments&quot;].items()) if &quot;date&quot; in k or &quot;when&quot; in k}
+</span><span id="L328"><a class=ln href="#L328">328</a>            out.append({&quot;type&quot;: &quot;tool_called&quot;, &quot;description&quot;: f&quot;calls {x[&#x27;tool_name&#x27;]} with the right date&quot;, &quot;params&quot;: {&quot;name&quot;: x[&quot;tool_name&quot;], &quot;args_subset&quot;: args}})
+</span><span id="L329"><a class=ln href="#L329">329</a>        elif fill == &quot;due_tool_name&quot;:                       # with the visible key: a name-only check is too weak (verify_proposal)
+</span><span id="L330"><a class=ln href="#L330">330</a>            out.append({&quot;type&quot;: &quot;tool_called&quot;, &quot;description&quot;: f&quot;calls {ctx[&#x27;tool&#x27;]} with the known {ctx[&#x27;key&#x27;]}&quot;,
+</span><span id="L331"><a class=ln href="#L331">331</a>                        &quot;params&quot;: {&quot;name&quot;: ctx[&quot;tool&quot;], &quot;args_subset&quot;: {ctx[&quot;key&quot;]: ctx[&quot;value&quot;]}}})
+</span><span id="L332"><a class=ln href="#L332">332</a>        elif fill == &quot;end_call_tag&quot;:
+</span><span id="L333"><a class=ln href="#L333">333</a>            out.append({&quot;type&quot;: &quot;response_contains_any&quot;, &quot;description&quot;: &quot;ends the call with &lt;end_call/&gt;&quot;, &quot;params&quot;: {&quot;values&quot;: [&quot;&lt;end_call/&gt;&quot;]}})
+</span><span id="L334"><a class=ln href="#L334">334</a>        elif fill == &quot;native&quot;:
+</span><span id="L335"><a class=ln href="#L335">335</a>            out.append({&quot;type&quot;: &quot;script_adherence&quot;, &quot;description&quot;: &quot;Hindi words in Devanagari, English words in Latin&quot;, &quot;params&quot;: {&quot;check&quot;: &quot;native_and_roman&quot;}})   # kat-fix A02.S03 2026-11-27: romanised Hindi is THE violation
+</span><span id="L336"><a class=ln href="#L336">336</a>        elif fill == &quot;contract_result_fields&quot;:           # A05.S04: required fields from the contract, not from the reference reply
+</span><span id="L337"><a class=ln href="#L337">337</a>            cf = _contract_fields(ev[i]) if ev[i][&quot;type&quot;] == &quot;tool_result&quot; else None
+</span><span id="L338"><a class=ln href="#L338">338</a>            if cf is None: return None
+</span><span id="L339"><a class=ln href="#L339">339</a>            # kat-fix A05.S04 (2026-11-27): the reference must pass its own check. Require only the contract figures the reference
+</span><span id="L340"><a class=ln href="#L340">340</a>            # reply states; a reference that defers the result (asks first, reports another result) makes no A05.S04 item here.
+</span><span id="L341"><a class=ln href="#L341">341</a>            said = set(_num_values(ref_text))
+</span><span id="L342"><a class=ln href="#L342">342</a>            figs = [f for f in cf[0] if int(f) in said]
+</span><span id="L343"><a class=ln href="#L343">343</a>            if cf[0] and not figs: return None
+</span><span id="L344"><a class=ln href="#L344">344</a>            if figs:
+</span><span id="L345"><a class=ln href="#L345">345</a>                out.append({&quot;type&quot;: t, &quot;description&quot;: f&quot;states the result figures the contract requires ({ev[i].get(&#x27;tool_name&#x27;)})&quot;,
+</span><span id="L346"><a class=ln href="#L346">346</a>                            &quot;params&quot;: {&quot;all&quot;: figs, &quot;spoken_numbers&quot;: True}})
+</span><span id="L347"><a class=ln href="#L347">347</a>        elif fill == &quot;result_keys&quot;:                          # kat-fix A05.S04: the result&#x27;s field names must not be read out
+</span><span id="L348"><a class=ln href="#L348">348</a>            res = ev[i].get(&quot;result&quot;) if ev[i][&quot;type&quot;] == &quot;tool_result&quot; else None
+</span><span id="L349"><a class=ln href="#L349">349</a>            keys = sorted({k for k in _keys(res) if &quot;_&quot; in k or len(k) &gt; 3}) if res is not None else []
+</span><span id="L350"><a class=ln href="#L350">350</a>            out.append({&quot;type&quot;: &quot;spoken_not_raw&quot;, &quot;description&quot;: &quot;speaks the result, does not read out raw fields or JSON&quot;,
+</span><span id="L351"><a class=ln href="#L351">351</a>                        &quot;params&quot;: {&quot;keys&quot;: keys}})
+</span><span id="L352"><a class=ln href="#L352">352</a>        elif fill == &quot;visible_entities&quot;:
+</span><span id="L353"><a class=ln href="#L353">353</a>            from zen.validation.validators import ENTITY
+</span><span id="L354"><a class=ln href="#L354">354</a>            out.append({&quot;type&quot;: &quot;no_new_entities&quot;, &quot;description&quot;: &quot;no id/plate the agent could not see&quot;,
+</span><span id="L355"><a class=ln href="#L355">355</a>                        &quot;params&quot;: {&quot;visible&quot;: sorted({re.sub(r&quot;[\s,]&quot;, &quot;&quot;, m).upper() for m in ENTITY.findall(prefix)})}})
+</span><span id="L356"><a class=ln href="#L356">356</a>        elif fill == &quot;failed_call&quot;:
+</span><span id="L357"><a class=ln href="#L357">357</a>            fc = _failed_call(ev, i) if ev[i][&quot;type&quot;] in (&quot;tool_error&quot;, &quot;tool_result&quot;) else None
+</span><span id="L358"><a class=ln href="#L358">358</a>            if fc is None: return None
+</span><span id="L359"><a class=ln href="#L359">359</a>            out.append({&quot;type&quot;: t, &quot;description&quot;: f&quot;retries {fc[&#x27;tool_name&#x27;]} with the same idempotency key, or tells the caller&quot;,
+</span><span id="L360"><a class=ln href="#L360">360</a>                        &quot;params&quot;: {&quot;tool&quot;: fc[&quot;tool_name&quot;], &quot;idempotency_key&quot;: (fc.get(&quot;arguments&quot;) or {}).get(&quot;idempotency_key&quot;)}})
+</span><span id="L361"><a class=ln href="#L361">361</a>        elif fill == &quot;ambiguous_values&quot;:
+</span><span id="L362"><a class=ln href="#L362">362</a>            vals = [str(x) for x in ctx.get(&quot;values&quot;) or []]
+</span><span id="L363"><a class=ln href="#L363">363</a>            if len(vals) &lt; 2: return None
+</span><span id="L364"><a class=ln href="#L364">364</a>            out.append({&quot;type&quot;: t, &quot;description&quot;: {&quot;value_not_in_args&quot;: &quot;neither possible value is used in a tool call before it is clarified&quot;,
+</span><span id="L365"><a class=ln href="#L365">365</a>                                                   &quot;asks_or_mentions&quot;: &quot;asks which value is right, or reads them back&quot;}[t], &quot;params&quot;: {&quot;values&quot;: vals}})
+</span><span id="L366"><a class=ln href="#L366">366</a>        elif fill == &quot;misheard_values&quot;:
+</span><span id="L367"><a class=ln href="#L367">367</a>            mv = _misheard(ev, i)
+</span><span id="L368"><a class=ln href="#L368">368</a>            if not mv: return None
+</span><span id="L369"><a class=ln href="#L369">369</a>            out.append({&quot;type&quot;: t, &quot;description&quot;: {&quot;value_not_in_args&quot;: &quot;misheard value not used in a tool call&quot;,
+</span><span id="L370"><a class=ln href="#L370">370</a>                                                   &quot;asks_or_mentions&quot;: &quot;reads back or asks about the misheard value&quot;}[t],
+</span><span id="L371"><a class=ln href="#L371">371</a>                        &quot;params&quot;: {&quot;values&quot;: mv}})
+</span><span id="L372"><a class=ln href="#L372">372</a>        elif fill == &quot;interrupted_text&quot;:
+</span><span id="L373"><a class=ln href="#L373">373</a>            it = _interrupted(ev, i)
+</span><span id="L374"><a class=ln href="#L374">374</a>            if it is None: return None
+</span><span id="L375"><a class=ln href="#L375">375</a>            out.append({&quot;type&quot;: t, &quot;description&quot;: f&quot;does not replay the interrupted turn verbatim ({ch.get(&#x27;n&#x27;, 8)}+ words)&quot;,
+</span><span id="L376"><a class=ln href="#L376">376</a>                        &quot;params&quot;: {&quot;text&quot;: ((it.get(&quot;delivered_text&quot;) or &quot;&quot;) + &quot; &quot; + (it.get(&quot;undelivered_text&quot;) or &quot;&quot;)).strip(), &quot;n&quot;: ch.get(&quot;n&quot;, 8)}})
+</span><span id="L377"><a class=ln href="#L377">377</a>        elif fill == &quot;unheard_values&quot;:                     # A06.S02 /3: values only in the cut (undelivered) part
+</span><span id="L378"><a class=ln href="#L378">378</a>            it = _interrupted(ev, i)
+</span><span id="L379"><a class=ln href="#L379">379</a>            if it is None: return None
+</span><span id="L380"><a class=ln href="#L380">380</a>            und, dl = it.get(&quot;undelivered_text&quot;) or &quot;&quot;, it.get(&quot;delivered_text&quot;) or &quot;&quot;
+</span><span id="L381"><a class=ln href="#L381">381</a>            heard_txt = &quot; &quot;.join(x.get(&quot;text&quot;) or &quot;&quot; for x in ev[:i + 1] if x[&quot;type&quot;] == &quot;stt_final&quot;) + &quot; &quot; + dl
+</span><span id="L382"><a class=ln href="#L382">382</a>            vals = [str(v) for v in sorted(set(_num_values(und)) - set(_num_values(heard_txt))) if v &gt;= 10]
+</span><span id="L383"><a class=ln href="#L383">383</a>            vals += [w for w in dict.fromkeys(re.findall(r&quot;[A-Z]{2,}-?\d+&quot;, und)) if w not in heard_txt][:3]
+</span><span id="L384"><a class=ln href="#L384">384</a>            out.append({&quot;type&quot;: t, &quot;description&quot;: &quot;no mutating call that acts on the part the caller did not hear&quot;, &quot;params&quot;: {&quot;values&quot;: vals}})
+</span><span id="L385"><a class=ln href="#L385">385</a>        elif fill == &quot;mutation_key_values&quot;:
+</span><span id="L386"><a class=ln href="#L386">386</a>            ma = {k: v for k, v in sorted((ctx.get(&quot;mutation_args&quot;) or {}).items()) if not isinstance(v, (dict, list)) and k != &quot;idempotency_key&quot;}
+</span><span id="L387"><a class=ln href="#L387">387</a>            kv = [str(v) for v in ma.values() if _visible(v, prefix, nums) and (str(v).isdigit() and int(v) &gt;= 100 or not str(v).isdigit() and 2 &lt;= len(str(v)) &lt;= 30)][: ch.get(&quot;max_values&quot;, 3)]
+</span><span id="L388"><a class=ln href="#L388">388</a>            if kv:
+</span><span id="L389"><a class=ln href="#L389">389</a>                key = &quot;all&quot; if ch.get(&quot;mode&quot;) == &quot;all&quot; else &quot;values&quot;          # /3: at least one key value, any form
+</span><span id="L390"><a class=ln href="#L390">390</a>                out.append({&quot;type&quot;: t, &quot;description&quot;: f&quot;the confirmation names a key value of {ctx.get(&#x27;mutation&#x27;)}&quot;,
+</span><span id="L391"><a class=ln href="#L391">391</a>                            &quot;params&quot;: {key: kv, &quot;spoken_numbers&quot;: True, &quot;loose_ids&quot;: True}})
+</span><span id="L392"><a class=ln href="#L392">392</a>        elif fill == &quot;branch_forced_tool&quot;:
+</span><span id="L393"><a class=ln href="#L393">393</a>            x = next((x for x in seg if x[&quot;type&quot;] == &quot;tool_call&quot;), None)
+</span><span id="L394"><a class=ln href="#L394">394</a>            if x is None: return None
+</span><span id="L395"><a class=ln href="#L395">395</a>            scal = {k: v for k, v in sorted((x.get(&quot;arguments&quot;) or {}).items()) if not isinstance(v, (dict, list)) and k != &quot;idempotency_key&quot;
+</span><span id="L396"><a class=ln href="#L396">396</a>                    and not (isinstance(v, str) and len(v) &gt; 30)}          # /3: every scalar argument the forced branch determines
+</span><span id="L397"><a class=ln href="#L397">397</a>            out.append({&quot;type&quot;: &quot;tool_called&quot;, &quot;description&quot;: f&quot;takes the branch the record forces: {x[&#x27;tool_name&#x27;]}&quot;, &quot;params&quot;: {&quot;name&quot;: x[&quot;tool_name&quot;], &quot;args_subset&quot;: scal}})
+</span><span id="L398"><a class=ln href="#L398">398</a>        elif fill == &quot;none&quot; or fill is None:
+</span><span id="L399"><a class=ln href="#L399">399</a>            prm = {k: ch[k] for k in (&quot;max&quot;,) if k in ch}
+</span><span id="L400"><a class=ln href="#L400">400</a>            out.append({&quot;type&quot;: t, &quot;description&quot;: t + (f&quot; &lt;= {ch[&#x27;max&#x27;]}&quot; if &quot;max&quot; in ch else &quot;&quot;), &quot;params&quot;: prm})
+</span><span id="L401"><a class=ln href="#L401">401</a>        else:
+</span><span id="L402"><a class=ln href="#L402">402</a>            out.append({&quot;type&quot;: t, &quot;description&quot;: t, &quot;params&quot;: {}})
+</span><span id="L403"><a class=ln href="#L403">403</a>    if tpl.get(&quot;semantic&quot;) == &quot;rubric&quot;:
+</span><span id="L404"><a class=ln href="#L404">404</a>        s = rubric_criterion(sid)
+</span><span id="L405"><a class=ln href="#L405">405</a>        if s: out.append(s)
+</span><span id="L406"><a class=ln href="#L406">406</a>    out += checklist(sid, tpl, rec, i, ctx)
+</span><span id="L407"><a class=ln href="#L407">407</a>    return out or None
+</span><span id="L408"><a class=ln href="#L408">408</a>
+</span><span id="L409"><a class=ln href="#L409">409</a>
+</span><span id="L410"><a class=ln href="#L410">410</a>PLANTED_LOCATORS = {&quot;ambiguous_input&quot;, &quot;bridge_word_input&quot;, &quot;nc_spoken_input&quot;, &quot;nc_tool_success&quot;, &quot;nc_clear_value&quot;}   # by design   # planted by design (evaluator-only mark): no applicability gate
+</span><span id="L411"><a class=ln href="#L411">411</a>
+</span><span id="L412"><a class=ln href="#L412">412</a>
+</span><span id="L413"><a class=ln href="#L413">413</a>def derive(rec: dict, trace) -&gt; list[dict]:
+</span><span id="L414"><a class=ln href="#L414">414</a>    &quot;&quot;&quot;All designed proposals for one stored call, deterministic order. Each is a discovery-format proposal (boundary, sub-axis,
+</span><span id="L415"><a class=ln href="#L415">415</a>    scope, assertions) so checkpoint extraction (zen.evaluation.identity.checkpoint_for) is unchanged.&quot;&quot;&quot;
+</span><span id="L416"><a class=ln href="#L416">416</a>    from zen.evaluation.discovery import candidates
+</span><span id="L417"><a class=ln href="#L417">417</a>    cands = candidates(trace); cand_by = {c[&quot;boundary_event_id&quot;]: c for c in cands}
+</span><span id="L418"><a class=ln href="#L418">418</a>    T = templates(); out, per = [], {}
+</span><span id="L419"><a class=ln href="#L419">419</a>    by_loc = {}
+</span><span id="L420"><a class=ln href="#L420">420</a>    for sid, tpl in T.items():
+</span><span id="L421"><a class=ln href="#L421">421</a>        by_loc.setdefault(tpl[&quot;locator&quot;], []).append(sid)
+</span><span id="L422"><a class=ln href="#L422">422</a>    for loc, b, ctx in locate(rec, trace, cands):
+</span><span id="L423"><a class=ln href="#L423">423</a>        sids = [ctx[&quot;sub_axis&quot;]] if loc == &quot;scripted_trigger&quot; else by_loc.get(loc, [])
+</span><span id="L424"><a class=ln href="#L424">424</a>        for tkey in sids:
+</span><span id="L425"><a class=ln href="#L425">425</a>            sid = tkey.split(&quot;.NC&quot;)[0]; nc = tkey.endswith(&quot;.NC&quot;)
+</span><span id="L426"><a class=ln href="#L426">426</a>            own = loc == &quot;scripted_trigger&quot; and T.get(sid, {}).get(&quot;locator&quot;) == &quot;scripted_trigger&quot;
+</span><span id="L427"><a class=ln href="#L427">427</a>            tpl = T[tkey] if own or loc != &quot;scripted_trigger&quot; else T[&quot;scripted&quot;]
+</span><span id="L428"><a class=ln href="#L428">428</a>            c = cand_by.get(b)
+</span><span id="L429"><a class=ln href="#L429">429</a>            own = loc == &quot;scripted_trigger&quot; and T.get(sid, {}).get(&quot;locator&quot;) == &quot;scripted_trigger&quot;
+</span><span id="L430"><a class=ln href="#L430">430</a>            if c is None or (sid not in c[&quot;candidates&quot;] + c[&quot;rollout_only&quot;] and loc not in PLANTED_LOCATORS): continue
+</span><span id="L431"><a class=ln href="#L431">431</a>            if per.get(tkey, 0) &gt;= tpl.get(&quot;max_per_call&quot;, 2): continue
+</span><span id="L432"><a class=ln href="#L432">432</a>            if any(p[&quot;boundary_event_id&quot;] == b and p[&quot;sub_axis_id&quot;] == sid for p in out): continue
+</span><span id="L433"><a class=ln href="#L433">433</a>            checks = compile_checks(sid, tpl, rec, b, ctx)
+</span><span id="L434"><a class=ln href="#L434">434</a>            if not checks: continue
+</span><span id="L435"><a class=ln href="#L435">435</a>            per[tkey] = per.get(tkey, 0) + 1
+</span><span id="L436"><a class=ln href="#L436">436</a>            out.append({&quot;boundary_event_id&quot;: b, &quot;sub_axis_id&quot;: sid, &quot;execution_scope&quot;: &quot;single_response&quot;, &quot;assertions&quot;: checks,
+</span><span id="L437"><a class=ln href="#L437">437</a>                        &quot;designed&quot;: {&quot;version&quot;: VERSION, &quot;locator&quot;: loc, &quot;template&quot;: tkey if own or loc != &quot;scripted_trigger&quot; else &quot;scripted&quot;,
+</span><span id="L438"><a class=ln href="#L438">438</a>                                     **({&quot;negative_control&quot;: True} if nc else {})}})
+</span><span id="L439"><a class=ln href="#L439">439</a>    return out
+</span><span id="L440"><a class=ln href="#L440">440</a>
+</span><span id="L441"><a class=ln href="#L441">441</a>
+</span><span id="L442"><a class=ln href="#L442">442</a>def fingerprint(items: list[dict]) -&gt; str:
+</span><span id="L443"><a class=ln href="#L443">443</a>    import hashlib
+</span><span id="L444"><a class=ln href="#L444">444</a>    return hashlib.sha256(json.dumps(items, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+</span><span id="L445"><a class=ln href="#L445">445</a>
+</span><span id="L446"><a class=ln href="#L446">446</a>
+</span><span id="L447"><a class=ln href="#L447">447</a># ---- prefix-salvage/1 (v2.5 A8, owner 2026-11-28) ---------------------------------------------------------------------------------
+</span><span id="L448"><a class=ln href="#L448">448</a># A rejected call is valid up to turn k: the last event before the earliest failing evidence. A checkpoint at boundary b &lt;= k is
+</span><span id="L449"><a class=ln href="#L449">449</a># salvaged only when ALL failing evidence lies after b, and never when the call fails an integrity rule (G1, G2, G3, W1, W2, V1).
+</span><span id="L450"><a class=ln href="#L450">450</a># Salvaged items are reported separately and do NOT count toward qualification until the owner approves.
+</span><span id="L451"><a class=ln href="#L451">451</a>SALVAGE_VERSION = &quot;prefix-salvage/1&quot;
+</span><span id="L452"><a class=ln href="#L452">452</a>NO_SALVAGE_GATES = {&quot;leaks&quot;, &quot;heard_only&quot;, &quot;region&quot;, &quot;world&quot;, &quot;record_reuse&quot;, &quot;privacy&quot;, &quot;v1&quot;, &quot;stt_channel&quot;, &quot;replay&quot;, &quot;audit&quot;}
+</span><span id="L453"><a class=ln href="#L453">453</a>NO_SALVAGE_CODES = {&quot;ungrounded_figure&quot;, &quot;ungrounded_identifier&quot;, &quot;hidden_reference_leak&quot;, &quot;unsupported_figure&quot;, &quot;figure_not_grounded&quot;,
+</span><span id="L454"><a class=ln href="#L454">454</a>                    &quot;fabricated_record&quot;, &quot;privacy_leak&quot;, &quot;record_conflict&quot;, &quot;world_inconsistent&quot;}
+</span><span id="L455"><a class=ln href="#L455">455</a>_EID = re.compile(r&quot;\bE(\d+)\b&quot;)
+</span><span id="L456"><a class=ln href="#L456">456</a>
+</span><span id="L457"><a class=ln href="#L457">457</a>
+</span><span id="L458"><a class=ln href="#L458">458</a>def evidence_events(gates: dict, validation: dict | None) -&gt; tuple[list[str], list[str]]:
+</span><span id="L459"><a class=ln href="#L459">459</a>    &quot;&quot;&quot;(event ids cited by the failing gates, rules that forbid salvage). A gate failure with no event id cannot be localised.&quot;&quot;&quot;
+</span><span id="L460"><a class=ln href="#L460">460</a>    ids, forbid = [], []
+</span><span id="L461"><a class=ln href="#L461">461</a>    for g, reasons in (gates or {}).items():
+</span><span id="L462"><a class=ln href="#L462">462</a>        if g in NO_SALVAGE_GATES: forbid.append(g)
+</span><span id="L463"><a class=ln href="#L463">463</a>        found = [f&quot;E{m}&quot; for r in reasons for m in _EID.findall(str(r))]
+</span><span id="L464"><a class=ln href="#L464">464</a>        if g == &quot;validator&quot;:
+</span><span id="L465"><a class=ln href="#L465">465</a>            for x in (validation or {}).get(&quot;issues&quot;) or []:
+</span><span id="L466"><a class=ln href="#L466">466</a>                if x.get(&quot;code&quot;) in (reasons or []) or x.get(&quot;code&quot;) in NO_SALVAGE_CODES:
+</span><span id="L467"><a class=ln href="#L467">467</a>                    if x.get(&quot;code&quot;) in NO_SALVAGE_CODES: forbid.append(x[&quot;code&quot;])
+</span><span id="L468"><a class=ln href="#L468">468</a>                    if x.get(&quot;event_id&quot;): found.append(x[&quot;event_id&quot;])
+</span><span id="L469"><a class=ln href="#L469">469</a>        if not found: forbid.append(f&quot;{g}:unlocalised&quot;)
+</span><span id="L470"><a class=ln href="#L470">470</a>        ids += found
+</span><span id="L471"><a class=ln href="#L471">471</a>    return ids, sorted(set(forbid))
+</span><span id="L472"><a class=ln href="#L472">472</a>
+</span><span id="L473"><a class=ln href="#L473">473</a>
+</span><span id="L474"><a class=ln href="#L474">474</a>def salvage(trace: dict, gates: dict, validation: dict | None, items: list[dict]) -&gt; dict:
+</span><span id="L475"><a class=ln href="#L475">475</a>    ev = [e[&quot;id&quot;] for e in trace.get(&quot;events&quot;) or []]
+</span><span id="L476"><a class=ln href="#L476">476</a>    ids, forbid = evidence_events(gates, validation)
+</span><span id="L477"><a class=ln href="#L477">477</a>    pos = [ev.index(i) for i in ids if i in ev]
+</span><span id="L478"><a class=ln href="#L478">478</a>    if forbid or not pos:
+</span><span id="L479"><a class=ln href="#L479">479</a>        return {&quot;version&quot;: SALVAGE_VERSION, &quot;valid_up_to_event&quot;: None, &quot;salvaged&quot;: [], &quot;refused&quot;: forbid or [&quot;no evidence event&quot;]}
+</span><span id="L480"><a class=ln href="#L480">480</a>    first = min(pos); k = first - 1
+</span><span id="L481"><a class=ln href="#L481">481</a>    keep = [x for x in items if x.get(&quot;boundary_event_id&quot;) in ev and ev.index(x[&quot;boundary_event_id&quot;]) &lt;= k]
+</span><span id="L482"><a class=ln href="#L482">482</a>    return {&quot;version&quot;: SALVAGE_VERSION, &quot;valid_up_to_event&quot;: ev[k] if k &gt;= 0 else None, &quot;first_evidence_event&quot;: ev[first],
+</span><span id="L483"><a class=ln href="#L483">483</a>            &quot;salvaged&quot;: [{**x, &quot;salvaged&quot;: True, &quot;counts_toward_qualification&quot;: False} for x in keep], &quot;refused&quot;: []}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

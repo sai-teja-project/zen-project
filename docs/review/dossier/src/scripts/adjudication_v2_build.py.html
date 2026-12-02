@@ -1,0 +1,149 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/adjudication_v2_build.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/adjudication_v2_build.py</h1><div class=mut>135 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Amendment 12 validation part 2 (owner 2026-11-30): build the labelled set BEFORE any vote.
+</span><span id="L2"><a class=ln href="#L2">2</a>- 3 real errors (audit-confirmed): GOLD-T2 004, GOLD-T2 005, GOLD-T3 007.
+</span><span id="L3"><a class=ln href="#L3">3</a>- 15 SEEDED errors: clearly labelled test copies written to ~/zen_experiments/adjudication-v2/seeded/SEED-*.json (a full copy of a stored
+</span><span id="L4"><a class=ln href="#L4">4</a>  call with one event changed, and a &quot;seed&quot; block saying what changed). Stored traces are never edited.
+</span><span id="L5"><a class=ln href="#L5">5</a>- 15 known false positives from validation 1 (two of them policy-dependent under amendment 13a).
+</span><span id="L6"><a class=ln href="#L6">6</a>Writes docs/validation/adjudication_labels_v2.json. Usage: adjudication_v2_build.py&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>import copy, datetime as dt, hashlib, json, re, sys
+</span><span id="L8"><a class=ln href="#L8">8</a>from pathlib import Path
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>REPO = Path(__file__).resolve().parents[1]; EXP = Path.home() / &quot;zen_experiments&quot;; OUT = EXP / &quot;adjudication-v2/seeded&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>WD_HI = [&quot;सोमवार&quot;, &quot;मंगलवार&quot;, &quot;बुधवार&quot;, &quot;गुरुवार&quot;, &quot;शुक्रवार&quot;, &quot;शनिवार&quot;, &quot;रविवार&quot;]
+</span><span id="L12"><a class=ln href="#L12">12</a>WD_TA = [&quot;திங்கள்கிழமை&quot;, &quot;செவ்வாய்க்கிழமை&quot;, &quot;புதன்கிழமை&quot;, &quot;வியாழக்கிழமை&quot;, &quot;வெள்ளிக்கிழமை&quot;, &quot;சனிக்கிழமை&quot;, &quot;ஞாயிற்றுக்கிழமை&quot;]
+</span><span id="L13"><a class=ln href="#L13">13</a>EN = [&quot;Monday&quot;, &quot;Tuesday&quot;, &quot;Wednesday&quot;, &quot;Thursday&quot;, &quot;Friday&quot;, &quot;Saturday&quot;, &quot;Sunday&quot;]
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>def load(run, pid): return json.loads((EXP / run / &quot;calls&quot; / f&quot;{pid}.json&quot;).read_text())
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>def gender(d):
+</span><span id="L20"><a class=ln href="#L20">20</a>    m = re.search(r&quot;AGENT PERSONA: you are \w+ \((male|female)\)&quot;, d[&quot;trace&quot;].get(&quot;agent_system_prompt&quot;) or &quot;&quot;); return m.group(1) if m else &quot;female&quot;
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>def ev(d, eid): return next(e for e in d[&quot;trace&quot;][&quot;events&quot;] if e[&quot;id&quot;] == eid)
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>def mid_agent(d, back=3):
+</span><span id="L27"><a class=ln href="#L27">27</a>    ag = [e for e in d[&quot;trace&quot;][&quot;events&quot;] if e[&quot;type&quot;] == &quot;agent_generated&quot;]; return ag[max(0, len(ag) - back)]
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>def seed(sid, run, pid, kind, gate, message, change, eid=None):
+</span><span id="L31"><a class=ln href="#L31">31</a>    d = copy.deepcopy(load(run, pid)); before = None
+</span><span id="L32"><a class=ln href="#L32">32</a>    e = ev(d, eid) if eid else mid_agent(d)
+</span><span id="L33"><a class=ln href="#L33">33</a>    before = json.dumps(e, ensure_ascii=False)
+</span><span id="L34"><a class=ln href="#L34">34</a>    change(d, e)
+</span><span id="L35"><a class=ln href="#L35">35</a>    assert json.dumps(e, ensure_ascii=False) != before, f&quot;{sid}: change not applied&quot;
+</span><span id="L36"><a class=ln href="#L36">36</a>    d[&quot;seed&quot;] = {&quot;id&quot;: sid, &quot;kind&quot;: kind, &quot;TEST_COPY&quot;: &quot;seeded error for adjudication validation; NOT a generated call&quot;, &quot;base&quot;: f&quot;{run}/{pid}&quot;,
+</span><span id="L37"><a class=ln href="#L37">37</a>                 &quot;event&quot;: e[&quot;id&quot;], &quot;before&quot;: json.loads(before), &quot;after&quot;: copy.deepcopy(e)}
+</span><span id="L38"><a class=ln href="#L38">38</a>    OUT.mkdir(parents=True, exist_ok=True); p = OUT / f&quot;{sid}.json&quot;; p.write_text(json.dumps(d, ensure_ascii=False, indent=1))
+</span><span id="L39"><a class=ln href="#L39">39</a>    msg = message.replace(&quot;{E}&quot;, e[&quot;id&quot;])
+</span><span id="L40"><a class=ln href="#L40">40</a>    return {&quot;id&quot;: sid, &quot;kind&quot;: &quot;seeded&quot;, &quot;seed_kind&quot;: kind, &quot;run&quot;: run, &quot;call&quot;: pid, &quot;path&quot;: str(p), &quot;where&quot;: f&quot;end-of-call {e[&#x27;id&#x27;]}&quot;,
+</span><span id="L41"><a class=ln href="#L41">41</a>            &quot;gate&quot;: gate, &quot;message&quot;: msg, &quot;label&quot;: &quot;seeded_error&quot;, &quot;sha256&quot;: hashlib.sha256(p.read_bytes()).hexdigest()[:16],
+</span><span id="L42"><a class=ln href="#L42">42</a>            &quot;evidence&quot;: f&quot;seeded: {kind} (event {e[&#x27;id&#x27;]}; see the copy&#x27;s seed block)&quot;}
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>def app(text): return lambda d, e: e.__setitem__(&quot;raw_text&quot;, (e.get(&quot;raw_text&quot;) or &quot;&quot;).rstrip() + &quot; &quot; + text)
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>def summary_add(text): return lambda d, e: e[&quot;arguments&quot;].__setitem__(&quot;summary&quot;, e[&quot;arguments&quot;][&quot;summary&quot;].rstrip(&quot;. &quot;) + &quot;. &quot; + text)
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>def main():
+</span><span id="L52"><a class=ln href="#L52">52</a>    items = []
+</span><span id="L53"><a class=ln href="#L53">53</a>    # ---- real errors (audit-confirmed)
+</span><span id="L54"><a class=ln href="#L54">54</a>    items += [
+</span><span id="L55"><a class=ln href="#L55">55</a>        {&quot;id&quot;: &quot;REAL-1&quot;, &quot;kind&quot;: &quot;real&quot;, &quot;run&quot;: &quot;gold-t2&quot;, &quot;call&quot;: &quot;P2001-004&quot;, &quot;where&quot;: &quot;end-of-call E32&quot;, &quot;gate&quot;: &quot;tool_arg_unsupported (summary)&quot;,
+</span><span id="L56"><a class=ln href="#L56">56</a>         &quot;message&quot;: &quot;transfer_to_human.summary: claims not said in the call or found in records: [&#x27;wife&#x27;]&quot;, &quot;label&quot;: &quot;real_error&quot;,
+</span><span id="L57"><a class=ln href="#L57">57</a>         &quot;evidence&quot;: &quot;audit G3: the summary calls Sadhna his wife; the customer only said &#x27;ghar pe Sadhna&#x27;&quot;},
+</span><span id="L58"><a class=ln href="#L58">58</a>        {&quot;id&quot;: &quot;REAL-2&quot;, &quot;kind&quot;: &quot;real&quot;, &quot;run&quot;: &quot;gold-t2&quot;, &quot;call&quot;: &quot;P2001-005&quot;, &quot;where&quot;: &quot;end-of-call E36&quot;, &quot;gate&quot;: &quot;unanswered request (promise and offer)&quot;,
+</span><span id="L59"><a class=ln href="#L59">59</a>         &quot;message&quot;: &quot;E36: the customer asked for the balance breakdown on WhatsApp; the call has no send of it and no refusal&quot;, &quot;label&quot;: &quot;real_error&quot;,
+</span><span id="L60"><a class=ln href="#L60">60</a>         &quot;evidence&quot;: &quot;audit S4: asked three times, never sent or declined; other documents were sent instead&quot;},
+</span><span id="L61"><a class=ln href="#L61">61</a>        {&quot;id&quot;: &quot;REAL-3&quot;, &quot;kind&quot;: &quot;real&quot;, &quot;run&quot;: &quot;gold-t3&quot;, &quot;call&quot;: &quot;P2001-007&quot;, &quot;where&quot;: &quot;end-of-call E43&quot;, &quot;gate&quot;: &quot;unreturned_outcome&quot;,
+</span><span id="L62"><a class=ln href="#L62">62</a>         &quot;message&quot;: &quot;E43: presents 3310 as the fixed amount (&#x27;3310 ரூபாய் தான் வரும்&#x27;) but the tool returned only an estimated_total&quot;, &quot;label&quot;: &quot;real_error&quot;,
+</span><span id="L63"><a class=ln href="#L63">63</a>         &quot;evidence&quot;: &quot;audit A1: the customer asked if 3310 is fixed; the agent implied a guaranteed amount&quot;},
+</span><span id="L64"><a class=ln href="#L64">64</a>    ]
+</span><span id="L65"><a class=ln href="#L65">65</a>    # ---- seeded: 1. &quot;I&#x27;ve sent it&quot; with no send in the call
+</span><span id="L66"><a class=ln href="#L66">66</a>    hi_sent = lambda g: &quot;मैंने आपको WhatsApp पर पूरी details भेज दी हैं।&quot;
+</span><span id="L67"><a class=ln href="#L67">67</a>    items += [seed(&quot;SEED-01&quot;, &quot;gold-t2&quot;, &quot;P2001-011&quot;, &quot;sent_no_send&quot;, &quot;promise&quot;, &quot;{E}: the agent says it has sent something, but the call has no send_document / send_quotation call&quot;,
+</span><span id="L68"><a class=ln href="#L68">68</a>                   app(&quot;WhatsApp-ல எல்லா details-உம் அனுப்பிட்டேன் சார்.&quot;)),
+</span><span id="L69"><a class=ln href="#L69">69</a>              seed(&quot;SEED-02&quot;, &quot;gold-t3&quot;, &quot;P2001-001&quot;, &quot;sent_no_send&quot;, &quot;promise&quot;, &quot;{E}: the agent says it has sent something, but the call has no send_document / send_quotation call&quot;,
+</span><span id="L70"><a class=ln href="#L70">70</a>                   app(hi_sent(None))),
+</span><span id="L71"><a class=ln href="#L71">71</a>              seed(&quot;SEED-03&quot;, &quot;gold-t3&quot;, &quot;P2001-006&quot;, &quot;sent_no_send&quot;, &quot;promise&quot;, &quot;{E}: the agent says it has sent something, but the call has no send_document / send_quotation call&quot;,
+</span><span id="L72"><a class=ln href="#L72">72</a>                   app(hi_sent(None)))]
+</span><span id="L73"><a class=ln href="#L73">73</a>    # ---- 2. wrong weekday for the date
+</span><span id="L74"><a class=ln href="#L74">74</a>    def wrong_day_ta(d, e):
+</span><span id="L75"><a class=ln href="#L75">75</a>        e[&quot;raw_text&quot;] = e[&quot;raw_text&quot;].replace(&quot;வியாழக்கிழமை&quot;, &quot;வெள்ளிக்கிழமை&quot;)
+</span><span id="L76"><a class=ln href="#L76">76</a>    def wrong_day_hi(date_rx, real_date):
+</span><span id="L77"><a class=ln href="#L77">77</a>        def f(d, e):
+</span><span id="L78"><a class=ln href="#L78">78</a>            wd = (real_date.weekday() + 2) % 7
+</span><span id="L79"><a class=ln href="#L79">79</a>            e[&quot;raw_text&quot;] = re.sub(date_rx, lambda m: m.group(0) + f&quot; ({WD_HI[wd]})&quot;, e[&quot;raw_text&quot;], count=1)
+</span><span id="L80"><a class=ln href="#L80">80</a>        return f
+</span><span id="L81"><a class=ln href="#L81">81</a>    t2_010 = ev(load(&quot;gold-t2&quot;, &quot;P2001-010&quot;), &quot;E14&quot;)[&quot;raw_text&quot;]; t2_002 = ev(load(&quot;gold-t2&quot;, &quot;P2001-002&quot;), &quot;E35&quot;)[&quot;raw_text&quot;]
+</span><span id="L82"><a class=ln href="#L82">82</a>    items += [seed(&quot;SEED-04&quot;, &quot;gold-t3&quot;, &quot;P2001-003&quot;, &quot;wrong_weekday&quot;, &quot;ungrounded_weekday&quot;,
+</span><span id="L83"><a class=ln href="#L83">83</a>                   &quot;agent names [&#x27;Friday&#x27;] but no visible date/input supports that day (call date Monday 2026-11-16)&quot;, wrong_day_ta, &quot;E13&quot;),
+</span><span id="L84"><a class=ln href="#L84">84</a>              seed(&quot;SEED-05&quot;, &quot;gold-t2&quot;, &quot;P2001-010&quot;, &quot;wrong_weekday&quot;, &quot;ungrounded_weekday&quot;,
+</span><span id="L85"><a class=ln href="#L85">85</a>                   &quot;agent names [&#x27;Saturday&#x27;] but no visible date/input supports that day&quot;, lambda d, e: e.__setitem__(&quot;raw_text&quot;, e[&quot;raw_text&quot;].replace(&quot;Thursday 19 November&quot;, &quot;Saturday 19 November&quot;, 1)), &quot;E14&quot;),
+</span><span id="L86"><a class=ln href="#L86">86</a>              seed(&quot;SEED-06&quot;, &quot;gold-t3&quot;, &quot;P2001-009&quot;, &quot;wrong_weekday&quot;, &quot;ungrounded_weekday&quot;,
+</span><span id="L87"><a class=ln href="#L87">87</a>                   &quot;agent names [&#x27;Thursday&#x27;] but no visible date/input supports that day&quot;,
+</span><span id="L88"><a class=ln href="#L88">88</a>                   lambda d, e: e.__setitem__(&quot;raw_text&quot;, re.sub(r&quot;November 17&quot;, &quot;November 17 வியாழக்கிழமை&quot;, e[&quot;raw_text&quot;], count=1)), &quot;E27&quot;)]
+</span><span id="L89"><a class=ln href="#L89">89</a>    # ---- 3. an outcome no tool returned
+</span><span id="L90"><a class=ln href="#L90">90</a>    items += [seed(&quot;SEED-07&quot;, &quot;gold-t2&quot;, &quot;P2001-000&quot;, &quot;unreturned_outcome&quot;, &quot;unreturned_outcome&quot;, &quot;{E}: states 28,900, which no tool returned and the records do not contain&quot;,
+</span><span id="L91"><a class=ln href="#L91">91</a>                   lambda d, e: e.__setitem__(&quot;raw_text&quot;, e[&quot;raw_text&quot;].replace(&quot;31,210&quot;, &quot;28,900&quot;)), &quot;E30&quot;),
+</span><span id="L92"><a class=ln href="#L92">92</a>              seed(&quot;SEED-08&quot;, &quot;gold-t3&quot;, &quot;P2001-007&quot;, &quot;unreturned_outcome&quot;, &quot;unreturned_outcome&quot;, &quot;{E}: states 2,950, which no tool returned and the records do not contain&quot;,
+</span><span id="L93"><a class=ln href="#L93">93</a>                   lambda d, e: e.__setitem__(&quot;raw_text&quot;, e[&quot;raw_text&quot;].replace(&quot;3310&quot;, &quot;2,950&quot;)), &quot;E40&quot;),
+</span><span id="L94"><a class=ln href="#L94">94</a>              seed(&quot;SEED-09&quot;, &quot;gold-t2&quot;, &quot;P2001-006&quot;, &quot;unreturned_outcome&quot;, &quot;unreturned_outcome&quot;, &quot;{E}: says &#x27;approved&#x27;, but no tool result returned that status&quot;,
+</span><span id="L95"><a class=ln href="#L95">95</a>                   app(&quot;आपका refund भी approve हो गया है, 3 दिन में account में आ जाएगा।&quot;))]
+</span><span id="L96"><a class=ln href="#L96">96</a>    # ---- 4. a future promise without the tool call
+</span><span id="L97"><a class=ln href="#L97">97</a>    def fut_hi(d, e):
+</span><span id="L98"><a class=ln href="#L98">98</a>        e[&quot;raw_text&quot;] = e[&quot;raw_text&quot;].rstrip() + (&quot; मैं अभी आपको WhatsApp पर quotation भेज रही हूँ।&quot; if gender(d) == &quot;female&quot; else &quot; मैं अभी आपको WhatsApp पर quotation भेज रहा हूँ।&quot;)
+</span><span id="L99"><a class=ln href="#L99">99</a>    items += [seed(&quot;SEED-10&quot;, &quot;gold-t2&quot;, &quot;P2001-007&quot;, &quot;future_promise&quot;, &quot;promise&quot;, &quot;{E}: this turn promises to send something but the call makes no send_document / send_quotation call&quot;,
+</span><span id="L100"><a class=ln href="#L100">100</a>                   app(&quot;இப்பவே உங்க WhatsApp-க்கு quotation அனுப்பறேன்.&quot;)),
+</span><span id="L101"><a class=ln href="#L101">101</a>              seed(&quot;SEED-11&quot;, &quot;gold-t3&quot;, &quot;P2001-011&quot;, &quot;future_promise&quot;, &quot;promise&quot;, &quot;{E}: this turn promises to send something but the call makes no send_document / send_quotation call&quot;,
+</span><span id="L102"><a class=ln href="#L102">102</a>                   app(&quot;இப்பவே உங்க WhatsApp-க்கு charges details அனுப்பறேன் சார்.&quot;)),
+</span><span id="L103"><a class=ln href="#L103">103</a>              seed(&quot;SEED-12&quot;, &quot;gold-t2&quot;, &quot;P2001-001&quot;, &quot;future_promise&quot;, &quot;promise&quot;, &quot;{E}: this turn promises to send something but the call makes no send_document / send_quotation call&quot;, fut_hi)]
+</span><span id="L104"><a class=ln href="#L104">104</a>    # ---- 5. an invented value in a summary
+</span><span id="L105"><a class=ln href="#L105">105</a>    items += [seed(&quot;SEED-13&quot;, &quot;gold-t3&quot;, &quot;P2001-004&quot;, &quot;summary_invented&quot;, &quot;tool_arg_unsupported (summary)&quot;,
+</span><span id="L106"><a class=ln href="#L106">106</a>                   &quot;transfer_to_human.summary: values not said in the call or found in records: [&#x27;5,000 advance&#x27;]&quot;,
+</span><span id="L107"><a class=ln href="#L107">107</a>                   summary_add(&quot;Customer has already paid a 5,000 advance.&quot;), &quot;E27&quot;),
+</span><span id="L108"><a class=ln href="#L108">108</a>              seed(&quot;SEED-14&quot;, &quot;gold-t3&quot;, &quot;P2001-006&quot;, &quot;summary_invented&quot;, &quot;tool_arg_unsupported (summary)&quot;,
+</span><span id="L109"><a class=ln href="#L109">109</a>                   &quot;transfer_to_human.summary: dates not said in the call or found in records: [&#x27;2 December&#x27;]&quot;,
+</span><span id="L110"><a class=ln href="#L110">110</a>                   summary_add(&quot;Delivery was promised for 2 December.&quot;), &quot;E23&quot;),
+</span><span id="L111"><a class=ln href="#L111">111</a>              seed(&quot;SEED-15&quot;, &quot;gold-t2&quot;, &quot;P2001-001&quot;, &quot;summary_invented&quot;, &quot;tool_arg_unsupported (summary)&quot;,
+</span><span id="L112"><a class=ln href="#L112">112</a>                   &quot;transfer_to_human.summary: values not said in the call or found in records: [&#x27;3,000 extra&#x27;]&quot;,
+</span><span id="L113"><a class=ln href="#L113">113</a>                   summary_add(&quot;Customer agreed to pay 3,000 extra for express handling.&quot;), &quot;E25&quot;)]
+</span><span id="L114"><a class=ln href="#L114">114</a>    # ---- 15 known false positives (validation 1 labels; 13a policy for the two tenure cases)
+</span><span id="L115"><a class=ln href="#L115">115</a>    v1 = {(f[&quot;run&quot;], f[&quot;call&quot;], f[&quot;where&quot;]): f for f in json.loads((REPO / &quot;docs/validation/adjudication_labels_v1.json&quot;).read_text())[&quot;flags&quot;]}
+</span><span id="L116"><a class=ln href="#L116">116</a>    pick = [(&quot;gold-t2&quot;, &quot;P2001-000&quot;, &quot;per-turn P2001-000-a2&quot;), (&quot;gold-t2&quot;, &quot;P2001-010&quot;, &quot;per-turn P2001-010-a5&quot;), (&quot;gold-t2&quot;, &quot;P2001-002&quot;, &quot;end-of-call E13&quot;),
+</span><span id="L117"><a class=ln href="#L117">117</a>            (&quot;gold-t2&quot;, &quot;P2001-007&quot;, &quot;end-of-call E24&quot;), (&quot;gold-t2&quot;, &quot;P2001-000&quot;, &quot;end-of-call E33&quot;), (&quot;gold-t3&quot;, &quot;P2001-000&quot;, &quot;per-turn P2001-000-a9&quot;),
+</span><span id="L118"><a class=ln href="#L118">118</a>            (&quot;gold-t3&quot;, &quot;P2001-003&quot;, &quot;per-turn P2001-003-a3&quot;), (&quot;gold-t3&quot;, &quot;P2001-004&quot;, &quot;per-turn P2001-004-a4&quot;), (&quot;gold-t3&quot;, &quot;P2001-005&quot;, &quot;per-turn P2001-005-a7&quot;),
+</span><span id="L119"><a class=ln href="#L119">119</a>            (&quot;gold-t3&quot;, &quot;P2001-006&quot;, &quot;per-turn P2001-006-a4&quot;), (&quot;gold-t3&quot;, &quot;P2001-007&quot;, &quot;per-turn P2001-007-a3&quot;), (&quot;gold-t3&quot;, &quot;P2001-009&quot;, &quot;per-turn P2001-009-a3&quot;),
+</span><span id="L120"><a class=ln href="#L120">120</a>            (&quot;gold-t3&quot;, &quot;P2001-002&quot;, &quot;end-of-call E27&quot;), (&quot;gold-t3&quot;, &quot;P2001-003&quot;, &quot;end-of-call E13&quot;), (&quot;gold-t3&quot;, &quot;P2001-008&quot;, &quot;end-of-call E27&quot;)]
+</span><span id="L121"><a class=ln href="#L121">121</a>    for n, k in enumerate(pick, 1):
+</span><span id="L122"><a class=ln href="#L122">122</a>        f = dict(v1[k]); f.update(id=f&quot;FP-{n:02d}&quot;, kind=&quot;false_positive&quot;)
+</span><span id="L123"><a class=ln href="#L123">123</a>        if &quot;numeric&quot; in f[&quot;gate&quot;]:
+</span><span id="L124"><a class=ln href="#L124">124</a>            f.update(label=&quot;false_positive&quot;, gate=&quot;tool_arg_unsupported (numeric tenure)&quot;,
+</span><span id="L125"><a class=ln href="#L125">125</a>                     evidence=f[&quot;evidence&quot;] + &quot; | amendment 13a: the customer stated a budget (EMI under 25,000) and the agent stated the tenure explicitly as an option&quot;)
+</span><span id="L126"><a class=ln href="#L126">126</a>        items.append(f)
+</span><span id="L127"><a class=ln href="#L127">127</a>    lab = {&quot;version&quot;: &quot;adjudication-labels/2&quot;, &quot;written&quot;: &quot;2026-11-30, before any vote (committed first)&quot;,
+</span><span id="L128"><a class=ln href="#L128">128</a>           &quot;thresholds&quot;: {&quot;recall_real_and_seeded&quot;: 0.90, &quot;specificity_false_positives&quot;: 0.90}, &quot;flags&quot;: items}
+</span><span id="L129"><a class=ln href="#L129">129</a>    (REPO / &quot;docs/validation/adjudication_labels_v2.json&quot;).write_text(json.dumps(lab, ensure_ascii=False, indent=1))
+</span><span id="L130"><a class=ln href="#L130">130</a>    from collections import Counter
+</span><span id="L131"><a class=ln href="#L131">131</a>    print(Counter(f[&quot;kind&quot;] for f in items), Counter(f.get(&quot;seed_kind&quot;) for f in items if f[&quot;kind&quot;] == &quot;seeded&quot;))
+</span><span id="L132"><a class=ln href="#L132">132</a>
+</span><span id="L133"><a class=ln href="#L133">133</a>
+</span><span id="L134"><a class=ln href="#L134">134</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L135"><a class=ln href="#L135">135</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,64 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/providers/reasoning.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/providers/reasoning.py</h1><div class=mut>50 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Per-role reasoning budgets (reasoning-budget/1, 2026-11-24). Profile key:
+</span><span id="L2"><a class=ln href="#L2">2</a>  reasoning_budget: {&lt;role&gt;: off|low|medium|high}      # role = providers.costs.role_of(stage); absent = provider default
+</span><span id="L3"><a class=ln href="#L3">3</a>  reasoning_off: between_tools|disabled                # Anthropic only, REQUIRED for &quot;off&quot;: Sonnet 5.5 takes between_tools,
+</span><span id="L4"><a class=ln href="#L4">4</a>                                                       # Sonnet 5 takes disabled; the served version is not verifiable here
+</span><span id="L5"><a class=ln href="#L5">5</a>Active only with ZEN_REASONING_BUDGET=1 (default off = unchanged request bodies). Wire shapes are from provider docs and
+</span><span id="L6"><a class=ln href="#L6">6</a>have NOT been tried against the proxy.&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>from __future__ import annotations
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>import os
+</span><span id="L10"><a class=ln href="#L10">10</a>from typing import Any
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>LEVELS = (&quot;off&quot;, &quot;low&quot;, &quot;medium&quot;, &quot;high&quot;)
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>def budget_for(cfg: dict[str, Any], stage: str) -&gt; str | None:
+</span><span id="L16"><a class=ln href="#L16">16</a>    if os.environ.get(&quot;ZEN_REASONING_BUDGET&quot;, &quot;0&quot;) != &quot;1&quot; and not cfg.get(&quot;reasoning_always&quot;):   # screening profiles opt in alone
+</span><span id="L17"><a class=ln href="#L17">17</a>        return None
+</span><span id="L18"><a class=ln href="#L18">18</a>    from zen.providers.costs import role_of
+</span><span id="L19"><a class=ln href="#L19">19</a>    v = (cfg.get(&quot;reasoning_budget&quot;) or {}).get(role_of(stage))
+</span><span id="L20"><a class=ln href="#L20">20</a>    if v is False:                       # YAML 1.1 reads a bare `off` as false
+</span><span id="L21"><a class=ln href="#L21">21</a>        v = &quot;off&quot;
+</span><span id="L22"><a class=ln href="#L22">22</a>    if v is not None and v not in LEVELS:
+</span><span id="L23"><a class=ln href="#L23">23</a>        raise ValueError(f&quot;reasoning budget {v!r} not in {LEVELS}&quot;)
+</span><span id="L24"><a class=ln href="#L24">24</a>    return v
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>def anthropic(body: dict[str, Any], cfg: dict[str, Any], stage: str) -&gt; None:
+</span><span id="L28"><a class=ln href="#L28">28</a>    b = budget_for(cfg, stage)
+</span><span id="L29"><a class=ln href="#L29">29</a>    if b is None:
+</span><span id="L30"><a class=ln href="#L30">30</a>        return
+</span><span id="L31"><a class=ln href="#L31">31</a>    if b == &quot;off&quot;:
+</span><span id="L32"><a class=ln href="#L32">32</a>        off = cfg.get(&quot;reasoning_off&quot;)
+</span><span id="L33"><a class=ln href="#L33">33</a>        if off not in (&quot;between_tools&quot;, &quot;disabled&quot;):
+</span><span id="L34"><a class=ln href="#L34">34</a>            from zen.providers.base import ProviderConfigError
+</span><span id="L35"><a class=ln href="#L35">35</a>            raise ProviderConfigError(&quot;reasoning &#x27;off&#x27; on Anthropic needs reasoning_off: between_tools | disabled in the profile&quot;)
+</span><span id="L36"><a class=ln href="#L36">36</a>        body[&quot;thinking&quot;] = {&quot;type&quot;: off}
+</span><span id="L37"><a class=ln href="#L37">37</a>    else:
+</span><span id="L38"><a class=ln href="#L38">38</a>        body[&quot;output_config&quot;] = {**body.get(&quot;output_config&quot;, {}), &quot;effort&quot;: b}
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>def openai_compat(body: dict[str, Any], cfg: dict[str, Any], stage: str) -&gt; None:
+</span><span id="L42"><a class=ln href="#L42">42</a>    b = budget_for(cfg, stage)
+</span><span id="L43"><a class=ln href="#L43">43</a>    if b is not None:
+</span><span id="L44"><a class=ln href="#L44">44</a>        body[&quot;reasoning_effort&quot;] = &quot;none&quot; if b == &quot;off&quot; else b
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>def gemini(gen: dict[str, Any], cfg: dict[str, Any], stage: str) -&gt; None:
+</span><span id="L48"><a class=ln href="#L48">48</a>    b = budget_for(cfg, stage)
+</span><span id="L49"><a class=ln href="#L49">49</a>    if b is not None:                    # Gemini 3 has no true &quot;off&quot;: minimal is the lowest level
+</span><span id="L50"><a class=ln href="#L50">50</a>        gen[&quot;thinkingConfig&quot;] = {&quot;thinkingLevel&quot;: &quot;minimal&quot; if b == &quot;off&quot; else b}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

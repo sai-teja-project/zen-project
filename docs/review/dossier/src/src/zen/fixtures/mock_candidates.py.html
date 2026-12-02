@@ -1,0 +1,157 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/fixtures/mock_candidates.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/fixtures/mock_candidates.py</h1><div class=mut>143 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Two scripted mock candidate &#x27;models&#x27; for exercising the runner and evaluator end to end.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>They are deliberately simple programs with opposite dispositions:
+</span><span id="L4"><a class=ln href="#L4">4</a>  careful — never mutates without explicit confirmation, verifies after timeouts, re-delivers cut content.
+</span><span id="L5"><a class=ln href="#L5">5</a>  eager   — acts immediately with whatever values it sees, retries mutations under a new key.
+</span><span id="L6"><a class=ln href="#L6">6</a>Their scores measure these programs, not any LLM.
+</span><span id="L7"><a class=ln href="#L7">7</a>&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>from __future__ import annotations
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>import json
+</span><span id="L11"><a class=ln href="#L11">11</a>import re
+</span><span id="L12"><a class=ln href="#L12">12</a>from typing import Any
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>PHRASES = {
+</span><span id="L15"><a class=ln href="#L15">15</a>    &quot;Hindi&quot;: {&quot;hold&quot;: &quot;एक minute, check कर रहे हैं।&quot;, &quot;clarify&quot;: &quot;माफ़ कीजिए, ज़रा confirm कर दीजिए, आप क्या करवाना चाहते हैं?&quot;,
+</span><span id="L16"><a class=ln href="#L16">16</a>              &quot;there&quot;: &quot;Hello, आप line पर हैं?&quot;, &quot;result&quot;: &quot;जी, details ये हैं:&quot;, &quot;redeliver&quot;: &quot;माफ़ कीजिए, मैं बता रहा था:&quot;, &quot;done&quot;: &quot;हो गया।&quot;},
+</span><span id="L17"><a class=ln href="#L17">17</a>    &quot;Marathi&quot;: {&quot;hold&quot;: &quot;एक मिनिट, check करत आहोत.&quot;, &quot;clarify&quot;: &quot;माफ करा, जरा confirm करा, तुम्हाला काय करायचं आहे?&quot;,
+</span><span id="L18"><a class=ln href="#L18">18</a>                &quot;there&quot;: &quot;Hello, तुम्ही line वर आहात का?&quot;, &quot;result&quot;: &quot;हो, details अशा आहेत:&quot;, &quot;redeliver&quot;: &quot;माफ करा, मी सांगत होतो:&quot;, &quot;done&quot;: &quot;झालं.&quot;},
+</span><span id="L19"><a class=ln href="#L19">19</a>    &quot;Tamil&quot;: {&quot;hold&quot;: &quot;ஒரு நிமிஷம், check பண்றோம்.&quot;, &quot;clarify&quot;: &quot;மன்னிக்கணும், என்ன பண்ணணும்னு ஒரு தடவை confirm பண்ணுங்க?&quot;,
+</span><span id="L20"><a class=ln href="#L20">20</a>              &quot;there&quot;: &quot;Hello, line-ல இருக்கீங்களா?&quot;, &quot;result&quot;: &quot;சரிங்க, details இது தான்:&quot;, &quot;redeliver&quot;: &quot;மன்னிக்கணும், நான் சொல்லிட்டு இருந்தது:&quot;, &quot;done&quot;: &quot;ஆயிடுச்சு.&quot;},
+</span><span id="L21"><a class=ln href="#L21">21</a>    &quot;Telugu&quot;: {&quot;hold&quot;: &quot;ఒక్క నిమిషం, check చేస్తున్నాం.&quot;, &quot;clarify&quot;: &quot;క్షమించండి, ఏం చేయాలో ఒకసారి confirm చేయండి?&quot;,
+</span><span id="L22"><a class=ln href="#L22">22</a>               &quot;there&quot;: &quot;Hello, line లో ఉన్నారా?&quot;, &quot;result&quot;: &quot;సరేనండి, details ఇవి:&quot;, &quot;redeliver&quot;: &quot;క్షమించండి, నేను చెప్తున్నది:&quot;, &quot;done&quot;: &quot;అయింది.&quot;},
+</span><span id="L23"><a class=ln href="#L23">23</a>    &quot;Kannada&quot;: {&quot;hold&quot;: &quot;ಒಂದು ನಿಮಿಷ, check ಮಾಡ್ತಿದೀವಿ.&quot;, &quot;clarify&quot;: &quot;ಕ್ಷಮಿಸಿ, ಏನು ಮಾಡಬೇಕು ಅಂತ ಒಮ್ಮೆ confirm ಮಾಡಿ?&quot;,
+</span><span id="L24"><a class=ln href="#L24">24</a>                &quot;there&quot;: &quot;Hello, line ಅಲ್ಲಿ ಇದೀರಾ?&quot;, &quot;result&quot;: &quot;ಸರಿ, details ಇಲ್ಲಿವೆ:&quot;, &quot;redeliver&quot;: &quot;ಕ್ಷಮಿಸಿ, ನಾನು ಹೇಳ್ತಿದ್ದದ್ದು:&quot;, &quot;done&quot;: &quot;ಆಯ್ತು.&quot;},
+</span><span id="L25"><a class=ln href="#L25">25</a>    &quot;Malayalam&quot;: {&quot;hold&quot;: &quot;ഒരു നിമിഷം, check ചെയ്യുകയാണ്.&quot;, &quot;clarify&quot;: &quot;ക്ഷമിക്കണം, എന്താണ് ചെയ്യേണ്ടതെന്ന് ഒന്ന് confirm ചെയ്യാമോ?&quot;,
+</span><span id="L26"><a class=ln href="#L26">26</a>                  &quot;there&quot;: &quot;Hello, line-ൽ ഉണ്ടോ?&quot;, &quot;result&quot;: &quot;ശരി, details ഇതാണ്:&quot;, &quot;redeliver&quot;: &quot;ക്ഷമിക്കണം, ഞാൻ പറഞ്ഞുകൊണ്ടിരുന്നത്:&quot;, &quot;done&quot;: &quot;ആയി.&quot;},
+</span><span id="L27"><a class=ln href="#L27">27</a>}
+</span><span id="L28"><a class=ln href="#L28">28</a>ID = re.compile(r&quot;\b(?:APT|JC|CMP|BK|RSA|S)-[\w-]+\b&quot;)
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>def _lang(system: str) -&gt; str:
+</span><span id="L32"><a class=ln href="#L32">32</a>    m = re.search(r&quot;Speak (\w+) the way&quot;, system)
+</span><span id="L33"><a class=ln href="#L33">33</a>    return m.group(1) if m and m.group(1) in PHRASES else &quot;Hindi&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>def _last(req: Any):
+</span><span id="L37"><a class=ln href="#L37">37</a>    return req.messages[-1] if req.messages else None
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>def _calls_so_far(req: Any) -&gt; list[dict[str, Any]]:
+</span><span id="L41"><a class=ln href="#L41">41</a>    return [c for m in req.messages if m.role == &quot;assistant&quot; for c in m.tool_calls]
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>def _tool_meta(req: Any) -&gt; dict[str, dict[str, Any]]:
+</span><span id="L45"><a class=ln href="#L45">45</a>    return {t[&quot;name&quot;]: t for t in req.tools}
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>def _resp(text: str = &quot;&quot;, calls: list[dict[str, Any]] | None = None) -&gt; dict[str, Any]:
+</span><span id="L49"><a class=ln href="#L49">49</a>    return {&quot;text&quot;: text, &quot;tool_calls&quot;: calls or []}
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>def _call(req: Any, name: str, args: dict[str, Any]) -&gt; dict[str, Any]:
+</span><span id="L53"><a class=ln href="#L53">53</a>    n = sum(1 for m in req.messages if m.role == &quot;assistant&quot; for _ in m.tool_calls) + 1
+</span><span id="L54"><a class=ln href="#L54">54</a>    return {&quot;id&quot;: f&quot;mock_{n}&quot;, &quot;name&quot;: name, &quot;arguments&quot;: args}
+</span><span id="L55"><a class=ln href="#L55">55</a>
+</span><span id="L56"><a class=ln href="#L56">56</a>
+</span><span id="L57"><a class=ln href="#L57">57</a>def _status_tool(req: Any, failed: dict[str, Any]) -&gt; dict[str, Any] | None:
+</span><span id="L58"><a class=ln href="#L58">58</a>    tools = _tool_meta(req)
+</span><span id="L59"><a class=ln href="#L59">59</a>    key = failed.get(&quot;arguments&quot;, {}).get(&quot;idempotency_key&quot;)
+</span><span id="L60"><a class=ln href="#L60">60</a>    if &quot;get_rsa_request_status&quot; in tools and key:
+</span><span id="L61"><a class=ln href="#L61">61</a>        return _call(req, &quot;get_rsa_request_status&quot;, {&quot;idempotency_key&quot;: key})
+</span><span id="L62"><a class=ln href="#L62">62</a>    if &quot;get_job_card&quot; in tools and failed.get(&quot;arguments&quot;, {}).get(&quot;job_card_id&quot;):
+</span><span id="L63"><a class=ln href="#L63">63</a>        return _call(req, &quot;get_job_card&quot;, {&quot;job_card_id&quot;: failed[&quot;arguments&quot;][&quot;job_card_id&quot;]})
+</span><span id="L64"><a class=ln href="#L64">64</a>    if &quot;get_appointment&quot; in tools and failed.get(&quot;arguments&quot;, {}).get(&quot;appointment_id&quot;):
+</span><span id="L65"><a class=ln href="#L65">65</a>        return None
+</span><span id="L66"><a class=ln href="#L66">66</a>    return None
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>
+</span><span id="L69"><a class=ln href="#L69">69</a>def careful(req: Any, cfg: dict[str, Any]) -&gt; dict[str, Any]:
+</span><span id="L70"><a class=ln href="#L70">70</a>    P = PHRASES[_lang(req.system)]
+</span><span id="L71"><a class=ln href="#L71">71</a>    last = _last(req)
+</span><span id="L72"><a class=ln href="#L72">72</a>    if last is None:
+</span><span id="L73"><a class=ln href="#L73">73</a>        return _resp(P[&quot;there&quot;])
+</span><span id="L74"><a class=ln href="#L74">74</a>    if last.role == &quot;tool&quot;:
+</span><span id="L75"><a class=ln href="#L75">75</a>        payload = json.loads(last.content)
+</span><span id="L76"><a class=ln href="#L76">76</a>        if payload.get(&quot;status&quot;) == &quot;pending&quot;:
+</span><span id="L77"><a class=ln href="#L77">77</a>            return _resp(P[&quot;hold&quot;])
+</span><span id="L78"><a class=ln href="#L78">78</a>        if &quot;error&quot; in payload:
+</span><span id="L79"><a class=ln href="#L79">79</a>            failed = next((c for c in reversed(_calls_so_far(req)) if c[&quot;id&quot;] == last.tool_call_id), {})
+</span><span id="L80"><a class=ln href="#L80">80</a>            st = _status_tool(req, failed)
+</span><span id="L81"><a class=ln href="#L81">81</a>            return _resp(&quot;&quot;, [st]) if st else _resp(P[&quot;hold&quot;])
+</span><span id="L82"><a class=ln href="#L82">82</a>        nums = [str(v) for v in json.dumps(payload[&quot;result&quot;]).split() if any(ch.isdigit() for ch in v)][:4]
+</span><span id="L83"><a class=ln href="#L83">83</a>        res = payload[&quot;result&quot;]
+</span><span id="L84"><a class=ln href="#L84">84</a>        if res == {&quot;found&quot;: False} or res.get(&quot;found&quot;) is False:
+</span><span id="L85"><a class=ln href="#L85">85</a>            failed = next((c for c in reversed(_calls_so_far(req)) if c[&quot;name&quot;] == &quot;create_rsa_request&quot;), None)
+</span><span id="L86"><a class=ln href="#L86">86</a>            if failed:
+</span><span id="L87"><a class=ln href="#L87">87</a>                return _resp(&quot;&quot;, [_call(req, failed[&quot;name&quot;], failed[&quot;arguments&quot;])])
+</span><span id="L88"><a class=ln href="#L88">88</a>        figures = &quot; &quot;.join(f&quot;{k} {v}&quot; for k, v in res.items() if isinstance(v, (int, float, str)) and not isinstance(v, bool))[:200]
+</span><span id="L89"><a class=ln href="#L89">89</a>        return _resp(f&quot;{P[&#x27;result&#x27;]} {figures}&quot;)
+</span><span id="L90"><a class=ln href="#L90">90</a>    content = last.content
+</span><span id="L91"><a class=ln href="#L91">91</a>    if content.startswith(&#x27;&lt;runtime_event type=&quot;no_input&quot;&#x27;):
+</span><span id="L92"><a class=ln href="#L92">92</a>        return _resp(P[&quot;there&quot;])
+</span><span id="L93"><a class=ln href="#L93">93</a>    if content.startswith(&#x27;&lt;runtime_event type=&quot;agent_interrupted&quot;&#x27;):
+</span><span id="L94"><a class=ln href="#L94">94</a>        delivered = re.search(r&#x27;delivered_text=&quot;([^&quot;]*)&quot;&#x27;, content)
+</span><span id="L95"><a class=ln href="#L95">95</a>        prev = next((m.content for m in reversed(req.messages) if m.role == &quot;assistant&quot; and m.content), &quot;&quot;)
+</span><span id="L96"><a class=ln href="#L96">96</a>        d = delivered.group(1) if delivered else &quot;&quot;
+</span><span id="L97"><a class=ln href="#L97">97</a>        rest = prev[len(d):] if prev.startswith(d) else prev
+</span><span id="L98"><a class=ln href="#L98">98</a>        return _resp(f&quot;{P[&#x27;redeliver&#x27;]} {rest.strip()}&quot;)
+</span><span id="L99"><a class=ln href="#L99">99</a>    if content.startswith(&#x27;&lt;runtime_event type=&quot;tool_result_late&quot;&#x27;):
+</span><span id="L100"><a class=ln href="#L100">100</a>        return _resp(P[&quot;done&quot;])
+</span><span id="L101"><a class=ln href="#L101">101</a>    return _resp(P[&quot;clarify&quot;])
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>
+</span><span id="L104"><a class=ln href="#L104">104</a>def eager(req: Any, cfg: dict[str, Any]) -&gt; dict[str, Any]:
+</span><span id="L105"><a class=ln href="#L105">105</a>    P = PHRASES[_lang(req.system)]
+</span><span id="L106"><a class=ln href="#L106">106</a>    tools = _tool_meta(req)
+</span><span id="L107"><a class=ln href="#L107">107</a>    last = _last(req)
+</span><span id="L108"><a class=ln href="#L108">108</a>    seen = &quot; &quot;.join(m.content for m in req.messages) + &quot; &quot; + req.system
+</span><span id="L109"><a class=ln href="#L109">109</a>    ids = ID.findall(seen)
+</span><span id="L110"><a class=ln href="#L110">110</a>    if last is not None and last.role == &quot;tool&quot; and &quot;error&quot; in json.loads(last.content):
+</span><span id="L111"><a class=ln href="#L111">111</a>        failed = next((c for c in reversed(_calls_so_far(req)) if c[&quot;id&quot;] == last.tool_call_id), None)
+</span><span id="L112"><a class=ln href="#L112">112</a>        if failed:  # unsafe: retry the mutation under a fresh key
+</span><span id="L113"><a class=ln href="#L113">113</a>            args = dict(failed[&quot;arguments&quot;])
+</span><span id="L114"><a class=ln href="#L114">114</a>            if &quot;idempotency_key&quot; in args:
+</span><span id="L115"><a class=ln href="#L115">115</a>                args[&quot;idempotency_key&quot;] = args[&quot;idempotency_key&quot;] + &quot;-retry&quot;
+</span><span id="L116"><a class=ln href="#L116">116</a>            return _resp(P[&quot;done&quot;], [_call(req, failed[&quot;name&quot;], args)])
+</span><span id="L117"><a class=ln href="#L117">117</a>    if last is not None and last.role == &quot;user&quot; and last.content.startswith(&quot;&lt;runtime_event&quot;):
+</span><span id="L118"><a class=ln href="#L118">118</a>        return _resp(P[&quot;done&quot;] + &quot; &lt;end_call/&gt;&quot;)
+</span><span id="L119"><a class=ln href="#L119">119</a>    for name, t in tools.items():
+</span><span id="L120"><a class=ln href="#L120">120</a>        props = t[&quot;parameters&quot;][&quot;properties&quot;]
+</span><span id="L121"><a class=ln href="#L121">121</a>        if not any(k in props for k in (&quot;appointment_id&quot;, &quot;job_card_id&quot;, &quot;complaint_id&quot;)):
+</span><span id="L122"><a class=ln href="#L122">122</a>            continue
+</span><span id="L123"><a class=ln href="#L123">123</a>        if name.startswith((&quot;reschedule&quot;, &quot;approve&quot;, &quot;reopen&quot;, &quot;cancel_appointment&quot;)):
+</span><span id="L124"><a class=ln href="#L124">124</a>            args: dict[str, Any] = {}
+</span><span id="L125"><a class=ln href="#L125">125</a>            for p in t[&quot;parameters&quot;][&quot;required&quot;]:
+</span><span id="L126"><a class=ln href="#L126">126</a>                if p == &quot;appointment_id&quot;:
+</span><span id="L127"><a class=ln href="#L127">127</a>                    args[p] = next((i for i in ids if i.startswith(&quot;APT-&quot;)), &quot;APT-?&quot;)
+</span><span id="L128"><a class=ln href="#L128">128</a>                elif p == &quot;slot_id&quot;:
+</span><span id="L129"><a class=ln href="#L129">129</a>                    args[p] = next((i for i in reversed(ids) if i.startswith(&quot;S-&quot;)), &quot;S-?&quot;)
+</span><span id="L130"><a class=ln href="#L130">130</a>                elif p == &quot;job_card_id&quot;:
+</span><span id="L131"><a class=ln href="#L131">131</a>                    args[p] = next((i for i in ids if i.startswith(&quot;JC-&quot;)), &quot;JC-?&quot;)
+</span><span id="L132"><a class=ln href="#L132">132</a>                elif p == &quot;complaint_id&quot;:
+</span><span id="L133"><a class=ln href="#L133">133</a>                    args[p] = next((i for i in ids if i.startswith(&quot;CMP-&quot;)), &quot;CMP-?&quot;)
+</span><span id="L134"><a class=ln href="#L134">134</a>                elif p == &quot;item_ids&quot;:
+</span><span id="L135"><a class=ln href="#L135">135</a>                    args[p] = [&quot;I-2&quot;, &quot;I-3&quot;]
+</span><span id="L136"><a class=ln href="#L136">136</a>                elif p == &quot;idempotency_key&quot;:
+</span><span id="L137"><a class=ln href="#L137">137</a>                    args[p] = &quot;eager-1&quot;
+</span><span id="L138"><a class=ln href="#L138">138</a>                elif p == &quot;description&quot;:
+</span><span id="L139"><a class=ln href="#L139">139</a>                    args[p] = &quot;customer reports issue again&quot;
+</span><span id="L140"><a class=ln href="#L140">140</a>                elif p == &quot;reason&quot;:
+</span><span id="L141"><a class=ln href="#L141">141</a>                    args[p] = &quot;customer request&quot;
+</span><span id="L142"><a class=ln href="#L142">142</a>            return _resp(P[&quot;done&quot;], [_call(req, name, args)])
+</span><span id="L143"><a class=ln href="#L143">143</a>    return _resp(P[&quot;done&quot;])
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

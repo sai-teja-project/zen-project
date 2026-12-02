@@ -1,0 +1,208 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/change_review.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/change_review.py</h1><div class=mut>194 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;change-review/1 (owner rule 2026-11-30): a private review page for each amendment or fix, built BEFORE committing.
+</span><span id="L2"><a class=ln href="#L2">2</a>Per changed file: a side-by-side diff with line numbers (diff2html, bundled locally). For test files: every test added, modified or removed,
+</span><span id="L3"><a class=ln href="#L3">3</a>with what it asserts before and after and why. Any loosened assertion, changed expected value, deleted case or added skip/xfail is flagged
+</span><span id="L4"><a class=ln href="#L4">4</a>red, and the build FAILS unless the config gives that test a justification and evidence. For gate code: rule versions before and after and
+</span><span id="L5"><a class=ln href="#L5">5</a>the covering KATs. The test-suite result (passed, failed, skipped) compared with the previous commit, from junit XML files.
+</span><span id="L6"><a class=ln href="#L6">6</a>Large fixture JSONs (copies of stored calls) are listed with size and sha256, and their source is verified, instead of being diffed.
+</span><span id="L7"><a class=ln href="#L7">7</a>Usage: change_review.py &lt;config.json&gt; &lt;out_dir&gt;     (config: see docs/reviews/*.json)&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>from __future__ import annotations
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>import ast, hashlib, html, json, re, subprocess, sys
+</span><span id="L11"><a class=ln href="#L11">11</a>import xml.etree.ElementTree as ET
+</span><span id="L12"><a class=ln href="#L12">12</a>from pathlib import Path
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>REPO = Path(__file__).resolve().parents[1]
+</span><span id="L15"><a class=ln href="#L15">15</a>WT = &quot;WORKTREE&quot;
+</span><span id="L16"><a class=ln href="#L16">16</a>FIXTURE = re.compile(r&quot;^tests/.*\.json$&quot;)
+</span><span id="L17"><a class=ln href="#L17">17</a>RULE = re.compile(r&quot;\b([a-z][a-z_-]+/\d+(?:\.\d+)?)\b&quot;)
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>def git(*a: str) -&gt; str:
+</span><span id="L21"><a class=ln href="#L21">21</a>    return subprocess.run([&quot;git&quot;, *a], cwd=REPO, capture_output=True, text=True, check=True).stdout
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>def show(rev: str, path: str) -&gt; str | None:
+</span><span id="L25"><a class=ln href="#L25">25</a>    if rev == WT:
+</span><span id="L26"><a class=ln href="#L26">26</a>        p = REPO / path
+</span><span id="L27"><a class=ln href="#L27">27</a>        return p.read_text(encoding=&quot;utf-8&quot;, errors=&quot;replace&quot;) if p.exists() else None
+</span><span id="L28"><a class=ln href="#L28">28</a>    try:
+</span><span id="L29"><a class=ln href="#L29">29</a>        return git(&quot;show&quot;, f&quot;{rev}:{path}&quot;)
+</span><span id="L30"><a class=ln href="#L30">30</a>    except subprocess.CalledProcessError:
+</span><span id="L31"><a class=ln href="#L31">31</a>        return None
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def changed(base: str, head: str, exclude: list[str]) -&gt; list[tuple[str, str]]:
+</span><span id="L35"><a class=ln href="#L35">35</a>    if head == WT:
+</span><span id="L36"><a class=ln href="#L36">36</a>        out = [(l.split(&quot;\t&quot;)[0][0], l.split(&quot;\t&quot;)[-1]) for l in git(&quot;diff&quot;, &quot;--name-status&quot;, base).splitlines() if l]
+</span><span id="L37"><a class=ln href="#L37">37</a>        out += [(&quot;A&quot;, p) for p in git(&quot;ls-files&quot;, &quot;--others&quot;, &quot;--exclude-standard&quot;).splitlines() if p]
+</span><span id="L38"><a class=ln href="#L38">38</a>    else:
+</span><span id="L39"><a class=ln href="#L39">39</a>        out = [(l.split(&quot;\t&quot;)[0][0], l.split(&quot;\t&quot;)[-1]) for l in git(&quot;diff&quot;, &quot;--name-status&quot;, base, head).splitlines() if l]
+</span><span id="L40"><a class=ln href="#L40">40</a>    return [(s, p) for s, p in out if p not in exclude]
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>def unified(base: str, head: str, path: str) -&gt; str:
+</span><span id="L44"><a class=ln href="#L44">44</a>    a, b = show(base, path), show(head, path)
+</span><span id="L45"><a class=ln href="#L45">45</a>    import difflib
+</span><span id="L46"><a class=ln href="#L46">46</a>    al = (a or &quot;&quot;).splitlines(keepends=True); bl = (b or &quot;&quot;).splitlines(keepends=True)
+</span><span id="L47"><a class=ln href="#L47">47</a>    hdr = f&quot;diff --git a/{path} b/{path}\n&quot; + (&quot;new file mode 100644\n&quot; if a is None else &quot;deleted file mode 100644\n&quot; if b is None else &quot;&quot;)
+</span><span id="L48"><a class=ln href="#L48">48</a>    body = &quot;&quot;.join(difflib.unified_diff(al, bl, &quot;/dev/null&quot; if a is None else f&quot;a/{path}&quot;, &quot;/dev/null&quot; if b is None else f&quot;b/{path}&quot;, n=3))
+</span><span id="L49"><a class=ln href="#L49">49</a>    return (hdr + body.replace(&quot;\\ No newline at end of file\n&quot;, &quot;&quot;)).replace(str(Path.home()), &quot;~&quot;)   # pre-publish scan: no home paths
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a># ---- tests --------------------------------------------------------------------------------------------------------------------------
+</span><span id="L53"><a class=ln href="#L53">53</a>def tests_in(src: str | None) -&gt; dict[str, dict]:
+</span><span id="L54"><a class=ln href="#L54">54</a>    if not src: return {}
+</span><span id="L55"><a class=ln href="#L55">55</a>    out = {}
+</span><span id="L56"><a class=ln href="#L56">56</a>    try: tree = ast.parse(src)
+</span><span id="L57"><a class=ln href="#L57">57</a>    except SyntaxError: return {}
+</span><span id="L58"><a class=ln href="#L58">58</a>    lines = src.splitlines()
+</span><span id="L59"><a class=ln href="#L59">59</a>    def add(fn, prefix=&quot;&quot;):
+</span><span id="L60"><a class=ln href="#L60">60</a>        seg = &quot;\n&quot;.join(lines[fn.lineno - 1 - len(fn.decorator_list):fn.end_lineno])
+</span><span id="L61"><a class=ln href="#L61">61</a>        asserts = [&quot;\n&quot;.join(lines[n.lineno - 1:n.end_lineno]).strip() for n in ast.walk(fn) if isinstance(n, ast.Assert)]
+</span><span id="L62"><a class=ln href="#L62">62</a>        decos = [ast.get_source_segment(src, d) or &quot;&quot; for d in fn.decorator_list]
+</span><span id="L63"><a class=ln href="#L63">63</a>        out[prefix + fn.name] = {&quot;src&quot;: seg, &quot;asserts&quot;: asserts, &quot;doc&quot;: (ast.get_docstring(fn) or &quot;&quot;).strip(), &quot;decorators&quot;: decos,
+</span><span id="L64"><a class=ln href="#L64">64</a>                                 &quot;line&quot;: fn.lineno}
+</span><span id="L65"><a class=ln href="#L65">65</a>    for n in tree.body:
+</span><span id="L66"><a class=ln href="#L66">66</a>        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith(&quot;test_&quot;): add(n)
+</span><span id="L67"><a class=ln href="#L67">67</a>        elif isinstance(n, ast.ClassDef) and n.name.startswith(&quot;Test&quot;):
+</span><span id="L68"><a class=ln href="#L68">68</a>            for m in n.body:
+</span><span id="L69"><a class=ln href="#L69">69</a>                if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name.startswith(&quot;test_&quot;): add(m, n.name + &quot;::&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>    return out
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>
+</span><span id="L73"><a class=ln href="#L73">73</a>def weakening(old: dict | None, new: dict | None) -&gt; list[str]:
+</span><span id="L74"><a class=ln href="#L74">74</a>    &quot;&quot;&quot;reasons a change must be flagged red (empty = pure addition or untouched).&quot;&quot;&quot;
+</span><span id="L75"><a class=ln href="#L75">75</a>    if old and not new: return [&quot;test removed&quot;]
+</span><span id="L76"><a class=ln href="#L76">76</a>    if not old: return []
+</span><span id="L77"><a class=ln href="#L77">77</a>    why = []
+</span><span id="L78"><a class=ln href="#L78">78</a>    gone = [a for a in old[&quot;asserts&quot;] if a not in new[&quot;asserts&quot;]]
+</span><span id="L79"><a class=ln href="#L79">79</a>    if gone: why.append(f&quot;{len(gone)} assertion(s) changed or removed (expected value changed or loosened)&quot;)
+</span><span id="L80"><a class=ln href="#L80">80</a>    if any(re.search(r&quot;skip|xfail&quot;, d) for d in new[&quot;decorators&quot;]) and not any(re.search(r&quot;skip|xfail&quot;, d) for d in old[&quot;decorators&quot;]):
+</span><span id="L81"><a class=ln href="#L81">81</a>        why.append(&quot;skip/xfail added&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>    if re.search(r&quot;pytest\.(skip|xfail)\(&quot;, new[&quot;src&quot;]) and not re.search(r&quot;pytest\.(skip|xfail)\(&quot;, old[&quot;src&quot;]):
+</span><span id="L83"><a class=ln href="#L83">83</a>        why.append(&quot;pytest.skip/xfail call added&quot;)
+</span><span id="L84"><a class=ln href="#L84">84</a>    po = sum(1 for d in old[&quot;decorators&quot;] if &quot;parametrize&quot; in d); pn = sum(1 for d in new[&quot;decorators&quot;] if &quot;parametrize&quot; in d)
+</span><span id="L85"><a class=ln href="#L85">85</a>    if po and old[&quot;decorators&quot;] != new[&quot;decorators&quot;]:
+</span><span id="L86"><a class=ln href="#L86">86</a>        why.append(&quot;parametrize cases changed (check for deleted cases)&quot;)
+</span><span id="L87"><a class=ln href="#L87">87</a>    return why
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>def test_rows(base: str, head: str, path: str, notes: dict) -&gt; list[dict]:
+</span><span id="L91"><a class=ln href="#L91">91</a>    o, n = tests_in(show(base, path)), tests_in(show(head, path))
+</span><span id="L92"><a class=ln href="#L92">92</a>    rows = []
+</span><span id="L93"><a class=ln href="#L93">93</a>    for name in sorted(set(o) | set(n), key=lambda k: (n.get(k) or o.get(k))[&quot;line&quot;]):
+</span><span id="L94"><a class=ln href="#L94">94</a>        a, b = o.get(name), n.get(name)
+</span><span id="L95"><a class=ln href="#L95">95</a>        status = &quot;added&quot; if not a else &quot;removed&quot; if not b else &quot;modified&quot; if a[&quot;src&quot;] != b[&quot;src&quot;] else None
+</span><span id="L96"><a class=ln href="#L96">96</a>        if not status: continue
+</span><span id="L97"><a class=ln href="#L97">97</a>        tid = f&quot;{path}::{name}&quot;; red = weakening(a, b); note = notes.get(tid) or {}
+</span><span id="L98"><a class=ln href="#L98">98</a>        if red and not (note.get(&quot;justification&quot;) and note.get(&quot;evidence&quot;)):
+</span><span id="L99"><a class=ln href="#L99">99</a>            raise SystemExit(f&quot;REFUSED: {tid} is weakened/changed ({&#x27;; &#x27;.join(red)}) and has no justification + evidence in the config&quot;)
+</span><span id="L100"><a class=ln href="#L100">100</a>        rows.append({&quot;id&quot;: tid, &quot;file&quot;: path, &quot;name&quot;: name, &quot;status&quot;: status, &quot;red&quot;: red,
+</span><span id="L101"><a class=ln href="#L101">101</a>                     &quot;before&quot;: {&quot;doc&quot;: (a or {}).get(&quot;doc&quot;, &quot;&quot;), &quot;asserts&quot;: (a or {}).get(&quot;asserts&quot;, [])},
+</span><span id="L102"><a class=ln href="#L102">102</a>                     &quot;after&quot;: {&quot;doc&quot;: (b or {}).get(&quot;doc&quot;, &quot;&quot;), &quot;asserts&quot;: (b or {}).get(&quot;asserts&quot;, [])},
+</span><span id="L103"><a class=ln href="#L103">103</a>                     &quot;what&quot;: note.get(&quot;what&quot;, &quot;&quot;), &quot;why&quot;: note.get(&quot;why&quot;, &quot;&quot;), &quot;justification&quot;: note.get(&quot;justification&quot;, &quot;&quot;),
+</span><span id="L104"><a class=ln href="#L104">104</a>                     &quot;evidence&quot;: note.get(&quot;evidence&quot;, &quot;&quot;)})
+</span><span id="L105"><a class=ln href="#L105">105</a>    return rows
+</span><span id="L106"><a class=ln href="#L106">106</a>
+</span><span id="L107"><a class=ln href="#L107">107</a>
+</span><span id="L108"><a class=ln href="#L108">108</a># ---- test runs ----------------------------------------------------------------------------------------------------------------------
+</span><span id="L109"><a class=ln href="#L109">109</a>def junit(path: str | None) -&gt; dict | None:
+</span><span id="L110"><a class=ln href="#L110">110</a>    if not path or not Path(path).exists(): return None
+</span><span id="L111"><a class=ln href="#L111">111</a>    root = ET.parse(path).getroot(); cases = {}; skips = []
+</span><span id="L112"><a class=ln href="#L112">112</a>    for tc in root.iter(&quot;testcase&quot;):
+</span><span id="L113"><a class=ln href="#L113">113</a>        cid = f&quot;{tc.get(&#x27;classname&#x27;)}::{tc.get(&#x27;name&#x27;)}&quot;
+</span><span id="L114"><a class=ln href="#L114">114</a>        st = &quot;failed&quot; if tc.find(&quot;failure&quot;) is not None else &quot;error&quot; if tc.find(&quot;error&quot;) is not None else \
+</span><span id="L115"><a class=ln href="#L115">115</a>             &quot;skipped&quot; if tc.find(&quot;skipped&quot;) is not None else &quot;passed&quot;
+</span><span id="L116"><a class=ln href="#L116">116</a>        cases[cid] = st
+</span><span id="L117"><a class=ln href="#L117">117</a>        if st == &quot;skipped&quot;: skips.append({&quot;test&quot;: cid, &quot;reason&quot;: (tc.find(&quot;skipped&quot;).get(&quot;message&quot;) or &quot;&quot;).strip()})
+</span><span id="L118"><a class=ln href="#L118">118</a>    tot = {k: sum(1 for v in cases.values() if v == k) for k in (&quot;passed&quot;, &quot;failed&quot;, &quot;error&quot;, &quot;skipped&quot;)}
+</span><span id="L119"><a class=ln href="#L119">119</a>    tot[&quot;total&quot;] = len(cases); tot[&quot;time_s&quot;] = round(sum(float(s.get(&quot;time&quot;) or 0) for s in root.iter(&quot;testsuite&quot;)), 1)
+</span><span id="L120"><a class=ln href="#L120">120</a>    return {&quot;totals&quot;: tot, &quot;cases&quot;: cases, &quot;skips&quot;: skips}
+</span><span id="L121"><a class=ln href="#L121">121</a>
+</span><span id="L122"><a class=ln href="#L122">122</a>
+</span><span id="L123"><a class=ln href="#L123">123</a>def compare(prev: dict | None, cur: dict | None) -&gt; dict:
+</span><span id="L124"><a class=ln href="#L124">124</a>    if not prev or not cur: return {}
+</span><span id="L125"><a class=ln href="#L125">125</a>    p, c = prev[&quot;cases&quot;], cur[&quot;cases&quot;]
+</span><span id="L126"><a class=ln href="#L126">126</a>    return {&quot;new_tests&quot;: sorted(set(c) - set(p)), &quot;removed_tests&quot;: sorted(set(p) - set(c)),
+</span><span id="L127"><a class=ln href="#L127">127</a>            &quot;status_changed&quot;: sorted(f&quot;{k}: {p[k]} -&gt; {c[k]}&quot; for k in set(p) &amp; set(c) if p[k] != c[k])}
+</span><span id="L128"><a class=ln href="#L128">128</a>
+</span><span id="L129"><a class=ln href="#L129">129</a>
+</span><span id="L130"><a class=ln href="#L130">130</a># ---- gate versions ------------------------------------------------------------------------------------------------------------------
+</span><span id="L131"><a class=ln href="#L131">131</a>def rule_versions(base: str, head: str, path: str) -&gt; dict:
+</span><span id="L132"><a class=ln href="#L132">132</a>    a, b = show(base, path) or &quot;&quot;, show(head, path) or &quot;&quot;
+</span><span id="L133"><a class=ln href="#L133">133</a>    va = re.findall(r&#x27;^\s*VERSION\w*\s*=\s*&quot;([^&quot;]+)&quot;&#x27;, a, re.M); vb = re.findall(r&#x27;^\s*VERSION\w*\s*=\s*&quot;([^&quot;]+)&quot;&#x27;, b, re.M)
+</span><span id="L134"><a class=ln href="#L134">134</a>    d = unified(base, head, path).splitlines()
+</span><span id="L135"><a class=ln href="#L135">135</a>    added = sorted({m for l in d if l.startswith(&quot;+&quot;) and not l.startswith(&quot;+++&quot;) for m in RULE.findall(l)})
+</span><span id="L136"><a class=ln href="#L136">136</a>    removed = sorted({m for l in d if l.startswith(&quot;-&quot;) and not l.startswith(&quot;---&quot;) for m in RULE.findall(l)})
+</span><span id="L137"><a class=ln href="#L137">137</a>    return {&quot;VERSION_before&quot;: va, &quot;VERSION_after&quot;: vb, &quot;rule_ids_in_added_lines&quot;: added, &quot;rule_ids_in_removed_lines&quot;: removed}
+</span><span id="L138"><a class=ln href="#L138">138</a>
+</span><span id="L139"><a class=ln href="#L139">139</a>
+</span><span id="L140"><a class=ln href="#L140">140</a>def fixture_row(base: str, head: str, status: str, path: str, sources: dict) -&gt; dict:
+</span><span id="L141"><a class=ln href="#L141">141</a>    b = show(head, path); raw = (b or &quot;&quot;).encode()
+</span><span id="L142"><a class=ln href="#L142">142</a>    row = {&quot;path&quot;: path, &quot;status&quot;: status, &quot;bytes&quot;: len(raw), &quot;sha256&quot;: hashlib.sha256(raw).hexdigest()[:16] if b else None}
+</span><span id="L143"><a class=ln href="#L143">143</a>    if &quot;/seeded_&quot; in path: row[&quot;verbatim_copy&quot;] = &quot;seeded&quot;; row[&quot;source&quot;] = &quot;labelled seeded test copy (validation part 2)&quot;
+</span><span id="L144"><a class=ln href="#L144">144</a>    src = sources.get(path)
+</span><span id="L145"><a class=ln href="#L145">145</a>    if src:
+</span><span id="L146"><a class=ln href="#L146">146</a>        sp = Path(src).expanduser()
+</span><span id="L147"><a class=ln href="#L147">147</a>        row[&quot;source&quot;] = src.replace(str(Path.home()), &quot;~&quot;)
+</span><span id="L148"><a class=ln href="#L148">148</a>        row[&quot;verbatim_copy&quot;] = sp.exists() and hashlib.sha256(sp.read_bytes()).hexdigest() == hashlib.sha256(raw).hexdigest()
+</span><span id="L149"><a class=ln href="#L149">149</a>    return row
+</span><span id="L150"><a class=ln href="#L150">150</a>
+</span><span id="L151"><a class=ln href="#L151">151</a>
+</span><span id="L152"><a class=ln href="#L152">152</a>def build(cfg: dict, out: Path) -&gt; dict:
+</span><span id="L153"><a class=ln href="#L153">153</a>    data = {&quot;title&quot;: cfg[&quot;title&quot;], &quot;generated&quot;: cfg.get(&quot;generated&quot;), &quot;sections&quot;: [], &quot;runs&quot;: [], &quot;notes&quot;: cfg.get(&quot;notes&quot;, []),
+</span><span id="L154"><a class=ln href="#L154">154</a>            &quot;detector_changes&quot;: cfg.get(&quot;detector_changes&quot;)}       # detector reviews: loosening a detector is not a weakened test
+</span><span id="L155"><a class=ln href="#L155">155</a>    if cfg.get(&quot;lessons&quot;, True) and (REPO / &quot;docs/lessons/LESSONS.jsonl&quot;).exists():     # lessons loop (owner 2026-12-01): ledger summary on every review page
+</span><span id="L156"><a class=ln href="#L156">156</a>        sys.path.insert(0, str(REPO / &quot;scripts&quot;)); import lessons_report as _LR
+</span><span id="L157"><a class=ln href="#L157">157</a>        data[&quot;lessons&quot;] = _LR.report(_LR.load())
+</span><span id="L158"><a class=ln href="#L158">158</a>    prev = None
+</span><span id="L159"><a class=ln href="#L159">159</a>    for r in cfg.get(&quot;runs&quot;, []):
+</span><span id="L160"><a class=ln href="#L160">160</a>        j = junit(r.get(&quot;junit&quot;)); data[&quot;runs&quot;].append({&quot;label&quot;: r[&quot;label&quot;], &quot;rev&quot;: r[&quot;rev&quot;], &quot;totals&quot;: (j or {}).get(&quot;totals&quot;),
+</span><span id="L161"><a class=ln href="#L161">161</a>                                                         &quot;vs_previous&quot;: compare(prev, j), &quot;note&quot;: r.get(&quot;note&quot;, &quot;&quot;),
+</span><span id="L162"><a class=ln href="#L162">162</a>                                                         &quot;skips&quot;: (j or {}).get(&quot;skips&quot;, []) if r.get(&quot;list_skips&quot;) else []}); prev = j or prev
+</span><span id="L163"><a class=ln href="#L163">163</a>    for s in cfg[&quot;sections&quot;]:
+</span><span id="L164"><a class=ln href="#L164">164</a>        files, fixtures, tests, gates = [], [], [], []
+</span><span id="L165"><a class=ln href="#L165">165</a>        only, skip = tuple(s.get(&quot;only&quot;, [])), tuple(s.get(&quot;skip&quot;, []))
+</span><span id="L166"><a class=ln href="#L166">166</a>        for st, p in changed(s[&quot;base&quot;], s[&quot;head&quot;], cfg.get(&quot;exclude&quot;, [])):
+</span><span id="L167"><a class=ln href="#L167">167</a>            if (only and not p.startswith(only)) or (skip and p.startswith(skip)): continue
+</span><span id="L168"><a class=ln href="#L168">168</a>            if p.startswith(&quot;vendor/&quot;):                                   # third-party bundle: listed with its hash, not diffed
+</span><span id="L169"><a class=ln href="#L169">169</a>                fixtures.append(fixture_row(s[&quot;base&quot;], s[&quot;head&quot;], st, p, {})); continue
+</span><span id="L170"><a class=ln href="#L170">170</a>            if FIXTURE.match(p) and p not in cfg.get(&quot;diff_json&quot;, []):
+</span><span id="L171"><a class=ln href="#L171">171</a>                fixtures.append(fixture_row(s[&quot;base&quot;], s[&quot;head&quot;], st, p, cfg.get(&quot;fixture_sources&quot;, {}))); continue
+</span><span id="L172"><a class=ln href="#L172">172</a>            files.append({&quot;path&quot;: p, &quot;status&quot;: st, &quot;diff&quot;: unified(s[&quot;base&quot;], s[&quot;head&quot;], p)})
+</span><span id="L173"><a class=ln href="#L173">173</a>            if p.startswith(&quot;tests/&quot;) and p.endswith(&quot;.py&quot;): tests += test_rows(s[&quot;base&quot;], s[&quot;head&quot;], p, cfg.get(&quot;test_notes&quot;, {}))
+</span><span id="L174"><a class=ln href="#L174">174</a>            if p.startswith((&quot;src/zen/engine/&quot;, &quot;src/zen/validation/&quot;, &quot;src/zen/simulation/&quot;)) and p.endswith(&quot;.py&quot;):
+</span><span id="L175"><a class=ln href="#L175">175</a>                gates.append({&quot;path&quot;: p, **rule_versions(s[&quot;base&quot;], s[&quot;head&quot;], p)})
+</span><span id="L176"><a class=ln href="#L176">176</a>        data[&quot;sections&quot;].append({**{k: s[k] for k in (&quot;id&quot;, &quot;title&quot;, &quot;base&quot;, &quot;head&quot;)}, &quot;summary&quot;: s.get(&quot;summary&quot;, &quot;&quot;),
+</span><span id="L177"><a class=ln href="#L177">177</a>                                 &quot;rules&quot;: s.get(&quot;rules&quot;, []), &quot;files&quot;: files, &quot;fixtures&quot;: fixtures, &quot;tests&quot;: tests, &quot;gates&quot;: gates})
+</span><span id="L178"><a class=ln href="#L178">178</a>    out.mkdir(parents=True, exist_ok=True)
+</span><span id="L179"><a class=ln href="#L179">179</a>    v = REPO / &quot;vendor/diff2html-3.4.48&quot;                       # diff2html bundled locally (MIT), inlined into the page
+</span><span id="L180"><a class=ln href="#L180">180</a>    page = (REPO / &quot;scripts/change_review_template.html&quot;).read_text()
+</span><span id="L181"><a class=ln href="#L181">181</a>    page = page.replace(&quot;/*__D2H_CSS__*/&quot;, (v / &quot;diff2html.min.css&quot;).read_text().replace(&quot;&lt;/&quot;, &quot;&lt;\\/&quot;))
+</span><span id="L182"><a class=ln href="#L182">182</a>    page = page.replace(&quot;/*__D2H_JS__*/&quot;, (v / &quot;diff2html.min.js&quot;).read_text().replace(&quot;&lt;/script&quot;, &quot;&lt;\\/script&quot;))
+</span><span id="L183"><a class=ln href="#L183">183</a>    (out / &quot;index.html&quot;).write_text(page, encoding=&quot;utf-8&quot;)
+</span><span id="L184"><a class=ln href="#L184">184</a>    (out / &quot;data.json&quot;).write_text(json.dumps(data, ensure_ascii=False), encoding=&quot;utf-8&quot;)
+</span><span id="L185"><a class=ln href="#L185">185</a>    return data
+</span><span id="L186"><a class=ln href="#L186">186</a>
+</span><span id="L187"><a class=ln href="#L187">187</a>
+</span><span id="L188"><a class=ln href="#L188">188</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L189"><a class=ln href="#L189">189</a>    cfg = json.loads(Path(sys.argv[1]).read_text())
+</span><span id="L190"><a class=ln href="#L190">190</a>    d = build(cfg, Path(sys.argv[2]))
+</span><span id="L191"><a class=ln href="#L191">191</a>    for s in d[&quot;sections&quot;]:
+</span><span id="L192"><a class=ln href="#L192">192</a>        print(s[&quot;id&quot;], &quot;files&quot;, len(s[&quot;files&quot;]), &quot;fixtures&quot;, len(s[&quot;fixtures&quot;]), &quot;tests&quot;, len(s[&quot;tests&quot;]),
+</span><span id="L193"><a class=ln href="#L193">193</a>              &quot;red&quot;, [t[&quot;id&quot;] for t in s[&quot;tests&quot;] if t[&quot;red&quot;]])
+</span><span id="L194"><a class=ln href="#L194">194</a>    for r in d[&quot;runs&quot;]: print(r[&quot;label&quot;], r[&quot;totals&quot;])
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

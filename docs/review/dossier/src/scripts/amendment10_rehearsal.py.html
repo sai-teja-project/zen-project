@@ -1,0 +1,86 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/amendment10_rehearsal.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/amendment10_rehearsal.py</h1><div class=mut>72 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Amendment 10 dress rehearsal (free; mock models only; no API call). Runs the 12 GOLD-T2 plans through the real v3 engine with the mock
+</span><span id="L2"><a class=ln href="#L2">2</a>agent/caller twice, ZEN_CALLER_REALISM off and on, and measures (ref2-metrics/1, caller text = STT output) the caller turn length and
+</span><span id="L3"><a class=ln href="#L3">3</a>the STT script shares per language against the REF-2 ranges.
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>The mock caller FOLLOWS the length note exactly, so the rehearsal measures the plan (the band distribution) and the STT channel, not
+</span><span id="L6"><a class=ln href="#L6">6</a>whether the real caller model (Opus) follows the note. That needs a paid run.
+</span><span id="L7"><a class=ln href="#L7">7</a>Usage: amendment10_rehearsal.py &lt;plans.json&gt; &lt;out_dir&gt;&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>import json, os, statistics as st, subprocess, sys
+</span><span id="L9"><a class=ln href="#L9">9</a>from pathlib import Path
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L12"><a class=ln href="#L12">12</a>BK = {&quot;1-2&quot;: (1, 2), &quot;3-5&quot;: (3, 5), &quot;6-10&quot;: (6, 10), &quot;11-20&quot;: (11, 20), &quot;21-40&quot;: (21, 40), &quot;41+&quot;: (41, 10**6)}
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>def run(plans: Path, out: Path, flag: str) -&gt; None:
+</span><span id="L16"><a class=ln href="#L16">16</a>    env = {**os.environ, &quot;ZEN_V3_GOLD&quot;: &quot;1&quot;, &quot;ZEN_CALLER_REALISM&quot;: flag, &quot;ZEN_DIAG_FP&quot;: &quot;0&quot;, &quot;ZEN_PRIVACY_GUARD&quot;: &quot;0&quot;}
+</span><span id="L17"><a class=ln href="#L17">17</a>    out.mkdir(parents=True, exist_ok=True)
+</span><span id="L18"><a class=ln href="#L18">18</a>    subprocess.run([str(REPO / &quot;.venv/bin/python&quot;), str(REPO / &quot;scripts/v2_run.py&quot;), str(out), &quot;--calls&quot;, &quot;12&quot;, &quot;--seed&quot;, &quot;2001&quot;,
+</span><span id="L19"><a class=ln href="#L19">19</a>                    &quot;--resume-plans&quot;, str(plans), &quot;--start&quot;, &quot;0&quot;, &quot;--profile&quot;, &quot;zen-v3&quot;, &quot;--mock&quot;], env=env, cwd=REPO,
+</span><span id="L20"><a class=ln href="#L20">20</a>                   stdout=open(out / &quot;run.log&quot;, &quot;w&quot;), stderr=subprocess.STDOUT, check=False)
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>def measure(out: Path) -&gt; dict:
+</span><span id="L24"><a class=ln href="#L24">24</a>    from zen.evaluation import ref2_metrics as M
+</span><span id="L25"><a class=ln href="#L25">25</a>    from zen.simulation.stt_channel import script_of
+</span><span id="L26"><a class=ln href="#L26">26</a>    res = {}
+</span><span id="L27"><a class=ln href="#L27">27</a>    for f in sorted((out / &quot;calls&quot;).glob(&quot;*.json&quot;)):
+</span><span id="L28"><a class=ln href="#L28">28</a>        d = json.loads(f.read_text()); lang = d[&quot;plan&quot;][&quot;language&quot;][:2]
+</span><span id="L29"><a class=ln href="#L29">29</a>        ev = d[&quot;trace&quot;].get(&quot;events&quot;) or []
+</span><span id="L30"><a class=ln href="#L30">30</a>        cw = [len((e.get(&quot;text&quot;) or &quot;&quot;).split()) for e in ev if e.get(&quot;type&quot;) == &quot;stt_final&quot; and (e.get(&quot;text&quot;) or &quot;&quot;).strip()]
+</span><span id="L31"><a class=ln href="#L31">31</a>        sc = [script_of(e.get(&quot;text&quot;) or &quot;&quot;) for e in ev if e.get(&quot;type&quot;) == &quot;stt_final&quot; and (e.get(&quot;text&quot;) or &quot;&quot;).strip()]
+</span><span id="L32"><a class=ln href="#L32">32</a>        plan_b = [x[&quot;band&quot;] for x in (d.get(&quot;side&quot;) or {}).get(&quot;caller_length_plan&quot;) or []]
+</span><span id="L33"><a class=ln href="#L33">33</a>        r = res.setdefault(lang, {&quot;calls&quot;: 0, &quot;words&quot;: [], &quot;scripts&quot;: [], &quot;per_call_latin&quot;: [], &quot;planned&quot;: []})
+</span><span id="L34"><a class=ln href="#L34">34</a>        r[&quot;calls&quot;] += 1; r[&quot;words&quot;] += cw; r[&quot;scripts&quot;] += sc; r[&quot;planned&quot;] += plan_b
+</span><span id="L35"><a class=ln href="#L35">35</a>        s = [x for x in sc if x != &quot;empty&quot;]
+</span><span id="L36"><a class=ln href="#L36">36</a>        if s: r[&quot;per_call_latin&quot;].append(round(sum(x == &quot;latin&quot; for x in s) / len(s), 2))
+</span><span id="L37"><a class=ln href="#L37">37</a>    out_ = {}
+</span><span id="L38"><a class=ln href="#L38">38</a>    for lang, r in res.items():
+</span><span id="L39"><a class=ln href="#L39">39</a>        w = r[&quot;words&quot;]; s = [x for x in r[&quot;scripts&quot;] if x != &quot;empty&quot;]
+</span><span id="L40"><a class=ln href="#L40">40</a>        out_[lang] = {&quot;calls&quot;: r[&quot;calls&quot;], &quot;caller_turns&quot;: len(w), &quot;caller_median&quot;: st.median(w) if w else None,
+</span><span id="L41"><a class=ln href="#L41">41</a>                      &quot;caller_p90&quot;: sorted(w)[int(0.9 * (len(w) - 1))] if w else None,
+</span><span id="L42"><a class=ln href="#L42">42</a>                      &quot;buckets&quot;: {b: round(sum(1 for x in w if lo &lt;= x &lt;= hi) / len(w), 3) for b, (lo, hi) in BK.items()} if w else {},
+</span><span id="L43"><a class=ln href="#L43">43</a>                      &quot;planned_bands&quot;: {b: round(r[&quot;planned&quot;].count(b) / len(r[&quot;planned&quot;]), 3) for b in BK} if r[&quot;planned&quot;] else None,
+</span><span id="L44"><a class=ln href="#L44">44</a>                      &quot;script_share&quot;: {k: round(sum(x == k for x in s) / len(s), 3) for k in (&quot;latin&quot;, &quot;native&quot;, &quot;mixed&quot;)} if s else {},
+</span><span id="L45"><a class=ln href="#L45">45</a>                      &quot;per_call_latin_share&quot;: r[&quot;per_call_latin&quot;]}
+</span><span id="L46"><a class=ln href="#L46">46</a>    return out_
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>def main(plans: Path, base: Path):
+</span><span id="L50"><a class=ln href="#L50">50</a>    agg = json.loads((REPO / &quot;registries/linguistic/production_aggregates/caller_realism_v2.json&quot;).read_text())
+</span><span id="L51"><a class=ln href="#L51">51</a>    ref = json.loads((REPO / &quot;registries/linguistic/production_aggregates/ref2_reference_v2.json&quot;).read_text())[&quot;reference&quot;]
+</span><span id="L52"><a class=ln href="#L52">52</a>    rep = {&quot;production&quot;: {l: {&quot;caller_median&quot;: ref[l][&quot;stats&quot;][&quot;caller_words.all.median&quot;], &quot;buckets&quot;: agg[l][&quot;caller_words&quot;][&quot;buckets&quot;],
+</span><span id="L53"><a class=ln href="#L53">53</a>                              &quot;stt_script&quot;: {k: ref[l][&quot;stats&quot;][f&quot;stt_script_share.{k}&quot;] for k in (&quot;latin&quot;, &quot;native&quot;, &quot;mixed&quot;)},
+</span><span id="L54"><a class=ln href="#L54">54</a>                              &quot;label&quot;: ref[l][&quot;stats&quot;][&quot;caller_words.all.median&quot;].get(&quot;label&quot;), &quot;source_slice&quot;: agg[l][&quot;source_slice&quot;]}
+</span><span id="L55"><a class=ln href="#L55">55</a>                          for l in (&quot;hi&quot;, &quot;ta&quot;)}}
+</span><span id="L56"><a class=ln href="#L56">56</a>    for flag, name in ((&quot;0&quot;, &quot;off&quot;), (&quot;1&quot;, &quot;on&quot;)):
+</span><span id="L57"><a class=ln href="#L57">57</a>        run(plans, base / name, flag); rep[name] = measure(base / name)
+</span><span id="L58"><a class=ln href="#L58">58</a>    (base / &quot;REHEARSAL.json&quot;).write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=str))
+</span><span id="L59"><a class=ln href="#L59">59</a>    return rep
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L63"><a class=ln href="#L63">63</a>    r = main(Path(sys.argv[1]).expanduser(), Path(sys.argv[2]).expanduser())
+</span><span id="L64"><a class=ln href="#L64">64</a>    for lang in (&quot;hi&quot;, &quot;ta&quot;):
+</span><span id="L65"><a class=ln href="#L65">65</a>        p = r[&quot;production&quot;][lang]
+</span><span id="L66"><a class=ln href="#L66">66</a>        print(f&quot;== {lang}: production caller median {p[&#x27;caller_median&#x27;][&#x27;value&#x27;]} {p[&#x27;caller_median&#x27;].get(&#x27;ci95&#x27;)} ({p[&#x27;label&#x27;]}); &quot;
+</span><span id="L67"><a class=ln href="#L67">67</a>              f&quot;buckets {p[&#x27;buckets&#x27;]}; STT latin {p[&#x27;stt_script&#x27;][&#x27;latin&#x27;][&#x27;value&#x27;]} {p[&#x27;stt_script&#x27;][&#x27;latin&#x27;].get(&#x27;ci95&#x27;)}&quot;)
+</span><span id="L68"><a class=ln href="#L68">68</a>        for name in (&quot;off&quot;, &quot;on&quot;):
+</span><span id="L69"><a class=ln href="#L69">69</a>            x = r[name].get(lang) or {}
+</span><span id="L70"><a class=ln href="#L70">70</a>            print(f&quot;   {name:3s}: calls {x.get(&#x27;calls&#x27;)} turns {x.get(&#x27;caller_turns&#x27;)} median {x.get(&#x27;caller_median&#x27;)} p90 {x.get(&#x27;caller_p90&#x27;)} &quot;
+</span><span id="L71"><a class=ln href="#L71">71</a>                  f&quot;buckets {x.get(&#x27;buckets&#x27;)} script {x.get(&#x27;script_share&#x27;)}&quot;)
+</span><span id="L72"><a class=ln href="#L72">72</a>            if name == &quot;on&quot;: print(f&quot;        planned bands {x.get(&#x27;planned_bands&#x27;)}; per-call latin share {x.get(&#x27;per_call_latin_share&#x27;)}&quot;)
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

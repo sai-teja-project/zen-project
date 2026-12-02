@@ -1,0 +1,160 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/measure_downstream.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/measure_downstream.py</h1><div class=mut>146 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Bounded downstream measurement exercise on screening records (POC economics). For a small subset of realised calls:
+</span><span id="L2"><a class=ln href="#L2">2</a>canonical validation -&gt; contract-conditioned discovery (discovery/2) -&gt; deterministic verification -&gt; mutation
+</span><span id="L3"><a class=ln href="#L3">3</a>qualification (harden/4: Sonnet mutants, Gemini judge, Gemini repair) -&gt; candidate-executable checkpoint export with
+</span><span id="L4"><a class=ln href="#L4">4</a>exact item identity + qualification record. All requests pass the privacy gate; usage goes to &lt;out&gt;/api_ledger.jsonl.
+</span><span id="L5"><a class=ln href="#L5">5</a>Usage: python scripts/measure_downstream.py &lt;out_dir&gt; &lt;record.json path&gt; [&lt;record.json path&gt; ...]
+</span><span id="L6"><a class=ln href="#L6">6</a>Writes per-record evidence, DOWNSTREAM_SUMMARY.json and qualified_checkpoints.jsonl (full Checkpoint objects with the
+</span><span id="L7"><a class=ln href="#L7">7</a>identity-bound qualification record in hidden.qualification) for candidate execution.&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>import asyncio, json, os, sys
+</span><span id="L9"><a class=ln href="#L9">9</a>from pathlib import Path
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>os.environ.setdefault(&quot;ZEN_DISCOVERY_VERSION&quot;, &quot;discovery/2&quot;)
+</span><span id="L12"><a class=ln href="#L12">12</a>out = Path(sys.argv[1]); files = sys.argv[2:]
+</span><span id="L13"><a class=ln href="#L13">13</a>out.mkdir(parents=True, exist_ok=True)
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>async def main():
+</span><span id="L17"><a class=ln href="#L17">17</a>    import types
+</span><span id="L18"><a class=ln href="#L18">18</a>    from zen import orchestrator as O
+</span><span id="L19"><a class=ln href="#L19">19</a>    from zen.evaluation.harden import harden_entry
+</span><span id="L20"><a class=ln href="#L20">20</a>    from zen.evaluation.identity import checkpoint_for, item_key
+</span><span id="L21"><a class=ln href="#L21">21</a>    from zen.providers.base import make_client
+</span><span id="L22"><a class=ln href="#L22">22</a>    from zen.schemas.trace import Trace
+</span><span id="L23"><a class=ln href="#L23">23</a>    from zen.simulation.privacy import PrivacyGuardClient, allowed_from
+</span><span id="L24"><a class=ln href="#L24">24</a>    from zen.simulation.situation import build, load, situations_dir
+</span><span id="L25"><a class=ln href="#L25">25</a>    from zen.validation.validators import validate_trace
+</span><span id="L26"><a class=ln href="#L26">26</a>    from zen.simulation import engines as _ENG
+</span><span id="L27"><a class=ln href="#L27">27</a>    led = out / &quot;api_ledger.jsonl&quot;; summary = []
+</span><span id="L28"><a class=ln href="#L28">28</a>    for f in files:
+</span><span id="L29"><a class=ln href="#L29">29</a>        rec = json.loads(Path(f).read_text())
+</span><span id="L30"><a class=ln href="#L30">30</a>        if rec.get(&quot;status&quot;) != &quot;realised&quot; or not rec.get(&quot;trace&quot;) or not any(
+</span><span id="L31"><a class=ln href="#L31">31</a>                e[&quot;type&quot;] in (&quot;customer_speech&quot;, &quot;agent_generated&quot;) for e in rec[&quot;trace&quot;].get(&quot;events&quot;, [])):
+</span><span id="L32"><a class=ln href="#L32">32</a>            summary.append({&quot;record&quot;: f, &quot;skipped&quot;: rec.get(&quot;status&quot;)}); continue
+</span><span id="L33"><a class=ln href="#L33">33</a>        sit = load(situations_dir() / f&quot;{rec[&#x27;situation_id&#x27;]}.yaml&quot;); w = build(sit)
+</span><span id="L34"><a class=ln href="#L34">34</a>        t = Trace.model_validate(rec[&quot;trace&quot;])
+</span><span id="L35"><a class=ln href="#L35">35</a>        allowed = allowed_from(w.initial_state) | set(sit.synthetic_identifiers); plog = []
+</span><span id="L36"><a class=ln href="#L36">36</a>        tag = f&quot;downstream|{Path(f).parent.name}/{Path(f).stem}&quot;
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>        class _Ref:     # request-level attribution: every downstream request carries its source record (2026-11-20)
+</span><span id="L39"><a class=ln href="#L39">39</a>            def __init__(self, c, stage_default): self.c, self.p, self.sd = c, getattr(c, &quot;p&quot;, None), stage_default
+</span><span id="L40"><a class=ln href="#L40">40</a>            async def complete(self, req):
+</span><span id="L41"><a class=ln href="#L41">41</a>                req.metadata = {**(req.metadata or {}), &quot;ref&quot;: f&quot;{tag}|{req.stage or self.sd}|{(req.metadata or {}).get(&#x27;ref&#x27;, &#x27;&#x27;)}&quot;}
+</span><span id="L42"><a class=ln href="#L42">42</a>                return await self.c.complete(req)
+</span><span id="L43"><a class=ln href="#L43">43</a>            def __getattr__(self, k): return getattr(self.c, k)
+</span><span id="L44"><a class=ln href="#L44">44</a>        g = lambda p: _Ref(PrivacyGuardClient(make_client(p, ledger_path=led, cache=False), allowed, plog), &quot;downstream&quot;)
+</span><span id="L45"><a class=ln href="#L45">45</a>        val = validate_trace(t, w)
+</span><span id="L46"><a class=ln href="#L46">46</a>        # gate-order/1 (2026-11-24): free validators, then agent view, then the paid stages. An ineligible trace never exported
+</span><span id="L47"><a class=ln href="#L47">47</a>        # items, so stopping here changes no exported item; it only stops paying for discovery and mutation.
+</span><span id="L48"><a class=ln href="#L48">48</a>        from zen.simulation.audit import trace_gate
+</span><span id="L49"><a class=ln href="#L49">49</a>        from zen.validation.agent_view import verify as agent_view_verify
+</span><span id="L50"><a class=ln href="#L50">50</a>        av = None; gate = trace_gate(rec, None)
+</span><span id="L51"><a class=ln href="#L51">51</a>        if os.environ.get(&quot;ZEN_GATE_FIRST&quot;, &quot;0&quot;) == &quot;1&quot; and os.environ.get(&quot;ZEN_CONFORMANCE&quot;, &quot;0&quot;) == &quot;1&quot;:      # gate-order/2: free conformance before the paid agent view
+</span><span id="L52"><a class=ln href="#L52">52</a>            from zen.qa import trace_conformance as TC0
+</span><span id="L53"><a class=ln href="#L53">53</a>            from zen.qa.trace_export import build as _tx0
+</span><span id="L54"><a class=ln href="#L54">54</a>            _c0 = TC0.check(_tx0(rec, sit.model_dump(), {&quot;notes&quot;: rec.get(&quot;notes&quot;)}), sorted({e.code for e in val.errors}), TC0.hidden_strings(sit.model_dump()))
+</span><span id="L55"><a class=ln href="#L55">55</a>            if _c0:
+</span><span id="L56"><a class=ln href="#L56">56</a>                gate = {**gate, &quot;eligible&quot;: False, &quot;reasons&quot;: [r for r in gate[&quot;reasons&quot;] if not r.startswith(&quot;agent_view:not_run&quot;)] + [f&quot;conformance:{c}&quot; for c in _c0]}
+</span><span id="L57"><a class=ln href="#L57">57</a>        if not [r for r in gate[&quot;reasons&quot;] if not r.startswith(&quot;agent_view:not_run&quot;)]:
+</span><span id="L58"><a class=ln href="#L58">58</a>            av = await agent_view_verify(t, g(&quot;litellm-gemini-3.7-flash&quot;), store=rec.get(&quot;agent_view_store&quot;))
+</span><span id="L59"><a class=ln href="#L59">59</a>            gate = trace_gate(rec, av)                 # 2026-11-20: never export items from a non-eligible source trace
+</span><span id="L60"><a class=ln href="#L60">60</a>        conf = None
+</span><span id="L61"><a class=ln href="#L61">61</a>        if os.environ.get(&quot;ZEN_CONFORMANCE&quot;, &quot;0&quot;) == &quot;1&quot;:      # trace-conformance/1, before any discovery spend
+</span><span id="L62"><a class=ln href="#L62">62</a>            from zen.qa import trace_conformance as TC
+</span><span id="L63"><a class=ln href="#L63">63</a>            from zen.qa.trace_export import build as _tx
+</span><span id="L64"><a class=ln href="#L64">64</a>            sd = sit.model_dump()
+</span><span id="L65"><a class=ln href="#L65">65</a>            conf = TC.check(_tx(rec, sd, {&quot;notes&quot;: rec.get(&quot;notes&quot;)}), sorted({e.code for e in val.errors}), TC.hidden_strings(sd))
+</span><span id="L66"><a class=ln href="#L66">66</a>            if conf:
+</span><span id="L67"><a class=ln href="#L67">67</a>                gate = {**gate, &quot;eligible&quot;: False, &quot;reasons&quot;: list(gate[&quot;reasons&quot;]) + [f&quot;conformance:{c}&quot; for c in conf]}
+</span><span id="L68"><a class=ln href="#L68">68</a>        seg = None
+</span><span id="L69"><a class=ln href="#L69">69</a>        if os.environ.get(&quot;ZEN_GATE_MODE&quot;, &quot;call&quot;) == &quot;segment&quot;:      # segment-gate/1: agent failures quarantine later decisions, not the call
+</span><span id="L70"><a class=ln href="#L70">70</a>            from zen.simulation.audit import segment_allows, segment_gate
+</span><span id="L71"><a class=ln href="#L71">71</a>            order = [e.id for e in t.events]; located = {}
+</span><span id="L72"><a class=ln href="#L72">72</a>            for e in val.errors:
+</span><span id="L73"><a class=ln href="#L73">73</a>                located.setdefault(e.code, []).append(e.event_id)
+</span><span id="L74"><a class=ln href="#L74">74</a>            seg = segment_gate(gate, order, located, {e.id for e in t.events if e.type in (&quot;agent_generated&quot;, &quot;tool_call&quot;)})
+</span><span id="L75"><a class=ln href="#L75">75</a>            gate = {**gate, &quot;eligible&quot;: seg[&quot;call_eligible&quot;], &quot;segment&quot;: seg}
+</span><span id="L76"><a class=ln href="#L76">76</a>        if not gate[&quot;eligible&quot;]:
+</span><span id="L77"><a class=ln href="#L77">77</a>            (out / f&quot;{Path(f).parent.name}__{Path(f).stem}__downstream.json&quot;).write_text(json.dumps(
+</span><span id="L78"><a class=ln href="#L78">78</a>                {&quot;record&quot;: f, &quot;validation_errors&quot;: sorted({e.code for e in val.errors}), &quot;discovery&quot;: {&quot;proposed&quot;: [], &quot;verified&quot;: [], &quot;assessments&quot;: []}, &quot;hardened&quot;: {&quot;verified&quot;: [], &quot;rejected_by_mutation&quot;: [], &quot;mutation_log&quot;: []},
+</span><span id="L79"><a class=ln href="#L79">79</a>                 &quot;checkpoints&quot;: [], &quot;source_gate&quot;: gate, &quot;agent_view&quot;: av, &quot;privacy_log&quot;: plog, &quot;stopped_at&quot;: &quot;source_gate&quot;}, ensure_ascii=False, indent=1, default=str))
+</span><span id="L80"><a class=ln href="#L80">80</a>            s = {&quot;record&quot;: f, &quot;family&quot;: t.family_id, &quot;situation&quot;: rec[&quot;situation_id&quot;], &quot;method&quot;: rec[&quot;method&quot;], &quot;proposed&quot;: 0, &quot;verified_deterministic&quot;: 0, &quot;qualified&quot;: 0,
+</span><span id="L81"><a class=ln href="#L81">81</a>                 &quot;exported_checkpoints&quot;: 0, &quot;rejected_by_mutation&quot;: 0, &quot;qualified_sub_axes&quot;: [], &quot;proposed_sub_axes&quot;: [], &quot;shortlisted_pairs&quot;: 0, &quot;assessments&quot;: [],
+</span><span id="L82"><a class=ln href="#L82">82</a>                 &quot;rejections&quot;: [], &quot;stopped_at&quot;: &quot;source_gate&quot;, &quot;gate_reasons&quot;: gate[&quot;reasons&quot;]}
+</span><span id="L83"><a class=ln href="#L83">83</a>            summary.append(s); print(s); continue
+</span><span id="L84"><a class=ln href="#L84">84</a>        stub = types.SimpleNamespace(exp=f&quot;downstream-{f}&quot;, batch=0, log=lambda step, **kw: None)
+</span><span id="L85"><a class=ln href="#L85">85</a>        from zen.evaluation import discovery as _D                 # realised-opportunity anchors (assessment only)
+</span><span id="L86"><a class=ln href="#L86">86</a>        from zen.simulation.opportunity_design import realised_anchors
+</span><span id="L87"><a class=ln href="#L87">87</a>        side = Path(f).with_suffix(&quot;.author.json&quot;)      # author-mode/1: contract-verified decision points (assessment only)
+</span><span id="L88"><a class=ln href="#L88">88</a>        try:
+</span><span id="L89"><a class=ln href="#L89">89</a>            if side.exists():                              # re-check with current code; original sidecar results kept
+</span><span id="L90"><a class=ln href="#L90">90</a>                from zen.simulation.author_contracts import recheck
+</span><span id="L91"><a class=ln href="#L91">91</a>                sd = json.loads(side.read_text()); sd[&quot;recheck&quot;] = recheck(rec, sd)
+</span><span id="L92"><a class=ln href="#L92">92</a>                side.write_text(json.dumps(sd, ensure_ascii=False, indent=1, default=str))
+</span><span id="L93"><a class=ln href="#L93">93</a>                _D.REALISED_ANCHORS[t.trace_id] = sd[&quot;recheck&quot;][&quot;anchors&quot;]
+</span><span id="L94"><a class=ln href="#L94">94</a>            else:
+</span><span id="L95"><a class=ln href="#L95">95</a>                _D.REALISED_ANCHORS[t.trace_id] = realised_anchors(rec, sit)
+</span><span id="L96"><a class=ln href="#L96">96</a>        except Exception:  # noqa: BLE001  (older records without the needed fields: no anchors)
+</span><span id="L97"><a class=ln href="#L97">97</a>            _D.REALISED_ANCHORS[t.trace_id] = {}
+</span><span id="L98"><a class=ln href="#L98">98</a>        _br = next((d for d in rec.get(&quot;runtime_decisions&quot;) or [] if d.get(&quot;kind&quot;) == &quot;branch&quot;), None)
+</span><span id="L99"><a class=ln href="#L99">99</a>        if _br and os.environ.get(&quot;ZEN_BRANCH_AFTER_ONLY&quot;) == &quot;1&quot;:       # branch-discovery/1: no prefix items, no paid prefix discovery
+</span><span id="L100"><a class=ln href="#L100">100</a>            _D.AFTER_ONLY[t.trace_id] = _br[&quot;after&quot;]
+</span><span id="L101"><a class=ln href="#L101">101</a>        if os.environ.get(&quot;ZEN_DESIGNED_APPLICABLE&quot;, &quot;0&quot;) == &quot;1&quot;:
+</span><span id="L102"><a class=ln href="#L102">102</a>            from zen.simulation.opportunity_design import designed_points
+</span><span id="L103"><a class=ln href="#L103">103</a>            _D.DESIGNED[t.trace_id] = designed_points(rec, sit)
+</span><span id="L104"><a class=ln href="#L104">104</a>            _D.TRIGGER_CHECKS[t.trace_id] = {d[&#x27;sub_axis&#x27;]: d[&#x27;check&#x27;] for d in rec.get(&#x27;runtime_decisions&#x27;) or [] if d.get(&#x27;kind&#x27;) == &#x27;scripted_trigger&#x27; and d.get(&#x27;check&#x27;)}
+</span><span id="L105"><a class=ln href="#L105">105</a>        if os.environ.get(&quot;ZEN_INVOKE_RULE&quot;) == &quot;1&quot;:                   # invocation-rule/1: A05.S02 points decided by code
+</span><span id="L106"><a class=ln href="#L106">106</a>            from zen.evaluation.invocation_rule import check_for, due_points
+</span><span id="L107"><a class=ln href="#L107">107</a>            _pts = due_points(rec[&quot;trace&quot;][&quot;events&quot;], rec[&quot;trace&quot;].get(&quot;agent_system_prompt&quot;) or &quot;&quot;, rec[&quot;trace&quot;].get(&quot;tools&quot;) or [])
+</span><span id="L108"><a class=ln href="#L108">108</a>            if _pts:
+</span><span id="L109"><a class=ln href="#L109">109</a>                _D.DESIGNED.setdefault(t.trace_id, {}).setdefault(&quot;A05.S02&quot;, []).extend(p[&quot;boundary&quot;] for p in _pts)
+</span><span id="L110"><a class=ln href="#L110">110</a>                _D.POINT_CHECKS.setdefault(t.trace_id, {}).update({(p[&quot;boundary&quot;], &quot;A05.S02&quot;): check_for(p) for p in _pts})
+</span><span id="L111"><a class=ln href="#L111">111</a>                _a = _D.REALISED_ANCHORS.setdefault(t.trace_id, {}).setdefault(&quot;A05.S02&quot;, []); _a += [p[&quot;boundary&quot;] for p in _pts if p[&quot;boundary&quot;] not in _a]
+</span><span id="L112"><a class=ln href="#L112">112</a>            for _s, _b in _D.DESIGNED[t.trace_id].items():          # the point must be in the shortlist to be decided
+</span><span id="L113"><a class=ln href="#L113">113</a>                _a = _D.REALISED_ANCHORS.setdefault(t.trace_id, {}).setdefault(_s, []); _a += [x for x in _b if x not in _a]
+</span><span id="L114"><a class=ln href="#L114">114</a>        disc = await O._discover([t], {t.provenance.config_id: w}, g(&quot;litellm-gemini-3.7-flash&quot;), stub, &quot;downstream&quot;)
+</span><span id="L115"><a class=ln href="#L115">115</a>        entry = disc.get(t.trace_id, {&quot;proposed&quot;: [], &quot;verified&quot;: []})
+</span><span id="L116"><a class=ln href="#L116">116</a>        hard = await harden_entry(t, w, entry, g(&quot;litellm-sonnet&quot;), g(&quot;litellm-gemini-3.7-flash&quot;), g(&quot;litellm-gemini-3.7-flash&quot;))
+</span><span id="L117"><a class=ln href="#L117">117</a>        cps = []
+</span><span id="L118"><a class=ln href="#L118">118</a>        for p in ([] if not gate[&quot;eligible&quot;] else hard.get(&quot;verified&quot;, [])):
+</span><span id="L119"><a class=ln href="#L119">119</a>            if seg is not None and not segment_allows(seg, order, p[&quot;boundary_event_id&quot;]):
+</span><span id="L120"><a class=ln href="#L120">120</a>                continue                                  # quarantined: prefix contains an uncorrected agent failure
+</span><span id="L121"><a class=ln href="#L121">121</a>            q = p.get(&quot;qualification&quot;) or {}
+</span><span id="L122"><a class=ln href="#L122">122</a>            c = checkpoint_for(t, w, p)
+</span><span id="L123"><a class=ln href="#L123">123</a>            if c is not None and q.get(&quot;item_key&quot;) == item_key(c, {**p, &quot;opportunity_id&quot;: q.get(&quot;opportunity_id&quot;)}):
+</span><span id="L124"><a class=ln href="#L124">124</a>                full = c.model_copy(update={&quot;checkpoint_id&quot;: f&quot;{t.trace_id}-{q[&#x27;opportunity_id&#x27;]}&quot;,
+</span><span id="L125"><a class=ln href="#L125">125</a>                                            &quot;hidden&quot;: c.hidden.model_copy(update={&quot;qualification&quot;: {**q, &quot;export_item_key&quot;: q[&quot;item_key&quot;], &quot;generator&quot;: _ENG.of_trace(rec[&quot;trace&quot;]),
+</span><span id="L126"><a class=ln href="#L126">126</a>                                            **({&quot;clean_counterpart&quot;: __import__(&quot;zen.evaluation.discovery&quot;, fromlist=[&quot;x&quot;]).clean_counterpart(t, p[&quot;boundary_event_id&quot;])}
+</span><span id="L127"><a class=ln href="#L127">127</a>                                               if p[&quot;sub_axis_id&quot;] == &quot;A04.S01&quot; else {})}})})
+</span><span id="L128"><a class=ln href="#L128">128</a>                cps.append({&quot;checkpoint_id&quot;: full.checkpoint_id, &quot;item_key&quot;: q[&quot;item_key&quot;], &quot;scoring_version&quot;: q[&quot;scoring_version&quot;],
+</span><span id="L129"><a class=ln href="#L129">129</a>                            &quot;sub_axis_id&quot;: p[&quot;sub_axis_id&quot;], &quot;boundary&quot;: p[&quot;boundary_event_id&quot;], &quot;source_record&quot;: Path(f).name})
+</span><span id="L130"><a class=ln href="#L130">130</a>                with open(out / &quot;qualified_checkpoints.jsonl&quot;, &quot;a&quot;, encoding=&quot;utf-8&quot;) as fh:
+</span><span id="L131"><a class=ln href="#L131">131</a>                    fh.write(full.model_dump_json() + &quot;\n&quot;)
+</span><span id="L132"><a class=ln href="#L132">132</a>        (out / f&quot;{Path(f).parent.name}__{Path(f).stem}__downstream.json&quot;).write_text(json.dumps({&quot;record&quot;: f, &quot;validation_errors&quot;: sorted({e.code for e in val.errors}),
+</span><span id="L133"><a class=ln href="#L133">133</a>                                                                         &quot;discovery&quot;: entry, &quot;hardened&quot;: hard, &quot;checkpoints&quot;: cps, &quot;source_gate&quot;: gate, &quot;agent_view&quot;: av, &quot;privacy_log&quot;: plog},
+</span><span id="L134"><a class=ln href="#L134">134</a>                                                                        ensure_ascii=False, indent=1, default=str))
+</span><span id="L135"><a class=ln href="#L135">135</a>        s = {&quot;record&quot;: f, &quot;family&quot;: t.family_id, &quot;situation&quot;: rec[&quot;situation_id&quot;], &quot;method&quot;: rec[&quot;method&quot;], &quot;proposed&quot;: len(entry.get(&quot;proposed&quot;, [])), &quot;verified_deterministic&quot;: len(entry.get(&quot;verified&quot;, [])),
+</span><span id="L136"><a class=ln href="#L136">136</a>             &quot;qualified&quot;: len(hard.get(&quot;verified&quot;, [])), &quot;exported_checkpoints&quot;: len(cps),
+</span><span id="L137"><a class=ln href="#L137">137</a>             &quot;rejected_by_mutation&quot;: len(hard.get(&quot;rejected_by_mutation&quot;, [])),
+</span><span id="L138"><a class=ln href="#L138">138</a>             &quot;qualified_sub_axes&quot;: sorted({p[&quot;sub_axis_id&quot;] for p in hard.get(&quot;verified&quot;, [])}),
+</span><span id="L139"><a class=ln href="#L139">139</a>             &quot;discovery_error&quot;: entry.get(&quot;discovery_error&quot;), &quot;proposal_completion&quot;: entry.get(&quot;proposal_completion&quot;),
+</span><span id="L140"><a class=ln href="#L140">140</a>             &quot;proposed_sub_axes&quot;: sorted({p[&quot;sub_axis_id&quot;] for p in entry.get(&quot;proposed&quot;, [])}),
+</span><span id="L141"><a class=ln href="#L141">141</a>             &quot;shortlisted_pairs&quot;: len(entry.get(&quot;shortlist&quot;, [])), &quot;assessments&quot;: entry.get(&quot;assessments&quot;, []),
+</span><span id="L142"><a class=ln href="#L142">142</a>             &quot;rejections&quot;: [{&quot;sub_axis&quot;: r[&quot;opportunity&quot;].get(&quot;sub_axis_id&quot;), &quot;status&quot;: r[&quot;status&quot;]} for r in hard.get(&quot;rejected_by_mutation&quot;, [])]}
+</span><span id="L143"><a class=ln href="#L143">143</a>        summary.append(s); print(s)
+</span><span id="L144"><a class=ln href="#L144">144</a>    (out / &quot;DOWNSTREAM_SUMMARY.json&quot;).write_text(json.dumps(summary, indent=1))
+</span><span id="L145"><a class=ln href="#L145">145</a>
+</span><span id="L146"><a class=ln href="#L146">146</a>asyncio.run(main())
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

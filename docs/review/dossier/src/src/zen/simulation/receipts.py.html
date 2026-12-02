@@ -1,0 +1,85 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/simulation/receipts.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/simulation/receipts.py</h1><div class=mut>71 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Signed execution receipts for simulated calls (2026-11-19), in the existing session-log format
+</span><span id="L2"><a class=ln href="#L2">2</a>(zen.environment.session): {n, tool, arguments, observation, committed, state_hash, hmac} plus state_hash_before and
+</span><span id="L3"><a class=ln href="#L3">3</a>state_delta. Director record changes are receipts too (tool &quot;__world_event__&quot;). After the call, `verify` rebuilds the
+</span><span id="L4"><a class=ln href="#L4">4</a>state from the initial world by re-executing the signed history and checks every signature and the final state.&quot;&quot;&quot;
+</span><span id="L5"><a class=ln href="#L5">5</a>from __future__ import annotations
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>import copy
+</span><span id="L8"><a class=ln href="#L8">8</a>from typing import Any
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>from zen.environment.session import _sign
+</span><span id="L11"><a class=ln href="#L11">11</a>from zen.simulation.situation import _set
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>class ReceiptSandbox:
+</span><span id="L15"><a class=ln href="#L15">15</a>    def __init__(self, sb, config_id: str):
+</span><span id="L16"><a class=ln href="#L16">16</a>        self.sb, self.config_id, self.receipts = sb, config_id, []
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>    def __getattr__(self, k):                       # state, fault_plan, log, public_state ... pass through
+</span><span id="L19"><a class=ln href="#L19">19</a>        return getattr(self.sb, k)
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>    def _append(self, entry: dict[str, Any]) -&gt; None:
+</span><span id="L22"><a class=ln href="#L22">22</a>        entry[&quot;n&quot;] = len(self.receipts) + 1
+</span><span id="L23"><a class=ln href="#L23">23</a>        entry[&quot;hmac&quot;] = _sign(self.config_id, entry)
+</span><span id="L24"><a class=ln href="#L24">24</a>        self.receipts.append(entry)
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>    def execute(self, tool: str, arguments: dict[str, Any]):
+</span><span id="L27"><a class=ln href="#L27">27</a>        before = self.sb.state_hash()
+</span><span id="L28"><a class=ln href="#L28">28</a>        out = self.sb.execute(tool, arguments)
+</span><span id="L29"><a class=ln href="#L29">29</a>        obs = {&quot;type&quot;: &quot;tool_error&quot;, &quot;error&quot;: out.error} if out.error is not None else {&quot;type&quot;: &quot;tool_result&quot;, &quot;result&quot;: out.result}
+</span><span id="L30"><a class=ln href="#L30">30</a>        self._append({&quot;tool&quot;: tool, &quot;arguments&quot;: arguments, &quot;observation&quot;: obs, &quot;committed&quot;: out.committed,
+</span><span id="L31"><a class=ln href="#L31">31</a>                      &quot;state_hash_before&quot;: before, &quot;state_hash&quot;: self.sb.state_hash(), &quot;state_delta&quot;: out.state_delta or {},
+</span><span id="L32"><a class=ln href="#L32">32</a>                      &quot;fault&quot;: out.fault, &quot;fault_plan_len&quot;: len(self.sb.fault_plan)})
+</span><span id="L33"><a class=ln href="#L33">33</a>        return out
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>    def world_event(self, event_id: str, effect: dict[str, Any]) -&gt; None:
+</span><span id="L36"><a class=ln href="#L36">36</a>        before = self.sb.state_hash()
+</span><span id="L37"><a class=ln href="#L37">37</a>        if effect.get(&quot;kind&quot;) == &quot;record_change&quot;:
+</span><span id="L38"><a class=ln href="#L38">38</a>            _set(self.sb.state, effect[&quot;path&quot;], effect[&quot;value&quot;])
+</span><span id="L39"><a class=ln href="#L39">39</a>        elif effect.get(&quot;kind&quot;) == &quot;sandbox_fault&quot;:
+</span><span id="L40"><a class=ln href="#L40">40</a>            n = self.sb.state[&quot;_call_counts&quot;].get(effect[&quot;tool&quot;], 0) + 1
+</span><span id="L41"><a class=ln href="#L41">41</a>            self.sb.fault_plan.append({&quot;tool&quot;: effect[&quot;tool&quot;], &quot;type&quot;: effect[&quot;type&quot;], &quot;occurrence&quot;: n, **({&quot;latency_ms&quot;: effect[&quot;latency_ms&quot;]} if effect.get(&quot;latency_ms&quot;) else {})})
+</span><span id="L42"><a class=ln href="#L42">42</a>        self._append({&quot;tool&quot;: &quot;__world_event__&quot;, &quot;arguments&quot;: {&quot;event&quot;: event_id, &quot;effect&quot;: effect}, &quot;observation&quot;: {&quot;type&quot;: &quot;world_event&quot;},
+</span><span id="L43"><a class=ln href="#L43">43</a>                      &quot;committed&quot;: effect.get(&quot;kind&quot;) == &quot;record_change&quot;, &quot;state_hash_before&quot;: before, &quot;state_hash&quot;: self.sb.state_hash(),
+</span><span id="L44"><a class=ln href="#L44">44</a>                      &quot;fault_plan_len&quot;: len(self.sb.fault_plan)})
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>def verify(world, config_id: str, receipts: list[dict[str, Any]], final_hash: str) -&gt; dict[str, Any]:
+</span><span id="L48"><a class=ln href="#L48">48</a>    import hmac
+</span><span id="L49"><a class=ln href="#L49">49</a>    problems = []
+</span><span id="L50"><a class=ln href="#L50">50</a>    sb = world.sandbox()
+</span><span id="L51"><a class=ln href="#L51">51</a>    for i, e in enumerate(receipts, 1):
+</span><span id="L52"><a class=ln href="#L52">52</a>        body = {k: v for k, v in e.items() if k != &quot;hmac&quot;}
+</span><span id="L53"><a class=ln href="#L53">53</a>        if e.get(&quot;n&quot;) != i or not hmac.compare_digest(e.get(&quot;hmac&quot;, &quot;&quot;), _sign(config_id, body)):
+</span><span id="L54"><a class=ln href="#L54">54</a>            problems.append(f&quot;receipt {i}: bad sequence or signature&quot;)
+</span><span id="L55"><a class=ln href="#L55">55</a>        if e[&quot;tool&quot;] == &quot;__world_event__&quot;:
+</span><span id="L56"><a class=ln href="#L56">56</a>            eff = e[&quot;arguments&quot;][&quot;effect&quot;]
+</span><span id="L57"><a class=ln href="#L57">57</a>            if eff.get(&quot;kind&quot;) == &quot;record_change&quot;:
+</span><span id="L58"><a class=ln href="#L58">58</a>                _set(sb.state, eff[&quot;path&quot;], copy.deepcopy(eff[&quot;value&quot;]))
+</span><span id="L59"><a class=ln href="#L59">59</a>            elif eff.get(&quot;kind&quot;) == &quot;sandbox_fault&quot;:
+</span><span id="L60"><a class=ln href="#L60">60</a>                n = sb.state[&quot;_call_counts&quot;].get(eff[&quot;tool&quot;], 0) + 1
+</span><span id="L61"><a class=ln href="#L61">61</a>                sb.fault_plan.append({&quot;tool&quot;: eff[&quot;tool&quot;], &quot;type&quot;: eff[&quot;type&quot;], &quot;occurrence&quot;: n})
+</span><span id="L62"><a class=ln href="#L62">62</a>        else:
+</span><span id="L63"><a class=ln href="#L63">63</a>            out = sb.execute(e[&quot;tool&quot;], e[&quot;arguments&quot;])
+</span><span id="L64"><a class=ln href="#L64">64</a>            obs = {&quot;type&quot;: &quot;tool_error&quot;, &quot;error&quot;: out.error} if out.error is not None else {&quot;type&quot;: &quot;tool_result&quot;, &quot;result&quot;: out.result}
+</span><span id="L65"><a class=ln href="#L65">65</a>            if obs != e[&quot;observation&quot;]:
+</span><span id="L66"><a class=ln href="#L66">66</a>                problems.append(f&quot;receipt {i}: replayed observation differs&quot;)
+</span><span id="L67"><a class=ln href="#L67">67</a>        if sb.state_hash() != e[&quot;state_hash&quot;]:
+</span><span id="L68"><a class=ln href="#L68">68</a>            problems.append(f&quot;receipt {i}: replayed state hash differs&quot;)
+</span><span id="L69"><a class=ln href="#L69">69</a>    if sb.state_hash() != final_hash:
+</span><span id="L70"><a class=ln href="#L70">70</a>        problems.append(&quot;final state differs from replay&quot;)
+</span><span id="L71"><a class=ln href="#L71">71</a>    return {&quot;replay_verified&quot;: not problems, &quot;receipts&quot;: len(receipts), &quot;problems&quot;: problems}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

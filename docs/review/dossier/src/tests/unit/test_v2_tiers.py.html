@@ -1,0 +1,56 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_v2_tiers.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_v2_tiers.py</h1><div class=mut>42 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;v2-tiers/1: headline = validated only; provisional separate with KAT pass rate; out never scored.&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>from zen.evaluation import scoring
+</span><span id="L3"><a class=ln href="#L3">3</a>from zen.evaluation.tiers import kat, tier_of, tiers
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>def test_tier_lists_match_owner_decision():
+</span><span id="L7"><a class=ln href="#L7">7</a>    t = tiers()
+</span><span id="L8"><a class=ln href="#L8">8</a>    assert set(t[&quot;validated&quot;]) == {&quot;A07.S03&quot;, &quot;A05.S05&quot;, &quot;A06.S01&quot;, &quot;A01.S01&quot;, &quot;A02.S03&quot;, &quot;A05.S03&quot;, &quot;A05.S04&quot;}   # v2-tiers/4 (owner condition 1)
+</span><span id="L9"><a class=ln href="#L9">9</a>    assert set(t[&quot;provisional&quot;]) == {&quot;A06.S02&quot;, &quot;A05.S02&quot;, &quot;A04.S03&quot;, &quot;A04.S01&quot;, &quot;A04.S02&quot;, &quot;A02.S01&quot;}                                  # call-spec Group 1 (amendment 1.7)
+</span><span id="L10"><a class=ln href="#L10">10</a>    assert set(t[&quot;out&quot;]) == {&quot;A03.S04&quot;, &quot;A03.S02&quot;}
+</span><span id="L11"><a class=ln href="#L11">11</a>    assert not set(t[&quot;validated&quot;]) &amp; set(t[&quot;provisional&quot;])
+</span><span id="L12"><a class=ln href="#L12">12</a>    assert tier_of(&quot;A08.S01&quot;) == &quot;out&quot;                            # unlisted -&gt; out
+</span><span id="L13"><a class=ln href="#L13">13</a>    for sid in t[&quot;provisional&quot;]:
+</span><span id="L14"><a class=ln href="#L14">14</a>        if sid in (&quot;A04.S02&quot;, &quot;A02.S01&quot;): continue                                        # new in Group 1: no KAT yet (tier note)
+</span><span id="L15"><a class=ln href="#L15">15</a>        assert kat(sid)[&quot;kat_pass&quot;] is not None
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>def _rows(sid, item, ok):
+</span><span id="L19"><a class=ln href="#L19">19</a>    return [{&quot;item&quot;: item, &quot;sub_axis&quot;: sid, &quot;trial&quot;: k, &quot;task&quot;: ok, &quot;conversation&quot;: ok} for k in range(3)]
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>def test_headline_uses_validated_only():
+</span><span id="L23"><a class=ln href="#L23">23</a>    rows = _rows(&quot;A05.S05&quot;, &quot;i1&quot;, True) + _rows(&quot;A04.S01&quot;, &quot;i2&quot;, False) + _rows(&quot;A03.S04&quot;, &quot;i3&quot;, False)
+</span><span id="L24"><a class=ln href="#L24">24</a>    s = scoring.score_tiers(rows)
+</span><span id="L25"><a class=ln href="#L25">25</a>    assert s[&quot;headline&quot;][&quot;task&quot;][&quot;macro_pass_rate&quot;] == 1.0 and set(s[&quot;headline&quot;][&quot;task&quot;][&quot;per_sub_axis&quot;]) == {&quot;A05.S05&quot;}
+</span><span id="L26"><a class=ln href="#L26">26</a>    p = s[&quot;provisional&quot;][&quot;conversation&quot;][&quot;per_sub_axis&quot;][&quot;A04.S01&quot;]
+</span><span id="L27"><a class=ln href="#L27">27</a>    assert p[&quot;pass_rate&quot;] == 0.0 and p[&quot;kat_pass&quot;] == kat(&quot;A04.S01&quot;)[&quot;kat_pass&quot;]
+</span><span id="L28"><a class=ln href="#L28">28</a>    assert &quot;macro_pass_rate&quot; not in s[&quot;provisional&quot;][&quot;task&quot;]          # no pooled provisional number
+</span><span id="L29"><a class=ln href="#L29">29</a>    assert s[&quot;out_rows_dropped&quot;] == 3
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>def test_report_headline_excludes_provisional_and_out():
+</span><span id="L33"><a class=ln href="#L33">33</a>    from zen.reporting import report as R
+</span><span id="L34"><a class=ln href="#L34">34</a>    st = {&quot;A05.S05&quot;: {&quot;accuracy&quot;: 1.0, &quot;effective_n_traces&quot;: 3}, &quot;A04.S01&quot;: {&quot;accuracy&quot;: 0.0, &quot;effective_n_traces&quot;: 3},
+</span><span id="L35"><a class=ln href="#L35">35</a>          &quot;A03.S04&quot;: {&quot;accuracy&quot;: 0.0, &quot;effective_n_traces&quot;: 3}}
+</span><span id="L36"><a class=ln href="#L36">36</a>    h = R.hierarchy(R._validated(st))
+</span><span id="L37"><a class=ln href="#L37">37</a>    assert h[&quot;overall_macro&quot;] == 1.0 and set(h[&quot;sub_axes&quot;]) == {&quot;A05.S05&quot;}
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>def test_validated_rule_holds_without_exception():
+</span><span id="L41"><a class=ln href="#L41">41</a>    for sid, v in tiers()[&quot;validated&quot;].items():
+</span><span id="L42"><a class=ln href="#L42">42</a>        assert v[&quot;kat_pass&quot;] &gt;= 0.85 and v[&quot;accepted_defects&quot;] &lt;= 1, sid
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

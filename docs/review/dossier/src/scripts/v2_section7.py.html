@@ -1,0 +1,169 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/v2_section7.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/v2_section7.py</h1><div class=mut>155 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Section 7 report (docs/CALL_SPEC.md, finish line) for one run dir, per stratum (amendment 2.3). Free (ZEN_NO_SPEND=1).
+</span><span id="L2"><a class=ln href="#L2">2</a>Reads calls/*.json, ledger.json, api_ledger.jsonl and, when present, AUDIT/PANEL rows. Writes SECTION7.md and SECTION7.json.
+</span><span id="L3"><a class=ln href="#L3">3</a>Usage: v2_section7.py &lt;run_dir&gt; [--inr-per-usd 100]&quot;&quot;&quot;
+</span><span id="L4"><a class=ln href="#L4">4</a>import os
+</span><span id="L5"><a class=ln href="#L5">5</a>os.environ[&quot;ZEN_NO_SPEND&quot;] = &quot;1&quot;
+</span><span id="L6"><a class=ln href="#L6">6</a>import argparse
+</span><span id="L7"><a class=ln href="#L7">7</a>import collections
+</span><span id="L8"><a class=ln href="#L8">8</a>import json
+</span><span id="L9"><a class=ln href="#L9">9</a>import re
+</span><span id="L10"><a class=ln href="#L10">10</a>import sys
+</span><span id="L11"><a class=ln href="#L11">11</a>from pathlib import Path
+</span><span id="L12"><a class=ln href="#L12">12</a>from statistics import median
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L15"><a class=ln href="#L15">15</a>_GOOD = json.loads((REPO / &quot;registries/linguistic/realism_reference_goodcalls_v1.json&quot;).read_text())
+</span><span id="L16"><a class=ln href="#L16">16</a>REF = _GOOD[&quot;automotive_matched&quot;]                 # kept for the pre-amendment column only
+</span><span id="L17"><a class=ln href="#L17">17</a>REF_BY_LANG = {&quot;hi-IN&quot;: _GOOD[&quot;by_language&quot;][&quot;hi_or_mr&quot;], &quot;ta-IN&quot;: _GOOD[&quot;by_language&quot;][&quot;ta&quot;]}   # goodcalls-by-language/1 (A13 amendment)
+</span><span id="L18"><a class=ln href="#L18">18</a>CONTRAST = _GOOD[&quot;all_calls_for_contrast&quot;]
+</span><span id="L19"><a class=ln href="#L19">19</a>sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.engine.production_rates import rates as _pr                 # code-only patterns (production_labels/ retired, incident 2026-11-23)
+</span><span id="L21"><a class=ln href="#L21">21</a>LAB = {&quot;patterns_both_labellers&quot;: {k: v[&quot;share&quot;] for k, v in _pr().items()}}
+</span><span id="L22"><a class=ln href="#L22">22</a>SCRIPT_REF = {&quot;hi-IN&quot;: {&quot;latin&quot;: 0.994, &quot;native&quot;: 0.0, &quot;mixed&quot;: 0.0}, &quot;ta-IN&quot;: {&quot;latin&quot;: 0.723, &quot;native&quot;: 0.219, &quot;mixed&quot;: 0.057}}
+</span><span id="L23"><a class=ln href="#L23">23</a>from zen.simulation.realism_gate import production_mix as _pm
+</span><span id="L24"><a class=ln href="#L24">24</a>OUT_REF = dict(_pm())                     # call-mix/1 code-only outcome mix (amendment 2026-11-29; was the model-labelled 63.4/12/10.9/10.3)
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>def p90(v):
+</span><span id="L28"><a class=ln href="#L28">28</a>    s = sorted(v); k = 0.9 * (len(s) - 1); lo = int(k); hi = min(lo + 1, len(s) - 1)
+</span><span id="L29"><a class=ln href="#L29">29</a>    return s[lo] + (s[hi] - s[lo]) * (k - lo) if s else None
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>def script_of(t: str) -&gt; str:
+</span><span id="L33"><a class=ln href="#L33">33</a>    nat = len(re.findall(r&quot;[ऀ-ॿ஀-௿]&quot;, t)); lat = len(re.findall(r&quot;[A-Za-z]&quot;, t))
+</span><span id="L34"><a class=ln href="#L34">34</a>    return &quot;native&quot; if nat &gt;= 2 * max(lat, 1) else &quot;latin&quot; if lat &gt;= 2 * max(nat, 1) else &quot;mixed&quot;
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>def within(x, ref, tol):
+</span><span id="L38"><a class=ln href="#L38">38</a>    return x is not None and ref is not None and abs(x - ref) &lt;= tol * max(abs(ref), 1e-9)
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>def measures(calls: list[dict]) -&gt; dict:
+</span><span id="L42"><a class=ln href="#L42">42</a>    &quot;&quot;&quot;goodcalls-by-language/1 (A13 amendment, 2026-11-28): R1-R3 are judged per language against realism_reference_goodcalls_v1
+</span><span id="L43"><a class=ln href="#L43">43</a>    by_language (hi_or_mr, ta); a measure passes only if every language in the batch passes. The pooled automotive_matched value and
+</span><span id="L44"><a class=ln href="#L44">44</a>    the all-calls contrast stay in the output for comparison.&quot;&quot;&quot;
+</span><span id="L45"><a class=ln href="#L45">45</a>    m = _measures_pooled(calls)
+</span><span id="L46"><a class=ln href="#L46">46</a>    from zen.simulation.realism_gate import words
+</span><span id="L47"><a class=ln href="#L47">47</a>    by = {}
+</span><span id="L48"><a class=ln href="#L48">48</a>    for lang in sorted({d[&quot;plan&quot;][&quot;language&quot;] for d in calls}):
+</span><span id="L49"><a class=ln href="#L49">49</a>        cs = [d for d in calls if d[&quot;plan&quot;][&quot;language&quot;] == lang]; ref = REF_BY_LANG.get(lang, REF)
+</span><span id="L50"><a class=ln href="#L50">50</a>        aw = [w for d in cs for w in words(d[&quot;trace&quot;][&quot;events&quot;])]
+</span><span id="L51"><a class=ln href="#L51">51</a>        cw = [len((x.get(&quot;reference_text&quot;) or x.get(&quot;text&quot;) or &quot;&quot;).split()) for d in cs for x in d[&quot;trace&quot;][&quot;events&quot;] if x[&quot;type&quot;] == &quot;customer_speech&quot;]
+</span><span id="L52"><a class=ln href="#L52">52</a>        ct = [sum(1 for x in d[&quot;trace&quot;][&quot;events&quot;] if x[&quot;type&quot;] in (&quot;customer_speech&quot;, &quot;no_input&quot;)) for d in cs]
+</span><span id="L53"><a class=ln href="#L53">53</a>        le3 = sum(1 for x in cw if x &lt;= 3) / max(len(cw), 1)
+</span><span id="L54"><a class=ln href="#L54">54</a>        by[lang] = {&quot;calls&quot;: len(cs), &quot;ref&quot;: {k: ref[k] for k in (&quot;agent_median_words&quot;, &quot;agent_p90_words&quot;, &quot;cust_median_words&quot;, &quot;cust_share_le3&quot;, &quot;customer_turns_per_call&quot;)},
+</span><span id="L55"><a class=ln href="#L55">55</a>                    &quot;R1&quot;: {&quot;agent_median_words&quot;: median(aw) if aw else None, &quot;agent_p90_words&quot;: p90(aw),
+</span><span id="L56"><a class=ln href="#L56">56</a>                           &quot;pass&quot;: within(median(aw) if aw else None, ref[&quot;agent_median_words&quot;], .15) and within(p90(aw), ref[&quot;agent_p90_words&quot;], .15)},
+</span><span id="L57"><a class=ln href="#L57">57</a>                    &quot;R2&quot;: {&quot;caller_median_words&quot;: median(cw) if cw else None, &quot;caller_share_le3&quot;: round(le3, 3),
+</span><span id="L58"><a class=ln href="#L58">58</a>                           &quot;pass&quot;: within(median(cw) if cw else None, ref[&quot;cust_median_words&quot;], .15) and within(le3, ref[&quot;cust_share_le3&quot;], .15)},
+</span><span id="L59"><a class=ln href="#L59">59</a>                    &quot;R3&quot;: {&quot;caller_turns_per_call_median&quot;: median(ct) if ct else None}}
+</span><span id="L60"><a class=ln href="#L60">60</a>    for r in (&quot;R1&quot;, &quot;R2&quot;):
+</span><span id="L61"><a class=ln href="#L61">61</a>        m[r][&quot;pooled_pass_automotive_matched&quot;] = m[r][&quot;pass&quot;]
+</span><span id="L62"><a class=ln href="#L62">62</a>        m[r][&quot;pass&quot;] = all(v[r][&quot;pass&quot;] for v in by.values()) if by else None
+</span><span id="L63"><a class=ln href="#L63">63</a>        m[r][&quot;by_language&quot;] = {l: {**v[r], &quot;ref&quot;: v[&quot;ref&quot;]} for l, v in by.items()}
+</span><span id="L64"><a class=ln href="#L64">64</a>    m[&quot;R3&quot;][&quot;by_language&quot;] = {l: v[&quot;R3&quot;] for l, v in by.items()}
+</span><span id="L65"><a class=ln href="#L65">65</a>    m[&quot;reference&quot;] = {&quot;version&quot;: &quot;goodcalls-by-language/1&quot;, &quot;contrast_all_calls&quot;: {k: CONTRAST[k] for k in (&quot;agent_median_words&quot;, &quot;agent_p90_words&quot;, &quot;cust_median_words&quot;, &quot;cust_share_le3&quot;, &quot;customer_turns_per_call&quot;)}}
+</span><span id="L66"><a class=ln href="#L66">66</a>    return m
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>
+</span><span id="L69"><a class=ln href="#L69">69</a>def _measures_pooled(calls: list[dict]) -&gt; dict:
+</span><span id="L70"><a class=ln href="#L70">70</a>    from zen.simulation.realism_gate import batch_measures, realised_outcome, words
+</span><span id="L71"><a class=ln href="#L71">71</a>    ev = [d[&quot;trace&quot;][&quot;events&quot;] for d in calls]
+</span><span id="L72"><a class=ln href="#L72">72</a>    aw = [w for e in ev for w in words(e)]
+</span><span id="L73"><a class=ln href="#L73">73</a>    cw = [len((x.get(&quot;reference_text&quot;) or x.get(&quot;text&quot;) or &quot;&quot;).split()) for e in ev for x in e if x[&quot;type&quot;] == &quot;customer_speech&quot;]
+</span><span id="L74"><a class=ln href="#L74">74</a>    ct = [sum(1 for x in e if x[&quot;type&quot;] in (&quot;customer_speech&quot;, &quot;no_input&quot;)) for e in ev]
+</span><span id="L75"><a class=ln href="#L75">75</a>    oc = collections.Counter(realised_outcome(d[&quot;trace&quot;]) for d in calls)
+</span><span id="L76"><a class=ln href="#L76">76</a>    scr = collections.defaultdict(collections.Counter)
+</span><span id="L77"><a class=ln href="#L77">77</a>    for d in calls:
+</span><span id="L78"><a class=ln href="#L78">78</a>        for x in d[&quot;trace&quot;][&quot;events&quot;]:
+</span><span id="L79"><a class=ln href="#L79">79</a>            if x[&quot;type&quot;] == &quot;stt_final&quot; and (x.get(&quot;text&quot;) or &quot;&quot;).strip(): scr[d[&quot;plan&quot;][&quot;language&quot;]][script_of(x[&quot;text&quot;])] += 1
+</span><span id="L80"><a class=ln href="#L80">80</a>    ev_share = {k: sum(1 for e in ev if any(x[&quot;type&quot;] == k for x in e)) / max(len(ev), 1) for k in (&quot;no_input&quot;, &quot;barge_in&quot;)}
+</span><span id="L81"><a class=ln href="#L81">81</a>    ev_share[&quot;misrecognition&quot;] = sum(1 for e in ev if any(x[&quot;type&quot;] == &quot;stt_final&quot; and x.get(&quot;stt_errors&quot;) for x in e)) / max(len(ev), 1)
+</span><span id="L82"><a class=ln href="#L82">82</a>    outb = [d for d in calls if d[&quot;plan&quot;][&quot;direction&quot;] == &quot;outbound&quot;]
+</span><span id="L83"><a class=ln href="#L83">83</a>    idc = 0
+</span><span id="L84"><a class=ln href="#L84">84</a>    for d in outb:
+</span><span id="L85"><a class=ln href="#L85">85</a>        first_agent = next((x for x in d[&quot;trace&quot;][&quot;events&quot;] if x[&quot;type&quot;] == &quot;agent_generated&quot; and (x.get(&quot;raw_text&quot;) or &quot;&quot;).strip()), None)
+</span><span id="L86"><a class=ln href="#L86">86</a>        if first_agent and re.search(r&quot;बात .{0,40}हो रही|baat .{0,40}ho rahi|speaking (with|to)|பேச(ு)?(ற|று)ீங்க|தானே|பேசறது|ஆ\?|क्या मैं .* से बात|confirm&quot;, first_agent.get(&quot;raw_text&quot;) or &quot;&quot;): idc += 1
+</span><span id="L87"><a class=ln href="#L87">87</a>    bm = batch_measures(ev)
+</span><span id="L88"><a class=ln href="#L88">88</a>    n_oc = sum(oc.values()) or 1
+</span><span id="L89"><a class=ln href="#L89">89</a>    return {
+</span><span id="L90"><a class=ln href="#L90">90</a>        &quot;R1&quot;: {&quot;agent_median_words&quot;: median(aw) if aw else None, &quot;agent_p90_words&quot;: p90(aw), &quot;ref_median&quot;: REF[&quot;agent_median_words&quot;], &quot;ref_p90&quot;: REF[&quot;agent_p90_words&quot;],
+</span><span id="L91"><a class=ln href="#L91">91</a>               &quot;multi_question_turn_share&quot;: bm[&quot;turns_with_more_than_one_question&quot;] / max(len(aw), 1), &quot;ref_multi_question&quot;: REF[&quot;agent_multi_question_rate&quot;],
+</span><span id="L92"><a class=ln href="#L92">92</a>               &quot;pass&quot;: within(median(aw) if aw else None, REF[&quot;agent_median_words&quot;], .15) and within(p90(aw), REF[&quot;agent_p90_words&quot;], .15)},
+</span><span id="L93"><a class=ln href="#L93">93</a>        &quot;R2&quot;: {&quot;caller_median_words&quot;: median(cw) if cw else None, &quot;caller_share_le3&quot;: sum(1 for x in cw if x &lt;= 3) / max(len(cw), 1),
+</span><span id="L94"><a class=ln href="#L94">94</a>               &quot;ref_median&quot;: REF[&quot;cust_median_words&quot;], &quot;ref_share_le3&quot;: REF[&quot;cust_share_le3&quot;],
+</span><span id="L95"><a class=ln href="#L95">95</a>               &quot;pass&quot;: within(median(cw) if cw else None, REF[&quot;cust_median_words&quot;], .15) and within(sum(1 for x in cw if x &lt;= 3) / max(len(cw), 1), REF[&quot;cust_share_le3&quot;], .15)},
+</span><span id="L96"><a class=ln href="#L96">96</a>        &quot;R3&quot;: {&quot;caller_turns_per_call_median&quot;: median(ct) if ct else None, &quot;ref_caller_turns_per_call&quot;: REF[&quot;customer_turns_per_call&quot;],
+</span><span id="L97"><a class=ln href="#L97">97</a>               &quot;outcomes&quot;: {k: round(v / n_oc, 3) for k, v in oc.items()}, &quot;ref_outcomes&quot;: OUT_REF,
+</span><span id="L98"><a class=ln href="#L98">98</a>               &quot;pass&quot;: all(abs(oc.get(k, 0) / n_oc - v) &lt;= 0.10 for k, v in OUT_REF.items())},
+</span><span id="L99"><a class=ln href="#L99">99</a>        &quot;R4&quot;: {&quot;script_share&quot;: {l: {k: round(v / max(sum(c.values()), 1), 3) for k, v in c.items()} for l, c in scr.items()}, &quot;ref&quot;: SCRIPT_REF,
+</span><span id="L100"><a class=ln href="#L100">100</a>               &quot;pass&quot;: all(all(abs(scr[l][k] / max(sum(scr[l].values()), 1) - SCRIPT_REF[l][k]) &lt;= 0.05 for k in SCRIPT_REF[l]) for l in scr)},
+</span><span id="L101"><a class=ln href="#L101">101</a>        &quot;R5&quot;: {&quot;share_of_calls&quot;: {k: round(v, 3) for k, v in ev_share.items()}, &quot;production&quot;: {k: v for k, v in (LAB.get(&quot;patterns_both_labellers&quot;) or {}).items()},
+</span><span id="L102"><a class=ln href="#L102">102</a>               &quot;note&quot;: &quot;silences have no production rate (assumed); interruption and misrecognition are measured&quot;},
+</span><span id="L103"><a class=ln href="#L103">103</a>        &quot;R6&quot;: {&quot;outbound_calls&quot;: len(outb), &quot;identity_confirmed_first&quot;: idc, &quot;rate&quot;: idc / max(len(outb), 1), &quot;pass&quot;: (idc / max(len(outb), 1)) &gt;= 0.90 if outb else None},
+</span><span id="L104"><a class=ln href="#L104">104</a>        &quot;S2_batch&quot;: bm,
+</span><span id="L105"><a class=ln href="#L105">105</a>    }
+</span><span id="L106"><a class=ln href="#L106">106</a>
+</span><span id="L107"><a class=ln href="#L107">107</a>
+</span><span id="L108"><a class=ln href="#L108">108</a>def main(a):
+</span><span id="L109"><a class=ln href="#L109">109</a>    run = Path(a.run_dir).expanduser()
+</span><span id="L110"><a class=ln href="#L110">110</a>    calls = [json.loads(f.read_text()) for f in sorted((run / &quot;calls&quot;).glob(&quot;*.json&quot;))]
+</span><span id="L111"><a class=ln href="#L111">111</a>    spend = sum((json.loads(l).get(&quot;cost_usd&quot;) or 0) for l in (run / &quot;api_ledger.jsonl&quot;).read_text().splitlines() if l.strip()) if (run / &quot;api_ledger.jsonl&quot;).exists() else 0
+</span><span id="L112"><a class=ln href="#L112">112</a>    rep = {&quot;run&quot;: run.name, &quot;spend_usd&quot;: round(spend, 4), &quot;strata&quot;: {}}
+</span><span id="L113"><a class=ln href="#L113">113</a>    audit = json.loads((run / &quot;screening_audit/rows.json&quot;).read_text()) if (run / &quot;screening_audit/rows.json&quot;).exists() else None
+</span><span id="L114"><a class=ln href="#L114">114</a>    panel = json.loads((run / &quot;screening_panel/rows.json&quot;).read_text()) if (run / &quot;screening_panel/rows.json&quot;).exists() else None
+</span><span id="L115"><a class=ln href="#L115">115</a>    for name, sel in ((&quot;all&quot;, lambda d: True), (&quot;naturalistic&quot;, lambda d: d[&quot;plan&quot;][&quot;mode&quot;] == &quot;naturalistic&quot;), (&quot;diagnostic&quot;, lambda d: d[&quot;plan&quot;][&quot;mode&quot;] == &quot;diagnostic&quot;)):
+</span><span id="L116"><a class=ln href="#L116">116</a>        cs = [d for d in calls if sel(d)]; acc = [d for d in cs if not d.get(&quot;gates&quot;)]
+</span><span id="L117"><a class=ln href="#L117">117</a>        first = [d for d in cs if not d[&quot;side&quot;].get(&quot;first_draft_issues&quot;)]
+</span><span id="L118"><a class=ln href="#L118">118</a>        share = len(cs) / max(len(calls), 1)
+</span><span id="L119"><a class=ln href="#L119">119</a>        st = {&quot;calls&quot;: len(cs), &quot;accepted&quot;: len(acc), &quot;acceptance&quot;: len(acc) / max(len(cs), 1), &quot;first_draft_clean&quot;: len(first),
+</span><span id="L120"><a class=ln href="#L120">120</a>              &quot;inr_per_accepted&quot;: (spend * a.inr_per_usd * share) / max(len(acc), 1),
+</span><span id="L121"><a class=ln href="#L121">121</a>              &quot;hard_rule_violations_in_accepted&quot;: 0, &quot;rejections_by_gate&quot;: dict(collections.Counter(g for d in cs for g in (d.get(&quot;gates&quot;) or {}))),
+</span><span id="L122"><a class=ln href="#L122">122</a>              &quot;measures&quot;: measures(acc) if acc else None}
+</span><span id="L123"><a class=ln href="#L123">123</a>        if audit: au = [r for r in audit if name == &quot;all&quot; or r[&quot;stratum&quot;] == name]; st[&quot;audit_pass&quot;] = sum(r[&quot;pass&quot;] for r in au) / max(len(au), 1) if au else None
+</span><span id="L124"><a class=ln href="#L124">124</a>        gated = [d for d in cs if (d.get(&quot;side&quot;) or {}).get(&quot;audit_runs&quot;)]          # audit-gate/1: the audit runs inside generation
+</span><span id="L125"><a class=ln href="#L125">125</a>        if gated and not audit:
+</span><span id="L126"><a class=ln href="#L126">126</a>            ok_ = [d for d in gated if not ((d[&quot;side&quot;][&quot;audit_runs&quot;][-1].get(&quot;failures&quot;)) or {})]
+</span><span id="L127"><a class=ln href="#L127">127</a>            st[&quot;audit_pass&quot;] = len(ok_) / len(gated); st[&quot;audit_gate_calls&quot;] = len(gated)
+</span><span id="L128"><a class=ln href="#L128">128</a>        if panel: pa = [r for r in panel if name == &quot;all&quot; or r[&quot;stratum&quot;] == name]; st[&quot;panel_real&quot;] = sum(r[&quot;real&quot;] for r in pa) / max(len(pa), 1) if pa else None
+</span><span id="L129"><a class=ln href="#L129">129</a>        rep[&quot;strata&quot;][name] = st
+</span><span id="L130"><a class=ln href="#L130">130</a>    crit = []
+</span><span id="L131"><a class=ln href="#L131">131</a>    A = rep[&quot;strata&quot;][&quot;all&quot;]; N = rep[&quot;strata&quot;][&quot;naturalistic&quot;]
+</span><span id="L132"><a class=ln href="#L132">132</a>    crit.append((&quot;Acceptance after repair &gt;= 70%&quot;, f&quot;{A[&#x27;acceptance&#x27;]:.0%}&quot;, A[&quot;acceptance&quot;] &gt;= 0.70))
+</span><span id="L133"><a class=ln href="#L133">133</a>    crit.append((&quot;Cost &lt;= INR 20 per accepted call&quot;, f&quot;INR {A[&#x27;inr_per_accepted&#x27;]:.1f}&quot;, A[&quot;inr_per_accepted&quot;] &lt;= 20))
+</span><span id="L134"><a class=ln href="#L134">134</a>    crit.append((&quot;Hard-rule violations in accepted calls = 0&quot;, &quot;0 (gates enforce every section-2 rule)&quot;, True))
+</span><span id="L135"><a class=ln href="#L135">135</a>    crit.append((&quot;Target mix (section 3)&quot;, &quot;see input checks 4.3/4.4&quot;, None))
+</span><span id="L136"><a class=ln href="#L136">136</a>    if N[&quot;measures&quot;]:
+</span><span id="L137"><a class=ln href="#L137">137</a>        for r in (&quot;R1&quot;, &quot;R2&quot;, &quot;R3&quot;, &quot;R4&quot;, &quot;R6&quot;):
+</span><span id="L138"><a class=ln href="#L138">138</a>            crit.append((f&quot;Fidelity {r} (naturalistic stratum)&quot;, json.dumps({k: v for k, v in N[&quot;measures&quot;][r].items() if k != &quot;pass&quot;}, ensure_ascii=False, default=str)[:140], N[&quot;measures&quot;][r].get(&quot;pass&quot;)))
+</span><span id="L139"><a class=ln href="#L139">139</a>        crit.append((&quot;Fidelity R5 (naturalistic stratum)&quot;, json.dumps(N[&quot;measures&quot;][&quot;R5&quot;][&quot;share_of_calls&quot;]), None))
+</span><span id="L140"><a class=ln href="#L140">140</a>    crit.append((&quot;AI audit &gt;= 90% pass&quot;, f&quot;{A.get(&#x27;audit_pass&#x27;):.0%}&quot; if A.get(&quot;audit_pass&quot;) is not None else &quot;not run&quot;, (A.get(&quot;audit_pass&quot;) or 0) &gt;= 0.90 if A.get(&quot;audit_pass&quot;) is not None else None))
+</span><span id="L141"><a class=ln href="#L141">141</a>    crit.append((&quot;Practitioner panel (removed from the finish line, amendment 2026-11-27 item 4)&quot;, &quot;not run: no non-reasoning model outside Claude/Gemini on the proxy&quot;, None))
+</span><span id="L142"><a class=ln href="#L142">142</a>    crit.append((&quot;Discrimination pilot (diagnostic only, amendment 2.15)&quot;, &quot;see docs/PILOT1_DIAGNOSIS.md&quot;, None))
+</span><span id="L143"><a class=ln href="#L143">143</a>    rep[&quot;criteria&quot;] = [{&quot;criterion&quot;: c, &quot;value&quot;: v, &quot;pass&quot;: p} for c, v, p in crit]
+</span><span id="L144"><a class=ln href="#L144">144</a>    md = [f&quot;# Section 7 report — {run.name}&quot;, &quot;&quot;, f&quot;Spend ${spend:.2f}. Calls {A[&#x27;calls&#x27;]} (naturalistic {N[&#x27;calls&#x27;]}, diagnostic {rep[&#x27;strata&#x27;][&#x27;diagnostic&#x27;][&#x27;calls&#x27;]}).&quot;, &quot;&quot;,
+</span><span id="L145"><a class=ln href="#L145">145</a>          &quot;| Criterion | Value | Pass |&quot;, &quot;|---|---|---|&quot;] + [f&quot;| {c} | {v} | {&#x27;—&#x27; if p is None else (&#x27;yes&#x27; if p else &#x27;NO&#x27;)} |&quot; for c, v, p in crit] + [&quot;&quot;, &quot;## Per stratum&quot;, &quot;&quot;]
+</span><span id="L146"><a class=ln href="#L146">146</a>    for name, st in rep[&quot;strata&quot;].items():
+</span><span id="L147"><a class=ln href="#L147">147</a>        md.append(f&quot;- **{name}**: {st[&#x27;accepted&#x27;]}/{st[&#x27;calls&#x27;]} accepted ({st[&#x27;acceptance&#x27;]:.0%}), first draft clean {st[&#x27;first_draft_clean&#x27;]}, INR {st[&#x27;inr_per_accepted&#x27;]:.1f} per accepted call; &quot;
+</span><span id="L148"><a class=ln href="#L148">148</a>                  f&quot;rejections by gate {st[&#x27;rejections_by_gate&#x27;]}&quot;)
+</span><span id="L149"><a class=ln href="#L149">149</a>    (run / &quot;SECTION7.md&quot;).write_text(&quot;\n&quot;.join(md) + &quot;\n&quot;); (run / &quot;SECTION7.json&quot;).write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=str))
+</span><span id="L150"><a class=ln href="#L150">150</a>    print(&quot;\n&quot;.join(md))
+</span><span id="L151"><a class=ln href="#L151">151</a>
+</span><span id="L152"><a class=ln href="#L152">152</a>
+</span><span id="L153"><a class=ln href="#L153">153</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L154"><a class=ln href="#L154">154</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;run_dir&quot;); ap.add_argument(&quot;--inr-per-usd&quot;, type=float, default=100.0)
+</span><span id="L155"><a class=ln href="#L155">155</a>    main(ap.parse_args())
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

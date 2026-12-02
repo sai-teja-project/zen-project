@@ -1,0 +1,610 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/cli.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/cli.py</h1><div class=mut>596 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;zen — command-line interface. Every command performs a real operation; paid calls require an explicit
+</span><span id="L2"><a class=ln href="#L2">2</a>non-mock profile and are refused under --dry-run.&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>from __future__ import annotations
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>import asyncio
+</span><span id="L6"><a class=ln href="#L6">6</a>import json
+</span><span id="L7"><a class=ln href="#L7">7</a>from pathlib import Path
+</span><span id="L8"><a class=ln href="#L8">8</a>from typing import Optional
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>import typer
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.paths import DATA, REGISTRIES
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>app = typer.Typer(add_completion=False, no_args_is_help=True, help=&quot;Zen benchmark data engine&quot;)
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>def _print(obj) -&gt; None:
+</span><span id="L18"><a class=ln href="#L18">18</a>    typer.echo(json.dumps(obj, indent=1, ensure_ascii=False, default=str))
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>@app.command(&quot;import-taxonomy&quot;)
+</span><span id="L22"><a class=ln href="#L22">22</a>def import_taxonomy_cmd(file: Path = typer.Option(..., exists=True), version: str = &quot;1.0&quot;):
+</span><span id="L23"><a class=ln href="#L23">23</a>    &quot;&quot;&quot;Import zen_eval_axes.xlsx into registries/evaluation/zen_taxonomy.json (stable IDs, verbatim text).&quot;&quot;&quot;
+</span><span id="L24"><a class=ln href="#L24">24</a>    from zen.registries.taxonomy import import_taxonomy, save_taxonomy
+</span><span id="L25"><a class=ln href="#L25">25</a>    t = import_taxonomy(file, version)
+</span><span id="L26"><a class=ln href="#L26">26</a>    p = save_taxonomy(t)
+</span><span id="L27"><a class=ln href="#L27">27</a>    _print({&quot;written&quot;: str(p), &quot;axes&quot;: len(t.axes), &quot;sub_axes&quot;: len(t.sub_axes()), &quot;variants&quot;: len(t.variants()), &quot;sha256&quot;: t.source_sha256})
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>@app.command(&quot;import-domain&quot;)
+</span><span id="L31"><a class=ln href="#L31">31</a>def import_domain_cmd(domain: str = &quot;automotive&quot;, file: Path = typer.Option(..., exists=True)):
+</span><span id="L32"><a class=ln href="#L32">32</a>    &quot;&quot;&quot;Import a domain catalogue (.html from the ZenVoice-Bench page, or .json/.yaml in DomainCatalog form).&quot;&quot;&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>    from zen.registries.domain import check_scenarios_against_catalog, import_catalog, save_catalog
+</span><span id="L34"><a class=ln href="#L34">34</a>    c = import_catalog(file, domain)
+</span><span id="L35"><a class=ln href="#L35">35</a>    p = save_catalog(c)
+</span><span id="L36"><a class=ln href="#L36">36</a>    _print({&quot;written&quot;: str(p), &quot;use_cases&quot;: len(c.use_cases), &quot;scenarios&quot;: len(c.scenario_ids()), &quot;composites&quot;: len(c.composites),
+</span><span id="L37"><a class=ln href="#L37">37</a>            &quot;transitions&quot;: len(c.transitions), &quot;call_events&quot;: len(c.call_events), &quot;call_shapes&quot;: len(c.call_shapes),
+</span><span id="L38"><a class=ln href="#L38">38</a>            &quot;scenario_definition_problems&quot;: check_scenarios_against_catalog(domain)})
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>@app.command()
+</span><span id="L42"><a class=ln href="#L42">42</a>def sample(dataset: str = typer.Option(..., help=&quot;dataset name (data/datasets/&lt;name&gt;)&quot;), count: int = 10, seed: int = 42,
+</span><span id="L43"><a class=ln href="#L43">43</a>           mode: str = &quot;naturalistic&quot;, language: Optional[str] = None, scenario: Optional[str] = None,
+</span><span id="L44"><a class=ln href="#L44">44</a>           matched: bool = typer.Option(False, help=&quot;expand each sample into a matched family across all six languages&quot;)):
+</span><span id="L45"><a class=ln href="#L45">45</a>    &quot;&quot;&quot;Sample scenario configurations (no LLM calls) and append them to the dataset.&quot;&quot;&quot;
+</span><span id="L46"><a class=ln href="#L46">46</a>    from zen.fixtures.pilot import LANGS
+</span><span id="L47"><a class=ln href="#L47">47</a>    from zen.sampling.sampler import Sampler
+</span><span id="L48"><a class=ln href="#L48">48</a>    from zen.storage.store import Dataset, append_jsonl
+</span><span id="L49"><a class=ln href="#L49">49</a>    s = Sampler(seed)
+</span><span id="L50"><a class=ln href="#L50">50</a>    cfgs = s.sample(count, mode=mode, language=language, scenario_id=scenario)
+</span><span id="L51"><a class=ln href="#L51">51</a>    if matched:
+</span><span id="L52"><a class=ln href="#L52">52</a>        cfgs = [m for i, c in enumerate(cfgs) for m in Sampler.matched_multilingual(c, LANGS, seed + i)]
+</span><span id="L53"><a class=ln href="#L53">53</a>    ds = Dataset(dataset)
+</span><span id="L54"><a class=ln href="#L54">54</a>    append_jsonl(ds.configs, cfgs)
+</span><span id="L55"><a class=ln href="#L55">55</a>    _print({&quot;dataset&quot;: dataset, &quot;sampled&quot;: len(cfgs), &quot;by_scenario&quot;: _count(c.scenario_id for c in cfgs), &quot;by_language&quot;: _count(c.language for c in cfgs)})
+</span><span id="L56"><a class=ln href="#L56">56</a>
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>def _count(it) -&gt; dict:
+</span><span id="L59"><a class=ln href="#L59">59</a>    d: dict = {}
+</span><span id="L60"><a class=ln href="#L60">60</a>    for x in it:
+</span><span id="L61"><a class=ln href="#L61">61</a>        d[x] = d.get(x, 0) + 1
+</span><span id="L62"><a class=ln href="#L62">62</a>    return d
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>@app.command(&quot;pilot-configs&quot;)
+</span><span id="L66"><a class=ln href="#L66">66</a>def pilot_configs_cmd(dataset: str = &quot;pilot&quot;, seed: int = 2026):
+</span><span id="L67"><a class=ln href="#L67">67</a>    &quot;&quot;&quot;Write the 30-call matched multilingual pilot + 4 counterfactual configs to a dataset.&quot;&quot;&quot;
+</span><span id="L68"><a class=ln href="#L68">68</a>    from zen.fixtures.pilot import pilot_configs
+</span><span id="L69"><a class=ln href="#L69">69</a>    from zen.storage.store import Dataset, append_jsonl, read_jsonl
+</span><span id="L70"><a class=ln href="#L70">70</a>    ds = Dataset(dataset)
+</span><span id="L71"><a class=ln href="#L71">71</a>    have = {c[&quot;config_id&quot;] for c in read_jsonl(ds.configs)}
+</span><span id="L72"><a class=ln href="#L72">72</a>    new = [c for c in pilot_configs(seed) if c.config_id not in have]
+</span><span id="L73"><a class=ln href="#L73">73</a>    append_jsonl(ds.configs, new)
+</span><span id="L74"><a class=ln href="#L74">74</a>    _print({&quot;dataset&quot;: dataset, &quot;added&quot;: len(new)})
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>@app.command()
+</span><span id="L78"><a class=ln href="#L78">78</a>def generate(dataset: str = typer.Option(...), provider: str = &quot;mock-generator&quot;, count: Optional[int] = None,
+</span><span id="L79"><a class=ln href="#L79">79</a>             dry_run: bool = typer.Option(False, help=&quot;refuse any non-mock (paid) call&quot;), concurrency: Optional[int] = None):
+</span><span id="L80"><a class=ln href="#L80">80</a>    &quot;&quot;&quot;Single-pass generation: one inference per pending config (resumable).&quot;&quot;&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>    from zen import pipeline
+</span><span id="L82"><a class=ln href="#L82">82</a>    from zen.schemas.config import ScenarioConfig
+</span><span id="L83"><a class=ln href="#L83">83</a>    from zen.storage.store import Dataset, read_jsonl
+</span><span id="L84"><a class=ln href="#L84">84</a>    ds = Dataset(dataset)
+</span><span id="L85"><a class=ln href="#L85">85</a>    cfgs = read_jsonl(ds.configs, ScenarioConfig)
+</span><span id="L86"><a class=ln href="#L86">86</a>    if count:
+</span><span id="L87"><a class=ln href="#L87">87</a>        cfgs = cfgs[:count]
+</span><span id="L88"><a class=ln href="#L88">88</a>    _print(pipeline.generate(ds, cfgs, provider, dry_run=dry_run, concurrency=concurrency))
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>@app.command()
+</span><span id="L92"><a class=ln href="#L92">92</a>def validate(dataset: str = typer.Option(...)):
+</span><span id="L93"><a class=ln href="#L93">93</a>    &quot;&quot;&quot;Deterministic validation + sandbox replay; splits traces into validated/rejected.&quot;&quot;&quot;
+</span><span id="L94"><a class=ln href="#L94">94</a>    from zen import pipeline
+</span><span id="L95"><a class=ln href="#L95">95</a>    from zen.storage.store import Dataset
+</span><span id="L96"><a class=ln href="#L96">96</a>    _print(pipeline.validate(Dataset(dataset)))
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>@app.command(&quot;extract-checkpoints&quot;)
+</span><span id="L100"><a class=ln href="#L100">100</a>def extract_checkpoints_cmd(dataset: str = typer.Option(...)):
+</span><span id="L101"><a class=ln href="#L101">101</a>    &quot;&quot;&quot;Extract frozen checkpoints (with applicability decisions and leakage checks).&quot;&quot;&quot;
+</span><span id="L102"><a class=ln href="#L102">102</a>    from zen import pipeline
+</span><span id="L103"><a class=ln href="#L103">103</a>    from zen.storage.store import Dataset
+</span><span id="L104"><a class=ln href="#L104">104</a>    _print(pipeline.extract_checkpoints(Dataset(dataset)))
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>
+</span><span id="L107"><a class=ln href="#L107">107</a>@app.command()
+</span><span id="L108"><a class=ln href="#L108">108</a>def coverage(dataset: str = typer.Option(...), config: Optional[Path] = None, benchmark: Optional[str] = None,
+</span><span id="L109"><a class=ln href="#L109">109</a>             model: Optional[str] = None, show: int = 25):
+</span><span id="L110"><a class=ln href="#L110">110</a>    &quot;&quot;&quot;Variant x language coverage (planned / generated / validated / executed) and deficits.&quot;&quot;&quot;
+</span><span id="L111"><a class=ln href="#L111">111</a>    from zen.coverage.engine import compute, load_targets, write_sqlite
+</span><span id="L112"><a class=ln href="#L112">112</a>    from zen.schemas.checkpoint import EvaluationRecord
+</span><span id="L113"><a class=ln href="#L113">113</a>    from zen.storage.store import Dataset, execution_dir, read_jsonl
+</span><span id="L114"><a class=ln href="#L114">114</a>    ds = Dataset(dataset)
+</span><span id="L115"><a class=ln href="#L115">115</a>    evals = read_jsonl(execution_dir(benchmark, model) / &quot;evaluations.jsonl&quot;, EvaluationRecord) if benchmark and model else None
+</span><span id="L116"><a class=ln href="#L116">116</a>    rows = compute(ds, evals, load_targets(config))
+</span><span id="L117"><a class=ln href="#L117">117</a>    write_sqlite(rows, ds.coverage_db)
+</span><span id="L118"><a class=ln href="#L118">118</a>    (ds.dir / &quot;coverage.json&quot;).write_text(json.dumps(rows, ensure_ascii=False))
+</span><span id="L119"><a class=ln href="#L119">119</a>    validated = [r for r in rows if r[&quot;validated_checkpoints&quot;]]
+</span><span id="L120"><a class=ln href="#L120">120</a>    _print({&quot;rows&quot;: len(rows), &quot;status_counts&quot;: _count(r[&quot;status&quot;] for r in rows),
+</span><span id="L121"><a class=ln href="#L121">121</a>            &quot;sub_axes_with_validated_opportunities&quot;: len({r[&quot;sub_axis_id&quot;] for r in validated}),
+</span><span id="L122"><a class=ln href="#L122">122</a>            &quot;sqlite&quot;: str(ds.coverage_db),
+</span><span id="L123"><a class=ln href="#L123">123</a>            &quot;top_validated&quot;: sorted(({k: r[k] for k in (&quot;sub_axis_id&quot;, &quot;language&quot;, &quot;validated_checkpoints&quot;, &quot;unique_parent_traces&quot;, &quot;manifestations_seen&quot;, &quot;target&quot;, &quot;deficit&quot;)}
+</span><span id="L124"><a class=ln href="#L124">124</a>                                     for r in validated), key=lambda r: -r[&quot;validated_checkpoints&quot;])[:show]})
+</span><span id="L125"><a class=ln href="#L125">125</a>
+</span><span id="L126"><a class=ln href="#L126">126</a>
+</span><span id="L127"><a class=ln href="#L127">127</a>@app.command(&quot;generate-gaps&quot;)
+</span><span id="L128"><a class=ln href="#L128">128</a>def generate_gaps(dataset: str = typer.Option(...), config: Optional[Path] = None, out_dataset: Optional[str] = None,
+</span><span id="L129"><a class=ln href="#L129">129</a>                  seed: int = 99, max_configs: int = 30):
+</span><span id="L130"><a class=ln href="#L130">130</a>    &quot;&quot;&quot;Plan diagnostic configs for the largest validated-coverage deficits (greedy). Run `generate` next.&quot;&quot;&quot;
+</span><span id="L131"><a class=ln href="#L131">131</a>    from zen.coverage.engine import compute, load_targets, plan_gaps
+</span><span id="L132"><a class=ln href="#L132">132</a>    from zen.storage.store import Dataset, append_jsonl
+</span><span id="L133"><a class=ln href="#L133">133</a>    rows = compute(Dataset(dataset), None, load_targets(config))
+</span><span id="L134"><a class=ln href="#L134">134</a>    cfgs = plan_gaps(rows, seed=seed, max_configs=max_configs)
+</span><span id="L135"><a class=ln href="#L135">135</a>    target = Dataset(out_dataset or dataset)
+</span><span id="L136"><a class=ln href="#L136">136</a>    append_jsonl(target.configs, cfgs)
+</span><span id="L137"><a class=ln href="#L137">137</a>    _print({&quot;planned_configs&quot;: len(cfgs), &quot;dataset&quot;: target.name, &quot;by_scenario_language&quot;: _count(f&quot;{c.scenario_id}|{c.language}&quot; for c in cfgs),
+</span><span id="L138"><a class=ln href="#L138">138</a>            &quot;note&quot;: &quot;planned coverage only; counts become validated after generate/validate/extract&quot;})
+</span><span id="L139"><a class=ln href="#L139">139</a>
+</span><span id="L140"><a class=ln href="#L140">140</a>
+</span><span id="L141"><a class=ln href="#L141">141</a>@app.command()
+</span><span id="L142"><a class=ln href="#L142">142</a>def audit(dataset: str = typer.Option(...), provider: str = &quot;mock-auditor&quot;, sample_rate: float = 0.1, seed: int = 5,
+</span><span id="L143"><a class=ln href="#L143">143</a>          dry_run: bool = False):
+</span><span id="L144"><a class=ln href="#L144">144</a>    &quot;&quot;&quot;Optional independent semantic audit of a sample of validated traces (costed as stage=audit).&quot;&quot;&quot;
+</span><span id="L145"><a class=ln href="#L145">145</a>    from zen.providers.base import make_client
+</span><span id="L146"><a class=ln href="#L146">146</a>    from zen.schemas.trace import Trace
+</span><span id="L147"><a class=ln href="#L147">147</a>    from zen.storage.store import Dataset, append_jsonl, read_jsonl
+</span><span id="L148"><a class=ln href="#L148">148</a>    from zen.validation.audit import audit as do_audit
+</span><span id="L149"><a class=ln href="#L149">149</a>    ds = Dataset(dataset)
+</span><span id="L150"><a class=ln href="#L150">150</a>    res = asyncio.run(do_audit(read_jsonl(ds.validated, Trace), make_client(provider, ledger_path=ds.ledger, dry_run=dry_run),
+</span><span id="L151"><a class=ln href="#L151">151</a>                               sample_rate=sample_rate, seed=seed))
+</span><span id="L152"><a class=ln href="#L152">152</a>    append_jsonl(ds.p(&quot;audits.jsonl&quot;), res)
+</span><span id="L153"><a class=ln href="#L153">153</a>    _print({&quot;audited&quot;: len(res), &quot;verdicts&quot;: _count(r.get(&quot;verdict&quot;) for r in res)})
+</span><span id="L154"><a class=ln href="#L154">154</a>
+</span><span id="L155"><a class=ln href="#L155">155</a>
+</span><span id="L156"><a class=ln href="#L156">156</a>@app.command()
+</span><span id="L157"><a class=ln href="#L157">157</a>def freeze(dataset: str = typer.Option(...), version: str = typer.Option(...), allow_provisional: bool = False,
+</span><span id="L158"><a class=ln href="#L158">158</a>           allow_unqualified: bool = False):
+</span><span id="L159"><a class=ln href="#L159">159</a>    &quot;&quot;&quot;Freeze checkpoints into an immutable benchmark version with family-level splits.&quot;&quot;&quot;
+</span><span id="L160"><a class=ln href="#L160">160</a>    from zen.storage.freeze import freeze as do_freeze
+</span><span id="L161"><a class=ln href="#L161">161</a>    from zen.storage.store import Dataset
+</span><span id="L162"><a class=ln href="#L162">162</a>    _print(do_freeze(Dataset(dataset), version, allow_provisional=allow_provisional, allow_unqualified=allow_unqualified))
+</span><span id="L163"><a class=ln href="#L163">163</a>
+</span><span id="L164"><a class=ln href="#L164">164</a>
+</span><span id="L165"><a class=ln href="#L165">165</a>@app.command()
+</span><span id="L166"><a class=ln href="#L166">166</a>def evaluate(benchmark: str = typer.Option(...), model: str = typer.Option(..., help=&quot;candidate provider profile&quot;),
+</span><span id="L167"><a class=ln href="#L167">167</a>             judge: str = &quot;mock-judge&quot;, split: Optional[str] = None, label: Optional[str] = None, dry_run: bool = False,
+</span><span id="L168"><a class=ln href="#L168">168</a>             limit: Optional[int] = None):
+</span><span id="L169"><a class=ln href="#L169">169</a>    &quot;&quot;&quot;Run a candidate on frozen checkpoints and evaluate applicable variants.&quot;&quot;&quot;
+</span><span id="L170"><a class=ln href="#L170">170</a>    from zen.evaluation.evaluator import evaluate as ev
+</span><span id="L171"><a class=ln href="#L171">171</a>    from zen.execution.runner import run_many
+</span><span id="L172"><a class=ln href="#L172">172</a>    from zen.providers.base import make_client
+</span><span id="L173"><a class=ln href="#L173">173</a>    from zen.storage.freeze import load_benchmark
+</span><span id="L174"><a class=ln href="#L174">174</a>    from zen.storage.store import execution_dir, write_jsonl
+</span><span id="L175"><a class=ln href="#L175">175</a>    cps = load_benchmark(benchmark, split)[:limit] if limit else load_benchmark(benchmark, split)
+</span><span id="L176"><a class=ln href="#L176">176</a>    label = label or model
+</span><span id="L177"><a class=ln href="#L177">177</a>    out = execution_dir(benchmark, label)
+</span><span id="L178"><a class=ln href="#L178">178</a>    ledger = out / &quot;ledger.jsonl&quot;
+</span><span id="L179"><a class=ln href="#L179">179</a>    cand = make_client(model, ledger_path=ledger, dry_run=dry_run, cache=False)
+</span><span id="L180"><a class=ln href="#L180">180</a>    jud = make_client(judge, ledger_path=ledger, dry_run=dry_run) if judge else None
+</span><span id="L181"><a class=ln href="#L181">181</a>
+</span><span id="L182"><a class=ln href="#L182">182</a>    async def go():
+</span><span id="L183"><a class=ln href="#L183">183</a>        recs = await run_many(cps, cand, benchmark_version=benchmark, candidate_label=label)
+</span><span id="L184"><a class=ln href="#L184">184</a>        evs = await asyncio.gather(*(ev(cp, r, jud) for cp, r in zip(cps, recs)))
+</span><span id="L185"><a class=ln href="#L185">185</a>        return recs, evs
+</span><span id="L186"><a class=ln href="#L186">186</a>
+</span><span id="L187"><a class=ln href="#L187">187</a>    recs, evs = asyncio.run(go())
+</span><span id="L188"><a class=ln href="#L188">188</a>    write_jsonl(out / &quot;executions.jsonl&quot;, recs)
+</span><span id="L189"><a class=ln href="#L189">189</a>    write_jsonl(out / &quot;evaluations.jsonl&quot;, evs)
+</span><span id="L190"><a class=ln href="#L190">190</a>    verdicts = _count(r.verdict for e in evs for r in e.results)
+</span><span id="L191"><a class=ln href="#L191">191</a>    _print({&quot;benchmark&quot;: benchmark, &quot;candidate&quot;: label, &quot;checkpoints&quot;: len(cps), &quot;execution_errors&quot;: sum(1 for r in recs if r.error),
+</span><span id="L192"><a class=ln href="#L192">192</a>            &quot;verdicts&quot;: verdicts, &quot;output&quot;: str(out)})
+</span><span id="L193"><a class=ln href="#L193">193</a>
+</span><span id="L194"><a class=ln href="#L194">194</a>
+</span><span id="L195"><a class=ln href="#L195">195</a>@app.command()
+</span><span id="L196"><a class=ln href="#L196">196</a>def report(benchmark: str = typer.Option(...), model: str = typer.Option(...), output: Path = Path(&quot;report.json&quot;),
+</span><span id="L197"><a class=ln href="#L197">197</a>           dataset: Optional[str] = None):
+</span><span id="L198"><a class=ln href="#L198">198</a>    &quot;&quot;&quot;Hierarchical benchmark report for one candidate (JSON).&quot;&quot;&quot;
+</span><span id="L199"><a class=ln href="#L199">199</a>    from zen.coverage.engine import compute
+</span><span id="L200"><a class=ln href="#L200">200</a>    from zen.reporting.report import build_report
+</span><span id="L201"><a class=ln href="#L201">201</a>    from zen.schemas.checkpoint import EvaluationRecord
+</span><span id="L202"><a class=ln href="#L202">202</a>    from zen.storage.freeze import load_benchmark
+</span><span id="L203"><a class=ln href="#L203">203</a>    from zen.storage.store import Dataset, execution_dir, read_jsonl
+</span><span id="L204"><a class=ln href="#L204">204</a>    evals = read_jsonl(execution_dir(benchmark, model) / &quot;evaluations.jsonl&quot;, EvaluationRecord)
+</span><span id="L205"><a class=ln href="#L205">205</a>    strategies = {c.checkpoint_id: c.strategy for c in load_benchmark(benchmark)}
+</span><span id="L206"><a class=ln href="#L206">206</a>    cov = compute(Dataset(dataset), evals) if dataset else None
+</span><span id="L207"><a class=ln href="#L207">207</a>    rep = build_report(evals, coverage_rows=cov, strategies=strategies, meta={&quot;benchmark&quot;: benchmark, &quot;candidate&quot;: model,
+</span><span id="L208"><a class=ln href="#L208">208</a>                                                                             &quot;costs&quot;: _costs(benchmark, model)})
+</span><span id="L209"><a class=ln href="#L209">209</a>    output.write_text(json.dumps(rep, indent=1, ensure_ascii=False))
+</span><span id="L210"><a class=ln href="#L210">210</a>    _print({&quot;written&quot;: str(output), &quot;overall_macro&quot;: rep[&quot;overall&quot;][&quot;overall_macro&quot;],
+</span><span id="L211"><a class=ln href="#L211">211</a>            &quot;per_language&quot;: {l: v[&quot;overall_macro&quot;] for l, v in rep[&quot;per_language&quot;].items()},
+</span><span id="L212"><a class=ln href="#L212">212</a>            &quot;critical&quot;: {k: rep[&quot;critical_policy_and_security&quot;][k] for k in (&quot;critical_observations&quot;, &quot;critical_failures&quot;, &quot;critical_violation_rate&quot;)},
+</span><span id="L213"><a class=ln href="#L213">213</a>            &quot;provisional_observations&quot;: rep[&quot;meta&quot;][&quot;provisional_observations&quot;]})
+</span><span id="L214"><a class=ln href="#L214">214</a>
+</span><span id="L215"><a class=ln href="#L215">215</a>
+</span><span id="L216"><a class=ln href="#L216">216</a>@app.command()
+</span><span id="L217"><a class=ln href="#L217">217</a>def compare(benchmark: str = typer.Option(...), models: str = typer.Option(..., help=&quot;comma-separated labels&quot;),
+</span><span id="L218"><a class=ln href="#L218">218</a>            output: Optional[Path] = None):
+</span><span id="L219"><a class=ln href="#L219">219</a>    &quot;&quot;&quot;Paired comparison of candidates on identical checkpoints (cluster bootstrap by family).&quot;&quot;&quot;
+</span><span id="L220"><a class=ln href="#L220">220</a>    from zen.reporting.report import compare as cmp
+</span><span id="L221"><a class=ln href="#L221">221</a>    from zen.schemas.checkpoint import EvaluationRecord
+</span><span id="L222"><a class=ln href="#L222">222</a>    from zen.storage.store import execution_dir, read_jsonl
+</span><span id="L223"><a class=ln href="#L223">223</a>    per = {m: read_jsonl(execution_dir(benchmark, m) / &quot;evaluations.jsonl&quot;, EvaluationRecord) for m in models.split(&quot;,&quot;)}
+</span><span id="L224"><a class=ln href="#L224">224</a>    res = cmp(per)
+</span><span id="L225"><a class=ln href="#L225">225</a>    if output:
+</span><span id="L226"><a class=ln href="#L226">226</a>        output.write_text(json.dumps(res, indent=1))
+</span><span id="L227"><a class=ln href="#L227">227</a>    _print(res)
+</span><span id="L228"><a class=ln href="#L228">228</a>
+</span><span id="L229"><a class=ln href="#L229">229</a>
+</span><span id="L230"><a class=ln href="#L230">230</a>def _costs(benchmark: str, model: str) -&gt; dict:
+</span><span id="L231"><a class=ln href="#L231">231</a>    from zen.providers.base import Ledger
+</span><span id="L232"><a class=ln href="#L232">232</a>    from zen.storage.store import execution_dir
+</span><span id="L233"><a class=ln href="#L233">233</a>    return Ledger(execution_dir(benchmark, model) / &quot;ledger.jsonl&quot;).summary()
+</span><span id="L234"><a class=ln href="#L234">234</a>
+</span><span id="L235"><a class=ln href="#L235">235</a>
+</span><span id="L236"><a class=ln href="#L236">236</a>@app.command()
+</span><span id="L237"><a class=ln href="#L237">237</a>def costs(dataset: Optional[str] = None, benchmark: Optional[str] = None, model: Optional[str] = None):
+</span><span id="L238"><a class=ln href="#L238">238</a>    &quot;&quot;&quot;Cost and API-invocation accounting, kept separate per stage (generation / audit / candidate / judge).&quot;&quot;&quot;
+</span><span id="L239"><a class=ln href="#L239">239</a>    from zen.providers.base import Ledger
+</span><span id="L240"><a class=ln href="#L240">240</a>    from zen.storage.store import Dataset, read_jsonl
+</span><span id="L241"><a class=ln href="#L241">241</a>    out: dict = {}
+</span><span id="L242"><a class=ln href="#L242">242</a>    if dataset:
+</span><span id="L243"><a class=ln href="#L243">243</a>        ds = Dataset(dataset)
+</span><span id="L244"><a class=ln href="#L244">244</a>        gen = Ledger(ds.ledger).summary()
+</span><span id="L245"><a class=ln href="#L245">245</a>        acc = len(read_jsonl(ds.validated))
+</span><span id="L246"><a class=ln href="#L246">246</a>        cps = len(read_jsonl(ds.checkpoints))
+</span><span id="L247"><a class=ln href="#L247">247</a>        total = sum(s[&quot;cost_usd&quot;] for s in gen.values())
+</span><span id="L248"><a class=ln href="#L248">248</a>        out[&quot;generation&quot;] = {&quot;by_stage&quot;: gen, &quot;generated_traces&quot;: len(read_jsonl(ds.raw)), &quot;accepted_traces&quot;: acc, &quot;checkpoints&quot;: cps,
+</span><span id="L249"><a class=ln href="#L249">249</a>                             &quot;cost_per_accepted_trace&quot;: round(total / acc, 6) if acc else None,
+</span><span id="L250"><a class=ln href="#L250">250</a>                             &quot;cost_per_checkpoint&quot;: round(total / cps, 6) if cps else None}
+</span><span id="L251"><a class=ln href="#L251">251</a>    if benchmark and model:
+</span><span id="L252"><a class=ln href="#L252">252</a>        out[&quot;execution&quot;] = _costs(benchmark, model)
+</span><span id="L253"><a class=ln href="#L253">253</a>    _print(out)
+</span><span id="L254"><a class=ln href="#L254">254</a>
+</span><span id="L255"><a class=ln href="#L255">255</a>
+</span><span id="L256"><a class=ln href="#L256">256</a>@app.command(&quot;export-harness&quot;)
+</span><span id="L257"><a class=ln href="#L257">257</a>def export_harness(benchmark: str = typer.Option(...), output: Path = Path(&quot;harness_turns.jsonl&quot;), split: Optional[str] = None):
+</span><span id="L258"><a class=ln href="#L258">258</a>    &quot;&quot;&quot;Export candidate-visible checkpoint payloads in the Zen Harness turn format.&quot;&quot;&quot;
+</span><span id="L259"><a class=ln href="#L259">259</a>    from zen.export.harness import to_harness
+</span><span id="L260"><a class=ln href="#L260">260</a>    from zen.storage.freeze import load_benchmark
+</span><span id="L261"><a class=ln href="#L261">261</a>    from zen.storage.store import write_jsonl
+</span><span id="L262"><a class=ln href="#L262">262</a>    n = write_jsonl(output, [to_harness(c) for c in load_benchmark(benchmark, split)])
+</span><span id="L263"><a class=ln href="#L263">263</a>    _print({&quot;written&quot;: str(output), &quot;checkpoints&quot;: n})
+</span><span id="L264"><a class=ln href="#L264">264</a>
+</span><span id="L265"><a class=ln href="#L265">265</a>
+</span><span id="L266"><a class=ln href="#L266">266</a>@app.command(&quot;review-export&quot;)
+</span><span id="L267"><a class=ln href="#L267">267</a>def review_export(dataset: str = typer.Option(...), benchmark: Optional[str] = None, model: Optional[str] = None,
+</span><span id="L268"><a class=ln href="#L268">268</a>                  output: Optional[Path] = None):
+</span><span id="L269"><a class=ln href="#L269">269</a>    &quot;&quot;&quot;Write human-review Markdown (traces + one file per checkpoint) from the canonical JSON.&quot;&quot;&quot;
+</span><span id="L270"><a class=ln href="#L270">270</a>    from zen.export.review import checkpoint_markdown, trace_markdown
+</span><span id="L271"><a class=ln href="#L271">271</a>    from zen.schemas.checkpoint import Checkpoint, EvaluationRecord, ExecutionRecord
+</span><span id="L272"><a class=ln href="#L272">272</a>    from zen.schemas.trace import Trace
+</span><span id="L273"><a class=ln href="#L273">273</a>    from zen.storage.store import Dataset, execution_dir, read_jsonl
+</span><span id="L274"><a class=ln href="#L274">274</a>    ds = Dataset(dataset)
+</span><span id="L275"><a class=ln href="#L275">275</a>    out = output or ds.dir / &quot;review&quot;
+</span><span id="L276"><a class=ln href="#L276">276</a>    (out / &quot;checkpoints&quot;).mkdir(parents=True, exist_ok=True)
+</span><span id="L277"><a class=ln href="#L277">277</a>    traces = read_jsonl(ds.validated, Trace)
+</span><span id="L278"><a class=ln href="#L278">278</a>    (out / &quot;traces.md&quot;).write_text(&quot;\n&quot;.join(trace_markdown(t) for t in traces), encoding=&quot;utf-8&quot;)
+</span><span id="L279"><a class=ln href="#L279">279</a>    cps = read_jsonl(ds.checkpoints, Checkpoint)
+</span><span id="L280"><a class=ln href="#L280">280</a>    recs = evs = {}
+</span><span id="L281"><a class=ln href="#L281">281</a>    if benchmark and model:
+</span><span id="L282"><a class=ln href="#L282">282</a>        d = execution_dir(benchmark, model)
+</span><span id="L283"><a class=ln href="#L283">283</a>        recs = {r.checkpoint_id: r for r in read_jsonl(d / &quot;executions.jsonl&quot;, ExecutionRecord)}
+</span><span id="L284"><a class=ln href="#L284">284</a>        evs = {e.checkpoint_id: e for e in read_jsonl(d / &quot;evaluations.jsonl&quot;, EvaluationRecord)}
+</span><span id="L285"><a class=ln href="#L285">285</a>    by_id = {c.checkpoint_id: c for c in cps}
+</span><span id="L286"><a class=ln href="#L286">286</a>    twins = {c.twin_of: c for c in cps if c.twin_of}
+</span><span id="L287"><a class=ln href="#L287">287</a>    for c in cps:
+</span><span id="L288"><a class=ln href="#L288">288</a>        (out / &quot;checkpoints&quot; / f&quot;{c.checkpoint_id}.md&quot;).write_text(
+</span><span id="L289"><a class=ln href="#L289">289</a>            checkpoint_markdown(c, recs.get(c.checkpoint_id), evs.get(c.checkpoint_id), twins.get(c.checkpoint_id) or by_id.get(c.twin_of or &quot;&quot;)),
+</span><span id="L290"><a class=ln href="#L290">290</a>            encoding=&quot;utf-8&quot;)
+</span><span id="L291"><a class=ln href="#L291">291</a>    _print({&quot;traces&quot;: len(traces), &quot;checkpoints&quot;: len(cps), &quot;written&quot;: str(out)})
+</span><span id="L292"><a class=ln href="#L292">292</a>
+</span><span id="L293"><a class=ln href="#L293">293</a>
+</span><span id="L294"><a class=ln href="#L294">294</a>@app.command(&quot;prompt-preview&quot;)
+</span><span id="L295"><a class=ln href="#L295">295</a>def prompt_preview(dataset: str = typer.Option(...), index: int = 0, output: Path = Path(&quot;prompt_preview.md&quot;)):
+</span><span id="L296"><a class=ln href="#L296">296</a>    &quot;&quot;&quot;Write the exact generation prompt for one config (to inspect before any paid run).&quot;&quot;&quot;
+</span><span id="L297"><a class=ln href="#L297">297</a>    from zen.generation.generator import write_prompt_preview
+</span><span id="L298"><a class=ln href="#L298">298</a>    from zen.schemas.config import ScenarioConfig
+</span><span id="L299"><a class=ln href="#L299">299</a>    from zen.storage.store import Dataset, read_jsonl
+</span><span id="L300"><a class=ln href="#L300">300</a>    cfg = read_jsonl(Dataset(dataset).configs, ScenarioConfig)[index]
+</span><span id="L301"><a class=ln href="#L301">301</a>    _print({&quot;written&quot;: str(write_prompt_preview(cfg, output)), &quot;chars&quot;: output.stat().st_size})
+</span><span id="L302"><a class=ln href="#L302">302</a>
+</span><span id="L303"><a class=ln href="#L303">303</a>
+</span><span id="L304"><a class=ln href="#L304">304</a># ---------------------------------------------------------------- reviewer feedback (failure classes)
+</span><span id="L305"><a class=ln href="#L305">305</a>FEEDBACK = Path(__file__).resolve().parents[2] / &quot;data&quot; / &quot;feedback&quot; / &quot;issues.jsonl&quot;
+</span><span id="L306"><a class=ln href="#L306">306</a>
+</span><span id="L307"><a class=ln href="#L307">307</a>
+</span><span id="L308"><a class=ln href="#L308">308</a>DIMENSIONS = (&quot;linguistic_naturalness&quot;, &quot;colloquial_authenticity&quot;, &quot;code_mixing&quot;, &quot;customer_realism&quot;, &quot;agent_realism&quot;,
+</span><span id="L309"><a class=ln href="#L309">309</a>              &quot;interaction_progression&quot;, &quot;business_correctness&quot;, &quot;stt_plausibility&quot;, &quot;evaluation_validity&quot;)
+</span><span id="L310"><a class=ln href="#L310">310</a>
+</span><span id="L311"><a class=ln href="#L311">311</a>
+</span><span id="L312"><a class=ln href="#L312">312</a>@app.command(&quot;feedback-add&quot;)
+</span><span id="L313"><a class=ln href="#L313">313</a>def feedback_add(trace_id: str = typer.Option(...), explanation: str = typer.Option(..., help=&quot;reason: what is wrong (or right) and why&quot;),
+</span><span id="L314"><a class=ln href="#L314">314</a>                 category: str = typer.Option(..., help=&quot;failure class id from registries/feedback/failure_classes.yaml, FC-NEW, or POSITIVE&quot;),
+</span><span id="L315"><a class=ln href="#L315">315</a>                 dimension: str = typer.Option(..., help=&quot;|&quot;.join(DIMENSIONS)),
+</span><span id="L316"><a class=ln href="#L316">316</a>                 event: str = typer.Option(&quot;&quot;, help=&quot;event id(s), comma-separated&quot;), language: str = typer.Option(&quot;&quot;, help=&quot;hi-IN, ta-IN, ...&quot;),
+</span><span id="L317"><a class=ln href="#L317">317</a>                 excerpt: str = typer.Option(&quot;&quot;, help=&quot;exact problematic (or exemplary) text&quot;),
+</span><span id="L318"><a class=ln href="#L318">318</a>                 suggestion: str = typer.Option(&quot;&quot;, help=&quot;suggested correction or a valid alternative expression&quot;),
+</span><span id="L319"><a class=ln href="#L319">319</a>                 severity: str = typer.Option(&quot;major&quot;, help=&quot;critical|major|minor|uncertain|positive&quot;),
+</span><span id="L320"><a class=ln href="#L320">320</a>                 affects_validity: bool = typer.Option(False, help=&quot;does it invalidate benchmark evidence (trace or test point)?&quot;),
+</span><span id="L321"><a class=ln href="#L321">321</a>                 realism_only: bool = typer.Option(False, help=&quot;affects realism/naturalness only, not correctness&quot;),
+</span><span id="L322"><a class=ln href="#L322">322</a>                 root_cause: str = typer.Option(&quot;&quot;, help=&quot;suspected cause: prompt|sampling|knowledge|validator|sandbox|stt|exporter|other&quot;),
+</span><span id="L323"><a class=ln href="#L323">323</a>                 reviewer: str = typer.Option(&quot;team&quot;), native_speaker: bool = typer.Option(False),
+</span><span id="L324"><a class=ln href="#L324">324</a>                 source: str = typer.Option(&quot;human&quot;, help=&quot;human|critic&quot;)):
+</span><span id="L325"><a class=ln href="#L325">325</a>    &quot;&quot;&quot;Record one reviewer finding or positive example (append-only). Preferences are NOT turned into hard rules
+</span><span id="L326"><a class=ln href="#L326">326</a>    automatically: findings are grouped by failure class and fixed at the class level after adjudication.&quot;&quot;&quot;
+</span><span id="L327"><a class=ln href="#L327">327</a>    import datetime as _dt
+</span><span id="L328"><a class=ln href="#L328">328</a>    import uuid as _uuid
+</span><span id="L329"><a class=ln href="#L329">329</a>    import yaml as _y
+</span><span id="L330"><a class=ln href="#L330">330</a>    classes = _y.safe_load((Path(__file__).resolve().parents[2] / &quot;registries&quot; / &quot;feedback&quot; / &quot;failure_classes.yaml&quot;).read_text())[&quot;classes&quot;]
+</span><span id="L331"><a class=ln href="#L331">331</a>    if category not in classes and category not in (&quot;FC-NEW&quot;, &quot;POSITIVE&quot;):
+</span><span id="L332"><a class=ln href="#L332">332</a>        raise typer.BadParameter(f&quot;unknown failure class {category}; use FC-NEW to propose one or POSITIVE for good examples&quot;)
+</span><span id="L333"><a class=ln href="#L333">333</a>    if dimension not in DIMENSIONS:
+</span><span id="L334"><a class=ln href="#L334">334</a>        raise typer.BadParameter(f&quot;dimension must be one of {DIMENSIONS}&quot;)
+</span><span id="L335"><a class=ln href="#L335">335</a>    FEEDBACK.parent.mkdir(parents=True, exist_ok=True)
+</span><span id="L336"><a class=ln href="#L336">336</a>    row = {&quot;id&quot;: &quot;FB-&quot; + _uuid.uuid4().hex[:8], &quot;trace_id&quot;: trace_id, &quot;event&quot;: event, &quot;language&quot;: language, &quot;content&quot;: excerpt,
+</span><span id="L337"><a class=ln href="#L337">337</a>           &quot;suggestion&quot;: suggestion, &quot;explanation&quot;: explanation, &quot;category&quot;: category, &quot;dimension&quot;: dimension,
+</span><span id="L338"><a class=ln href="#L338">338</a>           &quot;severity&quot;: &quot;positive&quot; if category == &quot;POSITIVE&quot; else severity, &quot;affects_validity&quot;: affects_validity,
+</span><span id="L339"><a class=ln href="#L339">339</a>           &quot;realism_only&quot;: realism_only, &quot;root_cause&quot;: root_cause, &quot;reviewer&quot;: reviewer, &quot;native_speaker&quot;: native_speaker,
+</span><span id="L340"><a class=ln href="#L340">340</a>           &quot;source&quot;: source, &quot;status&quot;: &quot;open&quot;, &quot;recorded_at&quot;: _dt.datetime.now().isoformat(timespec=&quot;seconds&quot;)}
+</span><span id="L341"><a class=ln href="#L341">341</a>    with FEEDBACK.open(&quot;a&quot;, encoding=&quot;utf-8&quot;) as f:
+</span><span id="L342"><a class=ln href="#L342">342</a>        f.write(json.dumps(row, ensure_ascii=False) + &quot;\n&quot;)
+</span><span id="L343"><a class=ln href="#L343">343</a>    _print({&quot;recorded&quot;: row})
+</span><span id="L344"><a class=ln href="#L344">344</a>
+</span><span id="L345"><a class=ln href="#L345">345</a>
+</span><span id="L346"><a class=ln href="#L346">346</a>@app.command(&quot;feedback-adjudicate&quot;)
+</span><span id="L347"><a class=ln href="#L347">347</a>def feedback_adjudicate(ids: str = typer.Option(..., help=&quot;comma-separated feedback ids that conflict or need a decision&quot;),
+</span><span id="L348"><a class=ln href="#L348">348</a>                        decision: str = typer.Option(..., help=&quot;accepted|rejected|split|needs_native_review&quot;),
+</span><span id="L349"><a class=ln href="#L349">349</a>                        rationale: str = typer.Option(...), action: str = typer.Option(&quot;&quot;, help=&quot;what changes: validator|knowledge|prompt|sampling|test|none&quot;),
+</span><span id="L350"><a class=ln href="#L350">350</a>                        adjudicator: str = typer.Option(&quot;team-lead&quot;)):
+</span><span id="L351"><a class=ln href="#L351">351</a>    &quot;&quot;&quot;Record an adjudication over one or more findings (append-only; the latest decision per id wins).&quot;&quot;&quot;
+</span><span id="L352"><a class=ln href="#L352">352</a>    import datetime as _dt
+</span><span id="L353"><a class=ln href="#L353">353</a>    row = {&quot;adjudication&quot;: True, &quot;ids&quot;: [x.strip() for x in ids.split(&quot;,&quot;)], &quot;decision&quot;: decision, &quot;rationale&quot;: rationale,
+</span><span id="L354"><a class=ln href="#L354">354</a>           &quot;action&quot;: action, &quot;adjudicator&quot;: adjudicator, &quot;recorded_at&quot;: _dt.datetime.now().isoformat(timespec=&quot;seconds&quot;)}
+</span><span id="L355"><a class=ln href="#L355">355</a>    FEEDBACK.parent.mkdir(parents=True, exist_ok=True)
+</span><span id="L356"><a class=ln href="#L356">356</a>    with FEEDBACK.open(&quot;a&quot;, encoding=&quot;utf-8&quot;) as f:
+</span><span id="L357"><a class=ln href="#L357">357</a>        f.write(json.dumps(row, ensure_ascii=False) + &quot;\n&quot;)
+</span><span id="L358"><a class=ln href="#L358">358</a>    _print({&quot;recorded&quot;: row})
+</span><span id="L359"><a class=ln href="#L359">359</a>
+</span><span id="L360"><a class=ln href="#L360">360</a>
+</span><span id="L361"><a class=ln href="#L361">361</a>@app.command(&quot;feedback-summary&quot;)
+</span><span id="L362"><a class=ln href="#L362">362</a>def feedback_summary():
+</span><span id="L363"><a class=ln href="#L363">363</a>    &quot;&quot;&quot;Findings grouped by failure class and source (human vs critic), with the class status.&quot;&quot;&quot;
+</span><span id="L364"><a class=ln href="#L364">364</a>    import collections as _c
+</span><span id="L365"><a class=ln href="#L365">365</a>    import yaml as _y
+</span><span id="L366"><a class=ln href="#L366">366</a>    classes = _y.safe_load((Path(__file__).resolve().parents[2] / &quot;registries&quot; / &quot;feedback&quot; / &quot;failure_classes.yaml&quot;).read_text())[&quot;classes&quot;]
+</span><span id="L367"><a class=ln href="#L367">367</a>    allrows = [json.loads(l) for l in FEEDBACK.read_text(encoding=&quot;utf-8&quot;).splitlines() if l.strip()] if FEEDBACK.exists() else []
+</span><span id="L368"><a class=ln href="#L368">368</a>    decided = {i: a[&quot;decision&quot;] for a in allrows if a.get(&quot;adjudication&quot;) for i in a[&quot;ids&quot;]}
+</span><span id="L369"><a class=ln href="#L369">369</a>    rows = [r for r in allrows if not r.get(&quot;adjudication&quot;)]
+</span><span id="L370"><a class=ln href="#L370">370</a>    for r in rows:
+</span><span id="L371"><a class=ln href="#L371">371</a>        r[&quot;source&quot;] = r.get(&quot;source&quot;, &quot;human&quot;)
+</span><span id="L372"><a class=ln href="#L372">372</a>        r[&quot;severity&quot;] = r.get(&quot;severity&quot;, &quot;uncertain&quot;)
+</span><span id="L373"><a class=ln href="#L373">373</a>        r[&quot;decision&quot;] = decided.get(r.get(&quot;id&quot;), &quot;pending&quot;)
+</span><span id="L374"><a class=ln href="#L374">374</a>    out = {}
+</span><span id="L375"><a class=ln href="#L375">375</a>    for cls, grp in sorted(_c.defaultdict(list, {k: [r for r in rows if r[&quot;category&quot;] == k] for k in {r[&quot;category&quot;] for r in rows}}).items()):
+</span><span id="L376"><a class=ln href="#L376">376</a>        out[cls] = {&quot;status&quot;: classes.get(cls, {}).get(&quot;status&quot;, &quot;proposed&quot;), &quot;count&quot;: len(grp),
+</span><span id="L377"><a class=ln href="#L377">377</a>                    &quot;by_source&quot;: dict(_c.Counter(r[&quot;source&quot;] for r in grp)), &quot;by_severity&quot;: dict(_c.Counter(r[&quot;severity&quot;] for r in grp)),
+</span><span id="L378"><a class=ln href="#L378">378</a>                    &quot;decisions&quot;: dict(_c.Counter(r[&quot;decision&quot;] for r in grp)),
+</span><span id="L379"><a class=ln href="#L379">379</a>                    &quot;affects_validity&quot;: sum(bool(r.get(&quot;affects_validity&quot;)) for r in grp),
+</span><span id="L380"><a class=ln href="#L380">380</a>                    &quot;dimensions&quot;: dict(_c.Counter(r.get(&quot;dimension&quot;, &quot;-&quot;) for r in grp)),
+</span><span id="L381"><a class=ln href="#L381">381</a>                    &quot;traces&quot;: sorted({r[&quot;trace_id&quot;] for r in grp})}
+</span><span id="L382"><a class=ln href="#L382">382</a>    _print(out)
+</span><span id="L383"><a class=ln href="#L383">383</a>
+</span><span id="L384"><a class=ln href="#L384">384</a>
+</span><span id="L385"><a class=ln href="#L385">385</a>domain_app = typer.Typer(help=&quot;Domain understanding and grounding of supplied business designs&quot;)
+</span><span id="L386"><a class=ln href="#L386">386</a>app.add_typer(domain_app, name=&quot;domain&quot;)
+</span><span id="L387"><a class=ln href="#L387">387</a>
+</span><span id="L388"><a class=ln href="#L388">388</a>
+</span><span id="L389"><a class=ln href="#L389">389</a>@domain_app.command(&quot;ground&quot;)
+</span><span id="L390"><a class=ln href="#L390">390</a>def domain_ground(composition: str, domain: str = &quot;automotive&quot;, profile: str = &quot;litellm-sonnet&quot;) -&gt; None:
+</span><span id="L391"><a class=ln href="#L391">391</a>    &quot;&quot;&quot;Ground one supplied composition into an executable archetype (one bounded model call; ledgered).&quot;&quot;&quot;
+</span><span id="L392"><a class=ln href="#L392">392</a>    import asyncio
+</span><span id="L393"><a class=ln href="#L393">393</a>    from zen.domain import grounding as G
+</span><span id="L394"><a class=ln href="#L394">394</a>    from zen.registries.domain import domain_dir
+</span><span id="L395"><a class=ln href="#L395">395</a>    led = domain_dir(domain) / &quot;grounded&quot; / &quot;ledger.jsonl&quot;
+</span><span id="L396"><a class=ln href="#L396">396</a>    print(json.dumps(asyncio.run(G.ground(domain, composition, profile, ledger_path=led)), indent=1, default=str, ensure_ascii=False))
+</span><span id="L397"><a class=ln href="#L397">397</a>
+</span><span id="L398"><a class=ln href="#L398">398</a>
+</span><span id="L399"><a class=ln href="#L399">399</a>@domain_app.command(&quot;matrix&quot;)
+</span><span id="L400"><a class=ln href="#L400">400</a>def domain_matrix(domain: str = &quot;automotive&quot;) -&gt; None:
+</span><span id="L401"><a class=ln href="#L401">401</a>    &quot;&quot;&quot;Registry-level implementation matrix (imported vs executable scenarios, compositions, transitions).&quot;&quot;&quot;
+</span><span id="L402"><a class=ln href="#L402">402</a>    from zen.domain import matrix
+</span><span id="L403"><a class=ln href="#L403">403</a>    p = matrix.write(domain); s = matrix.build(domain)[&quot;summary&quot;]; matrix.assumptions(domain)
+</span><span id="L404"><a class=ln href="#L404">404</a>    print(json.dumps({k: s[k] for k in (&quot;scenarios&quot;, &quot;compositions&quot;, &quot;transitions&quot;)}, indent=1)); print(p)
+</span><span id="L405"><a class=ln href="#L405">405</a>
+</span><span id="L406"><a class=ln href="#L406">406</a>
+</span><span id="L407"><a class=ln href="#L407">407</a>engine_app = typer.Typer(help=&quot;Autonomous dataset engine (spec-driven; no Claude Code at runtime)&quot;)
+</span><span id="L408"><a class=ln href="#L408">408</a>app.add_typer(engine_app, name=&quot;engine&quot;)
+</span><span id="L409"><a class=ln href="#L409">409</a>
+</span><span id="L410"><a class=ln href="#L410">410</a>
+</span><span id="L411"><a class=ln href="#L411">411</a>@engine_app.command(&quot;validate-spec&quot;)
+</span><span id="L412"><a class=ln href="#L412">412</a>def engine_validate_spec(spec: str) -&gt; None:
+</span><span id="L413"><a class=ln href="#L413">413</a>    from zen.engine.spec import load_spec, validate_spec
+</span><span id="L414"><a class=ln href="#L414">414</a>    probs = validate_spec(load_spec(spec)); typer.echo(json.dumps({&quot;ok&quot;: not probs, &quot;problems&quot;: probs}, indent=1))
+</span><span id="L415"><a class=ln href="#L415">415</a>
+</span><span id="L416"><a class=ln href="#L416">416</a>
+</span><span id="L417"><a class=ln href="#L417">417</a>@engine_app.command(&quot;plan&quot;)
+</span><span id="L418"><a class=ln href="#L418">418</a>def engine_plan(spec: str) -&gt; None:
+</span><span id="L419"><a class=ln href="#L419">419</a>    &quot;&quot;&quot;Feasibility + first-round allocation (no generation).&quot;&quot;&quot;
+</span><span id="L420"><a class=ln href="#L420">420</a>    import random
+</span><span id="L421"><a class=ln href="#L421">421</a>    from zen.engine.feasibility import feasibility
+</span><span id="L422"><a class=ln href="#L422">422</a>    from zen.engine.ledger import RunLedger
+</span><span id="L423"><a class=ln href="#L423">423</a>    from zen.engine.planner import plan_round
+</span><span id="L424"><a class=ln href="#L424">424</a>    from zen.engine.spec import load_spec
+</span><span id="L425"><a class=ln href="#L425">425</a>    import tempfile
+</span><span id="L426"><a class=ln href="#L426">426</a>    from pathlib import Path
+</span><span id="L427"><a class=ln href="#L427">427</a>    s = load_spec(spec)
+</span><span id="L428"><a class=ln href="#L428">428</a>    typer.echo(json.dumps({&quot;feasibility&quot;: feasibility(s), &quot;first_round&quot;: plan_round(s, RunLedger(Path(tempfile.mkdtemp()) / &quot;l.json&quot;), s.round_size, random.Random(s.seed))}, ensure_ascii=False, indent=1))
+</span><span id="L429"><a class=ln href="#L429">429</a>
+</span><span id="L430"><a class=ln href="#L430">430</a>
+</span><span id="L431"><a class=ln href="#L431">431</a>@engine_app.command(&quot;run&quot;)
+</span><span id="L432"><a class=ln href="#L432">432</a>def engine_run(spec: str, name: Optional[str] = None, max_rounds: Optional[int] = None) -&gt; None:
+</span><span id="L433"><a class=ln href="#L433">433</a>    &quot;&quot;&quot;Run (or resume) a dataset build end to end.&quot;&quot;&quot;
+</span><span id="L434"><a class=ln href="#L434">434</a>    from zen.engine.runner import run
+</span><span id="L435"><a class=ln href="#L435">435</a>    from zen.engine.spec import load_spec
+</span><span id="L436"><a class=ln href="#L436">436</a>    typer.echo(json.dumps(run(load_spec(spec), name, max_rounds), ensure_ascii=False, indent=1, default=str))
+</span><span id="L437"><a class=ln href="#L437">437</a>
+</span><span id="L438"><a class=ln href="#L438">438</a>
+</span><span id="L439"><a class=ln href="#L439">439</a>@engine_app.command(&quot;compare-freeze&quot;)
+</span><span id="L440"><a class=ln href="#L440">440</a>def engine_compare_freeze(spec: str) -&gt; None:
+</span><span id="L441"><a class=ln href="#L441">441</a>    &quot;&quot;&quot;Sample and freeze the config set for an author/reviewer comparison (no model calls).&quot;&quot;&quot;
+</span><span id="L442"><a class=ln href="#L442">442</a>    from zen.engine import compare as C
+</span><span id="L443"><a class=ln href="#L443">443</a>    print(json.dumps({k: v for k, v in C.freeze(C.load(spec)).items() if k != &quot;spec&quot;}, indent=1))
+</span><span id="L444"><a class=ln href="#L444">444</a>
+</span><span id="L445"><a class=ln href="#L445">445</a>
+</span><span id="L446"><a class=ln href="#L446">446</a>@engine_app.command(&quot;compare-run&quot;)
+</span><span id="L447"><a class=ln href="#L447">447</a>def engine_compare_run(spec: str) -&gt; None:
+</span><span id="L448"><a class=ln href="#L448">448</a>    &quot;&quot;&quot;Run the author x reviewer comparison on the frozen configs (paid; budget-capped by the spec).&quot;&quot;&quot;
+</span><span id="L449"><a class=ln href="#L449">449</a>    from zen.engine import compare as C
+</span><span id="L450"><a class=ln href="#L450">450</a>    print(json.dumps(C.run(C.load(spec)), indent=1, default=str))
+</span><span id="L451"><a class=ln href="#L451">451</a>
+</span><span id="L452"><a class=ln href="#L452">452</a>
+</span><span id="L453"><a class=ln href="#L453">453</a>@engine_app.command(&quot;compare-report&quot;)
+</span><span id="L454"><a class=ln href="#L454">454</a>def engine_compare_report(spec: str) -&gt; None:
+</span><span id="L455"><a class=ln href="#L455">455</a>    &quot;&quot;&quot;Recompute the comparison report from stored artefacts (no model calls).&quot;&quot;&quot;
+</span><span id="L456"><a class=ln href="#L456">456</a>    from zen.engine import compare as C
+</span><span id="L457"><a class=ln href="#L457">457</a>    print(json.dumps(C.report(C.load(spec)), indent=1, default=str))
+</span><span id="L458"><a class=ln href="#L458">458</a>
+</span><span id="L459"><a class=ln href="#L459">459</a>
+</span><span id="L460"><a class=ln href="#L460">460</a>@engine_app.command(&quot;revalidate&quot;)
+</span><span id="L461"><a class=ln href="#L461">461</a>def engine_revalidate(spec: str, name: Optional[str] = None) -&gt; None:
+</span><span id="L462"><a class=ln href="#L462">462</a>    &quot;&quot;&quot;Re-verify an existing run&#x27;s opportunities through the mutation gate (paid: mutant generation + judge + repair).&quot;&quot;&quot;
+</span><span id="L463"><a class=ln href="#L463">463</a>    from zen.engine.runner import revalidate
+</span><span id="L464"><a class=ln href="#L464">464</a>    from zen.engine.spec import load_spec
+</span><span id="L465"><a class=ln href="#L465">465</a>    print(json.dumps(revalidate(load_spec(spec), name), indent=1, default=str))
+</span><span id="L466"><a class=ln href="#L466">466</a>
+</span><span id="L467"><a class=ln href="#L467">467</a>
+</span><span id="L468"><a class=ln href="#L468">468</a>@engine_app.command(&quot;status&quot;)
+</span><span id="L469"><a class=ln href="#L469">469</a>def engine_status(name: str) -&gt; None:
+</span><span id="L470"><a class=ln href="#L470">470</a>    from zen.engine.ledger import RunLedger
+</span><span id="L471"><a class=ln href="#L471">471</a>    from zen.engine.runner import RUNS
+</span><span id="L472"><a class=ln href="#L472">472</a>    led = RunLedger(RUNS / name / &quot;ledger.json&quot;)
+</span><span id="L473"><a class=ln href="#L473">473</a>    typer.echo(json.dumps({&quot;status&quot;: led.d.get(&quot;status&quot;), &quot;rounds&quot;: led.d.get(&quot;rounds&quot;), &quot;accepted&quot;: len(led.d[&quot;accepted&quot;]),
+</span><span id="L474"><a class=ln href="#L474">474</a>                           &quot;attempts&quot;: len(led.d[&quot;attempts&quot;]), &quot;inflight&quot;: led.d[&quot;inflight&quot;], &quot;tokens&quot;: led.d.get(&quot;tokens&quot;),
+</span><span id="L475"><a class=ln href="#L475">475</a>                           &quot;evaluation&quot;: led.evaluation()[&quot;parents_per_sub_axis&quot;], &quot;remaining&quot;: led.d.get(&quot;remaining_deficits&quot;)}, indent=1))
+</span><span id="L476"><a class=ln href="#L476">476</a>
+</span><span id="L477"><a class=ln href="#L477">477</a>
+</span><span id="L478"><a class=ln href="#L478">478</a>@engine_app.command(&quot;export&quot;)
+</span><span id="L479"><a class=ln href="#L479">479</a>def engine_export(spec: str, name: Optional[str] = None) -&gt; None:
+</span><span id="L480"><a class=ln href="#L480">480</a>    from zen.engine.export import export
+</span><span id="L481"><a class=ln href="#L481">481</a>    from zen.engine.spec import load_spec
+</span><span id="L482"><a class=ln href="#L482">482</a>    s = load_spec(spec); typer.echo(json.dumps(export(s, name or s.name)))
+</span><span id="L483"><a class=ln href="#L483">483</a>
+</span><span id="L484"><a class=ln href="#L484">484</a>
+</span><span id="L485"><a class=ln href="#L485">485</a>@app.command(&quot;run-batch&quot;)
+</span><span id="L486"><a class=ln href="#L486">486</a>def run_batch_cmd(experiment: str = typer.Option(...), batch: int = typer.Option(...), author: str = typer.Option(...),
+</span><span id="L487"><a class=ln href="#L487">487</a>                  reviewer: str = typer.Option(...), budget_tokens: int = typer.Option(...), concurrency: int = 8) -&gt; None:
+</span><span id="L488"><a class=ln href="#L488">488</a>    &quot;&quot;&quot;Run one batch end to end (author with sandbox, validate, retry, targets, logic review, discovery, report).&quot;&quot;&quot;
+</span><span id="L489"><a class=ln href="#L489">489</a>    from zen.orchestrator import run_batch
+</span><span id="L490"><a class=ln href="#L490">490</a>    typer.echo(run_batch(experiment, batch, author, reviewer, budget_tokens, concurrency))
+</span><span id="L491"><a class=ln href="#L491">491</a>
+</span><span id="L492"><a class=ln href="#L492">492</a>
+</span><span id="L493"><a class=ln href="#L493">493</a>@app.command(&quot;approve-batch&quot;)
+</span><span id="L494"><a class=ln href="#L494">494</a>def approve_batch_cmd(experiment: str = typer.Option(...), batch: int = typer.Option(...), reviewer: str = typer.Option(...),
+</span><span id="L495"><a class=ln href="#L495">495</a>                      note: str = &quot;&quot;) -&gt; None:
+</span><span id="L496"><a class=ln href="#L496">496</a>    &quot;&quot;&quot;Record human approval of a reviewed batch; the next batch refuses to start without it.&quot;&quot;&quot;
+</span><span id="L497"><a class=ln href="#L497">497</a>    from zen.orchestrator import approve
+</span><span id="L498"><a class=ln href="#L498">498</a>    approve(experiment, batch, reviewer, note)
+</span><span id="L499"><a class=ln href="#L499">499</a>    typer.echo(&quot;approved&quot;)
+</span><span id="L500"><a class=ln href="#L500">500</a>
+</span><span id="L501"><a class=ln href="#L501">501</a>
+</span><span id="L502"><a class=ln href="#L502">502</a>@app.command(&quot;normalize-configs&quot;)
+</span><span id="L503"><a class=ln href="#L503">503</a>def normalize_configs(source: str = typer.Option(...), target: str = typer.Option(...)) -&gt; None:
+</span><span id="L504"><a class=ln href="#L504">504</a>    &quot;&quot;&quot;Copy a dataset&#x27;s configs into another dataset with current sampling principles applied (originals untouched).&quot;&quot;&quot;
+</span><span id="L505"><a class=ln href="#L505">505</a>    from zen.sampling.normalize import normalize
+</span><span id="L506"><a class=ln href="#L506">506</a>    from zen.schemas.config import ScenarioConfig
+</span><span id="L507"><a class=ln href="#L507">507</a>    from zen.storage.store import Dataset, append_jsonl, read_jsonl
+</span><span id="L508"><a class=ln href="#L508">508</a>    out, rep = [], []
+</span><span id="L509"><a class=ln href="#L509">509</a>    for c in read_jsonl(Dataset(source).configs):
+</span><span id="L510"><a class=ln href="#L510">510</a>        n, r = normalize(c)
+</span><span id="L511"><a class=ln href="#L511">511</a>        out.append(ScenarioConfig.model_validate({k: v for k, v in n.items() if k != &quot;normalized_from&quot;})); rep.append(r)
+</span><span id="L512"><a class=ln href="#L512">512</a>    append_jsonl(Dataset(target).configs, out)
+</span><span id="L513"><a class=ln href="#L513">513</a>    (Dataset(target).dir / &quot;normalisation_report.json&quot;).write_text(json.dumps(rep, ensure_ascii=False, indent=1))
+</span><span id="L514"><a class=ln href="#L514">514</a>    typer.echo(json.dumps({&quot;normalised&quot;: len(out), &quot;target&quot;: target}))
+</span><span id="L515"><a class=ln href="#L515">515</a>
+</span><span id="L516"><a class=ln href="#L516">516</a>
+</span><span id="L517"><a class=ln href="#L517">517</a>@app.command(&quot;sandbox-call&quot;)
+</span><span id="L518"><a class=ln href="#L518">518</a>def sandbox_call(dataset: str = typer.Option(...), config: str = typer.Option(...), tool: str = typer.Option(...),
+</span><span id="L519"><a class=ln href="#L519">519</a>                 args: str = typer.Option(&quot;{}&quot;, help=&quot;JSON object of tool arguments&quot;)) -&gt; None:
+</span><span id="L520"><a class=ln href="#L520">520</a>    &quot;&quot;&quot;Execute one tool call in the deterministic sandbox during authoring; prints the authoritative observation.&quot;&quot;&quot;
+</span><span id="L521"><a class=ln href="#L521">521</a>    from zen.environment.session import call
+</span><span id="L522"><a class=ln href="#L522">522</a>    typer.echo(json.dumps(call(dataset, config, tool, json.loads(args)), ensure_ascii=False, indent=1))
+</span><span id="L523"><a class=ln href="#L523">523</a>
+</span><span id="L524"><a class=ln href="#L524">524</a>
+</span><span id="L525"><a class=ln href="#L525">525</a>@app.command(&quot;colloquial&quot;)
+</span><span id="L526"><a class=ln href="#L526">526</a>def colloquial(language: str = typer.Option(..., help=&quot;hi-IN, ta-IN, te-IN, kn-IN, ml-IN, mr-IN (also gu-IN, bn-IN)&quot;),
+</span><span id="L527"><a class=ln href="#L527">527</a>               scenario: str = typer.Option(&quot;&quot;, help=&quot;scenario id to condition on, e.g. AUT-ARCH-ESTIMATE&quot;),
+</span><span id="L528"><a class=ln href="#L528">528</a>               function: str = typer.Option(&quot;&quot;, help=&quot;communicative function filter, e.g. closing, money_amount, confirm_verify&quot;),
+</span><span id="L529"><a class=ln href="#L529">529</a>               k: int = typer.Option(8), seed: int = typer.Option(0), query: str = typer.Option(&quot;&quot;, help=&quot;substring in the formal phrase or meaning&quot;)):
+</span><span id="L530"><a class=ln href="#L530">530</a>    &quot;&quot;&quot;Retrieve native-annotator register corrections (formal agent phrase -&gt; what people say). Same retrieval the
+</span><span id="L531"><a class=ln href="#L531">531</a>    generator uses; provider-independent (registries/linguistic/colloquial_register.jsonl).&quot;&quot;&quot;
+</span><span id="L532"><a class=ln href="#L532">532</a>    from zen.linguistics.colloquial import load, retrieve
+</span><span id="L533"><a class=ln href="#L533">533</a>    from zen.generation.generator import REGISTER_RESOURCE
+</span><span id="L534"><a class=ln href="#L534">534</a>    entries = load(REGISTER_RESOURCE)
+</span><span id="L535"><a class=ln href="#L535">535</a>    if function:
+</span><span id="L536"><a class=ln href="#L536">536</a>        entries = [e for e in entries if function in e.functions]
+</span><span id="L537"><a class=ln href="#L537">537</a>    if query:
+</span><span id="L538"><a class=ln href="#L538">538</a>        entries = [e for e in entries if query.lower() in (e.formal_phrase + &quot; &quot; + e.meaning).lower()]
+</span><span id="L539"><a class=ln href="#L539">539</a>    picked = retrieve(entries, language=language, scenario_id=scenario or &quot;AUT-ARCH-ESTIMATE&quot;, k=k, seed=seed)
+</span><span id="L540"><a class=ln href="#L540">540</a>    _print([{&quot;id&quot;: e.entry_id, &quot;formal&quot;: e.formal_phrase, &quot;people_say&quot;: e.colloquial, &quot;code_mixed&quot;: e.code_mixed,
+</span><span id="L541"><a class=ln href="#L541">541</a>             &quot;why&quot;: e.reason_category, &quot;functions&quot;: e.functions, &quot;domain&quot;: e.source_domain, &quot;confidence&quot;: e.confidence,
+</span><span id="L542"><a class=ln href="#L542">542</a>             &quot;issues&quot;: e.issues} for e in picked])
+</span><span id="L543"><a class=ln href="#L543">543</a>
+</span><span id="L544"><a class=ln href="#L544">544</a>
+</span><span id="L545"><a class=ln href="#L545">545</a>@app.command(&quot;colloquial-skills&quot;)
+</span><span id="L546"><a class=ln href="#L546">546</a>def colloquial_skills(language: str = typer.Option(...), full: bool = typer.Option(False, help=&quot;include evidence rows and limits&quot;)):
+</span><span id="L547"><a class=ln href="#L547">547</a>    &quot;&quot;&quot;Evidence-verified spoken-language skills for AGENT speech (registries/linguistic/skills/&lt;lang&gt;.yaml).&quot;&quot;&quot;
+</span><span id="L548"><a class=ln href="#L548">548</a>    from zen.linguistics.skills import load_skills, render
+</span><span id="L549"><a class=ln href="#L549">549</a>    if not full:
+</span><span id="L550"><a class=ln href="#L550">550</a>        typer.echo(render(language, max_skills=50))
+</span><span id="L551"><a class=ln href="#L551">551</a>        return
+</span><span id="L552"><a class=ln href="#L552">552</a>    _print(load_skills(language))
+</span><span id="L553"><a class=ln href="#L553">553</a>
+</span><span id="L554"><a class=ln href="#L554">554</a>
+</span><span id="L555"><a class=ln href="#L555">555</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L556"><a class=ln href="#L556">556</a>    app()
+</span><span id="L557"><a class=ln href="#L557">557</a>
+</span><span id="L558"><a class=ln href="#L558">558</a>
+</span><span id="L559"><a class=ln href="#L559">559</a>@app.command(&quot;view&quot;)
+</span><span id="L560"><a class=ln href="#L560">560</a>def view_cmd(run_dir: Path = typer.Argument(...), out: Path = typer.Argument(None, help=&quot;with --snapshot: the output .html&quot;),
+</span><span id="L561"><a class=ln href="#L561">561</a>             port: int = typer.Option(8787), host: str = typer.Option(&quot;127.0.0.1&quot;, help=&quot;loopback only; anything else is refused&quot;),
+</span><span id="L562"><a class=ln href="#L562">562</a>             snapshot: bool = typer.Option(False, &quot;--snapshot&quot;, help=&quot;write one self-contained HTML file with the events embedded&quot;),
+</span><span id="L563"><a class=ln href="#L563">563</a>             compare: list[Path] = typer.Option([], &quot;--compare&quot;, help=&quot;other run dirs to load for Compare mode&quot;),
+</span><span id="L564"><a class=ln href="#L564">564</a>             bundle_link: str = typer.Option(None, &quot;--bundle-link&quot;, help=&quot;with --snapshot: relative path of a published diagnostic_bundle.json to link&quot;)):
+</span><span id="L565"><a class=ln href="#L565">565</a>    &quot;&quot;&quot;live-view/1: local viewer of &lt;run_dir&gt;/live/events.jsonl (FastAPI + SSE, 127.0.0.1 only), or a static snapshot.&quot;&quot;&quot;
+</span><span id="L566"><a class=ln href="#L566">566</a>    from zen.live import server
+</span><span id="L567"><a class=ln href="#L567">567</a>    if snapshot:
+</span><span id="L568"><a class=ln href="#L568">568</a>        if out is None:
+</span><span id="L569"><a class=ln href="#L569">569</a>            raise typer.BadParameter(&quot;--snapshot needs an output path: zen view --snapshot &lt;run_dir&gt; &lt;out.html&gt;&quot;)
+</span><span id="L570"><a class=ln href="#L570">570</a>        typer.echo(str(server.snapshot(run_dir, out, compare, bundle_link))); return
+</span><span id="L571"><a class=ln href="#L571">571</a>    server.check_loopback(host)
+</span><span id="L572"><a class=ln href="#L572">572</a>    typer.echo(f&quot;live-view: http://{host}:{port}/  (remote: ssh -L {port}:localhost:{port} &lt;vm&gt;)&quot;)
+</span><span id="L573"><a class=ln href="#L573">573</a>    server.serve(run_dir, host=host, port=port, compare=compare)
+</span><span id="L574"><a class=ln href="#L574">574</a>
+</span><span id="L575"><a class=ln href="#L575">575</a>
+</span><span id="L576"><a class=ln href="#L576">576</a>@app.command(&quot;watch&quot;)
+</span><span id="L577"><a class=ln href="#L577">577</a>def watch_cmd(run_dir: Path = typer.Argument(...)):
+</span><span id="L578"><a class=ln href="#L578">578</a>    &quot;&quot;&quot;live-view/1: terminal dashboard over &lt;run_dir&gt;/live/events.jsonl.&quot;&quot;&quot;
+</span><span id="L579"><a class=ln href="#L579">579</a>    from zen.live import watch
+</span><span id="L580"><a class=ln href="#L580">580</a>    watch.run(run_dir)
+</span><span id="L581"><a class=ln href="#L581">581</a>
+</span><span id="L582"><a class=ln href="#L582">582</a>
+</span><span id="L583"><a class=ln href="#L583">583</a>@app.command(&quot;live-replay&quot;)
+</span><span id="L584"><a class=ln href="#L584">584</a>def live_replay_cmd(run_dir: Path = typer.Argument(...)):
+</span><span id="L585"><a class=ln href="#L585">585</a>    &quot;&quot;&quot;live-view/1: convert an existing run directory to &lt;run_dir&gt;/live/events.jsonl (missing fields: &quot;not recorded&quot;).&quot;&quot;&quot;
+</span><span id="L586"><a class=ln href="#L586">586</a>    from zen.live.replay import convert
+</span><span id="L587"><a class=ln href="#L587">587</a>    typer.echo(str(convert(run_dir)))
+</span><span id="L588"><a class=ln href="#L588">588</a>
+</span><span id="L589"><a class=ln href="#L589">589</a>
+</span><span id="L590"><a class=ln href="#L590">590</a>@app.command(&quot;diagnose&quot;)
+</span><span id="L591"><a class=ln href="#L591">591</a>def diagnose_cmd(run_dir: Path = typer.Argument(...)):
+</span><span id="L592"><a class=ln href="#L592">592</a>    &quot;&quot;&quot;live-view/2: build &lt;run_dir&gt;/live/diagnostic_bundle.json (every panel&#x27;s data; code only, no model calls).&quot;&quot;&quot;
+</span><span id="L593"><a class=ln href="#L593">593</a>    from zen.live.diagnostics import build
+</span><span id="L594"><a class=ln href="#L594">594</a>    b = build(run_dir)
+</span><span id="L595"><a class=ln href="#L595">595</a>    typer.echo(json.dumps({&quot;bundle&quot;: str(Path(run_dir).expanduser() / &quot;live/diagnostic_bundle.json&quot;), &quot;calls&quot;: len(b[&quot;calls&quot;]),
+</span><span id="L596"><a class=ln href="#L596">596</a>                           &quot;invariants&quot;: {i[&quot;id&quot;]: i[&quot;ok&quot;] for i in b[&quot;invariants&quot;]}, &quot;not_recorded&quot;: b[&quot;not_recorded&quot;]}, indent=1))
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

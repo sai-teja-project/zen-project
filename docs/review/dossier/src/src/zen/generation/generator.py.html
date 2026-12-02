@@ -1,0 +1,435 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/generation/generator.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/generation/generator.py</h1><div class=mut>421 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Single-pass trace generation: one sampled config -&gt; one LLM inference -&gt; one structured reference trace.&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>from __future__ import annotations
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>import asyncio
+</span><span id="L5"><a class=ln href="#L5">5</a>import hashlib
+</span><span id="L6"><a class=ln href="#L6">6</a>import json
+</span><span id="L7"><a class=ln href="#L7">7</a>import re
+</span><span id="L8"><a class=ln href="#L8">8</a>from pathlib import Path
+</span><span id="L9"><a class=ln href="#L9">9</a>from typing import Any
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>from zen.generation.world import World, build_world
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.paths import PROMPTS
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.providers.base import Client, LLMRequest, ProviderError
+</span><span id="L14"><a class=ln href="#L14">14</a>from zen.registries.languages import load_language, registry_version
+</span><span id="L15"><a class=ln href="#L15">15</a>from zen.registries.taxonomy import load_taxonomy
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.schemas.checkpoint import Message
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.schemas.config import ScenarioConfig
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.schemas.trace import Event, Opportunity, Trace, TraceProvenance
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>import os
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a># v2 stays the default so that existing datasets reproduce byte-for-byte; select v3 with ZEN_PROMPT_VERSION.
+</span><span id="L23"><a class=ln href="#L23">23</a>PROMPT_VERSION = os.environ.get(&quot;ZEN_PROMPT_VERSION&quot;, &quot;trace_generation/v2&quot;)
+</span><span id="L24"><a class=ln href="#L24">24</a># 0.3: estimate items carry labour_hours; approval moves promised_delivery (stale-promise root cause).
+</span><span id="L25"><a class=ln href="#L25">25</a>DOMAIN_REGISTRY_VERSION = &quot;automotive-catalog/1.0+scenarios/0.3+tools/0.3&quot;
+</span><span id="L26"><a class=ln href="#L26">26</a>REGISTER_RESOURCE = PROMPTS.parent / &quot;registries&quot; / &quot;linguistic&quot; / &quot;colloquial_register.jsonl&quot;
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def _tpl(name: str) -&gt; str:
+</span><span id="L30"><a class=ln href="#L30">30</a>    return (PROMPTS / &quot;trace_generation&quot; / PROMPT_VERSION.split(&quot;/&quot;)[1] / name).read_text(encoding=&quot;utf-8&quot;)
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>def register_examples(world: World, k: int = 8) -&gt; tuple[str, list[str]]:
+</span><span id="L34"><a class=ln href="#L34">34</a>    from zen.linguistics.colloquial import load, render_block, retrieve
+</span><span id="L35"><a class=ln href="#L35">35</a>    picked = retrieve(_register_entries(), language=world.cfg.language, scenario_id=world.cfg.scenario_id, k=k,
+</span><span id="L36"><a class=ln href="#L36">36</a>                      seed=world.cfg.seed)
+</span><span id="L37"><a class=ln href="#L37">37</a>    return render_block(picked), [e.entry_id for e in picked]
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>_REG_CACHE: list = []
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>def _register_entries() -&gt; list:
+</span><span id="L44"><a class=ln href="#L44">44</a>    if not _REG_CACHE:
+</span><span id="L45"><a class=ln href="#L45">45</a>        from zen.linguistics.colloquial import load
+</span><span id="L46"><a class=ln href="#L46">46</a>        _REG_CACHE.extend(load(REGISTER_RESOURCE))
+</span><span id="L47"><a class=ln href="#L47">47</a>    return _REG_CACHE
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>def variant_menu(ids: list[str]) -&gt; str:
+</span><span id="L51"><a class=ln href="#L51">51</a>    &quot;&quot;&quot;Sub-axes (evaluation units) with their variants listed as breadth guidance, never as targets.&quot;&quot;&quot;
+</span><span id="L52"><a class=ln href="#L52">52</a>    tax = load_taxonomy()
+</span><span id="L53"><a class=ln href="#L53">53</a>    subs = list(dict.fromkeys(&quot;.&quot;.join(i.split(&quot;.&quot;)[:2]) for i in ids))
+</span><span id="L54"><a class=ln href="#L54">54</a>    rows = []
+</span><span id="L55"><a class=ln href="#L55">55</a>    for sid in subs:
+</span><span id="L56"><a class=ln href="#L56">56</a>        sa = tax.sub_axis(sid)
+</span><span id="L57"><a class=ln href="#L57">57</a>        rows.append(f&quot;- {sid} {sa.name.strip()}: {sa.definition[:220]}&quot;)
+</span><span id="L58"><a class=ln href="#L58">58</a>        rows.append(&quot;    manifestations it can take (examples, not a checklist): &quot; + &quot;; &quot;.join(v.name for v in sa.variants[:10]))
+</span><span id="L59"><a class=ln href="#L59">59</a>    return &quot;\n&quot;.join(rows)
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>def _tool_docs(world: World) -&gt; dict[str, Any]:
+</span><span id="L63"><a class=ln href="#L63">63</a>    import yaml as _y
+</span><span id="L64"><a class=ln href="#L64">64</a>    from zen.registries.domain import domain_dir
+</span><span id="L65"><a class=ln href="#L65">65</a>    doc = _y.safe_load((domain_dir(world.cfg.domain) / &quot;tools.yaml&quot;).read_text())
+</span><span id="L66"><a class=ln href="#L66">66</a>    rets = {t[&quot;name&quot;]: t.get(&quot;returns&quot;, {}) for t in doc[&quot;tools&quot;]}
+</span><span id="L67"><a class=ln href="#L67">67</a>    return {&quot;tools&quot;: [{**s, &quot;returns&quot;: rets.get(s[&quot;name&quot;], {})} for s in world.tool_schemas],
+</span><span id="L68"><a class=ln href="#L68">68</a>            &quot;fault_semantics&quot;: doc.get(&quot;fault_semantics&quot;, {})}
+</span><span id="L69"><a class=ln href="#L69">69</a>
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>TOOL_PROTOCOL = &quot;&quot;&quot;The enterprise system is real for this call. Whenever the agent calls a tool, STOP writing, run exactly
+</span><span id="L72"><a class=ln href="#L72">72</a>    .venv/bin/zen sandbox-call --dataset &lt;DATASET&gt; --config &lt;CONFIG&gt; --tool &lt;name&gt; --args &#x27;&lt;json arguments&gt;&#x27;
+</span><span id="L73"><a class=ln href="#L73">73</a>and continue the call from the printed observation. Copy the printed tool_call_id and the result (or error) into the
+</span><span id="L74"><a class=ln href="#L74">74</a>trace verbatim, unchanged. Do not write any tool result yourself, and do not run the command for calls that are not in
+</span><span id="L75"><a class=ln href="#L75">75</a>the trace: every execution is recorded and there is no undo. Errors, timeouts and slow responses are real outcomes of
+</span><span id="L76"><a class=ln href="#L76">76</a>this call; let the agent deal with them. The agent still knows only what the caller said and what tools returned.&quot;&quot;&quot;
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a>def target_spec(targets: list[str]) -&gt; str:
+</span><span id="L80"><a class=ln href="#L80">80</a>    &quot;&quot;&quot;Explicit realisation conditions for diagnostic targets (zen.evaluation.targets.SPEC); checked after generation.&quot;&quot;&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>    from zen.evaluation.targets import SPEC
+</span><span id="L82"><a class=ln href="#L82">82</a>    rows = [f&quot;- {t}: challenge = {SPEC[t][&#x27;challenge&#x27;]}; it counts only if: {SPEC[t][&#x27;condition&#x27;]}; valid agent &quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>            f&quot;responses: {SPEC[t][&#x27;recovery&#x27;]}; it does NOT count if: {SPEC[t][&#x27;not_realised&#x27;]}.&quot; for t in targets if t in SPEC]
+</span><span id="L84"><a class=ln href="#L84">84</a>    return (&quot;\nTarget conditions (checked automatically after generation; a call that misses them is not counted for &quot;
+</span><span id="L85"><a class=ln href="#L85">85</a>            &quot;the target; do not add customer speech to make them solvable):\n&quot; + &quot;\n&quot;.join(rows)) if rows else &quot;&quot;
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>def target_brief(cfg) -&gt; str:
+</span><span id="L89"><a class=ln href="#L89">89</a>    &quot;&quot;&quot;v6: the planner&#x27;s target sub-axes and intended conditions, in words. No taxonomy ids for the author to copy.&quot;&quot;&quot;
+</span><span id="L90"><a class=ln href="#L90">90</a>    from zen.evaluation.targets import SPEC
+</span><span id="L91"><a class=ln href="#L91">91</a>    from zen.registries.taxonomy_ids import sub_axis_of
+</span><span id="L92"><a class=ln href="#L92">92</a>    tax = load_taxonomy(); rows = []
+</span><span id="L93"><a class=ln href="#L93">93</a>    subs = cfg.target_sub_axes or sorted({sub_axis_of(v) for v in cfg.target_variants if sub_axis_of(v)})
+</span><span id="L94"><a class=ln href="#L94">94</a>    for sid in subs:
+</span><span id="L95"><a class=ln href="#L95">95</a>        rows.append(f&quot;- capability: {tax.sub_axis(sid).name.strip()}: {tax.sub_axis(sid).definition[:220]}&quot;)
+</span><span id="L96"><a class=ln href="#L96">96</a>    for v in cfg.target_variants:
+</span><span id="L97"><a class=ln href="#L97">97</a>        if v in SPEC:
+</span><span id="L98"><a class=ln href="#L98">98</a>            rows.append(f&quot;  situation needed: {SPEC[v][&#x27;challenge&#x27;]}; it counts only if: {SPEC[v][&#x27;condition&#x27;]}; valid agent &quot;
+</span><span id="L99"><a class=ln href="#L99">99</a>                        f&quot;responses: {SPEC[v][&#x27;recovery&#x27;]}; it does NOT count if: {SPEC[v][&#x27;not_realised&#x27;]}.&quot;)
+</span><span id="L100"><a class=ln href="#L100">100</a>    return &quot;\n&quot;.join(rows) or &quot;(none)&quot;
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>TOOL_PROTOCOL_FN = &quot;&quot;&quot;The enterprise system is real for this call. Whenever the agent calls a tool, call the function
+</span><span id="L104"><a class=ln href="#L104">104</a>sandbox_call with {&quot;tool&quot;: &lt;tool name&gt;, &quot;arguments&quot;: {&lt;the exact arguments the agent sends&gt;}} and continue the call from
+</span><span id="L105"><a class=ln href="#L105">105</a>the returned observation. Copy the returned tool_call_id and the result (or error) into the trace verbatim. Do not
+</span><span id="L106"><a class=ln href="#L106">106</a>write any tool result yourself, and do not call sandbox_call for calls that are not in the trace: every execution is
+</span><span id="L107"><a class=ln href="#L107">107</a>recorded and there is no undo. Errors, timeouts and slow responses are real outcomes of this call; let the agent deal
+</span><span id="L108"><a class=ln href="#L108">108</a>with them. The agent still knows only what the caller said and what tools returned. When the call is complete, reply
+</span><span id="L109"><a class=ln href="#L109">109</a>with the final JSON only (no further function calls).&quot;&quot;&quot;
+</span><span id="L110"><a class=ln href="#L110">110</a>
+</span><span id="L111"><a class=ln href="#L111">111</a>SANDBOX_FN = {&quot;name&quot;: &quot;sandbox_call&quot;, &quot;description&quot;: &quot;Execute one enterprise tool call in the authoritative sandbox and return the observation.&quot;,
+</span><span id="L112"><a class=ln href="#L112">112</a>              &quot;parameters&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;tool&quot;: {&quot;type&quot;: &quot;string&quot;}, &quot;arguments&quot;: {&quot;type&quot;: &quot;object&quot;}},
+</span><span id="L113"><a class=ln href="#L113">113</a>                             &quot;required&quot;: [&quot;tool&quot;, &quot;arguments&quot;]}}
+</span><span id="L114"><a class=ln href="#L114">114</a>MAX_TOOL_STEPS = 12
+</span><span id="L115"><a class=ln href="#L115">115</a>
+</span><span id="L116"><a class=ln href="#L116">116</a>
+</span><span id="L117"><a class=ln href="#L117">117</a>def build_prompt(world: World, tool_mode: str = &quot;cli&quot;) -&gt; str:
+</span><span id="L118"><a class=ln href="#L118">118</a>    cfg, sd, lang = world.cfg, world.scenario, world.language
+</span><span id="L119"><a class=ln href="#L119">119</a>    customer_brief = {&quot;objective&quot;: sd.customer_objective, &quot;secondary&quot;: sd.secondary_objectives, **cfg.customer}
+</span><span id="L120"><a class=ln href="#L120">120</a>    language_block = (
+</span><span id="L121"><a class=ln href="#L121">121</a>        f&quot;{lang.name} ({lang.locale}), region {lang.region_defaults.city}. Register: {lang.speech_register}. &quot;
+</span><span id="L122"><a class=ln href="#L122">122</a>        f&quot;Script policy: {lang.script_policy}. Natural backchannels: {lang.backchannels}. Fillers: {lang.fillers}. &quot;
+</span><span id="L123"><a class=ln href="#L123">123</a>        f&quot;Self-corrections: {lang.self_correction_markers}. English words commonly kept in this domain (use only when &quot;
+</span><span id="L124"><a class=ln href="#L124">124</a>        f&quot;natural): {__import__(&#x27;zen.domains&#x27;, fromlist=[&#x27;load&#x27;]).load(cfg.domain).english_terms(lang)}.&quot;
+</span><span id="L125"><a class=ln href="#L125">125</a>    )
+</span><span id="L126"><a class=ln href="#L126">126</a>    stt = lang.stt_operators.model_dump(exclude={&quot;calibrated_from_real_stt&quot;})
+</span><span id="L127"><a class=ln href="#L127">127</a>    hints = sorted(set(sd.opportunity_hints) | set(cfg.target_variants))
+</span><span id="L128"><a class=ln href="#L128">128</a>    body = _tpl(&quot;contract.md&quot;)
+</span><span id="L129"><a class=ln href="#L129">129</a>    subs = {
+</span><span id="L130"><a class=ln href="#L130">130</a>        &quot;customer_brief&quot;: json.dumps(customer_brief, ensure_ascii=False),
+</span><span id="L131"><a class=ln href="#L131">131</a>        &quot;stt_operators&quot;: json.dumps(stt, ensure_ascii=False),
+</span><span id="L132"><a class=ln href="#L132">132</a>        &quot;fault_plan&quot;: json.dumps(world.fault_plan) if world.fault_plan else &quot;none (all tools behave normally)&quot;,
+</span><span id="L133"><a class=ln href="#L133">133</a>        &quot;agent_prompt&quot;: world.agent_system_prompt,
+</span><span id="L134"><a class=ln href="#L134">134</a>        &quot;tool_schemas&quot;: json.dumps(_tool_docs(world), ensure_ascii=False, indent=1),
+</span><span id="L135"><a class=ln href="#L135">135</a>        &quot;initial_state&quot;: json.dumps(world.initial_state, ensure_ascii=False, indent=1),
+</span><span id="L136"><a class=ln href="#L136">136</a>        &quot;language_block&quot;: language_block,
+</span><span id="L137"><a class=ln href="#L137">137</a>        &quot;conditions&quot;: json.dumps({&quot;customer&quot;: cfg.customer, &quot;environment&quot;: cfg.environment, &quot;business&quot;: cfg.business,
+</span><span id="L138"><a class=ln href="#L138">138</a>                                  &quot;complexity&quot;: cfg.complexity, &quot;call_events&quot;: cfg.call_events}, ensure_ascii=False),
+</span><span id="L139"><a class=ln href="#L139">139</a>        &quot;terminal_states&quot;: json.dumps(sd.terminal_states),
+</span><span id="L140"><a class=ln href="#L140">140</a>        &quot;variant_menu&quot;: variant_menu(hints),
+</span><span id="L141"><a class=ln href="#L141">141</a>        &quot;language_name&quot;: lang.name,
+</span><span id="L142"><a class=ln href="#L142">142</a>    }
+</span><span id="L143"><a class=ln href="#L143">143</a>    if &quot;{{register_examples}}&quot; in body:
+</span><span id="L144"><a class=ln href="#L144">144</a>        # ZEN_REGISTER_EXAMPLES=0 disables retrieval (controlled experiment arm without the colloquial resource)
+</span><span id="L145"><a class=ln href="#L145">145</a>        subs[&quot;register_examples&quot;] = (register_examples(world)[0] if os.environ.get(&quot;ZEN_REGISTER_EXAMPLES&quot;, &quot;1&quot;) != &quot;0&quot;
+</span><span id="L146"><a class=ln href="#L146">146</a>                                     else &quot;(none supplied in this configuration)&quot;)
+</span><span id="L147"><a class=ln href="#L147">147</a>    if &quot;{{script_contract}}&quot; in body:
+</span><span id="L148"><a class=ln href="#L148">148</a>        from zen.linguistics.script_policy import prompt_rule
+</span><span id="L149"><a class=ln href="#L149">149</a>        subs[&quot;script_contract&quot;] = prompt_rule(cfg.language)
+</span><span id="L150"><a class=ln href="#L150">150</a>    if &quot;{{behaviour_knowledge}}&quot; in body:
+</span><span id="L151"><a class=ln href="#L151">151</a>        from zen.generation.knowledge import render
+</span><span id="L152"><a class=ln href="#L152">152</a>        subs[&quot;behaviour_knowledge&quot;] = render(cfg.mode if PROMPT_VERSION.endswith(&quot;v5&quot;) else None)
+</span><span id="L153"><a class=ln href="#L153">153</a>    if &quot;{{spoken_skills}}&quot; in body:
+</span><span id="L154"><a class=ln href="#L154">154</a>        from zen.linguistics.skills import render as render_skills
+</span><span id="L155"><a class=ln href="#L155">155</a>        # ZEN_SPOKEN_SKILLS=0 disables the generalised skills, independently of ZEN_REGISTER_EXAMPLES (2x2 design)
+</span><span id="L156"><a class=ln href="#L156">156</a>        subs[&quot;spoken_skills&quot;] = (render_skills(cfg.language) if os.environ.get(&quot;ZEN_SPOKEN_SKILLS&quot;, &quot;1&quot;) != &quot;0&quot;
+</span><span id="L157"><a class=ln href="#L157">157</a>                                 else &quot;(none supplied in this configuration)&quot;)
+</span><span id="L158"><a class=ln href="#L158">158</a>    if &quot;{{tool_protocol}}&quot; in body:
+</span><span id="L159"><a class=ln href="#L159">159</a>        ds = os.environ.get(&quot;ZEN_AUTHORITATIVE_TOOLS&quot;)
+</span><span id="L160"><a class=ln href="#L160">160</a>        subs[&quot;tool_protocol&quot;] = ((TOOL_PROTOCOL_FN if tool_mode == &quot;function&quot; else TOOL_PROTOCOL.replace(&quot;&lt;DATASET&gt;&quot;, ds).replace(&quot;&lt;CONFIG&gt;&quot;, cfg.config_id)) if ds else
+</span><span id="L161"><a class=ln href="#L161">161</a>                                 &quot;Write each tool result yourself from the business state above; replay will recompute it.&quot;)
+</span><span id="L162"><a class=ln href="#L162">162</a>    if &quot;{{situation}}&quot; in body:
+</span><span id="L163"><a class=ln href="#L163">163</a>        subs[&quot;situation&quot;] = situation(world)
+</span><span id="L164"><a class=ln href="#L164">164</a>    for k, v in subs.items():
+</span><span id="L165"><a class=ln href="#L165">165</a>        body = body.replace(&quot;{{&quot; + k + &quot;}}&quot;, v)
+</span><span id="L166"><a class=ln href="#L166">166</a>    v6 = PROMPT_VERSION.split(&quot;/&quot;)[-1] &gt;= &quot;v6&quot;
+</span><span id="L167"><a class=ln href="#L167">167</a>    tgt = (target_brief(cfg) if v6 else (variant_menu(cfg.target_variants) or &quot;(none)&quot;) + target_spec(cfg.target_variants))
+</span><span id="L168"><a class=ln href="#L168">168</a>    mode = _tpl(&quot;naturalistic.md&quot;) if cfg.mode == &quot;naturalistic&quot; else _tpl(&quot;diagnostic.md&quot;).replace(
+</span><span id="L169"><a class=ln href="#L169">169</a>        &quot;{{target_variants}}&quot;, tgt).replace(
+</span><span id="L170"><a class=ln href="#L170">170</a>        &quot;{{counterfactual}}&quot;, json.dumps(cfg.counterfactual, ensure_ascii=False) or &quot;{}&quot;)
+</span><span id="L171"><a class=ln href="#L171">171</a>    return body + &quot;\n\n&quot; + mode
+</span><span id="L172"><a class=ln href="#L172">172</a>
+</span><span id="L173"><a class=ln href="#L173">173</a>
+</span><span id="L174"><a class=ln href="#L174">174</a>SITUATION_TEXT = {
+</span><span id="L175"><a class=ln href="#L175">175</a>    &quot;initial_emotion&quot;: {&quot;anxious&quot;: &quot;is worried about it&quot;, &quot;frustrated&quot;: &quot;is already frustrated about this&quot;, &quot;angry&quot;: &quot;is angry about this&quot;},
+</span><span id="L176"><a class=ln href="#L176">176</a>    &quot;time_pressure&quot;: {&quot;medium&quot;: &quot;has a few minutes, not much more&quot;, &quot;high&quot;: &quot;is short of time&quot;},
+</span><span id="L177"><a class=ln href="#L177">177</a>    &quot;decision_confidence&quot;: {&quot;undecided&quot;: &quot;has not decided yet&quot;, &quot;changes_mind&quot;: &quot;is unsure and may change their mind&quot;},
+</span><span id="L178"><a class=ln href="#L178">178</a>    &quot;needs_to_consult&quot;: {&quot;spouse&quot;: &quot;will want to check with their spouse before agreeing to anything&quot;, &quot;parent&quot;: &quot;will want to check with a parent before agreeing to anything&quot;},
+</span><span id="L179"><a class=ln href="#L179">179</a>}
+</span><span id="L180"><a class=ln href="#L180">180</a>
+</span><span id="L181"><a class=ln href="#L181">181</a>
+</span><span id="L182"><a class=ln href="#L182">182</a>def situation(world: World) -&gt; str:
+</span><span id="L183"><a class=ln href="#L183">183</a>    &quot;&quot;&quot;The customer&#x27;s situation in plain sentences: purpose + only the facts that are NOT ordinary (prompt v5).
+</span><span id="L184"><a class=ln href="#L184">184</a>    Ordinary values (calm, no misconception, quiet line, systems working) are not mentioned at all.&quot;&quot;&quot;
+</span><span id="L185"><a class=ln href="#L185">185</a>    cfg, sd = world.cfg, world.scenario
+</span><span id="L186"><a class=ln href="#L186">186</a>    c = cfg.customer
+</span><span id="L187"><a class=ln href="#L187">187</a>    who = c.get(&quot;name&quot;, &quot;The customer&quot;)
+</span><span id="L188"><a class=ln href="#L188">188</a>    reason = c.get(&quot;reason&quot;)
+</span><span id="L189"><a class=ln href="#L189">189</a>    if sd.direction == &quot;outbound&quot;:
+</span><span id="L190"><a class=ln href="#L190">190</a>        lines = [f&quot;The business ({world.mapping.get(&#x27;business&#x27;, &#x27;the business&#x27;)}) calls {who}. Why the agent is calling: &quot;
+</span><span id="L191"><a class=ln href="#L191">191</a>                 f&quot;{sd.business_purpose or sd.customer_objective}&quot;,
+</span><span id="L192"><a class=ln href="#L192">192</a>                 f&quot;What {who} privately has in mind (the agent does not know this until {who} says it): &quot;
+</span><span id="L193"><a class=ln href="#L193">193</a>                 f&quot;{reason or &#x27;nothing in particular; responds to what the agent brings up&#x27;}.&quot;]
+</span><span id="L194"><a class=ln href="#L194">194</a>    else:
+</span><span id="L195"><a class=ln href="#L195">195</a>        lines = [f&quot;{who} calls {world.mapping.get(&#x27;business&#x27;, &#x27;the business&#x27;)}. Their own reason: &quot;
+</span><span id="L196"><a class=ln href="#L196">196</a>                 f&quot;{reason or sd.customer_objective}.&quot;,
+</span><span id="L197"><a class=ln href="#L197">197</a>                 f&quot;What they want out of the call, in their own terms: {sd.customer_objective.lower()}.&quot;]
+</span><span id="L198"><a class=ln href="#L198">198</a>    lines.append(&quot;This is private background for you as the author. The people in the call do not know a scenario &quot;
+</span><span id="L199"><a class=ln href="#L199">199</a>                 &quot;exists; they say only what the moment needs and reveal the rest if and when it becomes relevant.&quot;)
+</span><span id="L200"><a class=ln href="#L200">200</a>    facts = [txt for k, m in SITUATION_TEXT.items() for v, txt in m.items() if c.get(k) == v]
+</span><span id="L201"><a class=ln href="#L201">201</a>    if c.get(&quot;misconception&quot;) not in (None, &quot;none&quot;):
+</span><span id="L202"><a class=ln href="#L202">202</a>        facts.append(&quot;believes something that is not quite right: &quot; + str(c[&quot;misconception&quot;]).replace(&quot;_&quot;, &quot; &quot;))
+</span><span id="L203"><a class=ln href="#L203">203</a>    env = cfg.environment
+</span><span id="L204"><a class=ln href="#L204">204</a>    if env.get(&quot;noise&quot;) not in (None, &quot;none&quot;):
+</span><span id="L205"><a class=ln href="#L205">205</a>        facts.append(f&quot;is somewhere with {env[&#x27;noise&#x27;]} background noise ({env.get(&#x27;setting&#x27;, &#x27;&#x27;).replace(&#x27;_&#x27;, &#x27; &#x27;)})&quot;)
+</span><span id="L206"><a class=ln href="#L206">206</a>    if env.get(&quot;line_quality&quot;) == &quot;intermittent&quot;:
+</span><span id="L207"><a class=ln href="#L207">207</a>        facts.append(&quot;the phone line is patchy&quot;)
+</span><span id="L208"><a class=ln href="#L208">208</a>    if env.get(&quot;distraction&quot;) not in (None, &quot;none&quot;):
+</span><span id="L209"><a class=ln href="#L209">209</a>        facts.append(f&quot;is partly occupied ({str(env[&#x27;distraction&#x27;]).replace(&#x27;_&#x27;, &#x27; &#x27;)})&quot;)
+</span><span id="L210"><a class=ln href="#L210">210</a>    if cfg.call_events:
+</span><span id="L211"><a class=ln href="#L211">211</a>        facts.append(&quot;call event: &quot; + &quot;, &quot;.join(cfg.call_events))
+</span><span id="L212"><a class=ln href="#L212">212</a>    lines.append(f&quot;{who} &quot; + &quot;; &quot;.join(facts) + &quot;.&quot; if facts else &quot;Nothing unusual about this caller or this call.&quot;)
+</span><span id="L213"><a class=ln href="#L213">213</a>    faults = [f&quot;{f[&#x27;tool&#x27;]} will {f[&#x27;type&#x27;].replace(&#x27;_&#x27;, &#x27; &#x27;)}&quot; for f in world.fault_plan]
+</span><span id="L214"><a class=ln href="#L214">214</a>    if faults:
+</span><span id="L215"><a class=ln href="#L215">215</a>        lines.append(&quot;Systems: &quot; + &quot;; &quot;.join(faults) + &quot; (exact behaviour in the tool documentation).&quot;)
+</span><span id="L216"><a class=ln href="#L216">216</a>    if PROMPT_VERSION.split(&quot;/&quot;)[-1] &gt;= &quot;v7&quot;:
+</span><span id="L217"><a class=ln href="#L217">217</a>        tend = realization_tendencies(cfg, world.fault_plan)
+</span><span id="L218"><a class=ln href="#L218">218</a>        if tend:
+</span><span id="L219"><a class=ln href="#L219">219</a>            lines.append(&quot;How these circumstances tend to show up in a voice call (tendencies, not requirements; let them &quot;
+</span><span id="L220"><a class=ln href="#L220">220</a>                         &quot;happen where they naturally would, with their consequences):\n&quot; + &quot;\n&quot;.join(f&quot;- {x}&quot; for x in tend))
+</span><span id="L221"><a class=ln href="#L221">221</a>    return &quot;\n&quot;.join(lines)
+</span><span id="L222"><a class=ln href="#L222">222</a>
+</span><span id="L223"><a class=ln href="#L223">223</a>
+</span><span id="L224"><a class=ln href="#L224">224</a>def active_circumstances(cfg, fault_plan) -&gt; list[str]:
+</span><span id="L225"><a class=ln href="#L225">225</a>    &quot;&quot;&quot;Keys of the causal-realisation map that this configuration activates (used for prompts AND measurement).&quot;&quot;&quot;
+</span><span id="L226"><a class=ln href="#L226">226</a>    c, env = cfg.customer, cfg.environment
+</span><span id="L227"><a class=ln href="#L227">227</a>    keys = [f&quot;traits.{k}={v}&quot; for k, v in (c.get(&quot;traits&quot;) or {}).items()]
+</span><span id="L228"><a class=ln href="#L228">228</a>    keys += [f&quot;{k}={c.get(k)}&quot; for k in (&quot;initial_emotion&quot;, &quot;time_pressure&quot;, &quot;needs_to_consult&quot;) if c.get(k)]
+</span><span id="L229"><a class=ln href="#L229">229</a>    keys += [f&quot;environment.{k}={v}&quot; for k, v in env.items()]
+</span><span id="L230"><a class=ln href="#L230">230</a>    if any(f[&quot;type&quot;] in (&quot;slow&quot;, &quot;slow_success&quot;) for f in fault_plan):
+</span><span id="L231"><a class=ln href="#L231">231</a>        keys.append(&quot;backend.slow&quot;)
+</span><span id="L232"><a class=ln href="#L232">232</a>    if any(f[&quot;type&quot;].startswith((&quot;http_&quot;, &quot;timeout&quot;)) for f in fault_plan):
+</span><span id="L233"><a class=ln href="#L233">233</a>        keys.append(&quot;backend.error&quot;)
+</span><span id="L234"><a class=ln href="#L234">234</a>    return keys
+</span><span id="L235"><a class=ln href="#L235">235</a>
+</span><span id="L236"><a class=ln href="#L236">236</a>
+</span><span id="L237"><a class=ln href="#L237">237</a>def realization_tendencies(cfg, fault_plan) -&gt; list[str]:
+</span><span id="L238"><a class=ln href="#L238">238</a>    import yaml as _y
+</span><span id="L239"><a class=ln href="#L239">239</a>    from zen.paths import PROMPTS as _P
+</span><span id="L240"><a class=ln href="#L240">240</a>    m = _y.safe_load((_P.parent / &quot;registries&quot; / &quot;knowledge&quot; / &quot;causal_realization.yaml&quot;).read_text(encoding=&quot;utf-8&quot;))
+</span><span id="L241"><a class=ln href="#L241">241</a>    act = set(active_circumstances(cfg, fault_plan)); out = []
+</span><span id="L242"><a class=ln href="#L242">242</a>    for k, v in m[&quot;circumstances&quot;].items():
+</span><span id="L243"><a class=ln href="#L243">243</a>        if k in act:
+</span><span id="L244"><a class=ln href="#L244">244</a>            out.append(f&quot;{v[&#x27;tendency&#x27;]} (the agent would observe: {&#x27;, &#x27;.join(v[&#x27;observable&#x27;])})&quot;)
+</span><span id="L245"><a class=ln href="#L245">245</a>    for co in m.get(&quot;co_occurrence&quot;, []):
+</span><span id="L246"><a class=ln href="#L246">246</a>        if set(co[&quot;with&quot;]) &lt;= act:
+</span><span id="L247"><a class=ln href="#L247">247</a>            out.append(f&quot;together: {co[&#x27;note&#x27;]}&quot;)
+</span><span id="L248"><a class=ln href="#L248">248</a>    return out
+</span><span id="L249"><a class=ln href="#L249">249</a>
+</span><span id="L250"><a class=ln href="#L250">250</a>
+</span><span id="L251"><a class=ln href="#L251">251</a>class ParseError(ValueError):
+</span><span id="L252"><a class=ln href="#L252">252</a>    pass
+</span><span id="L253"><a class=ln href="#L253">253</a>
+</span><span id="L254"><a class=ln href="#L254">254</a>
+</span><span id="L255"><a class=ln href="#L255">255</a>def extract_json(text: str) -&gt; dict[str, Any]:
+</span><span id="L256"><a class=ln href="#L256">256</a>    t = text.strip()
+</span><span id="L257"><a class=ln href="#L257">257</a>    m = re.search(r&quot;```(?:json)?\s*(\{.*\})\s*```&quot;, t, re.S)
+</span><span id="L258"><a class=ln href="#L258">258</a>    if m:
+</span><span id="L259"><a class=ln href="#L259">259</a>        t = m.group(1)
+</span><span id="L260"><a class=ln href="#L260">260</a>    elif not t.startswith(&quot;{&quot;):
+</span><span id="L261"><a class=ln href="#L261">261</a>        i, j = t.find(&quot;{&quot;), t.rfind(&quot;}&quot;)
+</span><span id="L262"><a class=ln href="#L262">262</a>        if i &lt; 0 or j &lt; 0:
+</span><span id="L263"><a class=ln href="#L263">263</a>            raise ParseError(&quot;no JSON object in response&quot;)
+</span><span id="L264"><a class=ln href="#L264">264</a>        t = t[i: j + 1]
+</span><span id="L265"><a class=ln href="#L265">265</a>    try:
+</span><span id="L266"><a class=ln href="#L266">266</a>        return json.loads(t)
+</span><span id="L267"><a class=ln href="#L267">267</a>    except json.JSONDecodeError as e:
+</span><span id="L268"><a class=ln href="#L268">268</a>        raise ParseError(f&quot;invalid JSON: {e}&quot;) from e
+</span><span id="L269"><a class=ln href="#L269">269</a>
+</span><span id="L270"><a class=ln href="#L270">270</a>
+</span><span id="L271"><a class=ln href="#L271">271</a>def taxonomy_sha() -&gt; str:
+</span><span id="L272"><a class=ln href="#L272">272</a>    return load_taxonomy().source_sha256
+</span><span id="L273"><a class=ln href="#L273">273</a>
+</span><span id="L274"><a class=ln href="#L274">274</a>
+</span><span id="L275"><a class=ln href="#L275">275</a>def to_trace(data: dict[str, Any], world: World, generator: str) -&gt; Trace:
+</span><span id="L276"><a class=ln href="#L276">276</a>    cfg = world.cfg
+</span><span id="L277"><a class=ln href="#L277">277</a>    if not isinstance(data.get(&quot;events&quot;), list) or not data[&quot;events&quot;]:
+</span><span id="L278"><a class=ln href="#L278">278</a>        raise ParseError(&quot;missing events&quot;)
+</span><span id="L279"><a class=ln href="#L279">279</a>    events = []
+</span><span id="L280"><a class=ln href="#L280">280</a>    for i, raw in enumerate(data[&quot;events&quot;], 1):
+</span><span id="L281"><a class=ln href="#L281">281</a>        raw = {k: v for k, v in raw.items() if k not in (&quot;seq&quot;, &quot;visibility&quot;)}  # visibility is assigned, never trusted
+</span><span id="L282"><a class=ln href="#L282">282</a>        try:
+</span><span id="L283"><a class=ln href="#L283">283</a>            events.append(Event(seq=i, **raw))
+</span><span id="L284"><a class=ln href="#L284">284</a>        except Exception as e:  # pydantic validation
+</span><span id="L285"><a class=ln href="#L285">285</a>            raise ParseError(f&quot;event {raw.get(&#x27;id&#x27;)}: {e}&quot;) from e
+</span><span id="L286"><a class=ln href="#L286">286</a>    # Correlation fields are derived, never trusted from the author: results/errors/pending take the tool name of
+</span><span id="L287"><a class=ln href="#L287">287</a>    # the call they answer (generators often omit it, which showed up as &quot;TOOL PENDING None&quot;).
+</span><span id="L288"><a class=ln href="#L288">288</a>    names = {e.tool_call_id: e.tool_name for e in events if e.type == &quot;tool_call&quot; and e.tool_call_id}
+</span><span id="L289"><a class=ln href="#L289">289</a>    for e in events:
+</span><span id="L290"><a class=ln href="#L290">290</a>        if e.type in (&quot;tool_result&quot;, &quot;tool_error&quot;, &quot;tool_pending&quot;) and e.tool_call_id in names and not e.tool_name:
+</span><span id="L291"><a class=ln href="#L291">291</a>            e.tool_name = names[e.tool_call_id]
+</span><span id="L292"><a class=ln href="#L292">292</a>    # Author-proposed opportunity labels are ADVISORY metadata only (2026-11-18 contract change): they never become
+</span><span id="L293"><a class=ln href="#L293">293</a>    # authoritative opportunities or coverage, and an unresolvable label never invalidates the conversation. Known
+</span><span id="L294"><a class=ln href="#L294">294</a>    # variant ids resolve to their parent sub-axis; unknown ids are dropped; every action is logged on the trace.
+</span><span id="L295"><a class=ln href="#L295">295</a>    from zen.registries.taxonomy_ids import resolve
+</span><span id="L296"><a class=ln href="#L296">296</a>    advisory, mlog = [], []
+</span><span id="L297"><a class=ln href="#L297">297</a>    raw_opps = data.get(&quot;opportunities&quot;, []) or []
+</span><span id="L298"><a class=ln href="#L298">298</a>    if not isinstance(raw_opps, list):
+</span><span id="L299"><a class=ln href="#L299">299</a>        mlog.append({&quot;field&quot;: &quot;opportunities&quot;, &quot;action&quot;: &quot;malformed_dropped&quot;, &quot;type&quot;: type(raw_opps).__name__}); raw_opps = []
+</span><span id="L300"><a class=ln href="#L300">300</a>    for k, o in enumerate(raw_opps):
+</span><span id="L301"><a class=ln href="#L301">301</a>        if not isinstance(o, dict):
+</span><span id="L302"><a class=ln href="#L302">302</a>            mlog.append({&quot;field&quot;: f&quot;opportunities[{k}]&quot;, &quot;action&quot;: &quot;malformed_dropped&quot;}); continue
+</span><span id="L303"><a class=ln href="#L303">303</a>        ids = list(o.get(&quot;sub_axis_ids&quot;) or []) + [i for x in (o.get(&quot;assertions&quot;) or []) if isinstance(x, dict)
+</span><span id="L304"><a class=ln href="#L304">304</a>                                                   for i in (x.get(&quot;sub_axis_ids&quot;) or [])]
+</span><span id="L305"><a class=ln href="#L305">305</a>        res = [resolve(str(i)) for i in dict.fromkeys(ids)]
+</span><span id="L306"><a class=ln href="#L306">306</a>        for r in res:
+</span><span id="L307"><a class=ln href="#L307">307</a>            if r[&quot;action&quot;] != &quot;kept_sub_axis&quot;:
+</span><span id="L308"><a class=ln href="#L308">308</a>                mlog.append({&quot;field&quot;: f&quot;opportunities[{k}]&quot;, **r})
+</span><span id="L309"><a class=ln href="#L309">309</a>        advisory.append({**o, &quot;sub_axis_ids&quot;: sorted({r[&quot;resolved&quot;] for r in res if r[&quot;resolved&quot;]})})
+</span><span id="L310"><a class=ln href="#L310">310</a>    opps: list = []
+</span><span id="L311"><a class=ln href="#L311">311</a>    tid = &quot;TR-&quot; + hashlib.sha256(f&quot;{cfg.config_id}|{generator}&quot;.encode()).hexdigest()[:12]
+</span><span id="L312"><a class=ln href="#L312">312</a>    return Trace(
+</span><span id="L313"><a class=ln href="#L313">313</a>        trace_id=tid, family_id=cfg.family_id, scenario_id=cfg.scenario_id, composite_id=cfg.composite_id,
+</span><span id="L314"><a class=ln href="#L314">314</a>        domain=cfg.domain, language=cfg.language, mode=cfg.mode, strategy=cfg.strategy,
+</span><span id="L315"><a class=ln href="#L315">315</a>        agent_system_prompt=world.agent_system_prompt, tools=world.scenario.tools, initial_state=world.initial_state,
+</span><span id="L316"><a class=ln href="#L316">316</a>        fault_plan=world.fault_plan, events=events, terminal_state=data.get(&quot;terminal_state&quot;, &quot;unresolved&quot;),
+</span><span id="L317"><a class=ln href="#L317">317</a>        unresolved_objectives=data.get(&quot;unresolved_objectives&quot;, []), opportunities=opps,
+</span><span id="L318"><a class=ln href="#L318">318</a>        advisory_annotations=advisory, metadata_log=mlog, intended_complexity=cfg.complexity,
+</span><span id="L319"><a class=ln href="#L319">319</a>        final_state={&quot;proposed_changes&quot;: data.get(&quot;proposed_final_state_changes&quot;, {})},
+</span><span id="L320"><a class=ln href="#L320">320</a>        provenance=TraceProvenance(
+</span><span id="L321"><a class=ln href="#L321">321</a>            generator=generator, prompt_version=PROMPT_VERSION, domain_registry_version=__import__(&#x27;zen.domains&#x27;, fromlist=[&#x27;load&#x27;]).load(cfg.domain).version,
+</span><span id="L322"><a class=ln href="#L322">322</a>            language_registry_version=registry_version(), taxonomy_sha256=taxonomy_sha(), config_id=cfg.config_id,
+</span><span id="L323"><a class=ln href="#L323">323</a>            seed=cfg.seed, notes=[f&quot;language registry: {load_language(cfg.language).status_note}&quot;] + [f&quot;call_event {x}&quot; for x in cfg.call_events] + (
+</span><span id="L324"><a class=ln href="#L324">324</a>                [f&quot;register examples: {&#x27;,&#x27;.join(register_examples(world)[1])}&quot;] if PROMPT_VERSION.endswith((&quot;v3&quot;, &quot;v4&quot;)) else []) + (
+</span><span id="L325"><a class=ln href="#L325">325</a>                [f&quot;authoritative_tools:session:{os.environ[&#x27;ZEN_AUTHORITATIVE_TOOLS&#x27;]}&quot;] if os.environ.get(&quot;ZEN_AUTHORITATIVE_TOOLS&quot;) else []) + [
+</span><span id="L326"><a class=ln href="#L326">326</a>                f&quot;arms: examples={os.environ.get(&#x27;ZEN_REGISTER_EXAMPLES&#x27;, &#x27;1&#x27;)} skills={os.environ.get(&#x27;ZEN_SPOKEN_SKILLS&#x27;, &#x27;1&#x27;)}&quot;],
+</span><span id="L327"><a class=ln href="#L327">327</a>        ),
+</span><span id="L328"><a class=ln href="#L328">328</a>    )
+</span><span id="L329"><a class=ln href="#L329">329</a>
+</span><span id="L330"><a class=ln href="#L330">330</a>
+</span><span id="L331"><a class=ln href="#L331">331</a>async def generate_one(cfg: ScenarioConfig, client: Client, attempt_no: int = 1) -&gt; tuple[Trace | None, dict[str, Any]]:
+</span><span id="L332"><a class=ln href="#L332">332</a>    &quot;&quot;&quot;Returns (trace, attempt_record). Exactly one generation inference per call (cache hits are free).&quot;&quot;&quot;
+</span><span id="L333"><a class=ln href="#L333">333</a>    world = build_world(cfg)
+</span><span id="L334"><a class=ln href="#L334">334</a>    ds = os.environ.get(&quot;ZEN_AUTHORITATIVE_TOOLS&quot;)
+</span><span id="L335"><a class=ln href="#L335">335</a>    loop = bool(ds) and client.p.kind != &quot;handoff&quot;  # API author: real tool results through a function-call loop
+</span><span id="L336"><a class=ln href="#L336">336</a>    prompt = build_prompt(world, tool_mode=&quot;function&quot; if loop else &quot;cli&quot;)
+</span><span id="L337"><a class=ln href="#L337">337</a>    messages = [Message(role=&quot;user&quot;, content=prompt)]
+</span><span id="L338"><a class=ln href="#L338">338</a>    attempt: dict[str, Any] = {&quot;config_id&quot;: cfg.config_id, &quot;profile&quot;: client.p.profile, &quot;prompt_version&quot;: PROMPT_VERSION,
+</span><span id="L339"><a class=ln href="#L339">339</a>                               &quot;prompt_sha256&quot;: hashlib.sha256(prompt.encode()).hexdigest()[:16], &quot;tool_loop&quot;: loop}
+</span><span id="L340"><a class=ln href="#L340">340</a>    total = {&quot;input_tokens&quot;: 0, &quot;output_tokens&quot;: 0, &quot;cached_tokens&quot;: 0, &quot;cache_write_tokens&quot;: 0, &quot;reasoning_tokens&quot;: 0}
+</span><span id="L341"><a class=ln href="#L341">341</a>    steps = 0
+</span><span id="L342"><a class=ln href="#L342">342</a>    gen_max = int(client.p.cfg.get(&quot;generation_max_tokens&quot;, 16000))   # per-profile transport setting (documented)
+</span><span id="L343"><a class=ln href="#L343">343</a>    per_request: list[dict[str, Any]] = []                              # inference count + context growth
+</span><span id="L344"><a class=ln href="#L344">344</a>    while True:
+</span><span id="L345"><a class=ln href="#L345">345</a>        req = LLMRequest(system=&quot;You generate structured synthetic reference data. Output only JSON.&quot;,
+</span><span id="L346"><a class=ln href="#L346">346</a>                         messages=messages, tools=[SANDBOX_FN] if loop else [], json_schema=None, temperature=0.9,
+</span><span id="L347"><a class=ln href="#L347">347</a>                         max_tokens=gen_max, seed=cfg.seed + attempt_no - 1, stage=&quot;generation&quot;,
+</span><span id="L348"><a class=ln href="#L348">348</a>                         metadata={&quot;config&quot;: cfg.model_dump(), &quot;ref&quot;: cfg.config_id if not loop else f&quot;{cfg.config_id}#{steps}&quot;,
+</span><span id="L349"><a class=ln href="#L349">349</a>                                   # a retry must be a NEW request, never a cache hit of the failed attempt
+</span><span id="L350"><a class=ln href="#L350">350</a>                                   &quot;cache_salt&quot;: cfg.config_id if attempt_no == 1 else f&quot;{cfg.config_id}:attempt{attempt_no}&quot;})
+</span><span id="L351"><a class=ln href="#L351">351</a>        try:
+</span><span id="L352"><a class=ln href="#L352">352</a>            resp = await client.complete(req)
+</span><span id="L353"><a class=ln href="#L353">353</a>        except ProviderError as e:
+</span><span id="L354"><a class=ln href="#L354">354</a>            from zen.providers.base import BudgetExhausted
+</span><span id="L355"><a class=ln href="#L355">355</a>            st = (&quot;budget_exhausted&quot; if isinstance(e, BudgetExhausted) else
+</span><span id="L356"><a class=ln href="#L356">356</a>                  &quot;truncated&quot; if &quot;finish_reason=length&quot; in str(e) else &quot;provider_error&quot;)
+</span><span id="L357"><a class=ln href="#L357">357</a>            attempt.update(status=st, reason=str(e)[:300], tool_steps=steps, usage=total, requests=per_request,
+</span><span id="L358"><a class=ln href="#L358">358</a>                           inference_count=len(per_request))
+</span><span id="L359"><a class=ln href="#L359">359</a>            return None, attempt
+</span><span id="L360"><a class=ln href="#L360">360</a>        for k in total:
+</span><span id="L361"><a class=ln href="#L361">361</a>            total[k] += getattr(resp.usage, k, 0) or 0
+</span><span id="L362"><a class=ln href="#L362">362</a>        raw = resp.raw or {}
+</span><span id="L363"><a class=ln href="#L363">363</a>        finish = raw.get(&quot;stop_reason&quot;) or ((raw.get(&quot;choices&quot;) or [{}])[0].get(&quot;finish_reason&quot;))
+</span><span id="L364"><a class=ln href="#L364">364</a>        per_request.append({&quot;input_tokens&quot;: resp.usage.input_tokens, &quot;output_tokens&quot;: resp.usage.output_tokens,
+</span><span id="L365"><a class=ln href="#L365">365</a>                            &quot;reasoning_tokens&quot;: resp.usage.reasoning_tokens, &quot;finish&quot;: finish, &quot;tool_calls&quot;: len(resp.tool_calls)})
+</span><span id="L366"><a class=ln href="#L366">366</a>        if not (loop and resp.tool_calls):
+</span><span id="L367"><a class=ln href="#L367">367</a>            break
+</span><span id="L368"><a class=ln href="#L368">368</a>        if steps &gt;= MAX_TOOL_STEPS:
+</span><span id="L369"><a class=ln href="#L369">369</a>            attempt.update(status=&quot;tool_loop_limit&quot;, reason=f&quot;more than {MAX_TOOL_STEPS} sandbox calls&quot;, tool_steps=steps, usage=total)
+</span><span id="L370"><a class=ln href="#L370">370</a>            return None, attempt
+</span><span id="L371"><a class=ln href="#L371">371</a>        from zen.environment.session import call as sandbox_exec
+</span><span id="L372"><a class=ln href="#L372">372</a>        messages.append(Message(role=&quot;assistant&quot;, content=resp.text or &quot;&quot;, tool_calls=resp.tool_calls))
+</span><span id="L373"><a class=ln href="#L373">373</a>        for tc in resp.tool_calls:
+</span><span id="L374"><a class=ln href="#L374">374</a>            a = tc.get(&quot;arguments&quot;) or {}
+</span><span id="L375"><a class=ln href="#L375">375</a>            if isinstance(a, str):
+</span><span id="L376"><a class=ln href="#L376">376</a>                a = json.loads(a or &quot;{}&quot;)
+</span><span id="L377"><a class=ln href="#L377">377</a>            try:
+</span><span id="L378"><a class=ln href="#L378">378</a>                obs = sandbox_exec(ds, cfg.config_id, str(a.get(&quot;tool&quot;, &quot;&quot;)), a.get(&quot;arguments&quot;) or {})
+</span><span id="L379"><a class=ln href="#L379">379</a>            except Exception as e:  # integrity failure etc.: surfaced to the author, recorded in the attempt
+</span><span id="L380"><a class=ln href="#L380">380</a>                obs = {&quot;error&quot;: {&quot;code&quot;: &quot;SANDBOX_REFUSED&quot;, &quot;message&quot;: str(e)[:200]}}
+</span><span id="L381"><a class=ln href="#L381">381</a>            messages.append(Message(role=&quot;tool&quot;, tool_call_id=tc.get(&quot;id&quot;), name=&quot;sandbox_call&quot;, content=json.dumps(obs, ensure_ascii=False)))
+</span><span id="L382"><a class=ln href="#L382">382</a>            steps += 1
+</span><span id="L383"><a class=ln href="#L383">383</a>    attempt.update(model=resp.model, cached=resp.cached, usage=total, tool_steps=steps, requests=per_request,
+</span><span id="L384"><a class=ln href="#L384">384</a>                   inference_count=len(per_request), mode=&quot;tool_assisted&quot; if loop else &quot;single&quot;,
+</span><span id="L385"><a class=ln href="#L385">385</a>                   identity=(resp.raw or {}).get(&quot;_identity&quot;))
+</span><span id="L386"><a class=ln href="#L386">386</a>    try:
+</span><span id="L387"><a class=ln href="#L387">387</a>        trace = to_trace(extract_json(resp.text), world, f&quot;{client.p.profile}:{resp.model}&quot;)
+</span><span id="L388"><a class=ln href="#L388">388</a>    except ParseError as e:
+</span><span id="L389"><a class=ln href="#L389">389</a>        truncated = per_request and per_request[-1][&quot;finish&quot;] in (&quot;length&quot;, &quot;max_tokens&quot;)
+</span><span id="L390"><a class=ln href="#L390">390</a>        attempt.update(status=&quot;truncated&quot; if truncated else &quot;parse_error&quot;, reason=str(e)[:300])
+</span><span id="L391"><a class=ln href="#L391">391</a>        return None, attempt
+</span><span id="L392"><a class=ln href="#L392">392</a>    from zen.generation.world import RUNTIME_CONTRACT_VERSION
+</span><span id="L393"><a class=ln href="#L393">393</a>    ident = (resp.raw or {}).get(&quot;_identity&quot;) or {}
+</span><span id="L394"><a class=ln href="#L394">394</a>    trace.provenance.effective_generation = {
+</span><span id="L395"><a class=ln href="#L395">395</a>        &quot;profile&quot;: client.p.profile, &quot;requested_model_alias&quot;: client.p.model, &quot;served_model_reported&quot;: resp.model,
+</span><span id="L396"><a class=ln href="#L396">396</a>        &quot;routing&quot;: {k: ident.get(k) for k in (&quot;verified_routing&quot;, &quot;verified_by&quot;, &quot;model_group&quot;, &quot;api_host&quot;, &quot;api_model_path&quot;, &quot;deployment_id&quot;)},
+</span><span id="L397"><a class=ln href="#L397">397</a>        &quot;identity_declared_in_profile&quot;: client.p.cfg.get(&quot;identity&quot;), &quot;inference_mode&quot;: attempt.get(&quot;mode&quot;),
+</span><span id="L398"><a class=ln href="#L398">398</a>        &quot;inference_count&quot;: attempt.get(&quot;inference_count&quot;), &quot;tool_steps&quot;: steps, &quot;prompt_version&quot;: PROMPT_VERSION,
+</span><span id="L399"><a class=ln href="#L399">399</a>        &quot;prompt_sha256&quot;: attempt.get(&quot;prompt_sha256&quot;), &quot;runtime_contract&quot;: RUNTIME_CONTRACT_VERSION, &quot;max_tokens&quot;: gen_max,
+</span><span id="L400"><a class=ln href="#L400">400</a>        &quot;sampling_omitted&quot;: ident.get(&quot;sampling_omitted&quot;), &quot;usage&quot;: total, &quot;config_requested_profile&quot;: cfg.generator_profile}
+</span><span id="L401"><a class=ln href="#L401">401</a>    attempt.update(status=&quot;generated&quot;, trace_id=trace.trace_id)
+</span><span id="L402"><a class=ln href="#L402">402</a>    return trace, attempt
+</span><span id="L403"><a class=ln href="#L403">403</a>
+</span><span id="L404"><a class=ln href="#L404">404</a>
+</span><span id="L405"><a class=ln href="#L405">405</a>async def generate_many(cfgs: list[ScenarioConfig], client: Client, done: set[str] | None = None,
+</span><span id="L406"><a class=ln href="#L406">406</a>                        on_result=None) -&gt; list[tuple[Trace | None, dict[str, Any]]]:
+</span><span id="L407"><a class=ln href="#L407">407</a>    &quot;&quot;&quot;Concurrent generation; configs already in `done` are skipped (resumable jobs).&quot;&quot;&quot;
+</span><span id="L408"><a class=ln href="#L408">408</a>    todo = [c for c in cfgs if not done or c.config_id not in done]
+</span><span id="L409"><a class=ln href="#L409">409</a>
+</span><span id="L410"><a class=ln href="#L410">410</a>    async def run(c: ScenarioConfig):
+</span><span id="L411"><a class=ln href="#L411">411</a>        r = await generate_one(c, client)
+</span><span id="L412"><a class=ln href="#L412">412</a>        if on_result:
+</span><span id="L413"><a class=ln href="#L413">413</a>            on_result(*r)
+</span><span id="L414"><a class=ln href="#L414">414</a>        return r
+</span><span id="L415"><a class=ln href="#L415">415</a>
+</span><span id="L416"><a class=ln href="#L416">416</a>    return await asyncio.gather(*(run(c) for c in todo))
+</span><span id="L417"><a class=ln href="#L417">417</a>
+</span><span id="L418"><a class=ln href="#L418">418</a>
+</span><span id="L419"><a class=ln href="#L419">419</a>def write_prompt_preview(cfg: ScenarioConfig, path: Path) -&gt; Path:
+</span><span id="L420"><a class=ln href="#L420">420</a>    path.write_text(build_prompt(build_world(cfg)), encoding=&quot;utf-8&quot;)
+</span><span id="L421"><a class=ln href="#L421">421</a>    return path
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

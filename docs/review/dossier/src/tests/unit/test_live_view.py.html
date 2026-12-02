@@ -1,0 +1,214 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_live_view.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_live_view.py</h1><div class=mut>200 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;live-view/1: observation only (byte-identical traces on/off), loopback only, no CDN, replay, snapshot, redaction.&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>import json, os, re, subprocess, sys
+</span><span id="L3"><a class=ln href="#L3">3</a>from pathlib import Path
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>import pytest
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT / &quot;src&quot;))
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>def _mock_run(out: Path, live: bool):
+</span><span id="L11"><a class=ln href="#L11">11</a>    env = {**os.environ, &quot;ZEN_SIM_RUN_ID&quot;: &quot;fixed&quot;, &quot;ZEN_PROFILE&quot;: &quot;zen-v3&quot;, &quot;ZEN_V3_GOLD&quot;: &quot;1&quot;}; env.pop(&quot;ZEN_LIVE_DIR&quot;, None)
+</span><span id="L12"><a class=ln href="#L12">12</a>    cmd = [sys.executable, str(ROOT / &quot;scripts/v2_run.py&quot;), str(out), &quot;--mock&quot;, &quot;--calls&quot;, &quot;1&quot;, &quot;--profile&quot;, &quot;zen-v3&quot;, &quot;--no-world-register&quot;]
+</span><span id="L13"><a class=ln href="#L13">13</a>    subprocess.run(cmd + ([&quot;--live&quot;] if live else []), env=env, cwd=ROOT, check=True, capture_output=True, timeout=600)
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>def test_traces_byte_identical_with_stream_on_and_off(tmp_path):
+</span><span id="L17"><a class=ln href="#L17">17</a>    _mock_run(tmp_path / &quot;off&quot;, False); _mock_run(tmp_path / &quot;on&quot;, True)
+</span><span id="L18"><a class=ln href="#L18">18</a>    a = sorted((tmp_path / &quot;off/calls&quot;).glob(&quot;*.json&quot;)); b = sorted((tmp_path / &quot;on/calls&quot;).glob(&quot;*.json&quot;))
+</span><span id="L19"><a class=ln href="#L19">19</a>    assert a and [x.name for x in a] == [x.name for x in b]
+</span><span id="L20"><a class=ln href="#L20">20</a>    for x, y in zip(a, b):
+</span><span id="L21"><a class=ln href="#L21">21</a>        assert x.read_bytes() == y.read_bytes()
+</span><span id="L22"><a class=ln href="#L22">22</a>    assert not (tmp_path / &quot;off/live&quot;).exists()
+</span><span id="L23"><a class=ln href="#L23">23</a>    ev = [json.loads(l) for l in (tmp_path / &quot;on/live/events.jsonl&quot;).read_text().splitlines()]
+</span><span id="L24"><a class=ln href="#L24">24</a>    types = {e[&quot;type&quot;] for e in ev}
+</span><span id="L25"><a class=ln href="#L25">25</a>    assert {&quot;plan&quot;, &quot;situation&quot;, &quot;storyline&quot;, &quot;sandbox_init&quot;, &quot;caller_said&quot;, &quot;stt_heard&quot;, &quot;agent_said&quot;, &quot;verdict&quot;} &lt;= types
+</span><span id="L26"><a class=ln href="#L26">26</a>    assert all(set(e) &gt;= {&quot;ts&quot;, &quot;call_id&quot;, &quot;turn&quot;, &quot;role&quot;, &quot;profile&quot;, &quot;type&quot;, &quot;payload&quot;} for e in ev)
+</span><span id="L27"><a class=ln href="#L27">27</a>    assert {&quot;run_manifest&quot;, &quot;request&quot;, &quot;decision&quot;, &quot;gate_eval&quot;, &quot;gate_result&quot;, &quot;file_written&quot;, &quot;completeness&quot;} &lt;= types
+</span><span id="L28"><a class=ln href="#L28">28</a>    rep = json.loads((tmp_path / &quot;on/live/COMPLETENESS.json&quot;).read_text()); assert rep[&quot;ok&quot;], rep
+</span><span id="L29"><a class=ln href="#L29">29</a>    whats = {e[&quot;payload&quot;].get(&quot;what&quot;) for e in ev if e[&quot;type&quot;] == &quot;decision&quot;}
+</span><span id="L30"><a class=ln href="#L30">30</a>    assert {&quot;world_build&quot;, &quot;id_remap&quot;, &quot;record_variation&quot;, &quot;caller_view_build&quot;, &quot;caller_view_sync_check&quot;, &quot;storyline_sampling&quot;,
+</span><span id="L31"><a class=ln href="#L31">31</a>            &quot;stt_corruption&quot;, &quot;beat_check&quot;, &quot;loanword_normaliser&quot;, &quot;plans&quot;, &quot;situation_sampling&quot;} &lt;= whats
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def test_emit_is_noop_when_disabled_and_never_raises(tmp_path, monkeypatch):
+</span><span id="L35"><a class=ln href="#L35">35</a>    from zen.live import events as E
+</span><span id="L36"><a class=ln href="#L36">36</a>    monkeypatch.delenv(&quot;ZEN_LIVE_DIR&quot;, raising=False); E.set_run(None)
+</span><span id="L37"><a class=ln href="#L37">37</a>    E.emit(&quot;plan&quot;, &quot;planner&quot;, {&quot;x&quot;: 1}); assert not (tmp_path / &quot;live&quot;).exists()
+</span><span id="L38"><a class=ln href="#L38">38</a>    E.set_run(tmp_path); E.emit(&quot;plan&quot;, &quot;planner&quot;, {&quot;x&quot;: object()}); E.set_run(None)
+</span><span id="L39"><a class=ln href="#L39">39</a>    assert len(E.read(tmp_path)) == 1
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>def test_redaction(tmp_path, monkeypatch):
+</span><span id="L43"><a class=ln href="#L43">43</a>    from zen.live import events as E
+</span><span id="L44"><a class=ln href="#L44">44</a>    priv = tmp_path / &quot;priv&quot;; priv.mkdir(); (priv / &quot;a.json&quot;).write_text(json.dumps({&quot;t&quot;: &quot;this is a private production line of text&quot;}))
+</span><span id="L45"><a class=ln href="#L45">45</a>    from zen.privacy import prod_index as PI
+</span><span id="L46"><a class=ln href="#L46">46</a>    monkeypatch.setenv(&quot;ZEN_PRIVATE_PROD_DIR&quot;, str(priv)); PI.reset()
+</span><span id="L47"><a class=ln href="#L47">47</a>    r = E.redact({&quot;a&quot;: &quot;this is a private production line of text&quot;, &quot;b&quot;: &quot;/home/u/zen_private_prod/x&quot;, &quot;c&quot;: &quot;synthetic line ok, long enough&quot;})
+</span><span id="L48"><a class=ln href="#L48">48</a>    assert r[&quot;a&quot;].startswith(&quot;[redacted: production-derived text&quot;)
+</span><span id="L49"><a class=ln href="#L49">49</a>    assert r[&quot;b&quot;].startswith(&quot;[redacted: mentions a path&quot;) and r[&quot;c&quot;] == &quot;synthetic line ok, long enough&quot;
+</span><span id="L50"><a class=ln href="#L50">50</a>    log = []; E.redact({&quot;x&quot;: [&quot;this is a private production line of text&quot;]}, &quot;payload&quot;, log)
+</span><span id="L51"><a class=ln href="#L51">51</a>    assert log == [{&quot;path&quot;: &quot;payload.x[0]&quot;, &quot;reason&quot;: PI.index().reason(&quot;this is a private production line of text&quot;), &quot;chars&quot;: 41}]
+</span><span id="L52"><a class=ln href="#L52">52</a>    PI.reset()
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>def test_loopback_only():
+</span><span id="L56"><a class=ln href="#L56">56</a>    from zen.live.server import check_loopback
+</span><span id="L57"><a class=ln href="#L57">57</a>    for h in (&quot;127.0.0.1&quot;, &quot;localhost&quot;, &quot;::1&quot;):
+</span><span id="L58"><a class=ln href="#L58">58</a>        check_loopback(h)
+</span><span id="L59"><a class=ln href="#L59">59</a>    for h in (&quot;0.0.0.0&quot;, &quot;10.0.0.5&quot;, &quot;example.com&quot;, &quot;::&quot;):
+</span><span id="L60"><a class=ln href="#L60">60</a>        with pytest.raises(SystemExit):
+</span><span id="L61"><a class=ln href="#L61">61</a>            check_loopback(h)
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>def test_viewer_has_no_external_resources():
+</span><span id="L65"><a class=ln href="#L65">65</a>    html = (ROOT / &quot;src/zen/live/static/viewer.html&quot;).read_text()
+</span><span id="L66"><a class=ln href="#L66">66</a>    assert not re.search(r&quot;&quot;&quot;(src|href)\s*=\s*[&quot;&#x27;]?(https?:)?//&quot;&quot;&quot;, html)
+</span><span id="L67"><a class=ln href="#L67">67</a>    assert &quot;fetch(\&quot;http&quot; not in html and &quot;import(&quot; not in html
+</span><span id="L68"><a class=ln href="#L68">68</a>
+</span><span id="L69"><a class=ln href="#L69">69</a>
+</span><span id="L70"><a class=ln href="#L70">70</a>def _fake_run(tmp_path):
+</span><span id="L71"><a class=ln href="#L71">71</a>    run = tmp_path / &quot;run&quot;; (run / &quot;calls&quot;).mkdir(parents=True)
+</span><span id="L72"><a class=ln href="#L72">72</a>    d = {&quot;plan&quot;: {&quot;plan_id&quot;: &quot;P9-000&quot;}, &quot;trace&quot;: {&quot;initial_state&quot;: {&quot;x&quot;: 1}, &quot;events&quot;: [
+</span><span id="L73"><a class=ln href="#L73">73</a>        {&quot;type&quot;: &quot;agent_generated&quot;, &quot;raw_text&quot;: &quot;hello&quot;}, {&quot;type&quot;: &quot;customer_speech&quot;, &quot;reference_text&quot;: &quot;hi&quot;},
+</span><span id="L74"><a class=ln href="#L74">74</a>        {&quot;type&quot;: &quot;stt_final&quot;, &quot;text&quot;: &quot;hi&quot;}, {&quot;type&quot;: &quot;tool_call&quot;, &quot;tool_name&quot;: &quot;t&quot;, &quot;tool_call_id&quot;: &quot;c1&quot;, &quot;arguments&quot;: {}},
+</span><span id="L75"><a class=ln href="#L75">75</a>        {&quot;type&quot;: &quot;tool_result&quot;, &quot;tool_name&quot;: &quot;t&quot;, &quot;tool_call_id&quot;: &quot;c1&quot;, &quot;result&quot;: {&quot;ok&quot;: 1}, &quot;state_delta&quot;: {&quot;a&quot;: 1}}]},
+</span><span id="L76"><a class=ln href="#L76">76</a>         &quot;side&quot;: {&quot;turn_attempts&quot;: [{&quot;role&quot;: &quot;agent&quot;, &quot;turn&quot;: 0, &quot;attempt&quot;: 1, &quot;gates&quot;: {&quot;promise&quot;: [&quot;x&quot;]}, &quot;text&quot;: &quot;bad&quot;}],
+</span><span id="L77"><a class=ln href="#L77">77</a>                  &quot;code_confusions&quot;: [{&quot;turn&quot;: 1}]}, &quot;gates&quot;: {}, &quot;meta&quot;: {}}
+</span><span id="L78"><a class=ln href="#L78">78</a>    (run / &quot;calls/P9-000.json&quot;).write_text(json.dumps(d))
+</span><span id="L79"><a class=ln href="#L79">79</a>    (run / &quot;api_ledger.jsonl&quot;).write_text(json.dumps({&quot;ref&quot;: &quot;P9-000-c1&quot;, &quot;ts&quot;: &quot;2026-11-29T10:00:00+00:00&quot;, &quot;cost_usd&quot;: 0.5, &quot;role&quot;: &quot;caller&quot;}) + &quot;\n&quot;)
+</span><span id="L80"><a class=ln href="#L80">80</a>    return run
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>def test_replay_marks_missing_and_keeps_stored_files(tmp_path):
+</span><span id="L84"><a class=ln href="#L84">84</a>    from zen.live.replay import NR, convert
+</span><span id="L85"><a class=ln href="#L85">85</a>    run = _fake_run(tmp_path); before = (run / &quot;calls/P9-000.json&quot;).read_bytes()
+</span><span id="L86"><a class=ln href="#L86">86</a>    ev = [json.loads(l) for l in convert(run).read_text().splitlines()]
+</span><span id="L87"><a class=ln href="#L87">87</a>    assert (run / &quot;calls/P9-000.json&quot;).read_bytes() == before
+</span><span id="L88"><a class=ln href="#L88">88</a>    t = {e[&quot;type&quot;]: e for e in ev}
+</span><span id="L89"><a class=ln href="#L89">89</a>    assert t[&quot;situation&quot;][&quot;payload&quot;] == NR and t[&quot;prompt&quot;][&quot;payload&quot;] == NR
+</span><span id="L90"><a class=ln href="#L90">90</a>    assert t[&quot;stt_heard&quot;][&quot;payload&quot;][&quot;planted&quot;] is True and t[&quot;sandbox_diff&quot;][&quot;payload&quot;][&quot;delta&quot;] == {&quot;a&quot;: 1}
+</span><span id="L91"><a class=ln href="#L91">91</a>    assert t[&quot;gate_fail&quot;][&quot;payload&quot;][&quot;gates&quot;] == {&quot;promise&quot;: [&quot;x&quot;]} and t[&quot;request&quot;][&quot;payload&quot;][&quot;cost&quot;][&quot;usd&quot;] == 0.5
+</span><span id="L92"><a class=ln href="#L92">92</a>
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>def test_snapshot_is_self_contained(tmp_path):
+</span><span id="L95"><a class=ln href="#L95">95</a>    from zen.live.server import snapshot
+</span><span id="L96"><a class=ln href="#L96">96</a>    run = _fake_run(tmp_path); out = snapshot(run, tmp_path / &quot;s.html&quot;); h = out.read_text()
+</span><span id="L97"><a class=ln href="#L97">97</a>    assert &quot;window.ZEN_SNAPSHOT=&quot; in h and &quot;P9-000&quot; in h and &quot;&lt;/script&quot; not in h.split(&quot;window.ZEN_SNAPSHOT=&quot;)[1].split(&quot;&lt;/script&gt;&quot;)[0]
+</span><span id="L98"><a class=ln href="#L98">98</a>    assert not re.search(r&quot;&quot;&quot;(src|href)\s*=\s*[&quot;&#x27;]?(https?:)?//&quot;&quot;&quot;, h)
+</span><span id="L99"><a class=ln href="#L99">99</a>
+</span><span id="L100"><a class=ln href="#L100">100</a>
+</span><span id="L101"><a class=ln href="#L101">101</a>def test_app_routes(tmp_path):
+</span><span id="L102"><a class=ln href="#L102">102</a>    from fastapi.testclient import TestClient
+</span><span id="L103"><a class=ln href="#L103">103</a>    from zen.live.replay import convert
+</span><span id="L104"><a class=ln href="#L104">104</a>    from zen.live.server import make_app
+</span><span id="L105"><a class=ln href="#L105">105</a>    run = _fake_run(tmp_path); convert(run); c = TestClient(make_app(run))
+</span><span id="L106"><a class=ln href="#L106">106</a>    assert &quot;Zen Live View&quot; in c.get(&quot;/&quot;).text and any(e[&quot;call_id&quot;] == &quot;P9-000&quot; for e in c.get(&quot;/api/events&quot;).json())
+</span><span id="L107"><a class=ln href="#L107">107</a>
+</span><span id="L108"><a class=ln href="#L108">108</a>
+</span><span id="L109"><a class=ln href="#L109">109</a>def test_provider_choke_point_every_attempt_and_ledger_1to1(tmp_path, monkeypatch):
+</span><span id="L110"><a class=ln href="#L110">110</a>    &quot;&quot;&quot;every Client attempt (success, provider error, retry) is one request event with the same id as its ledger row.&quot;&quot;&quot;
+</span><span id="L111"><a class=ln href="#L111">111</a>    import asyncio
+</span><span id="L112"><a class=ln href="#L112">112</a>    from zen.live import events as E
+</span><span id="L113"><a class=ln href="#L113">113</a>    from zen.live.complete import check
+</span><span id="L114"><a class=ln href="#L114">114</a>    from zen.providers.base import LLMRequest, Message, ProviderError, make_client
+</span><span id="L115"><a class=ln href="#L115">115</a>    monkeypatch.setenv(&quot;ZEN_LIVE_DIR&quot;, str(tmp_path)); E._seen_sys.clear()
+</span><span id="L116"><a class=ln href="#L116">116</a>    c = make_client(&quot;mock-author&quot;, ledger_path=tmp_path / &quot;api_ledger.jsonl&quot;, cache=False)
+</span><span id="L117"><a class=ln href="#L117">117</a>    req = LLMRequest(system=&quot;S&quot; * 50, messages=[Message(role=&quot;user&quot;, content=&quot;hello&quot;)], stage=&quot;v3_caller&quot;, max_tokens=50, metadata={&quot;ref&quot;: &quot;x&quot;})
+</span><span id="L118"><a class=ln href="#L118">118</a>    asyncio.run(c.complete(req))
+</span><span id="L119"><a class=ln href="#L119">119</a>    n = [0]; orig = c.p._call
+</span><span id="L120"><a class=ln href="#L120">120</a>
+</span><span id="L121"><a class=ln href="#L121">121</a>    async def flaky(r):
+</span><span id="L122"><a class=ln href="#L122">122</a>        n[0] += 1
+</span><span id="L123"><a class=ln href="#L123">123</a>        if n[0] == 1: raise ProviderError(&quot;HTTP 503: try later&quot;, retryable=True, status=503)
+</span><span id="L124"><a class=ln href="#L124">124</a>        return await orig(r)
+</span><span id="L125"><a class=ln href="#L125">125</a>    monkeypatch.setattr(c.p, &quot;_call&quot;, flaky)      # the client&#x27;s own backoff (1 s) runs unchanged
+</span><span id="L126"><a class=ln href="#L126">126</a>    asyncio.run(c.complete(req))
+</span><span id="L127"><a class=ln href="#L127">127</a>    rows = [json.loads(l) for l in (tmp_path / &quot;api_ledger.jsonl&quot;).read_text().splitlines()]
+</span><span id="L128"><a class=ln href="#L128">128</a>    ev = [e for e in E.read(tmp_path) if e[&quot;type&quot;] == &quot;request&quot;]
+</span><span id="L129"><a class=ln href="#L129">129</a>    assert len(rows) == 3 and len(ev) == 3 and [r[&quot;live_req_id&quot;] for r in rows] == [e[&quot;payload&quot;][&quot;req_id&quot;] for e in ev]
+</span><span id="L130"><a class=ln href="#L130">130</a>    assert ev[1][&quot;payload&quot;][&quot;error&quot;][&quot;status&quot;] == 503 and ev[1][&quot;payload&quot;][&quot;error&quot;][&quot;traceback&quot;]
+</span><span id="L131"><a class=ln href="#L131">131</a>    assert ev[0][&quot;payload&quot;][&quot;request&quot;][&quot;system&quot;] == &quot;S&quot; * 50 and ev[2][&quot;payload&quot;][&quot;request&quot;][&quot;system&quot;] is None   # repeat -&gt; hash only
+</span><span id="L132"><a class=ln href="#L132">132</a>    assert ev[0][&quot;payload&quot;][&quot;request&quot;][&quot;messages&quot;][0][&quot;content&quot;] == &quot;hello&quot; and &quot;usage&quot; in ev[0][&quot;payload&quot;] and &quot;assumed&quot; in ev[0][&quot;payload&quot;][&quot;cost&quot;]
+</span><span id="L133"><a class=ln href="#L133">133</a>    rep = check(tmp_path); assert [c_[&quot;ok&quot;] for c_ in rep[&quot;checks&quot;] if c_[&quot;name&quot;] == &quot;ledger_rows_map_to_request_events&quot;] == [True]
+</span><span id="L134"><a class=ln href="#L134">134</a>    with open(tmp_path / &quot;api_ledger.jsonl&quot;, &quot;a&quot;) as f:          # a model call that bypassed the writer
+</span><span id="L135"><a class=ln href="#L135">135</a>        f.write(json.dumps({&quot;ts&quot;: rows[-1][&quot;ts&quot;], &quot;ref&quot;: &quot;ghost&quot;, &quot;stage&quot;: &quot;v3_agent&quot;}) + &quot;\n&quot;)
+</span><span id="L136"><a class=ln href="#L136">136</a>    rep = check(tmp_path); assert not rep[&quot;ok&quot;] and rep[&quot;checks&quot;][0][&quot;detail&quot;][&quot;n_unmatched&quot;] == 1
+</span><span id="L137"><a class=ln href="#L137">137</a>
+</span><span id="L138"><a class=ln href="#L138">138</a>
+</span><span id="L139"><a class=ln href="#L139">139</a>def test_only_client_calls_providers():
+</span><span id="L140"><a class=ln href="#L140">140</a>    &quot;&quot;&quot;the provider layer is the one choke point: Provider._call is invoked only from Client.complete, HTTP only via adapters._post.&quot;&quot;&quot;
+</span><span id="L141"><a class=ln href="#L141">141</a>    hits = []
+</span><span id="L142"><a class=ln href="#L142">142</a>    for f in list((ROOT / &quot;src&quot;).rglob(&quot;*.py&quot;)) + list((ROOT / &quot;scripts&quot;).glob(&quot;*.py&quot;)):
+</span><span id="L143"><a class=ln href="#L143">143</a>        t = f.read_text(errors=&quot;ignore&quot;)
+</span><span id="L144"><a class=ln href="#L144">144</a>        for m in re.finditer(r&quot;\._call\(&quot;, t):
+</span><span id="L145"><a class=ln href="#L145">145</a>            line = t[:m.start()].count(&quot;\n&quot;) + 1
+</span><span id="L146"><a class=ln href="#L146">146</a>            hits.append(f&quot;{f.relative_to(ROOT)}:{line}&quot;)
+</span><span id="L147"><a class=ln href="#L147">147</a>    assert hits == [&quot;src/zen/providers/base.py:&quot; + hits[0].split(&quot;:&quot;)[1]] and len(hits) == 1, hits
+</span><span id="L148"><a class=ln href="#L148">148</a>    post = [str(f.relative_to(ROOT)) for f in (ROOT / &quot;src&quot;).rglob(&quot;*.py&quot;) if re.search(r&quot;httpx\.(AsyncClient|Client|post)\(&quot;, f.read_text(errors=&quot;ignore&quot;))]
+</span><span id="L149"><a class=ln href="#L149">149</a>    # live/selfcheck.py is the viewer&#x27;s loopback self-test client (check_loopback enforced); it never talks to a model
+</span><span id="L150"><a class=ln href="#L150">150</a>    assert sorted(post) == [&quot;src/zen/live/selfcheck.py&quot;, &quot;src/zen/providers/adapters.py&quot;], post
+</span><span id="L151"><a class=ln href="#L151">151</a>
+</span><span id="L152"><a class=ln href="#L152">152</a>
+</span><span id="L153"><a class=ln href="#L153">153</a>def test_completeness_flags_missing_attempt(tmp_path):
+</span><span id="L154"><a class=ln href="#L154">154</a>    from zen.live.complete import check
+</span><span id="L155"><a class=ln href="#L155">155</a>    from zen.live.replay import convert
+</span><span id="L156"><a class=ln href="#L156">156</a>    run = _fake_run(tmp_path); convert(run)
+</span><span id="L157"><a class=ln href="#L157">157</a>    lines = [l for l in (run / &quot;live/events.jsonl&quot;).read_text().splitlines() if &#x27;&quot;gate_fail&quot;&#x27; not in l]
+</span><span id="L158"><a class=ln href="#L158">158</a>    (run / &quot;live/events.jsonl&quot;).write_text(&quot;\n&quot;.join(lines) + &quot;\n&quot;)
+</span><span id="L159"><a class=ln href="#L159">159</a>    rep = check(run); bad = {c[&quot;name&quot;] for c in rep[&quot;checks&quot;] if not c[&quot;ok&quot;]}
+</span><span id="L160"><a class=ln href="#L160">160</a>    assert &quot;stored_attempts_have_events&quot; in bad and &quot;recorded_live&quot; in bad
+</span><span id="L161"><a class=ln href="#L161">161</a>
+</span><span id="L162"><a class=ln href="#L162">162</a>
+</span><span id="L163"><a class=ln href="#L163">163</a>def test_watch_dashboard_reads_stream(tmp_path):
+</span><span id="L164"><a class=ln href="#L164">164</a>    import asyncio
+</span><span id="L165"><a class=ln href="#L165">165</a>    from zen.live.replay import convert
+</span><span id="L166"><a class=ln href="#L166">166</a>    from zen.live.watch import make_app
+</span><span id="L167"><a class=ln href="#L167">167</a>    run = _fake_run(tmp_path); convert(run); app = make_app(run)
+</span><span id="L168"><a class=ln href="#L168">168</a>
+</span><span id="L169"><a class=ln href="#L169">169</a>    async def go():
+</span><span id="L170"><a class=ln href="#L170">170</a>        async with app.run_test() as pilot:
+</span><span id="L171"><a class=ln href="#L171">171</a>            await pilot.pause(1.2)
+</span><span id="L172"><a class=ln href="#L172">172</a>            assert &quot;P9-000&quot; in app.st and app.usd == 0.5 and app.complete.startswith(&quot;INCOMPLETE&quot;)
+</span><span id="L173"><a class=ln href="#L173">173</a>    asyncio.run(go())
+</span><span id="L174"><a class=ln href="#L174">174</a>
+</span><span id="L175"><a class=ln href="#L175">175</a>
+</span><span id="L176"><a class=ln href="#L176">176</a>def test_server_serves_many_clients_at_once(tmp_path):
+</span><span id="L177"><a class=ln href="#L177">177</a>    &quot;&quot;&quot;3 open live streams (3 tabs) + /healthz, / and /api/events answer within 2 s; a new event reaches all 3; streams close when
+</span><span id="L178"><a class=ln href="#L178">178</a>    the clients go. Runs in a subprocess: the real server needs loopback sockets, which this test process&#x27;s network guard blocks.&quot;&quot;&quot;
+</span><span id="L179"><a class=ln href="#L179">179</a>    import os, subprocess
+</span><span id="L180"><a class=ln href="#L180">180</a>    from zen.live.replay import convert
+</span><span id="L181"><a class=ln href="#L181">181</a>    run = _fake_run(tmp_path); convert(run)
+</span><span id="L182"><a class=ln href="#L182">182</a>    env = {**os.environ, &quot;PYTHONPATH&quot;: str(ROOT / &quot;src&quot;)}
+</span><span id="L183"><a class=ln href="#L183">183</a>    p = subprocess.run([sys.executable, &quot;-m&quot;, &quot;zen.live.selfcheck&quot;, str(run), &quot;--tabs&quot;, &quot;3&quot;], env=env, cwd=ROOT, capture_output=True, text=True, timeout=120)
+</span><span id="L184"><a class=ln href="#L184">184</a>    r = json.loads(p.stdout.strip().splitlines()[-1])
+</span><span id="L185"><a class=ln href="#L185">185</a>    assert p.returncode == 0 and r[&quot;ok&quot;], (r, p.stderr[-2000:])
+</span><span id="L186"><a class=ln href="#L186">186</a>    assert r[&quot;streams_active_while_open&quot;] &gt;= 3 and r[&quot;event_reached_tabs&quot;] == 3 and r[&quot;answer_s&quot;] &lt; 2 and r[&quot;streams_active_after&quot;] == 0
+</span><span id="L187"><a class=ln href="#L187">187</a>
+</span><span id="L188"><a class=ln href="#L188">188</a>
+</span><span id="L189"><a class=ln href="#L189">189</a>def test_privacy_guard_v2_scope(tmp_path, monkeypatch):
+</span><span id="L190"><a class=ln href="#L190">190</a>    &quot;&quot;&quot;privacy-guard/2: injected material (system, tools) is blocked; model-written call content in messages is logged only.&quot;&quot;&quot;
+</span><span id="L191"><a class=ln href="#L191">191</a>    from zen.privacy import prod_index as PI
+</span><span id="L192"><a class=ln href="#L192">192</a>    from zen.providers.base import LLMRequest, Message
+</span><span id="L193"><a class=ln href="#L193">193</a>    priv = tmp_path / &quot;priv&quot;; priv.mkdir(); (priv / &quot;a.jsonl&quot;).write_text(json.dumps({&quot;t&quot;: &quot;[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] nine&quot;}) + &quot;\n&quot;)
+</span><span id="L194"><a class=ln href="#L194">194</a>    monkeypatch.setenv(&quot;ZEN_PRIVATE_PROD_DIR&quot;, str(priv)); PI.reset()
+</span><span id="L195"><a class=ln href="#L195">195</a>    phrase = &quot;[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] nine&quot;
+</span><span id="L196"><a class=ln href="#L196">196</a>    assert PI.check_request(LLMRequest(system=&quot;x &quot; + phrase, messages=[], stage=&quot;v3_caller&quot;))            # injected: refused
+</span><span id="L197"><a class=ln href="#L197">197</a>    r = LLMRequest(system=&quot;clean&quot;, messages=[Message(role=&quot;user&quot;, content=&quot;AGENT: &quot; + phrase)], stage=&quot;v3_caller&quot;)
+</span><span id="L198"><a class=ln href="#L198">198</a>    assert PI.check_request(r) == [] and PI.note_request(r)                                               # model-written: noted
+</span><span id="L199"><a class=ln href="#L199">199</a>    monkeypatch.setenv(&quot;ZEN_PRIVACY_GUARD_SCOPE&quot;, &quot;all&quot;); assert PI.check_request(r)
+</span><span id="L200"><a class=ln href="#L200">200</a>    PI.reset()
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,102 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/qa/trace_export.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/qa/trace_export.py</h1><div class=mut>88 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;trace-format/2: one call record -&gt; trace.json + trace.md in the reference layout. Pure function of stored evidence.&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>from __future__ import annotations
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>import json
+</span><span id="L5"><a class=ln href="#L5">5</a>from typing import Any
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>from zen.qa import CHANNEL
+</span><span id="L8"><a class=ln href="#L8">8</a>from zen.qa.events import realised
+</span><span id="L9"><a class=ln href="#L9">9</a>from zen.qa.tts_profile import VERSION as TTS_V, check as tts_check
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>VERSION = &quot;trace-format/2&quot;
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>def build(rec: dict[str, Any], sit: dict[str, Any] | None, meta: dict[str, Any], checkpoints: list[dict] | None = None,
+</span><span id="L15"><a class=ln href="#L15">15</a>          qualification: dict[str, dict] | None = None, ledger: list[dict] | None = None) -&gt; dict[str, Any]:
+</span><span id="L16"><a class=ln href="#L16">16</a>    t = rec.get(&quot;trace&quot;) or {}; ev = t.get(&quot;events&quot;) or []; sit = sit or {}
+</span><span id="L17"><a class=ln href="#L17">17</a>    by = {e[&quot;id&quot;]: e for e in ev}
+</span><span id="L18"><a class=ln href="#L18">18</a>    cut = {e[&quot;source_event_id&quot;]: e for e in ev if e[&quot;type&quot;] == &quot;tts_interrupted&quot;}
+</span><span id="L19"><a class=ln href="#L19">19</a>    receipts = [r for r in rec.get(&quot;receipts&quot;) or [] if &quot;tool&quot; in r and r[&quot;tool&quot;] != &quot;__world_event__&quot;]
+</span><span id="L20"><a class=ln href="#L20">20</a>    turns, k, ri = [], 0, 0
+</span><span id="L21"><a class=ln href="#L21">21</a>    back = [d for d in rec.get(&quot;runtime_decisions&quot;) or [] if d.get(&quot;kind&quot;) == &quot;backchannel_no_cut&quot;]
+</span><span id="L22"><a class=ln href="#L22">22</a>    res = {e.get(&quot;tool_call_id&quot;): e for e in ev if e[&quot;type&quot;] in (&quot;tool_result&quot;, &quot;tool_error&quot;)}
+</span><span id="L23"><a class=ln href="#L23">23</a>    stt: dict[str, list] = {}
+</span><span id="L24"><a class=ln href="#L24">24</a>    for e in ev:
+</span><span id="L25"><a class=ln href="#L25">25</a>        if e[&quot;type&quot;] == &quot;stt_final&quot;:
+</span><span id="L26"><a class=ln href="#L26">26</a>            stt.setdefault(e.get(&quot;source_event_id&quot;), []).append(e)
+</span><span id="L27"><a class=ln href="#L27">27</a>    for e in ev:
+</span><span id="L28"><a class=ln href="#L28">28</a>        if e[&quot;type&quot;] == &quot;agent_generated&quot;:
+</span><span id="L29"><a class=ln href="#L29">29</a>            k += 1; c = cut.get(e[&quot;id&quot;])
+</span><span id="L30"><a class=ln href="#L30">30</a>            turns.append({&quot;turn&quot;: k, &quot;event&quot;: e[&quot;id&quot;], &quot;who&quot;: &quot;agent&quot;, &quot;say&quot;: e[&quot;raw_text&quot;], &quot;played&quot;: c[&quot;delivered_text&quot;] if c else e[&quot;raw_text&quot;],
+</span><span id="L31"><a class=ln href="#L31">31</a>                          &quot;played_full&quot;: c is None, &quot;tts_findings&quot;: tts_check(e[&quot;raw_text&quot;], t.get(&quot;language&quot;, &quot;hi-IN&quot;)),
+</span><span id="L32"><a class=ln href="#L32">32</a>                          **({&quot;cut&quot;: {&quot;at_word&quot;: len(c[&quot;delivered_text&quot;].split()), &quot;unspoken&quot;: c[&quot;undelivered_text&quot;],
+</span><span id="L33"><a class=ln href="#L33">33</a>                                      &quot;marker&quot;: &quot;agent_reply_interrupted&quot;}} if c else {})})
+</span><span id="L34"><a class=ln href="#L34">34</a>        elif e[&quot;type&quot;] == &quot;customer_speech&quot;:
+</span><span id="L35"><a class=ln href="#L35">35</a>            k += 1
+</span><span id="L36"><a class=ln href="#L36">36</a>            turns.append({&quot;turn&quot;: k, &quot;event&quot;: e[&quot;id&quot;], &quot;who&quot;: &quot;customer&quot;, &quot;clean&quot;: e.get(&quot;reference_text&quot;), &quot;llm_in&quot;: [s[&quot;text&quot;] for s in stt.get(e[&quot;id&quot;], [])],
+</span><span id="L37"><a class=ln href="#L37">37</a>                          &quot;llm_in_events&quot;: [s[&quot;id&quot;] for s in stt.get(e[&quot;id&quot;], [])], &quot;channel&quot;: CHANNEL})
+</span><span id="L38"><a class=ln href="#L38">38</a>        elif e[&quot;type&quot;] == &quot;tool_call&quot;:
+</span><span id="L39"><a class=ln href="#L39">39</a>            o = res.get(e.get(&quot;tool_call_id&quot;)); r = receipts[ri] if ri &lt; len(receipts) else None; ri += 1
+</span><span id="L40"><a class=ln href="#L40">40</a>            ok = bool(r and r[&quot;tool&quot;] == e[&quot;tool_name&quot;] and r[&quot;arguments&quot;] == e[&quot;arguments&quot;])
+</span><span id="L41"><a class=ln href="#L41">41</a>            turns.append({&quot;event&quot;: e[&quot;id&quot;], &quot;who&quot;: &quot;tool&quot;, &quot;tool&quot;: e[&quot;tool_name&quot;], &quot;arguments&quot;: e[&quot;arguments&quot;], &quot;result&quot;: (o or {}).get(&quot;result&quot;), &quot;error&quot;: (o or {}).get(&quot;error&quot;),
+</span><span id="L42"><a class=ln href="#L42">42</a>                          &quot;receipt_id&quot;: f&quot;R{r[&#x27;n&#x27;]}-{r[&#x27;hmac&#x27;][:8]}&quot; if ok else None, &quot;committed&quot;: r.get(&quot;committed&quot;) if ok else None,
+</span><span id="L43"><a class=ln href="#L43">43</a>                          **({&quot;marker&quot;: &quot;tool_error&quot;} if o and o[&quot;type&quot;] == &quot;tool_error&quot; else {})})
+</span><span id="L44"><a class=ln href="#L44">44</a>        elif e[&quot;type&quot;] == &quot;no_input&quot;:
+</span><span id="L45"><a class=ln href="#L45">45</a>            turns.append({&quot;event&quot;: e[&quot;id&quot;], &quot;who&quot;: &quot;marker&quot;, &quot;marker&quot;: &quot;no_input&quot;, &quot;duration_ms&quot;: e.get(&quot;duration_ms&quot;), &quot;cause&quot;: (e.get(&quot;annotations&quot;) or {}).get(&quot;cause&quot;, &quot;customer_silent&quot;)})
+</span><span id="L46"><a class=ln href="#L46">46</a>    cust = sit.get(&quot;customer&quot;) or {}
+</span><span id="L47"><a class=ln href="#L47">47</a>    hdr = {&quot;G1_use_case&quot;: {&quot;scenario&quot;: t.get(&quot;scenario_id&quot;), **(sit.get(&quot;catalog_provenance&quot;) or {})}, &quot;G2_direction&quot;: sit.get(&quot;direction&quot;),
+</span><span id="L48"><a class=ln href="#L48">48</a>           &quot;G3_recipient&quot;: sit.get(&quot;recipient&quot;) or {&quot;answered_by&quot;: &quot;intended&quot;}, &quot;G4_world_state&quot;: t.get(&quot;initial_state&quot;), &quot;G5_language&quot;: t.get(&quot;language&quot;),
+</span><span id="L49"><a class=ln href="#L49">49</a>           &quot;G6_channel&quot;: {&quot;kind&quot;: CHANNEL, **(sit.get(&quot;channel&quot;) or {})}, &quot;G7_dynamics&quot;: {&quot;caller_acts&quot;: &quot;caller-acts/1&quot;, &quot;barge_in&quot;: &quot;customer-single seeded draws&quot;},
+</span><span id="L50"><a class=ln href="#L50">50</a>           &quot;G8_release&quot;: {&quot;tts_profile&quot;: TTS_V, &quot;transcript_format&quot;: &quot;2&quot;, &quot;observation_profile&quot;: &quot;llm-interface/v1&quot;, &quot;format&quot;: VERSION},
+</span><span id="L51"><a class=ln href="#L51">51</a>           &quot;G9_customer_brief&quot;: {&quot;reason&quot;: sit.get(&quot;customer_reason_for_call&quot;), &quot;persona&quot;: cust.get(&quot;persona&quot;), &quot;intentions&quot;: [i.get(&quot;what&quot;) for i in cust.get(&quot;intentions&quot;) or []]},
+</span><span id="L52"><a class=ln href="#L52">52</a>           &quot;G10_opportunities&quot;: [{&quot;sub_axis&quot;: d.get(&quot;sub_axis&quot;), &quot;mechanism&quot;: d.get(&quot;mechanism&quot;)} for d in sit.get(&quot;opportunity_designs&quot;) or []]}
+</span><span id="L53"><a class=ln href="#L53">53</a>    cps = []
+</span><span id="L54"><a class=ln href="#L54">54</a>    for c in checkpoints or []:
+</span><span id="L55"><a class=ln href="#L55">55</a>        h = c[&quot;hidden&quot;]; q = (qualification or {}).get(c[&quot;checkpoint_id&quot;], {})
+</span><span id="L56"><a class=ln href="#L56">56</a>        cps.append({&quot;id&quot;: c[&quot;checkpoint_id&quot;], &quot;boundary&quot;: c[&quot;boundary_event_id&quot;], &quot;sub_axes&quot;: h[&quot;applicable_sub_axis_ids&quot;],
+</span><span id="L57"><a class=ln href="#L57">57</a>                    &quot;acceptable&quot;: q.get(&quot;acceptable&quot;), &quot;forbidden&quot;: q.get(&quot;forbidden&quot;), &quot;required&quot;: q.get(&quot;required&quot;), &quot;oracle_source&quot;: &quot;discovery/2 assertions (policy prose); no executable policy graph&quot;,
+</span><span id="L58"><a class=ln href="#L58">58</a>                    &quot;assertions&quot;: [{&quot;type&quot;: a[&quot;type&quot;], &quot;params&quot;: a[&quot;params&quot;], &quot;description&quot;: a.get(&quot;description&quot;)} for a in h[&quot;assertions&quot;]],
+</span><span id="L59"><a class=ln href="#L59">59</a>                    &quot;qualification&quot;: {k2: (h.get(&quot;qualification&quot;) or {}).get(k2) for k2 in (&quot;status&quot;, &quot;attempt&quot;, &quot;scoring_version&quot;, &quot;item_key&quot;)}, &quot;twin&quot;: c.get(&quot;twin_of&quot;),
+</span><span id="L60"><a class=ln href="#L60">60</a>                    &quot;reference&quot;: [e.get(&quot;raw_text&quot;) or {&quot;tool&quot;: e.get(&quot;tool_name&quot;), &quot;arguments&quot;: e.get(&quot;arguments&quot;)} for e in h.get(&quot;reference_continuation&quot;, [])
+</span><span id="L61"><a class=ln href="#L61">61</a>                                  if e.get(&quot;type&quot;) in (&quot;agent_generated&quot;, &quot;tool_call&quot;)]})
+</span><span id="L62"><a class=ln href="#L62">62</a>    return {&quot;version&quot;: VERSION, &quot;trace_id&quot;: t.get(&quot;trace_id&quot;), &quot;family_id&quot;: t.get(&quot;family_id&quot;), &quot;seed&quot;: sit.get(&quot;seed&quot;), &quot;header&quot;: hdr, &quot;models&quot;: meta, &quot;channel&quot;: CHANNEL,
+</span><span id="L63"><a class=ln href="#L63">63</a>            &quot;status&quot;: rec.get(&quot;status&quot;), &quot;ended_by&quot;: rec.get(&quot;ended_by&quot;), &quot;turns&quot;: turns, &quot;backchannels&quot;: back, &quot;realised&quot;: realised(rec), &quot;checkpoints&quot;: cps, &quot;ledger&quot;: ledger or []}
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>def render(tr: dict[str, Any], *, reveal: bool = True) -&gt; str:
+</span><span id="L67"><a class=ln href="#L67">67</a>    &quot;&quot;&quot;Markdown. reveal=False drops models, ids and evaluator material (blind review).&quot;&quot;&quot;
+</span><span id="L68"><a class=ln href="#L68">68</a>    o = []
+</span><span id="L69"><a class=ln href="#L69">69</a>    if reveal:
+</span><span id="L70"><a class=ln href="#L70">70</a>        o += [f&quot;# {tr[&#x27;trace_id&#x27;]} ({tr[&#x27;family_id&#x27;]})&quot;, &quot;&quot;, &quot;```json&quot;, json.dumps({&quot;header&quot;: tr[&quot;header&quot;], &quot;models&quot;: tr[&quot;models&quot;], &quot;channel&quot;: tr[&quot;channel&quot;], &quot;seed&quot;: tr[&quot;seed&quot;]}, ensure_ascii=False, indent=1), &quot;```&quot;, &quot;&quot;]
+</span><span id="L71"><a class=ln href="#L71">71</a>    o.append(&quot;```text&quot;)
+</span><span id="L72"><a class=ln href="#L72">72</a>    for x in tr[&quot;turns&quot;]:
+</span><span id="L73"><a class=ln href="#L73">73</a>        if x[&quot;who&quot;] == &quot;agent&quot;:
+</span><span id="L74"><a class=ln href="#L74">74</a>            o.append(f&quot;T{x[&#x27;turn&#x27;]}  SAY     {x[&#x27;say&#x27;]}&quot;)
+</span><span id="L75"><a class=ln href="#L75">75</a>            o.append(f&quot;    PLAYED  (full)&quot; if x[&quot;played_full&quot;] else f&quot;    PLAYED  {x[&#x27;played&#x27;]}  [agent_reply_interrupted at_word={x[&#x27;cut&#x27;][&#x27;at_word&#x27;]} unspoken=\&quot;{x[&#x27;cut&#x27;][&#x27;unspoken&#x27;]}\&quot;]&quot;)
+</span><span id="L76"><a class=ln href="#L76">76</a>        elif x[&quot;who&quot;] == &quot;customer&quot;:
+</span><span id="L77"><a class=ln href="#L77">77</a>            o.append(f&quot;T{x[&#x27;turn&#x27;]}  CLEAN   {x[&#x27;clean&#x27;]}&quot;)
+</span><span id="L78"><a class=ln href="#L78">78</a>            o += [f&quot;    LLM_IN  {s}&quot; for s in x[&quot;llm_in&quot;]] or [&quot;    LLM_IN  (nothing received)&quot;]
+</span><span id="L79"><a class=ln href="#L79">79</a>        elif x[&quot;who&quot;] == &quot;tool&quot;:
+</span><span id="L80"><a class=ln href="#L80">80</a>            o.append(f&quot;    ⟶ {x[&#x27;tool&#x27;]}({json.dumps(x[&#x27;arguments&#x27;], ensure_ascii=False)})  receipt={x[&#x27;receipt_id&#x27;]}&quot;)
+</span><span id="L81"><a class=ln href="#L81">81</a>            o.append(f&quot;      ← {json.dumps(x[&#x27;result&#x27;] if x[&#x27;error&#x27;] is None else {&#x27;error&#x27;: x[&#x27;error&#x27;]}, ensure_ascii=False)}&quot;)
+</span><span id="L82"><a class=ln href="#L82">82</a>        else:
+</span><span id="L83"><a class=ln href="#L83">83</a>            o.append(f&quot;    LLM_IN  [{x[&#x27;marker&#x27;]} {x.get(&#x27;duration_ms&#x27;)}ms]&quot;)
+</span><span id="L84"><a class=ln href="#L84">84</a>    o += [&quot;```&quot;, &quot;&quot;]
+</span><span id="L85"><a class=ln href="#L85">85</a>    if reveal:
+</span><span id="L86"><a class=ln href="#L86">86</a>        o += [&quot;## Realised faults and dynamics&quot;, &quot;&quot;, &quot;```json&quot;, json.dumps(tr[&quot;realised&quot;], ensure_ascii=False, indent=1), &quot;```&quot;, &quot;## Checkpoints&quot;, &quot;&quot;, &quot;```json&quot;,
+</span><span id="L87"><a class=ln href="#L87">87</a>              json.dumps(tr[&quot;checkpoints&quot;], ensure_ascii=False, indent=1), &quot;```&quot;, &quot;## Ledger&quot;, &quot;&quot;, &quot;```json&quot;, json.dumps(tr[&quot;ledger&quot;], ensure_ascii=False, indent=1), &quot;```&quot;]
+</span><span id="L88"><a class=ln href="#L88">88</a>    return &quot;\n&quot;.join(o)
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

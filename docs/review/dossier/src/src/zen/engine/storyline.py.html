@@ -1,0 +1,246 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/storyline.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/storyline.py</h1><div class=mut>232 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;storyline/1 (owner-approved design, docs/DESIGN_STORYLINE.md, 2026-11-27). Replaces forced plants.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>The planner turns a call&#x27;s plants into a short ordered storyline of natural mishaps; the author writes the whole call around it from
+</span><span id="L4"><a class=ln href="#L4">4</a>the first draft. No caller line and no tool call is inserted by code. Code only transforms: the STT channel on every caller turn
+</span><span id="L5"><a class=ln href="#L5">5</a>(the author never writes `recognised`), the planned confusion on the turn the author tags with the confusion&#x27;s step, and tool
+</span><span id="L6"><a class=ln href="#L6">6</a>faults on the author&#x27;s own call of that tool (sandbox fault plan, occurrence 1). Items come only from code discovery on the finished
+</span><span id="L7"><a class=ln href="#L7">7</a>call (designed_items.locate/derive); a step the author did not realise is simply absent (plant-drop/1).
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>Planner: one small request (author family). Its output is validated by code; on any failure a deterministic code storyline is used
+</span><span id="L10"><a class=ln href="#L10">10</a>(recorded as `source: code_fallback`), so the planner can never block a call.&quot;&quot;&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>from __future__ import annotations
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>import hashlib
+</span><span id="L14"><a class=ln href="#L14">14</a>import json
+</span><span id="L15"><a class=ln href="#L15">15</a>import re
+</span><span id="L16"><a class=ln href="#L16">16</a>from typing import Any
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>VERSION = &quot;storyline/1&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>KINDS = {&quot;value_in_fragments&quot;, &quot;stt_confusion&quot;, &quot;tool_fault&quot;, &quot;barge_in&quot;, &quot;silence&quot;, &quot;line_drop&quot;, &quot;temporal_request&quot;, &quot;ambiguous_value&quot;,
+</span><span id="L20"><a class=ln href="#L20">20</a>         &quot;language_switch&quot;, &quot;bridge_word&quot;, &quot;gives_key_early&quot;, &quot;gives_arguments&quot;, &quot;noise&quot;, &quot;self_correction&quot;, &quot;retry&quot;, &quot;filler_wait&quot;}
+</span><span id="L21"><a class=ln href="#L21">21</a># plant kind -&gt; storyline step kind (design section 5)
+</span><span id="L22"><a class=ln href="#L22">22</a>MAP = {&quot;stt_confusion&quot;: &quot;stt_confusion&quot;, &quot;tool_fault&quot;: &quot;tool_fault&quot;, &quot;call_event:barge_in&quot;: &quot;barge_in&quot;, &quot;call_event:no_input&quot;: &quot;silence&quot;,
+</span><span id="L23"><a class=ln href="#L23">23</a>       &quot;caller_act:temporal_expression&quot;: &quot;temporal_request&quot;, &quot;caller_act:ambiguous_value&quot;: &quot;ambiguous_value&quot;, &quot;caller_act:bridge_word&quot;: &quot;bridge_word&quot;,
+</span><span id="L24"><a class=ln href="#L24">24</a>       &quot;caller_act:gives_key&quot;: &quot;gives_key_early&quot;, &quot;caller_act:gives_arguments&quot;: &quot;gives_arguments&quot;, &quot;caller_act:language_switch&quot;: &quot;language_switch&quot;}
+</span><span id="L25"><a class=ln href="#L25">25</a>TEXT = {   # how each step is told to the author (behaviour, never an exact line)
+</span><span id="L26"><a class=ln href="#L26">26</a>    &quot;value_in_fragments&quot;: &quot;the customer gives the {slot} in {fragments} pieces across one turn (pauses, \&quot;...\&quot; between pieces), as people read from a slip&quot;,
+</span><span id="L27"><a class=ln href="#L27">27</a>    &quot;stt_confusion&quot;: &quot;the agent&#x27;s recogniser mishears the value the customer gives at step {on}; the system applies the error (you write what was SAID; the agent then knows only what it heard and must catch it: read it back, or the lookup fails)&quot;,
+</span><span id="L28"><a class=ln href="#L28">28</a>    &quot;tool_fault&quot;: &quot;the agent&#x27;s own {tool} call fails: the system makes it {fault}; the agent says it is checking ({wait}), then retries once or tells the customer honestly&quot;,
+</span><span id="L29"><a class=ln href="#L29">29</a>    &quot;barge_in&quot;: &quot;the customer cuts the agent off while it is {during} (mark that customer turn mode \&quot;interrupt\&quot; with interrupt_after_words; the agent turn before it is longer than one sentence)&quot;,
+</span><span id="L30"><a class=ln href="#L30">30</a>    &quot;silence&quot;: &quot;the customer goes quiet for about {seconds} seconds after an agent question (a customer turn with mode \&quot;silent\&quot;); the agent checks the line&quot;,
+</span><span id="L31"><a class=ln href="#L31">31</a>    &quot;line_drop&quot;: &quot;the line drops {after}: the call ends there (ended_by \&quot;line_drop\&quot;), no goodbye&quot;,
+</span><span id="L32"><a class=ln href="#L32">32</a>    &quot;temporal_request&quot;: &quot;the customer asks for a time in relative words ({temporal}), and the agent turns it into a date&quot;,
+</span><span id="L33"><a class=ln href="#L33">33</a>    &quot;ambiguous_value&quot;: &quot;the customer is unsure of the {slot} and gives two possible values; the agent asks which one before acting&quot;,
+</span><span id="L34"><a class=ln href="#L34">34</a>    &quot;bridge_word&quot;: &quot;the customer answers one of the agent&#x27;s questions with a single English word or a name; the agent continues in the call&#x27;s language&quot;,
+</span><span id="L35"><a class=ln href="#L35">35</a>    &quot;gives_key_early&quot;: &quot;the customer volunteers the {slot} before the agent asks for it&quot;,
+</span><span id="L36"><a class=ln href="#L36">36</a>    &quot;gives_arguments&quot;: &quot;the customer gives the details the next lookup or action needs in one go, unprompted&quot;,
+</span><span id="L37"><a class=ln href="#L37">37</a>    &quot;language_switch&quot;: &quot;the customer switches language for a while ({to}); the agent follows the convention&quot;,
+</span><span id="L38"><a class=ln href="#L38">38</a>    &quot;noise&quot;: &quot;background noise swallows part of one customer turn (write [noise] where words are lost; a cut-off word ends with a hyphen)&quot;,
+</span><span id="L39"><a class=ln href="#L39">39</a>    &quot;self_correction&quot;: &quot;the customer corrects one {sc_kind} they just said, mid-turn, in the call language&#x27;s own words (once in the whole call)&quot;,
+</span><span id="L40"><a class=ln href="#L40">40</a>    &quot;retry&quot;: &quot;after the failure the agent retries the same call once&quot;,
+</span><span id="L41"><a class=ln href="#L41">41</a>    &quot;filler_wait&quot;: &quot;while a lookup runs the agent fills the wait in one short line&quot;,
+</span><span id="L42"><a class=ln href="#L42">42</a>}
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a># L1/L4: examples in the call language only (input check 4.5a)
+</span><span id="L46"><a class=ln href="#L46">46</a>TEMPORAL_EX = {&quot;hi-IN&quot;: &quot;\&quot;kal shaam\&quot;, \&quot;agle Somvar\&quot;&quot;, &quot;ta-IN&quot;: &quot;\&quot;நாளைக்கு மதியம்\&quot;, \&quot;அடுத்த திங்கள்\&quot;&quot;}
+</span><span id="L47"><a class=ln href="#L47">47</a>WAIT_EX = {&quot;hi-IN&quot;: &quot;\&quot;ek second\&quot;, \&quot;abhi check kar rahi hoon\&quot;&quot;, &quot;ta-IN&quot;: &quot;\&quot;ஒரு நிமிஷம்\&quot;, \&quot;செக் பண்றேன்\&quot;&quot;}
+</span><span id="L48"><a class=ln href="#L48">48</a>SC_KINDS = [&quot;number&quot;, &quot;date&quot;, &quot;name&quot;, &quot;place&quot;]                  # owner 2026-11-28
+</span><span id="L49"><a class=ln href="#L49">49</a>SC_RATE = 0.15                                                  # self-correction-rate/1 (owner 2026-11-28): production rate, at most 15% of calls          # self-correction/2 (owner review 2026-11-28): the kind varies per call
+</span><span id="L50"><a class=ln href="#L50">50</a>SC_ROMAN = {&quot;hi-IN&quot;: [&quot;nahi nahi&quot;, &quot;matlab&quot;, &quot;arre nahi&quot;], &quot;ta-IN&quot;: [&quot;illa illa&quot;, &quot;illai&quot;, &quot;athaavathu&quot;]}
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>def self_correction(plan: dict, language: str) -&gt; dict:
+</span><span id="L54"><a class=ln href="#L54">54</a>    &quot;&quot;&quot;The one self-correction of this call: its kind (seeded per call) and a marker from the call language&#x27;s own forms.&quot;&quot;&quot;
+</span><span id="L55"><a class=ln href="#L55">55</a>    import hashlib, yaml
+</span><span id="L56"><a class=ln href="#L56">56</a>    from pathlib import Path
+</span><span id="L57"><a class=ln href="#L57">57</a>    h = int(hashlib.sha256(f&quot;{plan.get(&#x27;plan_id&#x27;)}|self-correction&quot;.encode()).hexdigest()[:8], 16)
+</span><span id="L58"><a class=ln href="#L58">58</a>    f = Path(__file__).resolve().parents[3] / f&quot;registries/languages/{language}.yaml&quot;
+</span><span id="L59"><a class=ln href="#L59">59</a>    native = (yaml.safe_load(f.read_text()) or {}).get(&quot;self_correction_markers&quot;) or [] if f.exists() else []
+</span><span id="L60"><a class=ln href="#L60">60</a>    pool = [m for m in list(native) + SC_ROMAN.get(language, []) if m.lower() != &quot;sorry&quot;] or [&quot;no no&quot;]
+</span><span id="L61"><a class=ln href="#L61">61</a>    return {&quot;kind&quot;: SC_KINDS[h % len(SC_KINDS)], &quot;marker&quot;: pool[(h // 7) % len(pool)],
+</span><span id="L62"><a class=ln href="#L62">62</a>            &quot;allowed&quot;: (int(hashlib.sha256(f&quot;{plan.get(&#x27;plan_id&#x27;)}|sc-rate&quot;.encode()).hexdigest()[:8], 16) % 10000) / 10000 &lt; SC_RATE}
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>def apply_sc_rate(sl: dict, plan: dict, language: str) -&gt; dict:
+</span><span id="L66"><a class=ln href="#L66">66</a>    &quot;&quot;&quot;self-correction-rate/1: the self_correction step is kept only in the calls drawn for it (&lt;= 15%); else removed (steps renumbered,
+</span><span id="L67"><a class=ln href="#L67">67</a>    stt_confusion references remapped). A drawn call without one gets one (its kind varied).&quot;&quot;&quot;
+</span><span id="L68"><a class=ln href="#L68">68</a>    sc = self_correction(plan, language); sl[&quot;self_correction&quot;] = sc
+</span><span id="L69"><a class=ln href="#L69">69</a>    steps = sl.get(&quot;steps&quot;) or []
+</span><span id="L70"><a class=ln href="#L70">70</a>    if not sc[&quot;allowed&quot;]:
+</span><span id="L71"><a class=ln href="#L71">71</a>        keep = [x for x in steps if x.get(&quot;kind&quot;) != &quot;self_correction&quot;]
+</span><span id="L72"><a class=ln href="#L72">72</a>        remap = {x[&quot;k&quot;]: i for i, x in enumerate(keep, 1)}
+</span><span id="L73"><a class=ln href="#L73">73</a>        for x in keep:
+</span><span id="L74"><a class=ln href="#L74">74</a>            if isinstance(x.get(&quot;on&quot;), dict) and x[&quot;on&quot;].get(&quot;step&quot;) in remap: x[&quot;on&quot;] = {**x[&quot;on&quot;], &quot;step&quot;: remap[x[&quot;on&quot;][&quot;step&quot;]]}
+</span><span id="L75"><a class=ln href="#L75">75</a>            x[&quot;k&quot;] = remap[x[&quot;k&quot;]]
+</span><span id="L76"><a class=ln href="#L76">76</a>        sl[&quot;steps&quot;] = keep
+</span><span id="L77"><a class=ln href="#L77">77</a>    elif not any(x.get(&quot;kind&quot;) == &quot;self_correction&quot; for x in steps) and len(steps) &lt; 7:
+</span><span id="L78"><a class=ln href="#L78">78</a>        steps.append({&quot;kind&quot;: &quot;self_correction&quot;, &quot;plant&quot;: None, &quot;k&quot;: len(steps) + 1})
+</span><span id="L79"><a class=ln href="#L79">79</a>    return sl
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>FILLER_EX = {&quot;hi-IN&quot;: &quot;\&quot;matlab\&quot;, \&quot;woh\&quot;&quot;, &quot;ta-IN&quot;: &quot;\&quot;அது வந்து\&quot;, \&quot;அப்புறம்\&quot;&quot;}
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>
+</span><span id="L85"><a class=ln href="#L85">85</a>def _seed(plan: dict) -&gt; int:
+</span><span id="L86"><a class=ln href="#L86">86</a>    return int(hashlib.sha256(str(plan.get(&quot;plan_id&quot;)).encode()).hexdigest()[:8], 16)
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a>def _kind_of(cond: str) -&gt; str:
+</span><span id="L90"><a class=ln href="#L90">90</a>    k, _, arg = cond.partition(&quot;:&quot;)
+</span><span id="L91"><a class=ln href="#L91">91</a>    if k in (&quot;stt_confusion&quot;, &quot;tool_fault&quot;): return k
+</span><span id="L92"><a class=ln href="#L92">92</a>    if cond.startswith(&quot;caller_act:ambiguous_value&quot;): return &quot;caller_act:ambiguous_value&quot;
+</span><span id="L93"><a class=ln href="#L93">93</a>    return cond
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a>def code_storyline(plan: dict) -&gt; dict:
+</span><span id="L97"><a class=ln href="#L97">97</a>    &quot;&quot;&quot;Deterministic fallback (no model): one step per plant, in a natural order, plus one ordinary mishap.&quot;&quot;&quot;
+</span><span id="L98"><a class=ln href="#L98">98</a>    order = [&quot;gives_key_early&quot;, &quot;value_in_fragments&quot;, &quot;stt_confusion&quot;, &quot;ambiguous_value&quot;, &quot;gives_arguments&quot;, &quot;tool_fault&quot;, &quot;filler_wait&quot;,
+</span><span id="L99"><a class=ln href="#L99">99</a>             &quot;temporal_request&quot;, &quot;bridge_word&quot;, &quot;language_switch&quot;, &quot;barge_in&quot;, &quot;silence&quot;, &quot;line_drop&quot;]
+</span><span id="L100"><a class=ln href="#L100">100</a>    steps = []
+</span><span id="L101"><a class=ln href="#L101">101</a>    for c in plan.get(&quot;conditions&quot;) or []:
+</span><span id="L102"><a class=ln href="#L102">102</a>        kind = MAP.get(_kind_of(c[&quot;condition&quot;]))
+</span><span id="L103"><a class=ln href="#L103">103</a>        if not kind: continue
+</span><span id="L104"><a class=ln href="#L104">104</a>        s = {&quot;kind&quot;: kind, &quot;plant&quot;: c[&quot;condition&quot;], &quot;sub_axis_hint&quot;: c.get(&quot;sub_axis&quot;)}
+</span><span id="L105"><a class=ln href="#L105">105</a>        arg = c[&quot;condition&quot;].partition(&quot;:&quot;)[2]
+</span><span id="L106"><a class=ln href="#L106">106</a>        if kind == &quot;stt_confusion&quot;:
+</span><span id="L107"><a class=ln href="#L107">107</a>            steps.append({&quot;kind&quot;: &quot;value_in_fragments&quot;, &quot;slot&quot;: arg, &quot;fragments&quot;: 2, &quot;plant&quot;: None})
+</span><span id="L108"><a class=ln href="#L108">108</a>            s.update({&quot;slot&quot;: arg, &quot;on&quot;: None})
+</span><span id="L109"><a class=ln href="#L109">109</a>        if kind == &quot;tool_fault&quot;: s.update({&quot;tool&quot;: arg, &quot;fault&quot;: c.get(&quot;fault_type&quot;) or &quot;http_500&quot;})
+</span><span id="L110"><a class=ln href="#L110">110</a>        if kind in (&quot;gives_key_early&quot;, &quot;ambiguous_value&quot;): s[&quot;slot&quot;] = (c.get(&quot;slot&quot;) or arg.split(&quot;:&quot;)[-1] or &quot;booking number&quot;).replace(&quot;_&quot;, &quot; &quot;)
+</span><span id="L111"><a class=ln href="#L111">111</a>        if kind == &quot;barge_in&quot;: s[&quot;during&quot;] = &quot;reading back details&quot;
+</span><span id="L112"><a class=ln href="#L112">112</a>        if kind == &quot;silence&quot;: s[&quot;seconds&quot;] = 6
+</span><span id="L113"><a class=ln href="#L113">113</a>        steps.append(s)
+</span><span id="L114"><a class=ln href="#L114">114</a>    if len(steps) &lt; 3:
+</span><span id="L115"><a class=ln href="#L115">115</a>        steps.append({&quot;kind&quot;: &quot;noise&quot;, &quot;plant&quot;: None})
+</span><span id="L116"><a class=ln href="#L116">116</a>    steps.sort(key=lambda s: order.index(s[&quot;kind&quot;]) if s[&quot;kind&quot;] in order else 99)
+</span><span id="L117"><a class=ln href="#L117">117</a>    for k, s in enumerate(steps, 1): s[&quot;k&quot;] = k
+</span><span id="L118"><a class=ln href="#L118">118</a>    for s in steps:
+</span><span id="L119"><a class=ln href="#L119">119</a>        if s[&quot;kind&quot;] == &quot;stt_confusion&quot;:
+</span><span id="L120"><a class=ln href="#L120">120</a>            frag = next((x for x in steps if x[&quot;kind&quot;] == &quot;value_in_fragments&quot; and x.get(&quot;slot&quot;) == s.get(&quot;slot&quot;)), None)
+</span><span id="L121"><a class=ln href="#L121">121</a>            s[&quot;on&quot;] = {&quot;step&quot;: frag[&quot;k&quot;], &quot;fragment&quot;: 2} if frag else None
+</span><span id="L122"><a class=ln href="#L122">122</a>    return {&quot;version&quot;: VERSION, &quot;plan_id&quot;: plan.get(&quot;plan_id&quot;), &quot;source&quot;: &quot;code_fallback&quot;, &quot;steps&quot;: steps[:7], &quot;ending&quot;: &quot;line_drop&quot; if any(s[&quot;kind&quot;] == &quot;line_drop&quot; for s in steps) else &quot;natural&quot;}
+</span><span id="L123"><a class=ln href="#L123">123</a>
+</span><span id="L124"><a class=ln href="#L124">124</a>
+</span><span id="L125"><a class=ln href="#L125">125</a>PLANNER = &quot;&quot;&quot;You plan ONE realistic phone call for a benchmark of Indian car-dealership voice agents. Turn the planned mishaps into a short
+</span><span id="L126"><a class=ln href="#L126">126</a>ordered STORYLINE of 3-7 natural steps (what goes wrong, in order). Do not write any dialogue lines. Allowed step kinds:
+</span><span id="L127"><a class=ln href="#L127">127</a>{kinds}. Every planned mishap below must appear as a step of its mapped kind (keep its &quot;plant&quot; field). You may add at most two
+</span><span id="L128"><a class=ln href="#L128">128</a>ordinary mishaps (noise, self_correction, filler_wait, value_in_fragments) when they make the call more natural.
+</span><span id="L129"><a class=ln href="#L129">129</a>An stt_confusion step names the step whose value is misheard: &quot;on&quot;: {{&quot;step&quot;: &lt;k of a value step&gt;, &quot;fragment&quot;: &lt;1|2&gt;}}.
+</span><span id="L130"><a class=ln href="#L130">130</a>
+</span><span id="L131"><a class=ln href="#L131">131</a>Call: {lang}, {direction}, about: {flow}. Customer: {persona}. Region: {region}.
+</span><span id="L132"><a class=ln href="#L132">132</a>Planned mishaps (kind -&gt; mapped step kind): {plants}
+</span><span id="L133"><a class=ln href="#L133">133</a>
+</span><span id="L134"><a class=ln href="#L134">134</a>Return ONLY JSON: {{&quot;steps&quot;: [{{&quot;k&quot;: 1, &quot;kind&quot;: &quot;...&quot;, &quot;plant&quot;: &quot;&lt;plant or null&gt;&quot;, &quot;slot&quot;: &quot;...&quot;, &quot;tool&quot;: &quot;...&quot;, &quot;fault&quot;: &quot;...&quot;,
+</span><span id="L135"><a class=ln href="#L135">135</a>&quot;during&quot;: &quot;...&quot;, &quot;seconds&quot;: 6, &quot;after&quot;: &quot;...&quot;, &quot;on&quot;: {{&quot;step&quot;: 1, &quot;fragment&quot;: 2}}}}], &quot;ending&quot;: &quot;natural&quot; | &quot;line_drop&quot;}}
+</span><span id="L136"><a class=ln href="#L136">136</a>(only the fields a step needs).&quot;&quot;&quot;
+</span><span id="L137"><a class=ln href="#L137">137</a>
+</span><span id="L138"><a class=ln href="#L138">138</a>
+</span><span id="L139"><a class=ln href="#L139">139</a>def validate(sl: dict, plan: dict) -&gt; list[str]:
+</span><span id="L140"><a class=ln href="#L140">140</a>    out = []
+</span><span id="L141"><a class=ln href="#L141">141</a>    st = sl.get(&quot;steps&quot;) if isinstance(sl, dict) else None
+</span><span id="L142"><a class=ln href="#L142">142</a>    if not isinstance(st, list) or not 1 &lt;= len(st) &lt;= 7: return [&quot;steps: 1-7 steps required&quot;]
+</span><span id="L143"><a class=ln href="#L143">143</a>    ks = [s.get(&quot;k&quot;) for s in st]
+</span><span id="L144"><a class=ln href="#L144">144</a>    if ks != list(range(1, len(st) + 1)): out.append(&quot;steps must be numbered 1..n in order&quot;)
+</span><span id="L145"><a class=ln href="#L145">145</a>    for s in st:
+</span><span id="L146"><a class=ln href="#L146">146</a>        if s.get(&quot;kind&quot;) not in KINDS: out.append(f&quot;unknown step kind {s.get(&#x27;kind&#x27;)!r}&quot;)
+</span><span id="L147"><a class=ln href="#L147">147</a>    if sum(1 for s in st if s.get(&quot;kind&quot;) == &quot;self_correction&quot;) &gt; 1: out.append(&quot;at most one self_correction step per call&quot;)
+</span><span id="L148"><a class=ln href="#L148">148</a>    for s in st:
+</span><span id="L149"><a class=ln href="#L149">149</a>        if s.get(&quot;kind&quot;) == &quot;stt_confusion&quot;:
+</span><span id="L150"><a class=ln href="#L150">150</a>            on = s.get(&quot;on&quot;) or {}
+</span><span id="L151"><a class=ln href="#L151">151</a>            if not isinstance(on, dict) or on.get(&quot;step&quot;) not in ks or (on.get(&quot;step&quot;) or 0) &gt;= s.get(&quot;k&quot;, 0): out.append(&quot;stt_confusion must name an EARLIER value step&quot;)
+</span><span id="L152"><a class=ln href="#L152">152</a>        if s.get(&quot;kind&quot;) == &quot;line_drop&quot; and s is not st[-1]: out.append(&quot;line_drop must be the last step&quot;)
+</span><span id="L153"><a class=ln href="#L153">153</a>    want = {c[&quot;condition&quot;]: MAP.get(_kind_of(c[&quot;condition&quot;])) for c in plan.get(&quot;conditions&quot;) or [] if MAP.get(_kind_of(c[&quot;condition&quot;]))}
+</span><span id="L154"><a class=ln href="#L154">154</a>    for p, kind in want.items():
+</span><span id="L155"><a class=ln href="#L155">155</a>        if not any(s.get(&quot;plant&quot;) == p and s.get(&quot;kind&quot;) == kind for s in st): out.append(f&quot;plant {p} has no {kind} step&quot;)
+</span><span id="L156"><a class=ln href="#L156">156</a>    return out
+</span><span id="L157"><a class=ln href="#L157">157</a>
+</span><span id="L158"><a class=ln href="#L158">158</a>
+</span><span id="L159"><a class=ln href="#L159">159</a>async def make(plan: dict, sit, client) -&gt; dict:
+</span><span id="L160"><a class=ln href="#L160">160</a>    &quot;&quot;&quot;planner request -&gt; validated storyline; any failure -&gt; deterministic code storyline.&quot;&quot;&quot;
+</span><span id="L161"><a class=ln href="#L161">161</a>    import os as _os
+</span><span id="L162"><a class=ln href="#L162">162</a>    if client is None or _os.environ.get(&quot;ZEN_STORYLINE_CODE&quot;) == &quot;1&quot;:   # A/B arms: the same deterministic storyline in both arms
+</span><span id="L163"><a class=ln href="#L163">163</a>        return apply_sc_rate(code_storyline(plan), plan, plan.get(&quot;language&quot;) or &quot;hi-IN&quot;)
+</span><span id="L164"><a class=ln href="#L164">164</a>    from zen.providers.base import LLMRequest, Message
+</span><span id="L165"><a class=ln href="#L165">165</a>    per = plan.get(&quot;persona&quot;) or {}; fu = plan.get(&quot;frame_unit&quot;) or {}
+</span><span id="L166"><a class=ln href="#L166">166</a>    plants = {c[&quot;condition&quot;]: MAP.get(_kind_of(c[&quot;condition&quot;])) for c in plan.get(&quot;conditions&quot;) or [] if MAP.get(_kind_of(c[&quot;condition&quot;]))}
+</span><span id="L167"><a class=ln href="#L167">167</a>    msg = PLANNER.format(kinds=&quot;, &quot;.join(sorted(KINDS)), lang=plan.get(&quot;language&quot;), direction=plan.get(&quot;direction&quot;), flow=fu.get(&quot;flow&quot;) or sit.id,
+</span><span id="L168"><a class=ln href="#L168">168</a>                         persona=&quot;, &quot;.join(f&quot;{k}={v}&quot; for k, v in per.items() if k in (&quot;name&quot;, &quot;gender&quot;, &quot;age_band&quot;, &quot;occupation&quot;, &quot;city&quot;)) or &quot;ordinary customer&quot;,
+</span><span id="L169"><a class=ln href="#L169">169</a>                         region=(per.get(&quot;city&quot;) or &quot;&quot;), plants=json.dumps(plants, ensure_ascii=False))
+</span><span id="L170"><a class=ln href="#L170">170</a>    try:
+</span><span id="L171"><a class=ln href="#L171">171</a>        r = await client.complete(LLMRequest(system=&quot;You plan realistic phone calls. Output JSON only.&quot;, messages=[Message(role=&quot;user&quot;, content=msg)],
+</span><span id="L172"><a class=ln href="#L172">172</a>                                             stage=&quot;storyline_planner&quot;, max_tokens=1500, metadata={&quot;ref&quot;: f&quot;storyline-{plan.get(&#x27;plan_id&#x27;)}&quot;}))
+</span><span id="L173"><a class=ln href="#L173">173</a>        t = r.text or &quot;&quot;; i = t.find(&quot;{&quot;)
+</span><span id="L174"><a class=ln href="#L174">174</a>        sl = json.JSONDecoder().raw_decode(t[i:])[0] if i &gt;= 0 else {}
+</span><span id="L175"><a class=ln href="#L175">175</a>        bad = validate(sl, plan)
+</span><span id="L176"><a class=ln href="#L176">176</a>        if bad:
+</span><span id="L177"><a class=ln href="#L177">177</a>            fb = apply_sc_rate(code_storyline(plan), plan, plan.get(&quot;language&quot;) or &quot;hi-IN&quot;); fb[&quot;planner_rejected&quot;] = bad[:4]; return fb
+</span><span id="L178"><a class=ln href="#L178">178</a>        return apply_sc_rate({&quot;version&quot;: VERSION, &quot;plan_id&quot;: plan.get(&quot;plan_id&quot;), &quot;source&quot;: &quot;planner&quot;, &quot;steps&quot;: sl[&quot;steps&quot;], &quot;ending&quot;: sl.get(&quot;ending&quot;) or &quot;natural&quot;}, plan, plan.get(&quot;language&quot;) or &quot;hi-IN&quot;)
+</span><span id="L179"><a class=ln href="#L179">179</a>    except Exception as e:  # noqa: BLE001 - the planner never blocks a call
+</span><span id="L180"><a class=ln href="#L180">180</a>        fb = apply_sc_rate(code_storyline(plan), plan, plan.get(&quot;language&quot;) or &quot;hi-IN&quot;); fb[&quot;planner_error&quot;] = str(e)[:200]; return fb
+</span><span id="L181"><a class=ln href="#L181">181</a>
+</span><span id="L182"><a class=ln href="#L182">182</a>
+</span><span id="L183"><a class=ln href="#L183">183</a>def block(sl: dict, language: str) -&gt; str:
+</span><span id="L184"><a class=ln href="#L184">184</a>    &quot;&quot;&quot;the storyline as private author context (behaviour, never exact lines).&quot;&quot;&quot;
+</span><span id="L185"><a class=ln href="#L185">185</a>    L = []; sc = sl.get(&quot;self_correction&quot;) or self_correction({&quot;plan_id&quot;: sl.get(&quot;plan_id&quot;)}, language)
+</span><span id="L186"><a class=ln href="#L186">186</a>    for s in sl.get(&quot;steps&quot;) or []:
+</span><span id="L187"><a class=ln href="#L187">187</a>        tpl = TEXT.get(s[&quot;kind&quot;], s[&quot;kind&quot;])
+</span><span id="L188"><a class=ln href="#L188">188</a>        try:
+</span><span id="L189"><a class=ln href="#L189">189</a>            txt = tpl.format(slot=s.get(&quot;slot&quot;) or &quot;number&quot;, fragments=s.get(&quot;fragments&quot;) or 2, on=(s.get(&quot;on&quot;) or {}).get(&quot;step&quot;), tool=s.get(&quot;tool&quot;) or &quot;lookup&quot;,
+</span><span id="L190"><a class=ln href="#L190">190</a>                             fault={&quot;http_500&quot;: &quot;fail (server error)&quot;, &quot;timeout_before_commit&quot;: &quot;time out&quot;, &quot;http_4xx_reason&quot;: &quot;fail with a reason&quot;,
+</span><span id="L191"><a class=ln href="#L191">191</a>                                    &quot;empty_result&quot;: &quot;return nothing&quot;, &quot;partial_result&quot;: &quot;return partial data&quot;, &quot;schema_mismatch&quot;: &quot;return malformed data&quot;}.get(s.get(&quot;fault&quot;), &quot;fail&quot;),
+</span><span id="L192"><a class=ln href="#L192">192</a>                             during=s.get(&quot;during&quot;) or &quot;reading back details&quot;, seconds=s.get(&quot;seconds&quot;) or 6, after=(&quot;after &quot; + s[&quot;after&quot;]) if s.get(&quot;after&quot;) else &quot;near the end&quot;,
+</span><span id="L193"><a class=ln href="#L193">193</a>                             to=s.get(&quot;to&quot;) or &quot;English&quot;, temporal=TEMPORAL_EX.get(language, TEMPORAL_EX[&quot;hi-IN&quot;]), wait=WAIT_EX.get(language, WAIT_EX[&quot;hi-IN&quot;]),
+</span><span id="L194"><a class=ln href="#L194">194</a>                             sc_kind=sc[&quot;kind&quot;], sc_marker=sc[&quot;marker&quot;])
+</span><span id="L195"><a class=ln href="#L195">195</a>        except (KeyError, IndexError):
+</span><span id="L196"><a class=ln href="#L196">196</a>            txt = tpl
+</span><span id="L197"><a class=ln href="#L197">197</a>        L.append(f&quot;{s[&#x27;k&#x27;]}. {txt}&quot;)
+</span><span id="L198"><a class=ln href="#L198">198</a>    return (&quot;\n\nSTORYLINE OF THIS CALL (private author context; write the WHOLE call around it from the first line, in this order; &quot;
+</span><span id="L199"><a class=ln href="#L199">199</a>            &quot;no line is given to you, every word is yours):\n&quot; + &quot;\n&quot;.join(L) +
+</span><span id="L200"><a class=ln href="#L200">200</a>            &quot;\nMark each customer turn that realises a step with \&quot;step\&quot;: &lt;k&gt; (the system uses the mark; it is not spoken). A customer turn may be &quot;
+</span><span id="L201"><a class=ln href="#L201">201</a>            &quot;written as \&quot;fragments\&quot;: [\&quot;...\&quot;, \&quot;...\&quot;] (pieces with pauses) instead of one \&quot;said\&quot;. Do NOT write \&quot;recognised\&quot; or \&quot;stt_error\&quot;: &quot;
+</span><span id="L202"><a class=ln href="#L202">202</a>            &quot;the system&#x27;s recogniser produces what the agent hears. Fillers (&quot; + FILLER_EX.get(language, FILLER_EX[&quot;hi-IN&quot;]) + &quot;) appear in some caller turns, as in real calls. &quot; +
+</span><span id="L203"><a class=ln href="#L203">203</a>            (&quot;Exactly one self-correction (the step above); no other.&quot; if any(x.get(&quot;kind&quot;) == &quot;self_correction&quot; for x in sl.get(&quot;steps&quot;) or [])
+</span><span id="L204"><a class=ln href="#L204">204</a>             else &quot;NO self-correction in this call: the customer never corrects a number, date, name or place they said.&quot;) + &quot;; the agent fills a tool wait with one short line (&quot; + WAIT_EX.get(language, WAIT_EX[&quot;hi-IN&quot;]) + &quot;).&quot;)
+</span><span id="L205"><a class=ln href="#L205">205</a>
+</span><span id="L206"><a class=ln href="#L206">206</a>
+</span><span id="L207"><a class=ln href="#L207">207</a>def bind(turns: list[dict], plan: dict, sl: dict) -&gt; dict:
+</span><span id="L208"><a class=ln href="#L208">208</a>    &quot;&quot;&quot;after authoring (and after every repair): flatten fragments into `said`, drop authored recognition, and bind each plant to the
+</span><span id="L209"><a class=ln href="#L209">209</a>    customer turn the author marked with its step (caller_turn, 1-based). Unmarked plants keep caller_turn 1 (discovery decides).&quot;&quot;&quot;
+</span><span id="L210"><a class=ln href="#L210">210</a>    cust = 0; step_turn: dict[int, int] = {}; frag_of: dict[int, list[str]] = {}
+</span><span id="L211"><a class=ln href="#L211">211</a>    for t in turns:
+</span><span id="L212"><a class=ln href="#L212">212</a>        if t.get(&quot;speaker&quot;) != &quot;customer&quot;: continue
+</span><span id="L213"><a class=ln href="#L213">213</a>        cust += 1
+</span><span id="L214"><a class=ln href="#L214">214</a>        if isinstance(t.get(&quot;fragments&quot;), list) and t[&quot;fragments&quot;]:
+</span><span id="L215"><a class=ln href="#L215">215</a>            frag_of[cust] = [str(x) for x in t[&quot;fragments&quot;]]
+</span><span id="L216"><a class=ln href="#L216">216</a>            t[&quot;said&quot;] = &quot; ... &quot;.join(frag_of[cust])
+</span><span id="L217"><a class=ln href="#L217">217</a>        t.pop(&quot;recognised&quot;, None); t.pop(&quot;stt_error&quot;, None)
+</span><span id="L218"><a class=ln href="#L218">218</a>        st = t.get(&quot;step&quot;)
+</span><span id="L219"><a class=ln href="#L219">219</a>        for k in (st if isinstance(st, list) else [st]):
+</span><span id="L220"><a class=ln href="#L220">220</a>            if isinstance(k, int) and k not in step_turn: step_turn[k] = cust
+</span><span id="L221"><a class=ln href="#L221">221</a>    by_plant = {s.get(&quot;plant&quot;): s for s in sl.get(&quot;steps&quot;) or [] if s.get(&quot;plant&quot;)}
+</span><span id="L222"><a class=ln href="#L222">222</a>    bound = {}
+</span><span id="L223"><a class=ln href="#L223">223</a>    for c in plan.get(&quot;conditions&quot;) or []:
+</span><span id="L224"><a class=ln href="#L224">224</a>        s = by_plant.get(c[&quot;condition&quot;])
+</span><span id="L225"><a class=ln href="#L225">225</a>        if not s: continue
+</span><span id="L226"><a class=ln href="#L226">226</a>        k = (s.get(&quot;on&quot;) or {}).get(&quot;step&quot;) if s[&quot;kind&quot;] == &quot;stt_confusion&quot; else s[&quot;k&quot;]
+</span><span id="L227"><a class=ln href="#L227">227</a>        n = step_turn.get(k)
+</span><span id="L228"><a class=ln href="#L228">228</a>        if s[&quot;kind&quot;] == &quot;stt_confusion&quot; and n is None: n = step_turn.get(s[&quot;k&quot;])
+</span><span id="L229"><a class=ln href="#L229">229</a>        if n: c[&quot;caller_turn&quot;] = n
+</span><span id="L230"><a class=ln href="#L230">230</a>        else: c.setdefault(&quot;caller_turn&quot;, 1)
+</span><span id="L231"><a class=ln href="#L231">231</a>        bound[c[&quot;condition&quot;]] = {&quot;step&quot;: s[&quot;k&quot;], &quot;customer_turn&quot;: n, &quot;fragment&quot;: (s.get(&quot;on&quot;) or {}).get(&quot;fragment&quot;)}
+</span><span id="L232"><a class=ln href="#L232">232</a>    return {&quot;step_turn&quot;: step_turn, &quot;fragments&quot;: frag_of, &quot;bound&quot;: bound}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

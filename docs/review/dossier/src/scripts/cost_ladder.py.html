@@ -1,0 +1,87 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/cost_ladder.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/cost_ladder.py</h1><div class=mut>73 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;cost-ladder/1 (owner 2026-12-01; model only, no calls). Cumulative projection of cost per trace from the GOLD-T5 ledger breakdown.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Every assumption is a named constant below; the vertical-slice A/B replaces them with measurements. ₹100/$ (zen.providers.costs).
+</span><span id="L4"><a class=ln href="#L4">4</a>Usage: cost_ladder.py &lt;cost_gold_t5.json&gt;&quot;&quot;&quot;
+</span><span id="L5"><a class=ln href="#L5">5</a>from __future__ import annotations
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>import json
+</span><span id="L8"><a class=ln href="#L8">8</a>import sys
+</span><span id="L9"><a class=ln href="#L9">9</a>from pathlib import Path
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>INR = 100.0
+</span><span id="L12"><a class=ln href="#L12">12</a>CALLS, SPOTLESS_OFFICIAL, SPOTLESS_ADJUDICATED, TARGET_INR = 12, 7, 5, 15.0
+</span><span id="L13"><a class=ln href="#L13">13</a>CALLER_STABLE, CALLER_REQ = 0.89, 11.17      # measured: stable share of caller input; caller requests per call
+</span><span id="L14"><a class=ln href="#L14">14</a>CACHE_WRITE, CACHE_READ = 1.25, 0.10         # Anthropic 5-minute TTL multipliers (conservative read)
+</span><span id="L15"><a class=ln href="#L15">15</a>BATCH = 0.50
+</span><span id="L16"><a class=ln href="#L16">16</a>LENGTH = 17 / 21                             # production median / GOLD-T5 median turns
+</span><span id="L17"><a class=ln href="#L17">17</a>CALLER_RETRY_SHARE = 17 / 134                # &#x27;answer the question first&#x27; retries / caller requests
+</span><span id="L18"><a class=ln href="#L18">18</a>ADJ_ESCALATE, AUDIT_ESCALATE = 0.20, 0.40    # ASSUMED share escalated to Opus
+</span><span id="L19"><a class=ln href="#L19">19</a>SONNET_VS_OPUS, FLASH_VS_OPUS = 0.40, 0.15   # configured price ratios (2/10 and 0.75/3.75 against 5/25)
+</span><span id="L20"><a class=ln href="#L20">20</a>AUDIT_SAMPLED = 0.50                         # ASSUMED share still audited (all flagged + random)
+</span><span id="L21"><a class=ln href="#L21">21</a>AGENT_LOW_THINKING_SAVE, AGENT_SMALL = 0.60, 0.33   # ASSUMED reasoning tokens cut; flash-lite / flash price ratio (0.25/0.75, 1.5/3.75)
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>def ladder(b: dict) -&gt; list[dict]:
+</span><span id="L25"><a class=ln href="#L25">25</a>    c = {k: v[&quot;cost_usd&quot;] / CALLS for k, v in b[&quot;components&quot;].items()}
+</span><span id="L26"><a class=ln href="#L26">26</a>    c[&quot;other&quot;] = c.pop(&quot;tightener&quot;, 0) + c.pop(&quot;planner&quot;, 0) + c.pop(&quot;canary&quot;, 0)
+</span><span id="L27"><a class=ln href="#L27">27</a>    caller_in_price = 5.0
+</span><span id="L28"><a class=ln href="#L28">28</a>    rows: list[dict] = []
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>    def row(name: str, risk: str) -&gt; None:
+</span><span id="L31"><a class=ln href="#L31">31</a>        t = sum(c.values()) * INR
+</span><span id="L32"><a class=ln href="#L32">32</a>        rows.append({&quot;step&quot;: name, &quot;inr_attempt&quot;: round(t, 2), &quot;inr_spotless&quot;: round(t * CALLS / SPOTLESS_OFFICIAL, 2),
+</span><span id="L33"><a class=ln href="#L33">33</a>                     &quot;inr_spotless_adjudicated&quot;: round(t * CALLS / SPOTLESS_ADJUDICATED, 2), &quot;risk&quot;: risk})
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>    row(&quot;0 baseline (GOLD-T5 as run)&quot;, &quot;-&quot;)
+</span><span id="L36"><a class=ln href="#L36">36</a>    tin = b[&quot;components&quot;][&quot;caller&quot;][&quot;input_tokens&quot;] / CALLS * caller_in_price / 1e6
+</span><span id="L37"><a class=ln href="#L37">37</a>    out = c[&quot;caller&quot;] - tin
+</span><span id="L38"><a class=ln href="#L38">38</a>    c[&quot;caller&quot;] = tin * ((1 - CALLER_STABLE) + CALLER_STABLE * (CACHE_WRITE + (CALLER_REQ - 1) * CACHE_READ) / CALLER_REQ) + out
+</span><span id="L39"><a class=ln href="#L39">39</a>    row(&quot;1 caching (caller prefix)&quot;, &quot;none for quality; the proxy path may not pass cache_control (verify in the pilot)&quot;)
+</span><span id="L40"><a class=ln href="#L40">40</a>    for k in (&quot;adjudication&quot;, &quot;audit&quot;, &quot;drift_check&quot;): c[k] *= BATCH
+</span><span id="L41"><a class=ln href="#L41">41</a>    row(&quot;2 Batch API (adjudication, audit, drift)&quot;, &quot;none for quality; slower; the proxy may not offer batches (verify)&quot;)
+</span><span id="L42"><a class=ln href="#L42">42</a>    for k in (&quot;caller&quot;, &quot;agent&quot;): c[k] *= LENGTH
+</span><span id="L43"><a class=ln href="#L43">43</a>    row(&quot;3 production-length calls&quot;, &quot;medium: early closes could lower outcome fidelity and realisation&quot;)
+</span><span id="L44"><a class=ln href="#L44">44</a>    c[&quot;caller&quot;] *= 1 - CALLER_RETRY_SHARE
+</span><span id="L45"><a class=ln href="#L45">45</a>    row(&quot;4 fewer retries (caller question guard)&quot;, &quot;low-medium: a caller may skip the asked detail; it is a gate change (amendment)&quot;)
+</span><span id="L46"><a class=ln href="#L46">46</a>    c[&quot;drift_check&quot;] = 0.0
+</span><span id="L47"><a class=ln href="#L47">47</a>    row(&quot;5 drift check once per adjudicator version&quot;, &quot;low: provider-side model drift seen later (versions are not exposed)&quot;)
+</span><span id="L48"><a class=ln href="#L48">48</a>    c[&quot;adjudication&quot;] *= SONNET_VS_OPUS / 3 + ADJ_ESCALATE
+</span><span id="L49"><a class=ln href="#L49">49</a>    c[&quot;audit&quot;] *= SONNET_VS_OPUS + AUDIT_ESCALATE
+</span><span id="L50"><a class=ln href="#L50">50</a>    row(&quot;6 escalating adjudication and audit&quot;, &quot;medium: missed defects; recall must be 100% unchanged on the 33 labelled cases&quot;)
+</span><span id="L51"><a class=ln href="#L51">51</a>    c[&quot;caller&quot;] *= SONNET_VS_OPUS
+</span><span id="L52"><a class=ln href="#L52">52</a>    row(&quot;7a Sonnet caller&quot;, &quot;medium: caller realism (ref2 ranges)&quot;)
+</span><span id="L53"><a class=ln href="#L53">53</a>    c[&quot;caller&quot;] *= FLASH_VS_OPUS / SONNET_VS_OPUS
+</span><span id="L54"><a class=ln href="#L54">54</a>    row(&quot;7b Flash-class caller&quot;, &quot;high: realism; same family as the gold agent (self-play bias)&quot;)
+</span><span id="L55"><a class=ln href="#L55">55</a>    c[&quot;audit&quot;] *= AUDIT_SAMPLED
+</span><span id="L56"><a class=ln href="#L56">56</a>    row(&quot;8 sampled audit&quot;, &quot;high: unaudited calls cannot be called spotless under the current definition; GOLD-T5 detectors already missed 2&quot;)
+</span><span id="L57"><a class=ln href="#L57">57</a>    agent_out = b[&quot;components&quot;][&quot;agent&quot;][&quot;output_tokens&quot;] / CALLS * 3.75 / 1e6 * LENGTH
+</span><span id="L58"><a class=ln href="#L58">58</a>    c[&quot;agent&quot;] -= agent_out * (b[&quot;components&quot;][&quot;agent&quot;][&quot;reasoning_tokens&quot;] / b[&quot;components&quot;][&quot;agent&quot;][&quot;output_tokens&quot;]) * AGENT_LOW_THINKING_SAVE
+</span><span id="L59"><a class=ln href="#L59">59</a>    row(&quot;9a gold agent: lower thinking&quot;, &quot;highest: changes the reference data itself&quot;)
+</span><span id="L60"><a class=ln href="#L60">60</a>    c[&quot;agent&quot;] *= AGENT_SMALL
+</span><span id="L61"><a class=ln href="#L61">61</a>    row(&quot;9b gold agent: smaller model&quot;, &quot;highest: changes the reference data itself&quot;)
+</span><span id="L62"><a class=ln href="#L62">62</a>    return rows
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>def main() -&gt; None:
+</span><span id="L66"><a class=ln href="#L66">66</a>    rows = ladder(json.loads(Path(sys.argv[1]).expanduser().read_text()))
+</span><span id="L67"><a class=ln href="#L67">67</a>    print(&quot;| Step (cumulative) | ₹/attempt | ₹/spotless (7/12) | ₹/spotless (5/12) | Quality risk |\n|---|---|---|---|---|&quot;)
+</span><span id="L68"><a class=ln href="#L68">68</a>    for r in rows:
+</span><span id="L69"><a class=ln href="#L69">69</a>        print(f&quot;| {r[&#x27;step&#x27;]} | {r[&#x27;inr_attempt&#x27;]} | {r[&#x27;inr_spotless&#x27;]} | {r[&#x27;inr_spotless_adjudicated&#x27;]} | {r[&#x27;risk&#x27;]} |&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L73"><a class=ln href="#L73">73</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

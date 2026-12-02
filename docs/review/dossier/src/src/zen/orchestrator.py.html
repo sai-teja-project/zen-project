@@ -1,0 +1,350 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/orchestrator.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/orchestrator.py</h1><div class=mut>336 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Autonomous batch runner (2026-11-18). One command runs a whole batch end to end; a human approves between batches.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>    zen run-batch --experiment exp9-hita --batch 2 --author claude-generator --reviewer judge-claude --budget-tokens 7700000
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>Steps (each logged to data/experiments/&lt;exp&gt;/batch&lt;N&gt;/run.log as JSON lines, for monitoring):
+</span><span id="L6"><a class=ln href="#L6">6</a> gate     previous batch must have APPROVED (written by `zen approve-batch` after human review)
+</span><span id="L7"><a class=ln href="#L7">7</a> budget   ledger tokens (all stages, real provider counts) must stay under the budget before every model step
+</span><span id="L8"><a class=ln href="#L8">8</a> author   API authoring with authoritative sandbox observations (generator tool loop), concurrent
+</span><span id="L9"><a class=ln href="#L9">9</a> validate deterministic validation + replay + signed-log verification
+</span><span id="L10"><a class=ln href="#L10">10</a> retry    &lt;= 1 retry per config, only for parse/provider/tool-loop failures or hard-rule violations
+</span><span id="L11"><a class=ln href="#L11">11</a>          (authoritative_observation_violated); retry gets trace id suffix -R2; old session log archived
+</span><span id="L12"><a class=ln href="#L12">12</a> targets  diagnostic-target realisation (targets.check, using discovery for non-structural targets)
+</span><span id="L13"><a class=ln href="#L13">13</a> logic    conversational-logic review (logic_review_v3) through the reviewer profile
+</span><span id="L14"><a class=ln href="#L14">14</a> discover retrospective discovery through the reviewer profile + deterministic verification + reference check
+</span><span id="L15"><a class=ln href="#L15">15</a> exclude  opportunities whose expected behaviour would come from a flagged reference-agent defect
+</span><span id="L16"><a class=ln href="#L16">16</a> stop     systemic rules: &gt;= 2 hard-rule violations after retry, target realisation &lt; 50%, &gt;= 2 calls with logic_defects of
+</span><span id="L17"><a class=ln href="#L17">17</a>          the same category, or budget -&gt; STOPPED with reason; the next batch refuses to start
+</span><span id="L18"><a class=ln href="#L18">18</a> report   batch report, blinded spoken view, native worksheets; then the gate closes (AWAITING_REVIEW)
+</span><span id="L19"><a class=ln href="#L19">19</a>Nothing here is judged by the operator; the operator (a person, or Claude Code as monitor) only reads the log and reports.
+</span><span id="L20"><a class=ln href="#L20">20</a>&quot;&quot;&quot;
+</span><span id="L21"><a class=ln href="#L21">21</a>from __future__ import annotations
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>import asyncio
+</span><span id="L24"><a class=ln href="#L24">24</a>import collections
+</span><span id="L25"><a class=ln href="#L25">25</a>import json
+</span><span id="L26"><a class=ln href="#L26">26</a>import re
+</span><span id="L27"><a class=ln href="#L27">27</a>import shutil
+</span><span id="L28"><a class=ln href="#L28">28</a>import statistics
+</span><span id="L29"><a class=ln href="#L29">29</a>import subprocess
+</span><span id="L30"><a class=ln href="#L30">30</a>import sys
+</span><span id="L31"><a class=ln href="#L31">31</a>import time
+</span><span id="L32"><a class=ln href="#L32">32</a>from pathlib import Path
+</span><span id="L33"><a class=ln href="#L33">33</a>from typing import Any
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>from zen.paths import PROMPTS
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>ROOT = PROMPTS.parent
+</span><span id="L38"><a class=ln href="#L38">38</a>HARD = {&quot;authoritative_observation_violated&quot;}
+</span><span id="L39"><a class=ln href="#L39">39</a>LOGIC_REVIEW_PROMPT = &quot;logic_review_v4.md&quot;   # v4 (2026-11-18): unknown outcomes, pending vs final, improvised guidance
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>class Run:
+</span><span id="L43"><a class=ln href="#L43">43</a>    def __init__(self, exp: str, batch: int):
+</span><span id="L44"><a class=ln href="#L44">44</a>        self.exp, self.batch = exp, batch
+</span><span id="L45"><a class=ln href="#L45">45</a>        self.dir = ROOT / &quot;data&quot; / &quot;experiments&quot; / exp / f&quot;batch{batch}&quot;
+</span><span id="L46"><a class=ln href="#L46">46</a>        self.dir.mkdir(parents=True, exist_ok=True)
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>    def log(self, step: str, **kw: Any) -&gt; None:
+</span><span id="L49"><a class=ln href="#L49">49</a>        row = {&quot;ts&quot;: time.strftime(&quot;%Y-%m-%dT%H:%M:%S&quot;), &quot;step&quot;: step, **kw}
+</span><span id="L50"><a class=ln href="#L50">50</a>        with (self.dir / &quot;run.log&quot;).open(&quot;a&quot;, encoding=&quot;utf-8&quot;) as f:
+</span><span id="L51"><a class=ln href="#L51">51</a>            f.write(json.dumps(row, ensure_ascii=False, default=str) + &quot;\n&quot;)
+</span><span id="L52"><a class=ln href="#L52">52</a>        print(json.dumps(row, ensure_ascii=False, default=str), flush=True)
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>    def state(self, s: str, **kw: Any) -&gt; None:
+</span><span id="L55"><a class=ln href="#L55">55</a>        (self.dir / &quot;STATE.json&quot;).write_text(json.dumps({&quot;state&quot;: s, **kw}, ensure_ascii=False, indent=1))
+</span><span id="L56"><a class=ln href="#L56">56</a>
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>def _tokens(ds) -&gt; int:
+</span><span id="L59"><a class=ln href="#L59">59</a>    from zen.providers.base import Ledger
+</span><span id="L60"><a class=ln href="#L60">60</a>    rows = Ledger(ds.ledger).rows()
+</span><span id="L61"><a class=ln href="#L61">61</a>    return sum(r.get(&quot;input_tokens&quot;, 0) + r.get(&quot;output_tokens&quot;, 0) for r in rows if not r.get(&quot;cached&quot;))
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>def _batches(exp: str) -&gt; list[list[str]]:
+</span><span id="L65"><a class=ln href="#L65">65</a>    return json.load(open(ROOT / &quot;data&quot; / &quot;experiments&quot; / exp / &quot;batches.json&quot;))[&quot;batches&quot;]
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>def _validate(ds, traces, worlds):
+</span><span id="L69"><a class=ln href="#L69">69</a>    from zen.validation.validators import validate_trace
+</span><span id="L70"><a class=ln href="#L70">70</a>    return {t.trace_id: validate_trace(t, worlds[t.provenance.config_id]) for t in traces}
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>
+</span><span id="L73"><a class=ln href="#L73">73</a>async def _author(cfgs, client, ds, run: Run, suffix: str = &quot;&quot;):
+</span><span id="L74"><a class=ln href="#L74">74</a>    from zen.generation.generator import generate_one
+</span><span id="L75"><a class=ln href="#L75">75</a>    from zen.storage.store import append_jsonl
+</span><span id="L76"><a class=ln href="#L76">76</a>    out = []
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>    async def one(c):
+</span><span id="L79"><a class=ln href="#L79">79</a>        t, a = await generate_one(c, client, attempt_no=2 if suffix else 1)
+</span><span id="L80"><a class=ln href="#L80">80</a>        if t is not None and suffix:
+</span><span id="L81"><a class=ln href="#L81">81</a>            t = t.model_copy(update={&quot;trace_id&quot;: t.trace_id + suffix})
+</span><span id="L82"><a class=ln href="#L82">82</a>            a[&quot;trace_id&quot;] = t.trace_id
+</span><span id="L83"><a class=ln href="#L83">83</a>        a[&quot;batch&quot;] = run.batch; a[&quot;attempt&quot;] = &quot;retry&quot; if suffix else &quot;first&quot;
+</span><span id="L84"><a class=ln href="#L84">84</a>        append_jsonl(ds.attempts, [a])
+</span><span id="L85"><a class=ln href="#L85">85</a>        if t is not None:
+</span><span id="L86"><a class=ln href="#L86">86</a>            append_jsonl(ds.raw, [t])
+</span><span id="L87"><a class=ln href="#L87">87</a>        run.log(&quot;author&quot;, config=c.config_id, status=a.get(&quot;status&quot;), trace=a.get(&quot;trace_id&quot;), tool_steps=a.get(&quot;tool_steps&quot;),
+</span><span id="L88"><a class=ln href="#L88">88</a>                usage=a.get(&quot;usage&quot;), attempt=a[&quot;attempt&quot;])
+</span><span id="L89"><a class=ln href="#L89">89</a>        out.append((c, t, a))
+</span><span id="L90"><a class=ln href="#L90">90</a>    await asyncio.gather(*(one(c) for c in cfgs))
+</span><span id="L91"><a class=ln href="#L91">91</a>    return out
+</span><span id="L92"><a class=ln href="#L92">92</a>
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>def _logic_items(traces, cfgs):
+</span><span id="L95"><a class=ln href="#L95">95</a>    items = []
+</span><span id="L96"><a class=ln href="#L96">96</a>    for t in traces:
+</span><span id="L97"><a class=ln href="#L97">97</a>        c = cfgs[t.provenance.config_id]
+</span><span id="L98"><a class=ln href="#L98">98</a>        L = [f&quot;===== {t.trace_id} ({t.language}, {t.mode}) =====&quot;,
+</span><span id="L99"><a class=ln href="#L99">99</a>             &quot;PRIVATE AUTHORING CONTEXT: &quot; + json.dumps({&quot;scenario&quot;: t.scenario_id, &quot;customer&quot;: c.customer, &quot;environment&quot;: c.environment,
+</span><span id="L100"><a class=ln href="#L100">100</a>                                                         &quot;business&quot;: c.business, &quot;targets&quot;: c.target_variants}, ensure_ascii=False),
+</span><span id="L101"><a class=ln href="#L101">101</a>             &quot;AGENT&#x27;S RECORDS: &quot; + re.sub(r&quot;\s+&quot;, &quot; &quot;, t.agent_system_prompt.split(&quot;## Workflow&quot;)[0])[-600:], &quot;CALL:&quot;]
+</span><span id="L102"><a class=ln href="#L102">102</a>        for e in t.events:
+</span><span id="L103"><a class=ln href="#L103">103</a>            if e.type == &quot;customer_speech&quot;: L.append(f&quot;{e.id} CUSTOMER SAID: {e.reference_text}&quot;)
+</span><span id="L104"><a class=ln href="#L104">104</a>            elif e.type == &quot;stt_final&quot;: L.append(f&quot;{e.id} (agent received via STT: {e.text})&quot;)
+</span><span id="L105"><a class=ln href="#L105">105</a>            elif e.type == &quot;agent_generated&quot;: L.append(f&quot;{e.id} AGENT: {e.raw_text}&quot;)
+</span><span id="L106"><a class=ln href="#L106">106</a>            elif e.type == &quot;tool_call&quot;: L.append(f&quot;{e.id} TOOL CALL {e.tool_name} {json.dumps(e.arguments, ensure_ascii=False)}&quot;)
+</span><span id="L107"><a class=ln href="#L107">107</a>            elif e.type in (&quot;tool_result&quot;, &quot;tool_error&quot;):
+</span><span id="L108"><a class=ln href="#L108">108</a>                L.append(f&quot;{e.id} TOOL {e.type[5:].upper()} {json.dumps(e.result if e.result is not None else e.error, ensure_ascii=False)[:300]}&quot;)
+</span><span id="L109"><a class=ln href="#L109">109</a>            elif e.type in (&quot;no_input&quot;, &quot;tts_interrupted&quot;): L.append(f&quot;{e.id} [{e.type}]&quot;)
+</span><span id="L110"><a class=ln href="#L110">110</a>        items.append(&quot;\n&quot;.join(L))
+</span><span id="L111"><a class=ln href="#L111">111</a>    return items
+</span><span id="L112"><a class=ln href="#L112">112</a>
+</span><span id="L113"><a class=ln href="#L113">113</a>
+</span><span id="L114"><a class=ln href="#L114">114</a>async def _ask(client, prompt: str, stage: str, ref: str) -&gt; dict:
+</span><span id="L115"><a class=ln href="#L115">115</a>    from zen.generation.generator import extract_json
+</span><span id="L116"><a class=ln href="#L116">116</a>    from zen.providers.base import LLMRequest
+</span><span id="L117"><a class=ln href="#L117">117</a>    from zen.schemas.checkpoint import Message
+</span><span id="L118"><a class=ln href="#L118">118</a>    resp = await client.complete(LLMRequest(system=&quot;Output only JSON.&quot;, messages=[Message(role=&quot;user&quot;, content=prompt)],
+</span><span id="L119"><a class=ln href="#L119">119</a>                                            temperature=0.0, max_tokens=32000, stage=stage, metadata={&quot;ref&quot;: ref}))
+</span><span id="L120"><a class=ln href="#L120">120</a>    # 2026-11-19: 16000 truncated 2/12 discovery/2 replies (reasoning tokens count against output); truncation is an
+</span><span id="L121"><a class=ln href="#L121">121</a>    # infrastructure failure, reported as such rather than as a parse error
+</span><span id="L122"><a class=ln href="#L122">122</a>    raw = resp.raw or {}
+</span><span id="L123"><a class=ln href="#L123">123</a>    if raw.get(&quot;stop_reason&quot;) == &quot;max_tokens&quot; or ((raw.get(&quot;choices&quot;) or [{}])[0].get(&quot;finish_reason&quot;)) == &quot;length&quot;:
+</span><span id="L124"><a class=ln href="#L124">124</a>        raise ValueError(f&quot;truncated at max_tokens ({stage})&quot;)
+</span><span id="L125"><a class=ln href="#L125">125</a>    return extract_json(resp.text)
+</span><span id="L126"><a class=ln href="#L126">126</a>
+</span><span id="L127"><a class=ln href="#L127">127</a>
+</span><span id="L128"><a class=ln href="#L128">128</a>async def _logic(traces, cfgs, client, run: Run) -&gt; dict[str, dict]:
+</span><span id="L129"><a class=ln href="#L129">129</a>    head = (PROMPTS / &quot;semantic_validation&quot; / LOGIC_REVIEW_PROMPT).read_text(encoding=&quot;utf-8&quot;)
+</span><span id="L130"><a class=ln href="#L130">130</a>    if traces:
+</span><span id="L131"><a class=ln href="#L131">131</a>        from zen.domains import load as _ld
+</span><span id="L132"><a class=ln href="#L132">132</a>        head = head.replace(&quot;Indian car-dealer voice agents&quot;, _ld(traces[0].domain).description)
+</span><span id="L133"><a class=ln href="#L133">133</a>    items = _logic_items(traces, cfgs); out = {}
+</span><span id="L134"><a class=ln href="#L134">134</a>    chunks = [items[i:i + 5] for i in range(0, len(items), 5)]
+</span><span id="L135"><a class=ln href="#L135">135</a>    res = await asyncio.gather(*(_ask(client, head + &quot;\n\n&quot; + &quot;\n\n&quot;.join(ch), &quot;logic_review&quot;, f&quot;{run.exp}-b{run.batch}-logic-{k}&quot;) for k, ch in enumerate(chunks)),
+</span><span id="L136"><a class=ln href="#L136">136</a>                               return_exceptions=True)
+</span><span id="L137"><a class=ln href="#L137">137</a>    for r in res:
+</span><span id="L138"><a class=ln href="#L138">138</a>        if isinstance(r, Exception):
+</span><span id="L139"><a class=ln href="#L139">139</a>            run.log(&quot;logic&quot;, error=str(r)[:200]); continue
+</span><span id="L140"><a class=ln href="#L140">140</a>        for c in r.get(&quot;calls&quot;, []):
+</span><span id="L141"><a class=ln href="#L141">141</a>            out[c[&quot;trace_id&quot;]] = c
+</span><span id="L142"><a class=ln href="#L142">142</a>    run.log(&quot;logic&quot;, reviewed=len(out), overall=dict(collections.Counter(c[&quot;overall&quot;] for c in out.values())))
+</span><span id="L143"><a class=ln href="#L143">143</a>    return out
+</span><span id="L144"><a class=ln href="#L144">144</a>
+</span><span id="L145"><a class=ln href="#L145">145</a>
+</span><span id="L146"><a class=ln href="#L146">146</a>async def _discover(traces, worlds, client, run: Run, ds_name: str) -&gt; dict[str, dict]:
+</span><span id="L147"><a class=ln href="#L147">147</a>    sys.path.insert(0, str(ROOT / &quot;scripts&quot;))
+</span><span id="L148"><a class=ln href="#L148">148</a>    from run_discovery import reference_passes
+</span><span id="L149"><a class=ln href="#L149">149</a>    from zen.checkpoints.extract import extract
+</span><span id="L150"><a class=ln href="#L150">150</a>    from zen.evaluation.discovery import build_prompt, candidates, to_opportunity, verify_proposal
+</span><span id="L151"><a class=ln href="#L151">151</a>    from zen.validation.validators import validate_trace
+</span><span id="L152"><a class=ln href="#L152">152</a>    out = {}
+</span><span id="L153"><a class=ln href="#L153">153</a>
+</span><span id="L154"><a class=ln href="#L154">154</a>    async def one(t):
+</span><span id="L155"><a class=ln href="#L155">155</a>        w = worlds[t.provenance.config_id]; cs = candidates(t)
+</span><span id="L156"><a class=ln href="#L156">156</a>        if not cs:
+</span><span id="L157"><a class=ln href="#L157">157</a>            out[t.trace_id] = {&quot;trace_id&quot;: t.trace_id, &quot;proposed&quot;: [], &quot;verified&quot;: [], &quot;rejected&quot;: []}; return
+</span><span id="L158"><a class=ln href="#L158">158</a>        import os
+</span><span id="L159"><a class=ln href="#L159">159</a>        from zen.evaluation.discovery import build_prompt_v2, shortlist
+</span><span id="L160"><a class=ln href="#L160">160</a>        v2 = os.environ.get(&quot;ZEN_DISCOVERY_VERSION&quot;, &quot;discovery/1&quot;) == &quot;discovery/2&quot;
+</span><span id="L161"><a class=ln href="#L161">161</a>        exhaustive = os.environ.get(&quot;ZEN_DISCOVERY_EXHAUSTIVE&quot;, &quot;&quot;) == &quot;1&quot;
+</span><span id="L162"><a class=ln href="#L162">162</a>        enum = None
+</span><span id="L163"><a class=ln href="#L163">163</a>        if v2 and exhaustive:                # discovery/3: deterministic exhaustive enumeration, assessed in fixed chunks
+</span><span id="L164"><a class=ln href="#L164">164</a>            from zen.evaluation.discovery import enumerate_pairs
+</span><span id="L165"><a class=ln href="#L165">165</a>            import hashlib as _h
+</span><span id="L166"><a class=ln href="#L166">166</a>            enum = enumerate_pairs(t, cs); sl = enum[&quot;pairs&quot;]
+</span><span id="L167"><a class=ln href="#L167">167</a>            CH = int(os.environ.get(&quot;ZEN_DISCOVERY_CHUNK&quot;, &quot;30&quot;))
+</span><span id="L168"><a class=ln href="#L168">168</a>            chunks = [sl[i:i + CH] for i in range(0, len(sl), CH)] or [[]]
+</span><span id="L169"><a class=ln href="#L169">169</a>            r = {&quot;opportunities&quot;: [], &quot;assessments&quot;: []}; enum[&quot;chunks&quot;] = []
+</span><span id="L170"><a class=ln href="#L170">170</a>            for k, ch in enumerate(chunks):
+</span><span id="L171"><a class=ln href="#L171">171</a>                prompt = build_prompt_v2(t, w, cs, ch)
+</span><span id="L172"><a class=ln href="#L172">172</a>                try:
+</span><span id="L173"><a class=ln href="#L173">173</a>                    rk = await _ask(client, prompt, &quot;discovery&quot;, f&quot;{run.exp}-disc3-{t.trace_id}-c{k}&quot;)
+</span><span id="L174"><a class=ln href="#L174">174</a>                except Exception as e:
+</span><span id="L175"><a class=ln href="#L175">175</a>                    run.log(&quot;discover&quot;, trace=t.trace_id, chunk=k, error=str(e)[:200]); enum[&quot;chunks&quot;].append({&quot;k&quot;: k, &quot;error&quot;: str(e)[:200]}); continue
+</span><span id="L176"><a class=ln href="#L176">176</a>                allowed = {(x[&quot;boundary_event_id&quot;], x[&quot;sub_axis_id&quot;]) for x in ch}
+</span><span id="L177"><a class=ln href="#L177">177</a>                ops = [p for p in rk.get(&quot;opportunities&quot;, []) if (p.get(&quot;boundary_event_id&quot;), p.get(&quot;sub_axis_id&quot;)) in allowed]
+</span><span id="L178"><a class=ln href="#L178">178</a>                r[&quot;opportunities&quot;] += ops; r[&quot;assessments&quot;] += [a for a in rk.get(&quot;assessments&quot;, []) if (a.get(&quot;boundary_event_id&quot;), a.get(&quot;sub_axis_id&quot;)) in allowed]
+</span><span id="L179"><a class=ln href="#L179">179</a>                enum[&quot;chunks&quot;].append({&quot;k&quot;: k, &quot;pairs&quot;: len(ch), &quot;prompt_sha256&quot;: _h.sha256(prompt.encode()).hexdigest(), &quot;opportunities&quot;: len(ops)})
+</span><span id="L180"><a class=ln href="#L180">180</a>        else:
+</span><span id="L181"><a class=ln href="#L181">181</a>            sl = shortlist(t, cs) if v2 else []
+</span><span id="L182"><a class=ln href="#L182">182</a>            try:
+</span><span id="L183"><a class=ln href="#L183">183</a>                r = await _ask(client, build_prompt_v2(t, w, cs, sl) if v2 else build_prompt(t, w, cs), &quot;discovery&quot;, f&quot;{run.exp}-disc{&#x27;2&#x27; if v2 else &#x27;&#x27;}-{t.trace_id}&quot;)
+</span><span id="L184"><a class=ln href="#L184">184</a>            except Exception as e:
+</span><span id="L185"><a class=ln href="#L185">185</a>                # a transport failure is not a semantic result: record it so it is never counted as &quot;no items&quot; (2026-11-23)
+</span><span id="L186"><a class=ln href="#L186">186</a>                run.log(&quot;discover&quot;, trace=t.trace_id, error=str(e)[:200])
+</span><span id="L187"><a class=ln href="#L187">187</a>                out[t.trace_id] = {&quot;trace_id&quot;: t.trace_id, &quot;proposed&quot;: [], &quot;verified&quot;: [], &quot;rejected&quot;: [],
+</span><span id="L188"><a class=ln href="#L188">188</a>                                   &quot;discovery_error&quot;: f&quot;{type(e).__name__}: {e}&quot;[:300]}
+</span><span id="L189"><a class=ln href="#L189">189</a>                return
+</span><span id="L190"><a class=ln href="#L190">190</a>        completion = None
+</span><span id="L191"><a class=ln href="#L191">191</a>        if v2 and os.environ.get(&quot;ZEN_PROPOSAL_COMPLETION&quot;, &quot;1&quot;) != &quot;0&quot;:
+</span><span id="L192"><a class=ln href="#L192">192</a>            from zen.evaluation.discovery import apply_designed
+</span><span id="L193"><a class=ln href="#L193">193</a>            r[&quot;assessments&quot;] = apply_designed(t, r.get(&quot;assessments&quot;, []), sl)
+</span><span id="L194"><a class=ln href="#L194">194</a>            from zen.evaluation.discovery import COMPLETION_VERSION, build_completion_prompt, completion_pairs
+</span><span id="L195"><a class=ln href="#L195">195</a>            gap = completion_pairs(r.get(&quot;assessments&quot;, []), r.get(&quot;opportunities&quot;, []), sl)
+</span><span id="L196"><a class=ln href="#L196">196</a>            completion = {&quot;version&quot;: COMPLETION_VERSION, &quot;gap&quot;: [[x[&quot;boundary_event_id&quot;], x[&quot;sub_axis_id&quot;]] for x in gap],
+</span><span id="L197"><a class=ln href="#L197">197</a>                          &quot;completed&quot;: [], &quot;retracted&quot;: [], &quot;errors&quot;: []}
+</span><span id="L198"><a class=ln href="#L198">198</a>            for k in range(0, len(gap), 30):
+</span><span id="L199"><a class=ln href="#L199">199</a>                ch = gap[k:k + 30]; allowed = {(x[&quot;boundary_event_id&quot;], x[&quot;sub_axis_id&quot;]) for x in ch}
+</span><span id="L200"><a class=ln href="#L200">200</a>                try:
+</span><span id="L201"><a class=ln href="#L201">201</a>                    rc = await _ask(client, build_completion_prompt(t, w, cs, ch), &quot;discovery_completion&quot;, f&quot;{run.exp}-complete-{t.trace_id}-c{k // 30}&quot;)
+</span><span id="L202"><a class=ln href="#L202">202</a>                except Exception as e:
+</span><span id="L203"><a class=ln href="#L203">203</a>                    completion[&quot;errors&quot;].append(f&quot;{type(e).__name__}: {e}&quot;[:200]); continue
+</span><span id="L204"><a class=ln href="#L204">204</a>                have = {(p.get(&quot;boundary_event_id&quot;), p.get(&quot;sub_axis_id&quot;)) for p in r.get(&quot;opportunities&quot;, [])}
+</span><span id="L205"><a class=ln href="#L205">205</a>                new = [{**p, &quot;proposal_completion&quot;: COMPLETION_VERSION} for p in rc.get(&quot;opportunities&quot;, [])
+</span><span id="L206"><a class=ln href="#L206">206</a>                       if (p.get(&quot;boundary_event_id&quot;), p.get(&quot;sub_axis_id&quot;)) in allowed - have]
+</span><span id="L207"><a class=ln href="#L207">207</a>                r.setdefault(&quot;opportunities&quot;, []).extend(new)
+</span><span id="L208"><a class=ln href="#L208">208</a>                completion[&quot;completed&quot;] += [[p[&quot;boundary_event_id&quot;], p[&quot;sub_axis_id&quot;]] for p in new]
+</span><span id="L209"><a class=ln href="#L209">209</a>                completion[&quot;retracted&quot;] += [{&quot;pair&quot;: [a.get(&quot;boundary_event_id&quot;), a.get(&quot;sub_axis_id&quot;)], &quot;reason&quot;: a.get(&quot;measurability_reason&quot;)}
+</span><span id="L210"><a class=ln href="#L210">210</a>                                            for a in rc.get(&quot;assessments&quot;, []) if (a.get(&quot;boundary_event_id&quot;), a.get(&quot;sub_axis_id&quot;)) in allowed and a.get(&quot;measurable&quot;) is False]
+</span><span id="L211"><a class=ln href="#L211">211</a>        if v2 and os.environ.get(&quot;ZEN_DESIGN_CHECKS&quot;) == &quot;1&quot;:
+</span><span id="L212"><a class=ln href="#L212">212</a>            from zen.evaluation.discovery import design_check_proposals
+</span><span id="L213"><a class=ln href="#L213">213</a>            dc = design_check_proposals(t, r.get(&quot;assessments&quot;, []), r.get(&quot;opportunities&quot;, []), sl)
+</span><span id="L214"><a class=ln href="#L214">214</a>            r.setdefault(&quot;opportunities&quot;, []).extend(dc)
+</span><span id="L215"><a class=ln href="#L215">215</a>            run.log(&quot;design_checks&quot;, trace=t.trace_id, added=len(dc))
+</span><span id="L216"><a class=ln href="#L216">216</a>        props = r.get(&quot;opportunities&quot;, []); ok, bad = [], []
+</span><span id="L217"><a class=ln href="#L217">217</a>        for p in props:
+</span><span id="L218"><a class=ln href="#L218">218</a>            ref_probs = reference_passes(t, p.get(&quot;boundary_event_id&quot;), p.get(&quot;assertions&quot;) or [])
+</span><span id="L219"><a class=ln href="#L219">219</a>            indep = __import__(&quot;zen.evaluation.mutation&quot;, fromlist=[&quot;x&quot;]).reference_mode() == &quot;independent&quot;
+</span><span id="L220"><a class=ln href="#L220">220</a>            probs = verify_proposal(t, cs, p) + ([] if indep else ref_probs)
+</span><span id="L221"><a class=ln href="#L221">221</a>            (bad if probs else ok).append({**p, &quot;problems&quot;: probs, **({&quot;reference_outcome&quot;: ref_probs or &quot;passes&quot;} if indep else {})})
+</span><span id="L222"><a class=ln href="#L222">222</a>        t2 = t.model_copy(update={&quot;opportunities&quot;: [to_opportunity(p, i + 1) for i, p in enumerate(ok)]})
+</span><span id="L223"><a class=ln href="#L223">223</a>        validate_trace(t2, w); cps, _ = extract(t2, w, make_twins=False)
+</span><span id="L224"><a class=ln href="#L224">224</a>        out[t.trace_id] = {&quot;dataset&quot;: ds_name, &quot;trace_id&quot;: t.trace_id, &quot;mode&quot;: t.mode, &quot;language&quot;: t.language, &quot;scenario&quot;: t.scenario_id,
+</span><span id="L225"><a class=ln href="#L225">225</a>                           &quot;family&quot;: t.family_id, &quot;boundaries&quot;: len(cs), &quot;proposed&quot;: props, &quot;verified&quot;: ok, &quot;rejected_by_verification&quot;: bad,
+</span><span id="L226"><a class=ln href="#L226">226</a>                           &quot;discovery_version&quot;: (&quot;discovery/3-exhaustive&quot; if enum else &quot;discovery/2&quot;) if v2 else &quot;discovery/1&quot;,
+</span><span id="L227"><a class=ln href="#L227">227</a>                           &quot;enumeration&quot;: {k: v for k, v in (enum or {}).items() if k != &quot;pairs&quot;} or None,
+</span><span id="L228"><a class=ln href="#L228">228</a>                           &quot;shortlist&quot;: sl, &quot;assessments&quot;: r.get(&quot;assessments&quot;, []), &quot;proposal_completion&quot;: completion,
+</span><span id="L229"><a class=ln href="#L229">229</a>                           &quot;checkpoints&quot;: [{&quot;id&quot;: c.checkpoint_id, &quot;boundary&quot;: c.boundary_event_id, &quot;scope&quot;: c.execution_scope,
+</span><span id="L230"><a class=ln href="#L230">230</a>                                            &quot;sub_axes&quot;: c.hidden.applicable_sub_axis_ids} for c in cps]}
+</span><span id="L231"><a class=ln href="#L231">231</a>    await asyncio.gather(*(one(t) for t in traces))
+</span><span id="L232"><a class=ln href="#L232">232</a>    run.log(&quot;discover&quot;, traces=len(out), proposed=sum(len(x[&quot;proposed&quot;]) for x in out.values()), verified=sum(len(x[&quot;verified&quot;]) for x in out.values()))
+</span><span id="L233"><a class=ln href="#L233">233</a>    return out
+</span><span id="L234"><a class=ln href="#L234">234</a>
+</span><span id="L235"><a class=ln href="#L235">235</a>
+</span><span id="L236"><a class=ln href="#L236">236</a>def run_batch(exp: str, batch: int, author: str, reviewer: str, budget_tokens: int, concurrency: int = 8) -&gt; str:
+</span><span id="L237"><a class=ln href="#L237">237</a>    import os
+</span><span id="L238"><a class=ln href="#L238">238</a>    from zen.environment import session as S
+</span><span id="L239"><a class=ln href="#L239">239</a>    from zen.evaluation.targets import check
+</span><span id="L240"><a class=ln href="#L240">240</a>    from zen.generation.world import build_world
+</span><span id="L241"><a class=ln href="#L241">241</a>    from zen.providers.base import make_client
+</span><span id="L242"><a class=ln href="#L242">242</a>    from zen.schemas.config import ScenarioConfig
+</span><span id="L243"><a class=ln href="#L243">243</a>    from zen.schemas.trace import Trace
+</span><span id="L244"><a class=ln href="#L244">244</a>    from zen.storage.store import Dataset, read_jsonl
+</span><span id="L245"><a class=ln href="#L245">245</a>    run = Run(exp, batch); ds = Dataset(exp)
+</span><span id="L246"><a class=ln href="#L246">246</a>    if batch &gt; 1:
+</span><span id="L247"><a class=ln href="#L247">247</a>        prev = ROOT / &quot;data&quot; / &quot;experiments&quot; / exp / f&quot;batch{batch - 1}&quot; / &quot;STATE.json&quot;
+</span><span id="L248"><a class=ln href="#L248">248</a>        st = json.loads(prev.read_text())[&quot;state&quot;] if prev.exists() else &quot;MISSING&quot;
+</span><span id="L249"><a class=ln href="#L249">249</a>        if st != &quot;APPROVED&quot;:
+</span><span id="L250"><a class=ln href="#L250">250</a>            run.log(&quot;gate&quot;, refused=True, previous_state=st); return &quot;REFUSED&quot;
+</span><span id="L251"><a class=ln href="#L251">251</a>    os.environ[&quot;ZEN_AUTHORITATIVE_TOOLS&quot;] = exp; os.environ.setdefault(&quot;ZEN_PROMPT_VERSION&quot;, &quot;trace_generation/v5&quot;)
+</span><span id="L252"><a class=ln href="#L252">252</a>    from zen.generation import generator as G
+</span><span id="L253"><a class=ln href="#L253">253</a>    G.PROMPT_VERSION = os.environ[&quot;ZEN_PROMPT_VERSION&quot;]
+</span><span id="L254"><a class=ln href="#L254">254</a>    ids = _batches(exp)[batch - 1]
+</span><span id="L255"><a class=ln href="#L255">255</a>    cfgs = {c.config_id: c for c in read_jsonl(ds.configs, ScenarioConfig) if c.config_id in ids}
+</span><span id="L256"><a class=ln href="#L256">256</a>    worlds = {cid: build_world(c) for cid, c in cfgs.items()}
+</span><span id="L257"><a class=ln href="#L257">257</a>    a_client = make_client(author, ledger_path=ds.ledger, concurrency=concurrency)
+</span><span id="L258"><a class=ln href="#L258">258</a>    r_client = make_client(reviewer, ledger_path=ds.ledger, concurrency=concurrency)
+</span><span id="L259"><a class=ln href="#L259">259</a>    if a_client.p.kind == &quot;handoff&quot;:
+</span><span id="L260"><a class=ln href="#L260">260</a>        run.log(&quot;gate&quot;, refused=True, reason=&quot;author profile is a file handoff; autonomous runs need an API profile&quot;); return &quot;REFUSED&quot;
+</span><span id="L261"><a class=ln href="#L261">261</a>    run.state(&quot;RUNNING&quot;); run.log(&quot;start&quot;, configs=len(cfgs), author=author, reviewer=reviewer, budget_tokens=budget_tokens, tokens_so_far=_tokens(ds))
+</span><span id="L262"><a class=ln href="#L262">262</a>
+</span><span id="L263"><a class=ln href="#L263">263</a>    def budget_ok(step):
+</span><span id="L264"><a class=ln href="#L264">264</a>        used = _tokens(ds)
+</span><span id="L265"><a class=ln href="#L265">265</a>        if used &gt;= budget_tokens:
+</span><span id="L266"><a class=ln href="#L266">266</a>            run.log(&quot;stop&quot;, reason=&quot;budget&quot;, step=step, tokens=used); run.state(&quot;STOPPED&quot;, reason=f&quot;budget reached before {step}&quot;)
+</span><span id="L267"><a class=ln href="#L267">267</a>            return False
+</span><span id="L268"><a class=ln href="#L268">268</a>        return True
+</span><span id="L269"><a class=ln href="#L269">269</a>    if not budget_ok(&quot;author&quot;): return &quot;STOPPED&quot;
+</span><span id="L270"><a class=ln href="#L270">270</a>    res = asyncio.run(_author(list(cfgs.values()), a_client, ds, run))
+</span><span id="L271"><a class=ln href="#L271">271</a>    traces = {t.trace_id: t for _, t, _ in res if t is not None}
+</span><span id="L272"><a class=ln href="#L272">272</a>    reps = _validate(ds, traces.values(), worlds)
+</span><span id="L273"><a class=ln href="#L273">273</a>    hard = {tid for tid, r in reps.items() if HARD &amp; {i.code for i in r.errors}}
+</span><span id="L274"><a class=ln href="#L274">274</a>    retry = [c for c, t, a in res if t is None or t.trace_id in hard]
+</span><span id="L275"><a class=ln href="#L275">275</a>    run.log(&quot;validate&quot;, attempts=len(res), accepted=sum(not r.errors for r in reps.values()), hard_violations=sorted(hard),
+</span><span id="L276"><a class=ln href="#L276">276</a>            rejected={tid: sorted({i.code for i in r.errors}) for tid, r in reps.items() if r.errors}, retry=[c.config_id for c in retry])
+</span><span id="L277"><a class=ln href="#L277">277</a>    if retry and budget_ok(&quot;retry&quot;):
+</span><span id="L278"><a class=ln href="#L278">278</a>        for c in retry:
+</span><span id="L279"><a class=ln href="#L279">279</a>            p = S.log_path(exp, c.config_id)
+</span><span id="L280"><a class=ln href="#L280">280</a>            if p.exists():
+</span><span id="L281"><a class=ln href="#L281">281</a>                arch = p.parent / &quot;archive&quot;; arch.mkdir(exist_ok=True); shutil.move(str(p), arch / f&quot;{c.config_id}.batch{batch}.attempt1.jsonl&quot;)
+</span><span id="L282"><a class=ln href="#L282">282</a>        res2 = asyncio.run(_author(retry, a_client, ds, run, suffix=&quot;-R2&quot;))
+</span><span id="L283"><a class=ln href="#L283">283</a>        t2 = {t.trace_id: t for _, t, _ in res2 if t is not None}
+</span><span id="L284"><a class=ln href="#L284">284</a>        reps.update(_validate(ds, t2.values(), worlds)); traces.update(t2)
+</span><span id="L285"><a class=ln href="#L285">285</a>    acc = {tid: t for tid, t in traces.items() if not reps[tid].errors}
+</span><span id="L286"><a class=ln href="#L286">286</a>    hard_after = [tid for tid, r in reps.items() if HARD &amp; {i.code for i in r.errors} and tid.endswith(&quot;-R2&quot;)]
+</span><span id="L287"><a class=ln href="#L287">287</a>    run.log(&quot;accepted&quot;, configs=len(cfgs), attempts=len(traces), accepted=len(acc), hard_after_retry=hard_after)
+</span><span id="L288"><a class=ln href="#L288">288</a>    logic = asyncio.run(_logic(list(acc.values()), cfgs, r_client, run)) if budget_ok(&quot;logic&quot;) else {}
+</span><span id="L289"><a class=ln href="#L289">289</a>    disc = asyncio.run(_discover(list(acc.values()), worlds, r_client, run, exp)) if budget_ok(&quot;discover&quot;) else {}
+</span><span id="L290"><a class=ln href="#L290">290</a>    rows, excl = [], []
+</span><span id="L291"><a class=ln href="#L291">291</a>    for tid, t in acc.items():
+</span><span id="L292"><a class=ln href="#L292">292</a>        c = cfgs[t.provenance.config_id]; lr = logic.get(tid, {}); d = disc.get(tid, {})
+</span><span id="L293"><a class=ln href="#L293">293</a>        bad = {f[&quot;event_id&quot;] for f in lr.get(&quot;findings&quot;, []) if f.get(&quot;kind&quot;) == &quot;defect&quot; and f.get(&quot;speaker&quot;) == &quot;agent&quot;}
+</span><span id="L294"><a class=ln href="#L294">294</a>        order = [e.id for e in t.events]
+</span><span id="L295"><a class=ln href="#L295">295</a>        def nxt(b):
+</span><span id="L296"><a class=ln href="#L296">296</a>            i = order.index(b) if b in order else -1
+</span><span id="L297"><a class=ln href="#L297">297</a>            return next((e.id for e in t.events[i + 1:] if e.type in (&quot;agent_generated&quot;, &quot;tool_call&quot;)), None)
+</span><span id="L298"><a class=ln href="#L298">298</a>        ver = d.get(&quot;verified&quot;, []); kept = [v for v in ver if nxt(v[&quot;boundary_event_id&quot;]) not in bad]
+</span><span id="L299"><a class=ln href="#L299">299</a>        excl += [{&quot;trace&quot;: tid, &quot;boundary&quot;: v[&quot;boundary_event_id&quot;], &quot;sub_axis&quot;: v[&quot;sub_axis_id&quot;], &quot;reason&quot;: &quot;reference agent defect&quot;} for v in ver if v not in kept]
+</span><span id="L300"><a class=ln href="#L300">300</a>        tg = [check(t, tv, {v[&quot;sub_axis_id&quot;] for v in kept}) for tv in c.target_variants]
+</span><span id="L301"><a class=ln href="#L301">301</a>        cu = [len((e.reference_text or &quot;&quot;).split()) for e in t.events if e.type == &quot;customer_speech&quot;]
+</span><span id="L302"><a class=ln href="#L302">302</a>        rows.append({&quot;trace_id&quot;: tid, &quot;config_id&quot;: c.config_id, &quot;language&quot;: t.language, &quot;mode&quot;: t.mode, &quot;scenario&quot;: t.scenario_id,
+</span><span id="L303"><a class=ln href="#L303">303</a>                     &quot;outcome&quot;: t.terminal_state, &quot;tool_path&quot;: &quot; → &quot;.join(e.tool_name for e in t.events if e.type == &quot;tool_call&quot;) or &quot;(no tools)&quot;,
+</span><span id="L304"><a class=ln href="#L304">304</a>                     &quot;targets&quot;: tg, &quot;logic&quot;: lr.get(&quot;overall&quot;), &quot;logic_findings&quot;: lr.get(&quot;findings&quot;, []),
+</span><span id="L305"><a class=ln href="#L305">305</a>                     &quot;opps&quot;: {&quot;proposed&quot;: len(d.get(&quot;proposed&quot;, [])), &quot;verified&quot;: len(ver), &quot;kept&quot;: len(kept)},
+</span><span id="L306"><a class=ln href="#L306">306</a>                     &quot;customer_median_words&quot;: statistics.median(cu) if cu else 0})
+</span><span id="L307"><a class=ln href="#L307">307</a>    tg = [x for r in rows for x in r[&quot;targets&quot;]]; real = sum(x[&quot;status&quot;] == &quot;realised&quot; for x in tg)
+</span><span id="L308"><a class=ln href="#L308">308</a>    defect_cats = collections.Counter(f[&quot;category&quot;] for r in rows for f in r[&quot;logic_findings&quot;] if f.get(&quot;kind&quot;) == &quot;defect&quot;)
+</span><span id="L309"><a class=ln href="#L309">309</a>    stops = []
+</span><span id="L310"><a class=ln href="#L310">310</a>    if len(hard_after) &gt;= 2: stops.append(f&quot;{len(hard_after)} hard-rule violations after retry&quot;)
+</span><span id="L311"><a class=ln href="#L311">311</a>    if tg and real / len(tg) &lt; 0.5: stops.append(f&quot;diagnostic realisation {real}/{len(tg)} &lt; 50%&quot;)
+</span><span id="L312"><a class=ln href="#L312">312</a>    rep_cats = collections.Counter(f[&quot;category&quot;] for r in rows if r[&quot;logic&quot;] == &quot;logic_defects&quot; for f in r[&quot;logic_findings&quot;] if f.get(&quot;kind&quot;) == &quot;defect&quot;)
+</span><span id="L313"><a class=ln href="#L313">313</a>    if any(n &gt;= 2 for n in rep_cats.values()): stops.append(f&quot;repeated logic-defect category {dict(rep_cats)}&quot;)
+</span><span id="L314"><a class=ln href="#L314">314</a>    tokens = _tokens(ds)
+</span><span id="L315"><a class=ln href="#L315">315</a>    summary = {&quot;batch&quot;: batch, &quot;configs&quot;: len(cfgs), &quot;attempts&quot;: len(traces), &quot;accepted&quot;: len(acc), &quot;targets_realised&quot;: f&quot;{real}/{len(tg)}&quot;,
+</span><span id="L316"><a class=ln href="#L316">316</a>               &quot;logic&quot;: dict(collections.Counter(r[&quot;logic&quot;] for r in rows)), &quot;defect_categories&quot;: dict(defect_cats),
+</span><span id="L317"><a class=ln href="#L317">317</a>               &quot;opportunities&quot;: {&quot;proposed&quot;: sum(r[&quot;opps&quot;][&quot;proposed&quot;] for r in rows), &quot;verified&quot;: sum(r[&quot;opps&quot;][&quot;verified&quot;] for r in rows),
+</span><span id="L318"><a class=ln href="#L318">318</a>                                 &quot;kept&quot;: sum(r[&quot;opps&quot;][&quot;kept&quot;] for r in rows), &quot;excluded&quot;: len(excl)},
+</span><span id="L319"><a class=ln href="#L319">319</a>               &quot;outcomes&quot;: dict(collections.Counter(r[&quot;outcome&quot;] for r in rows)), &quot;tokens_ledger_total&quot;: tokens, &quot;stop_reasons&quot;: stops}
+</span><span id="L320"><a class=ln href="#L320">320</a>    (run.dir / &quot;REPORT.json&quot;).write_text(json.dumps({&quot;summary&quot;: summary, &quot;calls&quot;: rows, &quot;excluded&quot;: excl}, ensure_ascii=False, indent=1, default=str))
+</span><span id="L321"><a class=ln href="#L321">321</a>    (run.dir / &quot;discovery.json&quot;).write_text(json.dumps(list(disc.values()), ensure_ascii=False, indent=1))
+</span><span id="L322"><a class=ln href="#L322">322</a>    (run.dir / &quot;logic.json&quot;).write_text(json.dumps(list(logic.values()), ensure_ascii=False, indent=1))
+</span><span id="L323"><a class=ln href="#L323">323</a>    json.dump({&quot;ids&quot;: ids}, open(run.dir / &quot;ids.json&quot;, &quot;w&quot;))
+</span><span id="L324"><a class=ln href="#L324">324</a>    subprocess.run([sys.executable, str(ROOT / &quot;scripts&quot; / &quot;spoken_view.py&quot;), str(run.dir / &quot;spoken.html&quot;), str(run.dir / &quot;spoken_key.json&quot;), exp, str(run.dir / &quot;ids.json&quot;)],
+</span><span id="L325"><a class=ln href="#L325">325</a>                   cwd=ROOT, capture_output=True)
+</span><span id="L326"><a class=ln href="#L326">326</a>    run.log(&quot;report&quot;, **summary)
+</span><span id="L327"><a class=ln href="#L327">327</a>    final = &quot;STOPPED&quot; if stops else &quot;AWAITING_REVIEW&quot;
+</span><span id="L328"><a class=ln href="#L328">328</a>    run.state(final, reasons=stops, summary=summary)
+</span><span id="L329"><a class=ln href="#L329">329</a>    return final
+</span><span id="L330"><a class=ln href="#L330">330</a>
+</span><span id="L331"><a class=ln href="#L331">331</a>
+</span><span id="L332"><a class=ln href="#L332">332</a>def approve(exp: str, batch: int, reviewer: str, note: str = &quot;&quot;) -&gt; None:
+</span><span id="L333"><a class=ln href="#L333">333</a>    run = Run(exp, batch); st = json.loads((run.dir / &quot;STATE.json&quot;).read_text())
+</span><span id="L334"><a class=ln href="#L334">334</a>    if st[&quot;state&quot;] not in (&quot;AWAITING_REVIEW&quot;,):
+</span><span id="L335"><a class=ln href="#L335">335</a>        raise SystemExit(f&quot;batch {batch} is {st[&#x27;state&#x27;]}; only AWAITING_REVIEW can be approved&quot;)
+</span><span id="L336"><a class=ln href="#L336">336</a>    run.state(&quot;APPROVED&quot;, approved_by=reviewer, note=note, previous=st); run.log(&quot;approve&quot;, by=reviewer, note=note)
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

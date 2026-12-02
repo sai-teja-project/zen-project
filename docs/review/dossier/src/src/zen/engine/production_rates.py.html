@@ -1,0 +1,62 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/production_rates.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/production_rates.py</h1><div class=mut>48 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;production-rates/1 (call-spec L1 and R5, 2026-11-27). Event rates measured on production aggregates (counts only, never text):
+</span><span id="L2"><a class=ln href="#L2">2</a>code-only production aggregates (production_aggregates/situation_patterns_v1.json); production_labels/ retired 2026-11-29 (incident).&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>from __future__ import annotations
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>import json
+</span><span id="L6"><a class=ln href="#L6">6</a>import re
+</span><span id="L7"><a class=ln href="#L7">7</a>from functools import lru_cache
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>ASSUMED = {&quot;language_switch&quot;: 0.05}          # used only if a measure is missing
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>AGG = &quot;registries/linguistic/production_aggregates/situation_patterns_v1.json&quot;   # code-only aggregate (owner approval 2026-11-29)
+</span><span id="L13"><a class=ln href="#L13">13</a>UC_OF = lambda arch: &quot;sales&quot; if re.search(r&quot;SALES|EMI|TEST-DRIVE|QUOTE&quot;, arch or &quot;&quot;) else &quot;rsa&quot; if re.search(r&quot;RSA|ROADSIDE&quot;, arch or &quot;&quot;) else &quot;service&quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>def rates_for(archetype: str | None = None) -&gt; dict:
+</span><span id="L17"><a class=ln href="#L17">17</a>    &quot;&quot;&quot;situation-patterns/1: natural-event rates of THIS call&#x27;s use case from the code-only production aggregate; the old
+</span><span id="L18"><a class=ln href="#L18">18</a>    model-labelled reference is used only for events the aggregate does not measure.&quot;&quot;&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>    from zen.paths import PROMPTS
+</span><span id="L20"><a class=ln href="#L20">20</a>    out = rates()
+</span><span id="L21"><a class=ln href="#L21">21</a>    f = PROMPTS.parent / AGG
+</span><span id="L22"><a class=ln href="#L22">22</a>    if f.exists():
+</span><span id="L23"><a class=ln href="#L23">23</a>        uc = json.loads(f.read_text())[&quot;use_cases&quot;].get(UC_OF(archetype)) or {}
+</span><span id="L24"><a class=ln href="#L24">24</a>        r = uc.get(&quot;rates&quot;) or {}
+</span><span id="L25"><a class=ln href="#L25">25</a>        for k, src in ((&quot;repeat_request&quot;, &quot;repeat_request&quot;), (&quot;language_switch&quot;, &quot;language_switch&quot;), (&quot;hello_loop&quot;, &quot;hello_loop&quot;),
+</span><span id="L26"><a class=ln href="#L26">26</a>                       (&quot;caller_busy&quot;, &quot;caller_busy_or_later&quot;)):
+</span><span id="L27"><a class=ln href="#L27">27</a>            if src in r: out[k] = {&quot;share&quot;: r[src], &quot;source&quot;: f&quot;situation-patterns/1 ({UC_OF(archetype)}, {uc.get(&#x27;calls&#x27;)} calls, code only)&quot;}
+</span><span id="L28"><a class=ln href="#L28">28</a>    return out
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>@lru_cache(maxsize=1)
+</span><span id="L32"><a class=ln href="#L32">32</a>def rates() -&gt; dict:
+</span><span id="L33"><a class=ln href="#L33">33</a>    &quot;&quot;&quot;pooled natural-event rates, CODE ONLY (situation-patterns/1 pooled over use cases); production_labels/ retired (incident).&quot;&quot;&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>    from zen.paths import PROMPTS
+</span><span id="L35"><a class=ln href="#L35">35</a>    f = PROMPTS.parent / AGG; out = {}
+</span><span id="L36"><a class=ln href="#L36">36</a>    if f.exists():
+</span><span id="L37"><a class=ln href="#L37">37</a>        uc = json.loads(f.read_text())[&quot;use_cases&quot;]; n = sum(u[&quot;calls&quot;] for u in uc.values()) or 1
+</span><span id="L38"><a class=ln href="#L38">38</a>        for k, src in ((&quot;repeat_request&quot;, &quot;repeat_request&quot;), (&quot;language_switch&quot;, &quot;language_switch&quot;)):
+</span><span id="L39"><a class=ln href="#L39">39</a>            out[k] = {&quot;share&quot;: round(sum(u[&quot;rates&quot;].get(src, 0) * u[&quot;calls&quot;] for u in uc.values()) / n, 3), &quot;source&quot;: f&quot;situation-patterns/1 pooled ({n} calls)&quot;}
+</span><span id="L40"><a class=ln href="#L40">40</a>    out.setdefault(&quot;language_switch&quot;, {&quot;share&quot;: ASSUMED[&quot;language_switch&quot;], &quot;source&quot;: &quot;assumed&quot;})
+</span><span id="L41"><a class=ln href="#L41">41</a>    return out
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>NATURAL_TEXT = {&quot;language_switch&quot;: &quot;at one point the customer says a turn or two in English (for example a figure or a model name), then continues&quot;,
+</span><span id="L45"><a class=ln href="#L45">45</a>                &quot;interruption&quot;: &quot;the customer cuts in once while the agent is speaking&quot;,
+</span><span id="L46"><a class=ln href="#L46">46</a>                &quot;repeat_request&quot;: &quot;the customer asks the agent to repeat something once&quot;,
+</span><span id="L47"><a class=ln href="#L47">47</a>                &quot;hello_loop&quot;: &quot;the line is unclear at the start: the customer says hello twice before the call settles&quot;,
+</span><span id="L48"><a class=ln href="#L48">48</a>                &quot;caller_busy&quot;: &quot;the customer is busy and asks to keep it short or to be called later&quot;}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

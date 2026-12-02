@@ -1,0 +1,339 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/simulation/stt_channel.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/simulation/stt_channel.py</h1><div class=mut>325 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;stt-channel/1 (FINAL PLAN A2, v2 generation only: ZEN_V2=1). What the recogniser delivers to the agent, per
+</span><span id="L2"><a class=ln href="#L2">2</a>registries/linguistic/script_policies.yaml layer `stt` (mixed_native_latin_english):
+</span><span id="L3"><a class=ln href="#L3">3</a>  - vernacular words in the call language&#x27;s native script; English words in Latin;
+</span><span id="L4"><a class=ln href="#L4">4</a>  - IDs / registration numbers / codes in the records&#x27; form (canonical);
+</span><span id="L5"><a class=ln href="#L5">5</a>  - numbers as DIGITS (production: 92-94% of numeric customer turns are digits-only; transcript_format.py lines 17-18).
+</span><span id="L6"><a class=ln href="#L6">6</a>Applied in CODE to the author&#x27;s recognised text (Engine W replay); romanised vernacular is not converted (no reliable
+</span><span id="L7"><a class=ln href="#L7">7</a>transliteration in code) but rejected by the gate. Word-level spoken confusions per language live in
+</span><span id="L8"><a class=ln href="#L8">8</a>registries/linguistic/stt_confusions_v2.yaml (calibrated_from_real_stt: false) and are applied only as planted conditions.
+</span><span id="L9"><a class=ln href="#L9">9</a>Convention, not a claim about any particular STT engine.&quot;&quot;&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>from __future__ import annotations
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>import re
+</span><span id="L13"><a class=ln href="#L13">13</a>from functools import lru_cache
+</span><span id="L14"><a class=ln href="#L14">14</a>from typing import Any
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>import yaml
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>VERSION = &quot;stt-channel/1&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a># a run of number words becomes digits if its value is &gt;= 10 or a unit follows (&quot;एक बात&quot; stays words; &quot;एक बजे&quot; -&gt; &quot;1 बजे&quot;)
+</span><span id="L20"><a class=ln href="#L20">20</a>UNITS = re.compile(r&quot;^(rupaye|rupay|rupees|rs|रुपये|रुपए|रुपया|ரூபாய்|baje|बजे|மணி|din|दिन|நாள்|km|किलोमीटर|கிலோமீட்டர்|ghante|घंटे|&quot;
+</span><span id="L21"><a class=ln href="#L21">21</a>                   r&quot;minute|मिनट|நிமிஷம்|hazaar|हज़ार|हजार|lakh|लाख|saal|साल|வருஷம்|tarikh|तारीख|தேதி)$&quot;, re.I)
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>def _val(tokens: list[str]) -&gt; int | None:
+</span><span id="L25"><a class=ln href="#L25">25</a>    from zen.validation.spoken_numbers import heard_values
+</span><span id="L26"><a class=ln href="#L26">26</a>    hv = heard_values(&quot; &quot;.join(tokens))
+</span><span id="L27"><a class=ln href="#L27">27</a>    return max(v for v, _ in hv) if hv else None
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>SCALES = {&quot;hundred&quot;, &quot;thousand&quot;, &quot;lakhs&quot;, &quot;million&quot;,            # owner B3 review 7: English scale words (&quot;two thousand five hundred&quot; -&gt; 2500)
+</span><span id="L31"><a class=ln href="#L31">31</a>          &quot;sau&quot;, &quot;so&quot;, &quot;hazaar&quot;, &quot;hazar&quot;, &quot;lakh&quot;, &quot;lac&quot;, &quot;crore&quot;, &quot;karod&quot;, &quot;सौ&quot;, &quot;हज़ार&quot;, &quot;हजार&quot;, &quot;लाख&quot;, &quot;करोड़&quot;, &quot;நூறு&quot;, &quot;ஆயிரம்&quot;, &quot;லட்சம்&quot;, &quot;கோடி&quot;}
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>def _clean(tok: str) -&gt; str:
+</span><span id="L35"><a class=ln href="#L35">35</a>    return re.sub(r&quot;[^\w\u0900-\u0DFF]&quot;, &quot;&quot;, tok)
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>def _is_num_word(tok: str) -&gt; bool:
+</span><span id="L39"><a class=ln href="#L39">39</a>    return not re.search(r&quot;\d&quot;, tok) and (tok.lower() in SCALES or _val([tok]) is not None)
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a># number-homographs/1 (owner fix 7, 2026-11-28): romanised number words that are also ordinary words. They are numbers only next to
+</span><span id="L43"><a class=ln href="#L43">43</a># another number word, a digit, a scale or a unit, and never after a possessive / &quot;dono&quot; / &quot;ek&quot; or before &quot;mein&quot; (saath = with).
+</span><span id="L44"><a class=ln href="#L44">44</a>NUM_HOMOGRAPHS = {&quot;saath&quot;: 60, &quot;sath&quot;: 60, &quot;sat&quot;: 7, &quot;nau&quot;: 9, &quot;das&quot;: 10, &quot;bees&quot;: 20, &quot;tees&quot;: 30, &quot;chalis&quot;: 40, &quot;sau&quot;: 100}
+</span><span id="L45"><a class=ln href="#L45">45</a>HOMO_BLOCK_BEFORE = {&quot;ke&quot;, &quot;ki&quot;, &quot;mere&quot;, &quot;meri&quot;, &quot;tere&quot;, &quot;unke&quot;, &quot;aapke&quot;, &quot;apne&quot;, &quot;uske&quot;, &quot;iske&quot;, &quot;inke&quot;, &quot;hamare&quot;, &quot;dono&quot;, &quot;ek&quot;, &quot;sab&quot;,
+</span><span id="L46"><a class=ln href="#L46">46</a>                     &quot;sabke&quot;, &quot;kiske&quot;, &quot;kisi&quot;}
+</span><span id="L47"><a class=ln href="#L47">47</a>HOMO_BLOCK_AFTER = {&quot;mein&quot;, &quot;me&quot;, &quot;main&quot;, &quot;hi&quot;, &quot;hai&quot;, &quot;ho&quot;, &quot;chal&quot;, &quot;chalo&quot;, &quot;rehna&quot;, &quot;raho&quot;, &quot;liya&quot;, &quot;le&quot;, &quot;lekar&quot;, &quot;de&quot;}
+</span><span id="L48"><a class=ln href="#L48">48</a>HOMO_UNITS = re.compile(r&quot;^(hazaar|hazar|lakh|lac|crore|rupaye|rupaiye|rupees|rs|km|kilometre|kilometer|saal|mahine|din|minute|baje|&quot;
+</span><span id="L49"><a class=ln href="#L49">49</a>                        r&quot;ghante|percent|tak|se|\d+)$&quot;, re.I)
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>def _homograph_is_number(prev: str, tok: str, nxt: str) -&gt; bool:
+</span><span id="L53"><a class=ln href="#L53">53</a>    p, n = prev.lower(), nxt.lower()
+</span><span id="L54"><a class=ln href="#L54">54</a>    if p in HOMO_BLOCK_BEFORE or n in HOMO_BLOCK_AFTER: return False
+</span><span id="L55"><a class=ln href="#L55">55</a>    return bool(HOMO_UNITS.match(n) or (p and (_is_num_word(p) or re.search(r&quot;\d&quot;, p))) or (n and _is_num_word(n)))
+</span><span id="L56"><a class=ln href="#L56">56</a>
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>def _digit_share(language: str | None) -&gt; float:
+</span><span id="L59"><a class=ln href="#L59">59</a>    &quot;&quot;&quot;stt-confusions/1 number phrasing (code-only production aggregate): share of numbers the recogniser writes as digits.&quot;&quot;&quot;
+</span><span id="L60"><a class=ln href="#L60">60</a>    import json as _j
+</span><span id="L61"><a class=ln href="#L61">61</a>    from pathlib import Path as _P
+</span><span id="L62"><a class=ln href="#L62">62</a>    f = _P(__file__).resolve().parents[3] / &quot;registries/linguistic/production_aggregates/stt_confusion_pairs_v1.json&quot;
+</span><span id="L63"><a class=ln href="#L63">63</a>    try:
+</span><span id="L64"><a class=ln href="#L64">64</a>        return float(_j.loads(f.read_text())[&quot;number_phrasing&quot;][(language or &quot;hi-IN&quot;).split(&quot;-&quot;)[0]][&quot;digit_share&quot;])
+</span><span id="L65"><a class=ln href="#L65">65</a>    except Exception:  # noqa: BLE001
+</span><span id="L66"><a class=ln href="#L66">66</a>        return 1.0
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>
+</span><span id="L69"><a class=ln href="#L69">69</a>def keep_as_words(text: str, language: str | None) -&gt; bool:
+</span><span id="L70"><a class=ln href="#L70">70</a>    &quot;&quot;&quot;deterministic per turn: about (1 - digit_share) of number-bearing turns keep their number words, as production ASR does.&quot;&quot;&quot;
+</span><span id="L71"><a class=ln href="#L71">71</a>    import hashlib as _h
+</span><span id="L72"><a class=ln href="#L72">72</a>    return (int(_h.sha256((text or &quot;&quot;).encode()).hexdigest()[:6], 16) % 1000) / 1000 &gt;= _digit_share(language)
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>def digits(text: str) -&gt; tuple[str, list[str]]:
+</span><span id="L76"><a class=ln href="#L76">76</a>    &quot;&quot;&quot;Number words -&gt; digits (greedy longest runs). Returns (text, changes).&quot;&quot;&quot;
+</span><span id="L77"><a class=ln href="#L77">77</a>    toks = (text or &quot;&quot;).split(); out, changes, i = [], [], 0
+</span><span id="L78"><a class=ln href="#L78">78</a>    while i &lt; len(toks):
+</span><span id="L79"><a class=ln href="#L79">79</a>        if not _is_num_word(re.sub(r&quot;[^\wऀ-෿]&quot;, &quot;&quot;, toks[i])):
+</span><span id="L80"><a class=ln href="#L80">80</a>            out.append(toks[i]); i += 1; continue
+</span><span id="L81"><a class=ln href="#L81">81</a>        j = i
+</span><span id="L82"><a class=ln href="#L82">82</a>        while j &lt; len(toks) and _is_num_word(re.sub(r&quot;[^\wऀ-෿]&quot;, &quot;&quot;, toks[j])):
+</span><span id="L83"><a class=ln href="#L83">83</a>            j += 1
+</span><span id="L84"><a class=ln href="#L84">84</a>        run = [re.sub(r&quot;[^\wऀ-෿]&quot;, &quot;&quot;, t) for t in toks[i:j]]
+</span><span id="L85"><a class=ln href="#L85">85</a>        prev_ = _clean(out[-1]) if out else &quot;&quot;; next_ = _clean(toks[j]) if j &lt; len(toks) else &quot;&quot;
+</span><span id="L86"><a class=ln href="#L86">86</a>        if any(r.lower() in NUM_HOMOGRAPHS for r in run) and (
+</span><span id="L87"><a class=ln href="#L87">87</a>                (len(run) == 1 and not _homograph_is_number(prev_, run[0], next_)) or
+</span><span id="L88"><a class=ln href="#L88">88</a>                (run[0].lower() == &quot;ek&quot; and run[-1].lower() in (&quot;saath&quot;, &quot;sath&quot;)) or prev_.lower() in HOMO_BLOCK_BEFORE):
+</span><span id="L89"><a class=ln href="#L89">89</a>            out += toks[i:j]; i = j; continue                 # number-homographs/1: the ordinary word (&quot;ke saath&quot;, &quot;ek saath&quot;)
+</span><span id="L90"><a class=ln href="#L90">90</a>        v = _val(run)
+</span><span id="L91"><a class=ln href="#L91">91</a>        if out and v is not None:                       # an ambiguous multiplier before a scale (&quot;do lakh&quot;): take it if it raises the value
+</span><span id="L92"><a class=ln href="#L92">92</a>            prev = _clean(out[-1]); pv = _val([prev] + run) if not re.search(r&quot;\d&quot;, prev) else None
+</span><span id="L93"><a class=ln href="#L93">93</a>            if pv is not None and pv &gt; v:
+</span><span id="L94"><a class=ln href="#L94">94</a>                out.pop(); run = [prev] + run; v = pv
+</span><span id="L95"><a class=ln href="#L95">95</a>        nxt = re.sub(r&quot;[^\wऀ-෿]&quot;, &quot;&quot;, toks[j]) if j &lt; len(toks) else &quot;&quot;
+</span><span id="L96"><a class=ln href="#L96">96</a>        if v is not None and (v &gt;= 10 or UNITS.match(nxt)):
+</span><span id="L97"><a class=ln href="#L97">97</a>            tail = re.sub(r&quot;^[\wऀ-෿]+&quot;, &quot;&quot;, toks[j - 1])          # keep trailing punctuation of the run
+</span><span id="L98"><a class=ln href="#L98">98</a>            mk = MARK if any(r.lower() in SCALES for r in run) else &quot;&quot;        # scale-word conversion: may merge with its remainder
+</span><span id="L99"><a class=ln href="#L99">99</a>            out.append(f&quot;{mk}{v}{mk}{tail}&quot;); changes.append(f&quot;{&#x27; &#x27;.join(toks[i:j])} -&gt; {v}&quot;)
+</span><span id="L100"><a class=ln href="#L100">100</a>        else:
+</span><span id="L101"><a class=ln href="#L101">101</a>            out += toks[i:j]
+</span><span id="L102"><a class=ln href="#L102">102</a>        i = j
+</span><span id="L103"><a class=ln href="#L103">103</a>    return &quot; &quot;.join(out), changes
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>def record_form(text: str, records: list[str]) -&gt; tuple[str, list[str]]:
+</span><span id="L107"><a class=ln href="#L107">107</a>    &quot;&quot;&quot;Spaced / hyphen-variant spellings of known record IDs (&#x27;MH 12 AB 1234&#x27;, &#x27;jc 4471&#x27;) -&gt; the records&#x27; form.&quot;&quot;&quot;
+</span><span id="L108"><a class=ln href="#L108">108</a>    out, changes = text or &quot;&quot;, []
+</span><span id="L109"><a class=ln href="#L109">109</a>    for rid in sorted({r for r in records if r and re.search(r&quot;\d&quot;, r) and re.search(r&quot;[A-Za-z]&quot;, r)}, key=len, reverse=True):
+</span><span id="L110"><a class=ln href="#L110">110</a>        core = re.sub(r&quot;[^A-Za-z0-9]&quot;, &quot;&quot;, rid)
+</span><span id="L111"><a class=ln href="#L111">111</a>        pat = r&quot;(?&lt;![A-Za-z0-9])&quot; + r&quot;[\s\-]*&quot;.join(map(re.escape, core)) + r&quot;(?![A-Za-z0-9])&quot;
+</span><span id="L112"><a class=ln href="#L112">112</a>        new = re.sub(pat, rid, out, flags=re.I)
+</span><span id="L113"><a class=ln href="#L113">113</a>        if new != out:
+</span><span id="L114"><a class=ln href="#L114">114</a>            changes.append(f&quot;-&gt; {rid}&quot;); out = new
+</span><span id="L115"><a class=ln href="#L115">115</a>    return out, changes
+</span><span id="L116"><a class=ln href="#L116">116</a>
+</span><span id="L117"><a class=ln href="#L117">117</a>
+</span><span id="L118"><a class=ln href="#L118">118</a>SCALE_VAL = {&quot;crore&quot;: 10**7, &quot;karod&quot;: 10**7, &quot;करोड़&quot;: 10**7, &quot;கோடி&quot;: 10**7, &quot;lakh&quot;: 10**5, &quot;lac&quot;: 10**5, &quot;लाख&quot;: 10**5, &quot;லட்சம்&quot;: 10**5,
+</span><span id="L119"><a class=ln href="#L119">119</a>             &quot;hazaar&quot;: 1000, &quot;hazar&quot;: 1000, &quot;हज़ार&quot;: 1000, &quot;हजार&quot;: 1000, &quot;ஆயிரம்&quot;: 1000, &quot;sau&quot;: 100, &quot;सौ&quot;: 100, &quot;நூறு&quot;: 100}
+</span><span id="L120"><a class=ln href="#L120">120</a>_SC = &quot;|&quot;.join(sorted(map(re.escape, SCALE_VAL), key=len, reverse=True))
+</span><span id="L121"><a class=ln href="#L121">121</a>_CHAIN = re.compile(rf&quot;(?&lt;![\w.])((?:\d+(?:\.\d+)?\s*(?:{_SC})\s*)+)(\d+(?![\d.]))?&quot;, re.I)
+</span><span id="L122"><a class=ln href="#L122">122</a>
+</span><span id="L123"><a class=ln href="#L123">123</a>
+</span><span id="L124"><a class=ln href="#L124">124</a>def digit_scales(text: str) -&gt; tuple[str, list[str]]:
+</span><span id="L125"><a class=ln href="#L125">125</a>    &quot;&quot;&quot;&#x27;2 lakh&#x27; -&gt; 200000, &#x27;2 lakh 50 hazaar&#x27; -&gt; 250000, &#x27;1.5 lakh&#x27; -&gt; 150000, &#x27;5 hazaar 500&#x27; -&gt; 5500 (digits already written).&quot;&quot;&quot;
+</span><span id="L126"><a class=ln href="#L126">126</a>    changes = []
+</span><span id="L127"><a class=ln href="#L127">127</a>    def rep(m):
+</span><span id="L128"><a class=ln href="#L128">128</a>        tot = 0.0
+</span><span id="L129"><a class=ln href="#L129">129</a>        for n, sc in re.findall(rf&quot;(\d+(?:\.\d+)?)\s*({_SC})&quot;, m.group(1), re.I):
+</span><span id="L130"><a class=ln href="#L130">130</a>            tot += float(n) * SCALE_VAL[sc.lower() if sc.lower() in SCALE_VAL else sc]
+</span><span id="L131"><a class=ln href="#L131">131</a>        if m.group(2): tot += int(m.group(2))
+</span><span id="L132"><a class=ln href="#L132">132</a>        v = str(int(round(tot))); changes.append(f&quot;{m.group(0).strip()} -&gt; {v}&quot;)
+</span><span id="L133"><a class=ln href="#L133">133</a>        return MARK + v + MARK + (&quot; &quot; if m.group(0).endswith(&quot; &quot;) and not m.group(2) else &quot;&quot;)
+</span><span id="L134"><a class=ln href="#L134">134</a>    return _CHAIN.sub(rep, text or &quot;&quot;), changes
+</span><span id="L135"><a class=ln href="#L135">135</a>
+</span><span id="L136"><a class=ln href="#L136">136</a>
+</span><span id="L137"><a class=ln href="#L137">137</a>MARK = &quot;\u2063&quot;          # invisible separator: marks numbers produced by a scale-word conversion (removed before output)
+</span><span id="L138"><a class=ln href="#L138">138</a>
+</span><span id="L139"><a class=ln href="#L139">139</a>
+</span><span id="L140"><a class=ln href="#L140">140</a>def merge_amounts(text: str) -&gt; str:
+</span><span id="L141"><a class=ln href="#L141">141</a>    &quot;&quot;&quot;Merge a round amount with the remainder that follows it ONLY when both came from scale-word conversions
+</span><span id="L142"><a class=ln href="#L142">142</a>    (&#x27;2 lakh pachaas hazaar&#x27; -&gt; 200000 50000 -&gt; 250000); ordinary adjacent numbers (&#x27;100 5 minute&#x27;) are left alone.&quot;&quot;&quot;
+</span><span id="L143"><a class=ln href="#L143">143</a>    def rep(m):
+</span><span id="L144"><a class=ln href="#L144">144</a>        a, b = m.group(1), m.group(2); z = len(a) - len(a.rstrip(&quot;0&quot;))
+</span><span id="L145"><a class=ln href="#L145">145</a>        return MARK + str(int(a) + int(b)) + MARK if z &gt;= len(b) and int(a) &gt;= 100 else m.group(0)
+</span><span id="L146"><a class=ln href="#L146">146</a>    prev = None
+</span><span id="L147"><a class=ln href="#L147">147</a>    while prev != text:
+</span><span id="L148"><a class=ln href="#L148">148</a>        prev = text; text = re.sub(MARK + r&quot;(\d+)&quot; + MARK + &quot; &quot; + MARK + r&quot;(\d+)&quot; + MARK, rep, text)
+</span><span id="L149"><a class=ln href="#L149">149</a>    return text.replace(MARK, &quot;&quot;)
+</span><span id="L150"><a class=ln href="#L150">150</a>
+</span><span id="L151"><a class=ln href="#L151">151</a>
+</span><span id="L152"><a class=ln href="#L152">152</a>MULT = {&quot;ek&quot;: 1, &quot;do&quot;: 2, &quot;teen&quot;: 3, &quot;tin&quot;: 3, &quot;char&quot;: 4, &quot;chaar&quot;: 4, &quot;paanch&quot;: 5, &quot;panch&quot;: 5, &quot;chhe&quot;: 6, &quot;chhah&quot;: 6, &quot;saat&quot;: 7, &quot;aath&quot;: 8,
+</span><span id="L153"><a class=ln href="#L153">153</a>        &quot;nau&quot;: 9, &quot;das&quot;: 10, &quot;एक&quot;: 1, &quot;दो&quot;: 2, &quot;तीन&quot;: 3, &quot;चार&quot;: 4, &quot;पाँच&quot;: 5, &quot;पांच&quot;: 5, &quot;छह&quot;: 6, &quot;छः&quot;: 6, &quot;सात&quot;: 7, &quot;आठ&quot;: 8, &quot;नौ&quot;: 9, &quot;दस&quot;: 10}
+</span><span id="L154"><a class=ln href="#L154">154</a>FRACTION = {&quot;sava&quot;: 0.25, &quot;savaa&quot;: 0.25, &quot;सवा&quot;: 0.25, &quot;saadhe&quot;: 0.5, &quot;sadhe&quot;: 0.5, &quot;saade&quot;: 0.5, &quot;साढ़े&quot;: 0.5, &quot;साढे&quot;: 0.5,
+</span><span id="L155"><a class=ln href="#L155">155</a>            &quot;paune&quot;: -0.25, &quot;पौने&quot;: -0.25}
+</span><span id="L156"><a class=ln href="#L156">156</a>WHOLE = {&quot;dhai&quot;: 2.5, &quot;dhaai&quot;: 2.5, &quot;ढाई&quot;: 2.5, &quot;dedh&quot;: 1.5, &quot;derh&quot;: 1.5, &quot;डेढ़&quot;: 1.5, &quot;डेढ&quot;: 1.5,
+</span><span id="L157"><a class=ln href="#L157">157</a>         # owner fix 5 (2026-12-01): Tamil fractions before a scale word (&quot;அரை லட்சம்&quot; = 50000)
+</span><span id="L158"><a class=ln href="#L158">158</a>         &quot;அரை&quot;: 0.5, &quot;arai&quot;: 0.5, &quot;ஒன்றரை&quot;: 1.5, &quot;onnarai&quot;: 1.5, &quot;ஒண்ணரை&quot;: 1.5, &quot;இரண்டரை&quot;: 2.5, &quot;ரெண்டரை&quot;: 2.5, &quot;rendarai&quot;: 2.5}
+</span><span id="L159"><a class=ln href="#L159">159</a>_FR = &quot;|&quot;.join(sorted(map(re.escape, FRACTION), key=len, reverse=True)); _WH = &quot;|&quot;.join(sorted(map(re.escape, WHOLE), key=len, reverse=True))
+</span><span id="L160"><a class=ln href="#L160">160</a>
+</span><span id="L161"><a class=ln href="#L161">161</a>
+</span><span id="L162"><a class=ln href="#L162">162</a>def fractions(text: str) -&gt; tuple[str, list[str]]:
+</span><span id="L163"><a class=ln href="#L163">163</a>    &quot;&quot;&quot;&#x27;sava do lakh&#x27; -&gt; 225000, &#x27;saadhe teen lakh&#x27; -&gt; 350000, &#x27;paune do lakh&#x27; -&gt; 175000, &#x27;dhai lakh&#x27; -&gt; 250000,
+</span><span id="L164"><a class=ln href="#L164">164</a>    &#x27;dedh hazaar&#x27; -&gt; 1500 (before number words, so &#x27;do lakh&#x27; is never read first).&quot;&quot;&quot;
+</span><span id="L165"><a class=ln href="#L165">165</a>    changes = []
+</span><span id="L166"><a class=ln href="#L166">166</a>    def num(tok):                                     # small multipliers after sava/saadhe/paune (&#x27;do&#x27; alone is ambiguous elsewhere)
+</span><span id="L167"><a class=ln href="#L167">167</a>        return int(tok) if tok.isdigit() else MULT.get(tok.lower(), MULT.get(tok)) or _val([tok])
+</span><span id="L168"><a class=ln href="#L168">168</a>    def rep_fr(m):
+</span><span id="L169"><a class=ln href="#L169">169</a>        n = num(m.group(2)); sc = SCALE_VAL.get(m.group(3).lower(), SCALE_VAL.get(m.group(3)))
+</span><span id="L170"><a class=ln href="#L170">170</a>        if n is None or sc is None: return m.group(0)
+</span><span id="L171"><a class=ln href="#L171">171</a>        v = str(int(round((n + FRACTION[m.group(1).lower() if m.group(1).lower() in FRACTION else m.group(1)]) * sc)))
+</span><span id="L172"><a class=ln href="#L172">172</a>        changes.append(f&quot;{m.group(0)} -&gt; {v}&quot;); return MARK + v + MARK
+</span><span id="L173"><a class=ln href="#L173">173</a>    def rep_wh(m):
+</span><span id="L174"><a class=ln href="#L174">174</a>        sc = SCALE_VAL.get(m.group(2).lower(), SCALE_VAL.get(m.group(2)))
+</span><span id="L175"><a class=ln href="#L175">175</a>        v = str(int(round(WHOLE[m.group(1).lower() if m.group(1).lower() in WHOLE else m.group(1)] * sc)))
+</span><span id="L176"><a class=ln href="#L176">176</a>        changes.append(f&quot;{m.group(0)} -&gt; {v}&quot;); return MARK + v + MARK
+</span><span id="L177"><a class=ln href="#L177">177</a>    t = re.sub(rf&quot;(?&lt;!\w)({_FR})\s+(\S+)\s+({_SC})(?!\w)&quot;, rep_fr, text or &quot;&quot;, flags=re.I)
+</span><span id="L178"><a class=ln href="#L178">178</a>    t = re.sub(rf&quot;(?&lt;!\w)({_WH})\s+({_SC})(?!\w)&quot;, rep_wh, t, flags=re.I)
+</span><span id="L179"><a class=ln href="#L179">179</a>    return t, changes
+</span><span id="L180"><a class=ln href="#L180">180</a>
+</span><span id="L181"><a class=ln href="#L181">181</a>
+</span><span id="L182"><a class=ln href="#L182">182</a>RANGE_SEP = r&quot;(\s*[-–—]\s*|\s+(?:से|se|to|ya|या|அல்லது)\s+)&quot;
+</span><span id="L183"><a class=ln href="#L183">183</a>
+</span><span id="L184"><a class=ln href="#L184">184</a>
+</span><span id="L185"><a class=ln href="#L185">185</a>def _num1(tok: str) -&gt; float | None:
+</span><span id="L186"><a class=ln href="#L186">186</a>    &quot;&quot;&quot;one token as a number: digits, a whole fraction word (dhai, அரை), a small multiplier, or a number word.&quot;&quot;&quot;
+</span><span id="L187"><a class=ln href="#L187">187</a>    if re.fullmatch(r&quot;\d+(?:\.\d+)?&quot;, tok): return float(tok)
+</span><span id="L188"><a class=ln href="#L188">188</a>    for d in (WHOLE, MULT):
+</span><span id="L189"><a class=ln href="#L189">189</a>        if tok in d or tok.lower() in d: return float(d.get(tok, d.get(tok.lower())))
+</span><span id="L190"><a class=ln href="#L190">190</a>    v = _val([tok]); return float(v) if v is not None else None
+</span><span id="L191"><a class=ln href="#L191">191</a>
+</span><span id="L192"><a class=ln href="#L192">192</a>
+</span><span id="L193"><a class=ln href="#L193">193</a>def ranges(text: str) -&gt; tuple[str, list[str]]:
+</span><span id="L194"><a class=ln href="#L194">194</a>    &quot;&quot;&quot;number-ranges/1 (owner fix 5, GOLD-T5 008 E33): a range of two numbers sharing one scale word takes the scale on BOTH ends:
+</span><span id="L195"><a class=ln href="#L195">195</a>    &#x27;पंद्रह-सोलह हज़ार&#x27; -&gt; &#x27;15000-16000&#x27;, &#x27;पंद्रह से सोलह हज़ार&#x27; -&gt; &#x27;15000 से 16000&#x27;, &#x27;दो-ढाई लाख&#x27; -&gt; &#x27;200000-250000&#x27;.&quot;&quot;&quot;
+</span><span id="L196"><a class=ln href="#L196">196</a>    changes = []
+</span><span id="L197"><a class=ln href="#L197">197</a>    def rep(m):
+</span><span id="L198"><a class=ln href="#L198">198</a>        a, sep, b, sc = m.group(1), m.group(2), m.group(3), m.group(4)
+</span><span id="L199"><a class=ln href="#L199">199</a>        va, vb = _num1(a), _num1(b); s_ = SCALE_VAL.get(sc.lower(), SCALE_VAL.get(sc))
+</span><span id="L200"><a class=ln href="#L200">200</a>        if va is None or vb is None or s_ is None or not (0 &lt; va &lt; 1000 and 0 &lt; vb &lt; 1000): return m.group(0)
+</span><span id="L201"><a class=ln href="#L201">201</a>        x, y = str(int(round(va * s_))), str(int(round(vb * s_)))
+</span><span id="L202"><a class=ln href="#L202">202</a>        out = MARK + x + MARK + (&quot;-&quot; if sep.strip() in (&quot;-&quot;, &quot;–&quot;, &quot;—&quot;) else sep) + MARK + y + MARK
+</span><span id="L203"><a class=ln href="#L203">203</a>        changes.append(f&quot;{m.group(0)} -&gt; {x}-{y}&quot;); return out
+</span><span id="L204"><a class=ln href="#L204">204</a>    t = re.sub(rf&quot;(?&lt;![\w.])(\S+?){RANGE_SEP}(\S+)\s+({_SC})(?!\w)&quot;, rep, text or &quot;&quot;, flags=re.I)
+</span><span id="L205"><a class=ln href="#L205">205</a>    return t, changes
+</span><span id="L206"><a class=ln href="#L206">206</a>
+</span><span id="L207"><a class=ln href="#L207">207</a>
+</span><span id="L208"><a class=ln href="#L208">208</a>def channel(text: str, language: str, records: list[str]) -&gt; tuple[str, list[str]]:
+</span><span id="L209"><a class=ln href="#L209">209</a>    t, c1 = record_form(text, records)
+</span><span id="L210"><a class=ln href="#L210">210</a>    if keep_as_words(text, language) and not c1:              # stt-confusions/1 number phrasing: ~5% of turns keep number words
+</span><span id="L211"><a class=ln href="#L211">211</a>        return t, c1
+</span><span id="L212"><a class=ln href="#L212">212</a>    t, cr = ranges(t)                                         # owner fix 5: ranges before fractions/scales (both ends scaled)
+</span><span id="L213"><a class=ln href="#L213">213</a>    t, cf = fractions(t)
+</span><span id="L214"><a class=ln href="#L214">214</a>    t, c0 = digit_scales(t)
+</span><span id="L215"><a class=ln href="#L215">215</a>    t, c2 = digits(t)
+</span><span id="L216"><a class=ln href="#L216">216</a>    t = merge_amounts(t)
+</span><span id="L217"><a class=ln href="#L217">217</a>    return t, c1 + cr + cf + c0 + c2
+</span><span id="L218"><a class=ln href="#L218">218</a>
+</span><span id="L219"><a class=ln href="#L219">219</a>
+</span><span id="L220"><a class=ln href="#L220">220</a>def script_issues(text: str, language: str) -&gt; list[str]:
+</span><span id="L221"><a class=ln href="#L221">221</a>    &quot;&quot;&quot;Gate: romanised vernacular in the STT layer (policy: romanized_vernacular forbidden).&quot;&quot;&quot;
+</span><span id="L222"><a class=ln href="#L222">222</a>    from zen.evaluation.language_checks import analyze
+</span><span id="L223"><a class=ln href="#L223">223</a>    return [x for x in analyze(text or &quot;&quot;, language).script_violations() if &quot;romanised&quot; in x]
+</span><span id="L224"><a class=ln href="#L224">224</a>
+</span><span id="L225"><a class=ln href="#L225">225</a>
+</span><span id="L226"><a class=ln href="#L226">226</a>@lru_cache(maxsize=1)
+</span><span id="L227"><a class=ln href="#L227">227</a>def confusions() -&gt; dict[str, Any]:
+</span><span id="L228"><a class=ln href="#L228">228</a>    from zen.paths import PROMPTS
+</span><span id="L229"><a class=ln href="#L229">229</a>    return yaml.safe_load((PROMPTS.parent / &quot;registries/linguistic/stt_confusions_v2.yaml&quot;).read_text())
+</span><span id="L230"><a class=ln href="#L230">230</a>
+</span><span id="L231"><a class=ln href="#L231">231</a>
+</span><span id="L232"><a class=ln href="#L232">232</a>def confuse(value: str, language: str, k: int = 0) -&gt; str | None:
+</span><span id="L233"><a class=ln href="#L233">233</a>    &quot;&quot;&quot;Planted STT confusion on an entity value (deterministic: the k-th applicable rule); None if no rule applies.
+</span><span id="L234"><a class=ln href="#L234">234</a>    Numbers: only a whole spoken group is confused -- the value itself (&lt; 100), or the thousands / lakhs group of a round
+</span><span id="L235"><a class=ln href="#L235">235</a>    amount (15000 &#x27;पंद्रह हज़ार&#x27; &lt;-&gt; 50000 &#x27;पचास हज़ार&#x27;). Dates, ids and other strings: word pairs only.&quot;&quot;&quot;
+</span><span id="L236"><a class=ln href="#L236">236</a>    rules = (confusions().get(&quot;languages&quot;) or {}).get(language, {}); s = str(value).strip(); cands = []
+</span><span id="L237"><a class=ln href="#L237">237</a>    pairs = {int(a): int(b) for a, b in (rules.get(&quot;digit_pairs&quot;) or [])}; pairs.update({b: a for a, b in list(pairs.items())})
+</span><span id="L238"><a class=ln href="#L238">238</a>    if re.fullmatch(r&quot;\d+&quot;, s):
+</span><span id="L239"><a class=ln href="#L239">239</a>        v = int(s)
+</span><span id="L240"><a class=ln href="#L240">240</a>        for unit in (1, 1000, 100000):
+</span><span id="L241"><a class=ln href="#L241">241</a>            g, rest = divmod(v, unit)
+</span><span id="L242"><a class=ln href="#L242">242</a>            if g in pairs and (unit == 1 or rest == 0 or rest &lt; unit):
+</span><span id="L243"><a class=ln href="#L243">243</a>                cands.append(str(pairs[g] * unit + rest))
+</span><span id="L244"><a class=ln href="#L244">244</a>    elif re.fullmatch(r&quot;[A-Za-z0-9\-]*[A-Za-z][\-\s]?\d{2,}&quot;, s):   # ID or plate (BK-1042, UP19AB2014): trailing digits read in pairs from the right
+</span><span id="L245"><a class=ln href="#L245">245</a>        pre, dg = re.match(r&quot;(.*?[A-Za-z][\-\s]?)(\d+)$&quot;, s).groups()
+</span><span id="L246"><a class=ln href="#L246">246</a>        for k in range(len(dg) - 2, -1, -2):
+</span><span id="L247"><a class=ln href="#L247">247</a>            g = int(dg[k:k + 2])
+</span><span id="L248"><a class=ln href="#L248">248</a>            if g in pairs:
+</span><span id="L249"><a class=ln href="#L249">249</a>                cands.append(pre + dg[:k] + f&quot;{pairs[g]:02d}&quot; + dg[k + 2:])
+</span><span id="L250"><a class=ln href="#L250">250</a>    else:
+</span><span id="L251"><a class=ln href="#L251">251</a>        for a, b in (rules.get(&quot;word_pairs&quot;) or []):
+</span><span id="L252"><a class=ln href="#L252">252</a>            if a in s: cands.append(s.replace(a, b, 1))
+</span><span id="L253"><a class=ln href="#L253">253</a>            elif b in s: cands.append(s.replace(b, a, 1))
+</span><span id="L254"><a class=ln href="#L254">254</a>    cands = [c for c in dict.fromkeys(cands) if c != s]
+</span><span id="L255"><a class=ln href="#L255">255</a>    return cands[k % len(cands)] if cands else None
+</span><span id="L256"><a class=ln href="#L256">256</a>
+</span><span id="L257"><a class=ln href="#L257">257</a>
+</span><span id="L258"><a class=ln href="#L258">258</a>
+</span><span id="L259"><a class=ln href="#L259">259</a>@lru_cache(maxsize=1)
+</span><span id="L260"><a class=ln href="#L260">260</a>def production_formats() -&gt; dict[str, Any]:
+</span><span id="L261"><a class=ln href="#L261">261</a>    from zen.paths import PROMPTS
+</span><span id="L262"><a class=ln href="#L262">262</a>    return yaml.safe_load((PROMPTS.parent / &quot;registries/linguistic/stt_production_formats.yaml&quot;).read_text())
+</span><span id="L263"><a class=ln href="#L263">263</a>
+</span><span id="L264"><a class=ln href="#L264">264</a>
+</span><span id="L265"><a class=ln href="#L265">265</a>def recognition_convention(language: str) -&gt; str:
+</span><span id="L266"><a class=ln href="#L266">266</a>    &quot;&quot;&quot;v2/v3 recognition convention for the author, from the measured production formats (owner: production mix).&quot;&quot;&quot;
+</span><span id="L267"><a class=ln href="#L267">267</a>    f = (production_formats()[&quot;languages&quot;]).get(language) or {}
+</span><span id="L268"><a class=ln href="#L268">268</a>    sh = target_script_share(language)
+</span><span id="L269"><a class=ln href="#L269">269</a>    lat, nat = round(100 * sh.get(&quot;latin&quot;, 0)), round(100 * sh.get(&quot;native&quot;, 0))
+</span><span id="L270"><a class=ln href="#L270">270</a>    name = {&quot;hi-IN&quot;: &quot;Hindi&quot;, &quot;ta-IN&quot;: &quot;Tamil&quot;}.get(language, language)
+</span><span id="L271"><a class=ln href="#L271">271</a>    script = (f&quot;writes {name} in Latin script (romanised) on every caller turn&quot; if lat == 100 else
+</span><span id="L272"><a class=ln href="#L272">272</a>              f&quot;writes {name} in {name} script on every caller turn, English words in Latin&quot; if nat == 100 else
+</span><span id="L273"><a class=ln href="#L273">273</a>              f&quot;writes {name} in Latin script (romanised) on {lat}% of caller turns&quot; + (f&quot; and in {name} script on about {nat}%&quot; if nat &gt;= 5 else &quot;&quot;))
+</span><span id="L274"><a class=ln href="#L274">274</a>    return (&quot;RECOGNISER OUTPUT CONVENTION (measured on production ASR text): the recogniser &quot; + script + &quot;. Numbers and identifiers &quot;
+</span><span id="L275"><a class=ln href="#L275">275</a>            &quot;come out as digits and in the records&#x27; form (\&quot;BK-2301\&quot;, \&quot;2500\&quot;, \&quot;7 baje\&quot;). No punctuation. Caller turns are short &quot;
+</span><span id="L276"><a class=ln href="#L276">276</a>            f&quot;(median {f.get(&#x27;caller_words&#x27;, {}).get(&#x27;median&#x27;, 7)} words); about {round(100 * f.get(&#x27;fragment_turn_share_le2_words&#x27;, 0.2))}% are one or two words, &quot;
+</span><span id="L277"><a class=ln href="#L277">277</a>            f&quot;and about {round(100 * f.get(&#x27;message_split_rate&#x27;, 0.1))}% of caller turns arrive split in two. \&quot;said\&quot; stays the speaker&#x27;s actual words; &quot;
+</span><span id="L278"><a class=ln href="#L278">278</a>            &quot;\&quot;recognised\&quot; follows this convention on EVERY customer turn.&quot;)
+</span><span id="L279"><a class=ln href="#L279">279</a>
+</span><span id="L280"><a class=ln href="#L280">280</a>
+</span><span id="L281"><a class=ln href="#L281">281</a>def script_mode() -&gt; str:
+</span><span id="L282"><a class=ln href="#L282">282</a>    from zen.simulation.opening import profile
+</span><span id="L283"><a class=ln href="#L283">283</a>    return (profile() or {}).get(&quot;stt_script&quot;, &quot;production_mix&quot;)
+</span><span id="L284"><a class=ln href="#L284">284</a>
+</span><span id="L285"><a class=ln href="#L285">285</a>
+</span><span id="L286"><a class=ln href="#L286">286</a>def target_script_share(language: str) -&gt; dict[str, float]:
+</span><span id="L287"><a class=ln href="#L287">287</a>    &quot;&quot;&quot;The script mix the active profile asks for: production shares, all native, or all romanised.&quot;&quot;&quot;
+</span><span id="L288"><a class=ln href="#L288">288</a>    m = script_mode()
+</span><span id="L289"><a class=ln href="#L289">289</a>    if m == &quot;native&quot;: return {&quot;latin&quot;: 0.0, &quot;native&quot;: 1.0, &quot;mixed&quot;: 0.0}
+</span><span id="L290"><a class=ln href="#L290">290</a>    if m == &quot;romanised&quot;: return {&quot;latin&quot;: 1.0, &quot;native&quot;: 0.0, &quot;mixed&quot;: 0.0}
+</span><span id="L291"><a class=ln href="#L291">291</a>    return dict(((production_formats()[&quot;languages&quot;]).get(language) or {}).get(&quot;script_share&quot;) or {})
+</span><span id="L292"><a class=ln href="#L292">292</a>
+</span><span id="L293"><a class=ln href="#L293">293</a>
+</span><span id="L294"><a class=ln href="#L294">294</a>def script_of(text: str) -&gt; str:
+</span><span id="L295"><a class=ln href="#L295">295</a>    n = len(re.findall(r&quot;[\u0900-\u0DFF]&quot;, text or &quot;&quot;)); l = len(re.findall(r&quot;[A-Za-z]&quot;, text or &quot;&quot;))
+</span><span id="L296"><a class=ln href="#L296">296</a>    return &quot;empty&quot; if n + l == 0 else &quot;native&quot; if n &gt;= 2 * l else &quot;latin&quot; if l &gt;= 2 * n else &quot;mixed&quot;
+</span><span id="L297"><a class=ln href="#L297">297</a>
+</span><span id="L298"><a class=ln href="#L298">298</a>
+</span><span id="L299"><a class=ln href="#L299">299</a>def batch_script_check(turns_by_language: dict[str, list[str]]) -&gt; dict[str, Any]:
+</span><span id="L300"><a class=ln href="#L300">300</a>    &quot;&quot;&quot;Realised script share per language vs production (batch-level; tolerance from the registry). Reported, per owner decision.&quot;&quot;&quot;
+</span><span id="L301"><a class=ln href="#L301">301</a>    pf = production_formats(); tol = pf[&quot;batch_tolerance&quot;][&quot;script_share_abs&quot;]; out = {}
+</span><span id="L302"><a class=ln href="#L302">302</a>    for lang, ts in turns_by_language.items():
+</span><span id="L303"><a class=ln href="#L303">303</a>        ts = [t for t in ts if (t or &quot;&quot;).strip()]
+</span><span id="L304"><a class=ln href="#L304">304</a>        if not ts: continue
+</span><span id="L305"><a class=ln href="#L305">305</a>        real = {k: sum(script_of(t) == k for t in ts) / len(ts) for k in (&quot;latin&quot;, &quot;native&quot;, &quot;mixed&quot;)}
+</span><span id="L306"><a class=ln href="#L306">306</a>        prod = target_script_share(lang)
+</span><span id="L307"><a class=ln href="#L307">307</a>        dev = {k: round(real[k] - prod.get(k, 0), 3) for k in real}
+</span><span id="L308"><a class=ln href="#L308">308</a>        out[lang] = {&quot;turns&quot;: len(ts), &quot;mode&quot;: script_mode(), &quot;realised&quot;: {k: round(v, 3) for k, v in real.items()}, &quot;target&quot;: prod,
+</span><span id="L309"><a class=ln href="#L309">309</a>                     &quot;within_tolerance&quot;: all(abs(v) &lt;= tol for v in dev.values()), &quot;deviation&quot;: dev}
+</span><span id="L310"><a class=ln href="#L310">310</a>    return out
+</span><span id="L311"><a class=ln href="#L311">311</a>
+</span><span id="L312"><a class=ln href="#L312">312</a>
+</span><span id="L313"><a class=ln href="#L313">313</a># stt-noise-gap/1 (amendment 13c, owner 2026-11-30): production ASR shows noise as words that are simply missing, never as a marker
+</span><span id="L314"><a class=ln href="#L314">314</a># (REF-2: no noise token in 43,744 hi/ta caller turns). The noise beat&#x27;s [noise] marker and a hyphen-cut word next to it are dropped
+</span><span id="L315"><a class=ln href="#L315">315</a># from what the agent receives; the caller&#x27;s own words (customer_speech.reference_text) keep the marker as the plant&#x27;s evidence.
+</span><span id="L316"><a class=ln href="#L316">316</a>NOISE = re.compile(r&quot;\[noise\]&quot;, re.I)
+</span><span id="L317"><a class=ln href="#L317">317</a>CUT_WORD = re.compile(r&quot;(?&lt;!\S)[^\s\[\]]+-(?=\s|$)&quot;)
+</span><span id="L318"><a class=ln href="#L318">318</a>
+</span><span id="L319"><a class=ln href="#L319">319</a>
+</span><span id="L320"><a class=ln href="#L320">320</a>def noise_gap(text: str) -&gt; tuple[str, int]:
+</span><span id="L321"><a class=ln href="#L321">321</a>    &quot;&quot;&quot;(text with the noise marker and cut-off words removed, number of removed spans).&quot;&quot;&quot;
+</span><span id="L322"><a class=ln href="#L322">322</a>    if not NOISE.search(text or &quot;&quot;): return text, 0
+</span><span id="L323"><a class=ln href="#L323">323</a>    n = len(NOISE.findall(text)); t = NOISE.sub(&quot; &quot;, text)
+</span><span id="L324"><a class=ln href="#L324">324</a>    t, c = CUT_WORD.subn(&quot; &quot;, t)
+</span><span id="L325"><a class=ln href="#L325">325</a>    return &quot; &quot;.join(t.split()), n + c
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

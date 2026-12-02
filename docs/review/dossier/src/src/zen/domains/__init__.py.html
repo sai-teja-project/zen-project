@@ -1,0 +1,85 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/domains/__init__.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/domains/__init__.py</h1><div class=mut>71 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Domain package contract. The core loads every domain-specific element through `load(name)`; nothing in the
+</span><span id="L2"><a class=ln href="#L2">2</a>generic engine names a domain. A package = declarative data under registries/domains/&lt;name&gt;/ (catalog.yaml,
+</span><span id="L3"><a class=ln href="#L3">3</a>tools.yaml, scenarios/*.yaml, realization.yaml, levers.yaml, sampling.yaml or a pointer) + tested tool handlers in
+</span><span id="L4"><a class=ln href="#L4">4</a>zen.domains.&lt;name&gt; exposing PACKAGE.&quot;&quot;&quot;
+</span><span id="L5"><a class=ln href="#L5">5</a>from __future__ import annotations
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>import importlib
+</span><span id="L8"><a class=ln href="#L8">8</a>from dataclasses import dataclass, field
+</span><span id="L9"><a class=ln href="#L9">9</a>from functools import lru_cache
+</span><span id="L10"><a class=ln href="#L10">10</a>from pathlib import Path
+</span><span id="L11"><a class=ln href="#L11">11</a>from typing import Any, Callable
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>import yaml
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>@dataclass(frozen=True)
+</span><span id="L17"><a class=ln href="#L17">17</a>class DomainPackage:
+</span><span id="L18"><a class=ln href="#L18">18</a>    name: str
+</span><span id="L19"><a class=ln href="#L19">19</a>    impls: dict[str, Callable]                                   # tool name -&gt; handler(sandbox, args) -&gt; result
+</span><span id="L20"><a class=ln href="#L20">20</a>    apply_business_conditions: Callable[[dict, dict], dict]      # sampled business conditions -&gt; initial state
+</span><span id="L21"><a class=ln href="#L21">21</a>    sampling_path: Path                                          # sampler config for this domain
+</span><span id="L22"><a class=ln href="#L22">22</a>    skill_map: dict[str, list[str]] = field(default_factory=dict)  # archetype -&gt; spoken-skill tags (optional)
+</span><span id="L23"><a class=ln href="#L23">23</a>    description: str = &quot;Indian business voice agents&quot;            # used in reviewer prompts
+</span><span id="L24"><a class=ln href="#L24">24</a>    version: str = &quot;unversioned&quot;                                  # domain registry version recorded on traces
+</span><span id="L25"><a class=ln href="#L25">25</a>    business_name: Callable[[Any], str] = lambda rd: &quot;the business&quot;          # region defaults -&gt; business name
+</span><span id="L26"><a class=ln href="#L26">26</a>    english_terms: Callable[[Any], list[str]] = lambda lang: []              # domain words usually kept in English
+</span><span id="L27"><a class=ln href="#L27">27</a>    visible_records: Callable[[Any, dict], dict] | None = None    # (archetype, state) -&gt; agent screen-pop
+</span><span id="L28"><a class=ln href="#L28">28</a>    context_lines: Callable[[dict], list[str]] | None = None      # call context -&gt; prompt lines
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>    def records(self, sd, state: dict) -&gt; dict:
+</span><span id="L31"><a class=ln href="#L31">31</a>        if self.visible_records:
+</span><span id="L32"><a class=ln href="#L32">32</a>            return self.visible_records(sd, state)
+</span><span id="L33"><a class=ln href="#L33">33</a>        cid = next(iter(state.get(&quot;customers&quot;, {})), None)          # generic default: customer id + name only
+</span><span id="L34"><a class=ln href="#L34">34</a>        return {&quot;customer_id&quot;: cid, &quot;customer_name&quot;: state[&quot;customers&quot;][cid].get(&quot;name&quot;)} if cid else {}
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>    def context(self, ctx: dict) -&gt; list[str]:
+</span><span id="L37"><a class=ln href="#L37">37</a>        if self.context_lines:
+</span><span id="L38"><a class=ln href="#L38">38</a>            return self.context_lines(ctx)
+</span><span id="L39"><a class=ln href="#L39">39</a>        return [f&quot;- {k}: {v}.&quot; for k, v in ctx.items() if k not in (&quot;now&quot;, &quot;weekday&quot;)]
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>    def make_sandbox(self, state: dict[str, Any], fault_plan: list[dict[str, Any]] | None = None, tool_names: list[str] | None = None):
+</span><span id="L42"><a class=ln href="#L42">42</a>        from zen.environment.sandbox import Sandbox
+</span><span id="L43"><a class=ln href="#L43">43</a>        from zen.registries.domain import load_tools
+</span><span id="L44"><a class=ln href="#L44">44</a>        tools = load_tools(self.name)
+</span><span id="L45"><a class=ln href="#L45">45</a>        if tool_names is not None:
+</span><span id="L46"><a class=ln href="#L46">46</a>            tools = {k: v for k, v in tools.items() if k in tool_names}
+</span><span id="L47"><a class=ln href="#L47">47</a>        missing = set(tools) - set(self.impls)
+</span><span id="L48"><a class=ln href="#L48">48</a>        if missing:
+</span><span id="L49"><a class=ln href="#L49">49</a>            raise RuntimeError(f&quot;{self.name}: tools without implementation: {sorted(missing)}&quot;)
+</span><span id="L50"><a class=ln href="#L50">50</a>        return Sandbox(state, tools, self.impls, fault_plan)
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>    def sampling_config(self) -&gt; dict[str, Any]:
+</span><span id="L53"><a class=ln href="#L53">53</a>        return yaml.safe_load(self.sampling_path.read_text(encoding=&quot;utf-8&quot;))
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>    def faults(self) -&gt; dict[str, dict[str, dict[str, str]]]:
+</span><span id="L56"><a class=ln href="#L56">56</a>        &quot;&quot;&quot;Diagnostic fault plans: sub-axis -&gt; archetype -&gt; {tool: fault type} (registries/domains/&lt;d&gt;/levers.yaml).&quot;&quot;&quot;
+</span><span id="L57"><a class=ln href="#L57">57</a>        from zen.registries.domain import domain_dir
+</span><span id="L58"><a class=ln href="#L58">58</a>        p = domain_dir(self.name) / &quot;levers.yaml&quot;
+</span><span id="L59"><a class=ln href="#L59">59</a>        return (yaml.safe_load(p.read_text(encoding=&quot;utf-8&quot;)) or {}).get(&quot;faults&quot;, {}) if p.exists() else {}
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>@lru_cache(maxsize=16)
+</span><span id="L63"><a class=ln href="#L63">63</a>def load(name: str) -&gt; DomainPackage:
+</span><span id="L64"><a class=ln href="#L64">64</a>    try:
+</span><span id="L65"><a class=ln href="#L65">65</a>        mod = importlib.import_module(f&quot;zen.domains.{name}&quot;)
+</span><span id="L66"><a class=ln href="#L66">66</a>    except ModuleNotFoundError as e:
+</span><span id="L67"><a class=ln href="#L67">67</a>        raise ValueError(f&quot;no domain package &#x27;zen.domains.{name}&#x27;&quot;) from e
+</span><span id="L68"><a class=ln href="#L68">68</a>    pkg = getattr(mod, &quot;PACKAGE&quot;, None)
+</span><span id="L69"><a class=ln href="#L69">69</a>    if not isinstance(pkg, DomainPackage):
+</span><span id="L70"><a class=ln href="#L70">70</a>        raise ValueError(f&quot;zen.domains.{name} does not export a DomainPackage named PACKAGE&quot;)
+</span><span id="L71"><a class=ln href="#L71">71</a>    return pkg
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

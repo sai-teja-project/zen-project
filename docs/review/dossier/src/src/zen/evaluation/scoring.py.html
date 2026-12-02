@@ -1,0 +1,109 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/scoring.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/scoring.py</h1><div class=mut>95 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;scoring/1: Task and Conversation scores kept apart, macro-averaged over sub-axes, with pass^k over k trials (k=3).
+</span><span id="L2"><a class=ln href="#L2">2</a>Row: {item, sub_axis, trial, task: bool|None, conversation: bool|None}. None = not applicable or unscored; it is never counted as a pass.&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>from __future__ import annotations
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>from collections import defaultdict
+</span><span id="L6"><a class=ln href="#L6">6</a>from typing import Any
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>VERSION = &quot;scoring/1&quot;
+</span><span id="L9"><a class=ln href="#L9">9</a>K = 3
+</span><span id="L10"><a class=ln href="#L10">10</a>DIMS = (&quot;task&quot;, &quot;conversation&quot;)
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>def score(rows: list[dict[str, Any]], k: int = K) -&gt; dict[str, Any]:
+</span><span id="L14"><a class=ln href="#L14">14</a>    out: dict[str, Any] = {&quot;version&quot;: VERSION, &quot;k&quot;: k}
+</span><span id="L15"><a class=ln href="#L15">15</a>    for dim in DIMS:
+</span><span id="L16"><a class=ln href="#L16">16</a>        by: dict[tuple, list] = defaultdict(list)
+</span><span id="L17"><a class=ln href="#L17">17</a>        for r in rows:
+</span><span id="L18"><a class=ln href="#L18">18</a>            if r.get(dim) is not None:
+</span><span id="L19"><a class=ln href="#L19">19</a>                by[(r[&quot;sub_axis&quot;], r[&quot;item&quot;])].append(bool(r[dim]))
+</span><span id="L20"><a class=ln href="#L20">20</a>        sub: dict[str, list] = defaultdict(list); short = []
+</span><span id="L21"><a class=ln href="#L21">21</a>        for (s, i), v in by.items():
+</span><span id="L22"><a class=ln href="#L22">22</a>            if len(v) &lt; k: short.append(i); continue                     # an incomplete item is reported, not scored
+</span><span id="L23"><a class=ln href="#L23">23</a>            v = v[:k]; sub[s].append((sum(v) / k, all(v)))
+</span><span id="L24"><a class=ln href="#L24">24</a>        per = {s: {&quot;n_items&quot;: len(x), &quot;pass_rate&quot;: sum(a for a, _ in x) / len(x), &quot;pass_k&quot;: sum(b for _, b in x) / len(x)} for s, x in sorted(sub.items())}
+</span><span id="L25"><a class=ln href="#L25">25</a>        n = len(per)
+</span><span id="L26"><a class=ln href="#L26">26</a>        out[dim] = {&quot;per_sub_axis&quot;: per, &quot;n_sub_axes&quot;: n, &quot;items&quot;: sum(x[&quot;n_items&quot;] for x in per.values()), &quot;incomplete_items&quot;: sorted(set(short)),
+</span><span id="L27"><a class=ln href="#L27">27</a>                    &quot;macro_pass_rate&quot;: sum(x[&quot;pass_rate&quot;] for x in per.values()) / n if n else None, &quot;macro_pass_k&quot;: sum(x[&quot;pass_k&quot;] for x in per.values()) / n if n else None}
+</span><span id="L28"><a class=ln href="#L28">28</a>    return out
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>def item_row(item: str, sub_axis: str, trial: int, assertion_results: list[dict], end_state: dict | None) -&gt; dict[str, Any]:
+</span><span id="L32"><a class=ln href="#L32">32</a>    &quot;&quot;&quot;Split one item&#x27;s checks: code action checks + end state -&gt; task; everything else -&gt; conversation. BLOCKED on a side makes that side unscored.&quot;&quot;&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>    from zen.evaluation.end_state import TASK_TYPES
+</span><span id="L34"><a class=ln href="#L34">34</a>    side = {&quot;task&quot;: [a[&quot;verdict&quot;] for a in assertion_results if a[&quot;type&quot;] in TASK_TYPES], &quot;conversation&quot;: [a[&quot;verdict&quot;] for a in assertion_results if a[&quot;type&quot;] not in TASK_TYPES]}
+</span><span id="L35"><a class=ln href="#L35">35</a>    val = lambda v: None if not v or &quot;BLOCKED&quot; in v or all(x == &quot;NOT_OBSERVABLE&quot; for x in v) else &quot;FAIL&quot; not in v
+</span><span id="L36"><a class=ln href="#L36">36</a>    t = val(side[&quot;task&quot;])
+</span><span id="L37"><a class=ln href="#L37">37</a>    if end_state is not None and t is not None: t = t and end_state[&quot;pass&quot;]
+</span><span id="L38"><a class=ln href="#L38">38</a>    return {&quot;item&quot;: item, &quot;sub_axis&quot;: sub_axis, &quot;trial&quot;: trial, &quot;task&quot;: t, &quot;conversation&quot;: val(side[&quot;conversation&quot;])}
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>def variance(v: list[float]) -&gt; float:
+</span><span id="L42"><a class=ln href="#L42">42</a>    m = sum(v) / len(v); return sum((x - m) ** 2 for x in v) / len(v)
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>def trial_vs_judge(trial: dict[str, list[bool]], judge: dict[str, list[bool]]) -&gt; dict[str, Any]:
+</span><span id="L46"><a class=ln href="#L46">46</a>    &quot;&quot;&quot;trial: {item: verdicts over k candidate trials}; judge: {item: verdicts from re-judging ONE fixed response}. Mean within-item variance of each.&quot;&quot;&quot;
+</span><span id="L47"><a class=ln href="#L47">47</a>    f = lambda d: sum(variance([float(x) for x in v]) for v in d.values() if len(v) &gt; 1) / max(1, sum(len(v) &gt; 1 for v in d.values()))
+</span><span id="L48"><a class=ln href="#L48">48</a>    a, b = f(trial), f(judge)
+</span><span id="L49"><a class=ln href="#L49">49</a>    return {&quot;trial_variance&quot;: a, &quot;judge_variance&quot;: b, &quot;pass&quot;: a &gt; b, &quot;n_trial_items&quot;: len(trial), &quot;n_judge_items&quot;: len(judge)}
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>def kappa(a: list[bool], b: list[bool]) -&gt; float | None:
+</span><span id="L53"><a class=ln href="#L53">53</a>    &quot;&quot;&quot;Cohen&#x27;s kappa; None when both raters used one and the same label only (undefined).&quot;&quot;&quot;
+</span><span id="L54"><a class=ln href="#L54">54</a>    n = len(a)
+</span><span id="L55"><a class=ln href="#L55">55</a>    if not n: return None
+</span><span id="L56"><a class=ln href="#L56">56</a>    po = sum(x == y for x, y in zip(a, b)) / n; pa, pb = sum(a) / n, sum(b) / n; pe = pa * pb + (1 - pa) * (1 - pb)
+</span><span id="L57"><a class=ln href="#L57">57</a>    return None if pe == 1 else (po - pe) / (1 - pe)
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>def by_origin(rows: list[dict[str, Any]], k: int = K) -&gt; dict[str, Any]:
+</span><span id="L61"><a class=ln href="#L61">61</a>    &quot;&quot;&quot;Natural and scripted items are scored separately (owner decision 2026-11-24). row[&quot;origin&quot;]: &quot;natural&quot; (default) | &quot;scripted&quot;.&quot;&quot;&quot;
+</span><span id="L62"><a class=ln href="#L62">62</a>    o = {&quot;natural&quot;: [r for r in rows if r.get(&quot;origin&quot;, &quot;natural&quot;) == &quot;natural&quot;], &quot;scripted&quot;: [r for r in rows if r.get(&quot;origin&quot;) == &quot;scripted&quot;]}
+</span><span id="L63"><a class=ln href="#L63">63</a>    if sum(map(len, o.values())) != len(rows): raise ValueError(&quot;unknown item origin&quot;)
+</span><span id="L64"><a class=ln href="#L64">64</a>    return {n: score(x, k) for n, x in o.items()}
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>def origin_of(rec: dict, boundary: str, sub_axis: str) -&gt; str:
+</span><span id="L68"><a class=ln href="#L68">68</a>    &quot;&quot;&quot;scripted = the decision answers an injected line (any sub-axis), from the trace&#x27;s own marks.&quot;&quot;&quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>    return &quot;scripted&quot; if any(boundary in (d.get(&quot;received&quot;) or []) for d in rec.get(&quot;runtime_decisions&quot;) or [] if d.get(&quot;kind&quot;) == &quot;scripted_trigger&quot;) else &quot;natural&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>def hierarchical(per_sub_axis: dict[str, float], covered: set[str]) -&gt; dict[str, Any]:
+</span><span id="L73"><a class=ln href="#L73">73</a>    &quot;&quot;&quot;scoring/2 (owner decision 2026-11-25): macro within sub-axis (per_sub_axis = that sub-axis&#x27;s item mean), then the mean of
+</span><span id="L74"><a class=ln href="#L74">74</a>    covered sub-axes within each axis, then the mean over axes. Uncovered sub-axes never enter; an axis with no covered sub-axis is
+</span><span id="L75"><a class=ln href="#L75">75</a>    not reported at all.&quot;&quot;&quot;
+</span><span id="L76"><a class=ln href="#L76">76</a>    axes: dict[str, list[float]] = defaultdict(list)
+</span><span id="L77"><a class=ln href="#L77">77</a>    for sa, v in sorted(per_sub_axis.items()):
+</span><span id="L78"><a class=ln href="#L78">78</a>        if sa in covered and v is not None:
+</span><span id="L79"><a class=ln href="#L79">79</a>            axes[sa.split(&quot;.&quot;)[0]].append(v)
+</span><span id="L80"><a class=ln href="#L80">80</a>    per_axis = {a: sum(v) / len(v) for a, v in sorted(axes.items())}
+</span><span id="L81"><a class=ln href="#L81">81</a>    return {&quot;version&quot;: &quot;scoring/2&quot;, &quot;per_axis&quot;: per_axis, &quot;n_axes&quot;: len(per_axis),
+</span><span id="L82"><a class=ln href="#L82">82</a>            &quot;overall&quot;: sum(per_axis.values()) / len(per_axis) if per_axis else None}
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>
+</span><span id="L85"><a class=ln href="#L85">85</a>def score_tiers(rows: list[dict[str, Any]], k: int = K) -&gt; dict[str, Any]:
+</span><span id="L86"><a class=ln href="#L86">86</a>    &quot;&quot;&quot;v2-tiers/1: headline from validated sub-axes only; provisional scored separately with its KAT pass rate; out dropped.&quot;&quot;&quot;
+</span><span id="L87"><a class=ln href="#L87">87</a>    from zen.evaluation.tiers import kat, tier_of, tiers
+</span><span id="L88"><a class=ln href="#L88">88</a>    head = score([r for r in rows if tier_of(r[&quot;sub_axis&quot;]) == &quot;validated&quot;], k)
+</span><span id="L89"><a class=ln href="#L89">89</a>    prov = score([r for r in rows if tier_of(r[&quot;sub_axis&quot;]) == &quot;provisional&quot;], k)
+</span><span id="L90"><a class=ln href="#L90">90</a>    for dim in DIMS:
+</span><span id="L91"><a class=ln href="#L91">91</a>        for sid, v in prov[dim][&quot;per_sub_axis&quot;].items():
+</span><span id="L92"><a class=ln href="#L92">92</a>            v[&quot;kat_pass&quot;] = (kat(sid) or {}).get(&quot;kat_pass&quot;); v[&quot;kat_accepted_defects&quot;] = (kat(sid) or {}).get(&quot;accepted_defects&quot;)
+</span><span id="L93"><a class=ln href="#L93">93</a>        prov[dim].pop(&quot;macro_pass_rate&quot;, None); prov[dim].pop(&quot;macro_pass_k&quot;, None)          # no pooled provisional number
+</span><span id="L94"><a class=ln href="#L94">94</a>    return {&quot;tiers_version&quot;: tiers().get(&quot;version&quot;), &quot;headline&quot;: head, &quot;provisional&quot;: prov,
+</span><span id="L95"><a class=ln href="#L95">95</a>            &quot;out_rows_dropped&quot;: sum(1 for r in rows if tier_of(r[&quot;sub_axis&quot;]) == &quot;out&quot;)}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

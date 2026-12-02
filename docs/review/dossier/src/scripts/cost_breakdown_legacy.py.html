@@ -1,0 +1,108 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/cost_breakdown_legacy.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/cost_breakdown_legacy.py</h1><div class=mut>94 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Method-wise request, token and expenditure accounting for a screening run (POC). Writes &lt;run&gt;/COST_BREAKDOWN.json.
+</span><span id="L2"><a class=ln href="#L2">2</a>Attribution: request refs name situation and method; requests without a ref (recognition realiser, semantic review)
+</span><span id="L3"><a class=ln href="#L3">3</a>inherit the call of the preceding request (calls run strictly sequentially). Token categories are DISJOINT:
+</span><span id="L4"><a class=ln href="#L4">4</a>fresh_input = input - cached_read - cache_write; reasoning is INSIDE output (reported, never added).
+</span><span id="L5"><a class=ln href="#L5">5</a>Cost basis per request: proxy-reported cost when the proxy returns one (Gemini route); otherwise computed from the
+</span><span id="L6"><a class=ln href="#L6">6</a>configured profile prices (Sonnet route: the proxy returns no cost) -&gt; labelled &quot;estimate_configured_price&quot;.
+</span><span id="L7"><a class=ln href="#L7">7</a>Neither is provider billing; actual invoices were not available.
+</span><span id="L8"><a class=ln href="#L8">8</a>Usage: python scripts/cost_breakdown_legacy.py &lt;run_dir&gt; [&lt;run_dir&gt; ...]&quot;&quot;&quot;
+</span><span id="L9"><a class=ln href="#L9">9</a>import collections, json, re, sys
+</span><span id="L10"><a class=ln href="#L10">10</a>from pathlib import Path
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>import yaml
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>PROFILES = yaml.safe_load(Path(__file__).resolve().parents[1].joinpath(&quot;configs/providers/profiles.yaml&quot;).read_text())[&quot;profiles&quot;]
+</span><span id="L15"><a class=ln href="#L15">15</a>CATEGORY = {&quot;situation_synthesis&quot;: &quot;01 situation construction&quot;, &quot;single_author&quot;: &quot;02 single-author generation&quot;,
+</span><span id="L16"><a class=ln href="#L16">16</a>            &quot;customer_turn&quot;: &quot;03 customer simulation&quot;, &quot;agent_turn&quot;: &quot;04 reference-agent simulation&quot;,
+</span><span id="L17"><a class=ln href="#L17">17</a>            &quot;recognition_realisation&quot;: &quot;05 recognition realisation&quot;, &quot;customer_listen&quot;: &quot;06 playback / turn-taking decisions&quot;,
+</span><span id="L18"><a class=ln href="#L18">18</a>            &quot;director&quot;: &quot;07 director decisions&quot;, &quot;logic_review&quot;: &quot;09 semantic validity review&quot;, &quot;discovery&quot;: &quot;10 evaluation opportunity discovery&quot;,
+</span><span id="L19"><a class=ln href="#L19">19</a>            &quot;mutation_generation&quot;: &quot;11 measurement qualification&quot;, &quot;judge&quot;: &quot;11 measurement qualification&quot;,
+</span><span id="L20"><a class=ln href="#L20">20</a>            &quot;assertion_repair&quot;: &quot;11 measurement qualification&quot;}
+</span><span id="L21"><a class=ln href="#L21">21</a>ALL_CATS = [&quot;01 situation construction&quot;, &quot;02 single-author generation&quot;, &quot;03 customer simulation&quot;, &quot;04 reference-agent simulation&quot;,
+</span><span id="L22"><a class=ln href="#L22">22</a>            &quot;05 recognition realisation&quot;, &quot;06 playback / turn-taking decisions&quot;, &quot;07 director decisions&quot;,
+</span><span id="L23"><a class=ln href="#L23">23</a>            &quot;08 structural validation (deterministic, no inference)&quot;, &quot;09 semantic validity review&quot;,
+</span><span id="L24"><a class=ln href="#L24">24</a>            &quot;10 evaluation opportunity discovery&quot;, &quot;11 measurement qualification&quot;, &quot;12 failed attempts and retries&quot;]
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>def price(profile):
+</span><span id="L28"><a class=ln href="#L28">28</a>    return (PROFILES.get(profile) or {}).get(&quot;pricing&quot;) or {}
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>def attribute(rows):
+</span><span id="L32"><a class=ln href="#L32">32</a>    cur = (&quot;?&quot;, &quot;?&quot;)
+</span><span id="L33"><a class=ln href="#L33">33</a>    for r in rows:
+</span><span id="L34"><a class=ln href="#L34">34</a>        ref = str(r.get(&quot;ref&quot;) or &quot;&quot;)
+</span><span id="L35"><a class=ln href="#L35">35</a>        m = re.match(r&quot;(SIT-[A-Z]+-\d+)-(A|B|C)-&quot;, ref) or re.match(r&quot;(SIT-[A-Z]+-\d+)-(dir)-&quot;, ref)
+</span><span id="L36"><a class=ln href="#L36">36</a>        if m:
+</span><span id="L37"><a class=ln href="#L37">37</a>            cur = (m.group(1), &quot;C&quot; if m.group(2) == &quot;dir&quot; else m.group(2))
+</span><span id="L38"><a class=ln href="#L38">38</a>        r[&quot;_call&quot;] = cur
+</span><span id="L39"><a class=ln href="#L39">39</a>    return rows
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>def analyse(run: Path) -&gt; dict:
+</span><span id="L43"><a class=ln href="#L43">43</a>    rows = attribute([json.loads(l) for l in open(run / &quot;api_ledger.jsonl&quot;)])
+</span><span id="L44"><a class=ln href="#L44">44</a>    man = json.loads((run / &quot;MANIFEST.json&quot;).read_text())
+</span><span id="L45"><a class=ln href="#L45">45</a>    agg = lambda: collections.Counter()
+</span><span id="L46"><a class=ln href="#L46">46</a>    by = collections.defaultdict(agg)
+</span><span id="L47"><a class=ln href="#L47">47</a>    for r in rows:
+</span><span id="L48"><a class=ln href="#L48">48</a>        sit, meth = r[&quot;_call&quot;]; stage = r[&quot;stage&quot;]; cat = CATEGORY.get(stage, &quot;other: &quot; + stage)
+</span><span id="L49"><a class=ln href="#L49">49</a>        if r.get(&quot;finish&quot;) == &quot;error&quot; or (r.get(&quot;attempt&quot;) or 1) &gt; 1:
+</span><span id="L50"><a class=ln href="#L50">50</a>            cat = &quot;12 failed attempts and retries&quot;
+</span><span id="L51"><a class=ln href="#L51">51</a>        inp, cr, cw = r.get(&quot;input_tokens&quot;) or 0, r.get(&quot;cached_tokens&quot;) or 0, r.get(&quot;cache_write_tokens&quot;) or 0
+</span><span id="L52"><a class=ln href="#L52">52</a>        proxy = (r.get(&quot;identity&quot;) or {}).get(&quot;proxy_cost_usd&quot;)
+</span><span id="L53"><a class=ln href="#L53">53</a>        cost = proxy if proxy is not None else (r.get(&quot;cost_usd&quot;) or 0.0)
+</span><span id="L54"><a class=ln href="#L54">54</a>        for key in [(&quot;method&quot;, meth), (&quot;situation&quot;, sit), (&quot;role&quot;, stage), (&quot;category&quot;, cat), (&quot;cell&quot;, f&quot;{sit}/{meth}&quot;),
+</span><span id="L55"><a class=ln href="#L55">55</a>                    (&quot;method_category&quot;, f&quot;{meth}|{cat}&quot;), (&quot;total&quot;, &quot;all&quot;)]:
+</span><span id="L56"><a class=ln href="#L56">56</a>            c = by[key]
+</span><span id="L57"><a class=ln href="#L57">57</a>            c[&quot;requests&quot;] += 1; c[&quot;successful&quot;] += r.get(&quot;finish&quot;) not in (&quot;error&quot;,); c[&quot;failed&quot;] += r.get(&quot;finish&quot;) == &quot;error&quot;
+</span><span id="L58"><a class=ln href="#L58">58</a>            c[&quot;retries&quot;] += (r.get(&quot;attempt&quot;) or 1) &gt; 1
+</span><span id="L59"><a class=ln href="#L59">59</a>            c[&quot;fresh_input&quot;] += max(0, inp - cr - cw); c[&quot;cached_read&quot;] += cr; c[&quot;cache_write&quot;] += cw
+</span><span id="L60"><a class=ln href="#L60">60</a>            c[&quot;output&quot;] += r.get(&quot;output_tokens&quot;) or 0; c[&quot;reasoning_inside_output&quot;] += r.get(&quot;reasoning_tokens&quot;) or 0
+</span><span id="L61"><a class=ln href="#L61">61</a>            c[&quot;latency_ms&quot;] += r.get(&quot;latency_ms&quot;) or 0
+</span><span id="L62"><a class=ln href="#L62">62</a>            c[&quot;usd_x1e6&quot;] += int(cost * 1e6); c[&quot;proxy_reported_requests&quot;] += proxy is not None
+</span><span id="L63"><a class=ln href="#L63">63</a>    blocked = sum(sum(1 for x in json.loads((run / c[&quot;file&quot;]).read_text()).get(&quot;privacy_log&quot;, []) if x.get(&quot;blocked&quot;)) for c in man[&quot;calls&quot;])
+</span><span id="L64"><a class=ln href="#L64">64</a>    out = {k[0] + &quot;:&quot; + k[1]: {**{x: v for x, v in c.items() if x != &quot;usd_x1e6&quot;}, &quot;usd&quot;: round(c[&quot;usd_x1e6&quot;] / 1e6, 4)} for k, c in by.items()}
+</span><span id="L65"><a class=ln href="#L65">65</a>    tot = out[&quot;total:all&quot;]
+</span><span id="L66"><a class=ln href="#L66">66</a>    # reconciliation: recompute every Sonnet request from tokens x configured price and compare with the ledger
+</span><span id="L67"><a class=ln href="#L67">67</a>    recomputed = 0.0
+</span><span id="L68"><a class=ln href="#L68">68</a>    for r in rows:
+</span><span id="L69"><a class=ln href="#L69">69</a>        p = price(r[&quot;profile&quot;]); proxy = (r.get(&quot;identity&quot;) or {}).get(&quot;proxy_cost_usd&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>        if proxy is not None:
+</span><span id="L71"><a class=ln href="#L71">71</a>            recomputed += proxy; continue
+</span><span id="L72"><a class=ln href="#L72">72</a>        inp, cr, cw = r.get(&quot;input_tokens&quot;) or 0, r.get(&quot;cached_tokens&quot;) or 0, r.get(&quot;cache_write_tokens&quot;) or 0
+</span><span id="L73"><a class=ln href="#L73">73</a>        recomputed += (max(0, inp - cr - cw) * p.get(&quot;input_per_mtok&quot;, 0) + cr * p.get(&quot;cached_input_per_mtok&quot;, 0) +
+</span><span id="L74"><a class=ln href="#L74">74</a>                       cw * p.get(&quot;cache_write_per_mtok&quot;, 0) + (r.get(&quot;output_tokens&quot;) or 0) * p.get(&quot;output_per_mtok&quot;, 0)) / 1e6
+</span><span id="L75"><a class=ln href="#L75">75</a>    calls = {f&quot;{c[&#x27;situation&#x27;]}/{c[&#x27;method&#x27;]}/a{c[&#x27;attempt&#x27;]}&quot;: {&quot;status&quot;: c[&quot;status&quot;], &quot;accepted_auto&quot;: (c.get(&quot;automated_acceptance&quot;) or {}).get(&quot;accepted&quot;)}
+</span><span id="L76"><a class=ln href="#L76">76</a>             for c in man[&quot;calls&quot;]}
+</span><span id="L77"><a class=ln href="#L77">77</a>    return {&quot;run&quot;: run.name, &quot;requests&quot;: tot[&quot;requests&quot;], &quot;blocked_requests_not_sent&quot;: blocked,
+</span><span id="L78"><a class=ln href="#L78">78</a>            &quot;cost_basis&quot;: {&quot;sonnet&quot;: &quot;estimate_configured_price (proxy returns no cost; profile prices: &quot; + json.dumps(price(&quot;litellm-sonnet&quot;)) + &quot;)&quot;,
+</span><span id="L79"><a class=ln href="#L79">79</a>                           &quot;gemini&quot;: &quot;proxy_reported&quot;},
+</span><span id="L80"><a class=ln href="#L80">80</a>            &quot;reconciliation&quot;: {&quot;ledger_total_usd&quot;: tot[&quot;usd&quot;], &quot;recomputed_from_tokens_usd&quot;: round(recomputed, 4),
+</span><span id="L81"><a class=ln href="#L81">81</a>                               &quot;difference_usd&quot;: round(tot[&quot;usd&quot;] - recomputed, 4)},
+</span><span id="L82"><a class=ln href="#L82">82</a>            &quot;unmeasured_categories&quot;: [c for c in ALL_CATS if f&quot;category:{c}&quot; not in out and not c.startswith(&quot;08&quot;)],
+</span><span id="L83"><a class=ln href="#L83">83</a>            &quot;calls&quot;: calls, &quot;breakdown&quot;: out}
+</span><span id="L84"><a class=ln href="#L84">84</a>
+</span><span id="L85"><a class=ln href="#L85">85</a>
+</span><span id="L86"><a class=ln href="#L86">86</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L87"><a class=ln href="#L87">87</a>    res = [analyse(Path(p)) for p in sys.argv[1:]]
+</span><span id="L88"><a class=ln href="#L88">88</a>    for r in res:
+</span><span id="L89"><a class=ln href="#L89">89</a>        (Path(sys.argv[1 + res.index(r)]) / &quot;COST_BREAKDOWN.json&quot;).write_text(json.dumps(r, indent=1))
+</span><span id="L90"><a class=ln href="#L90">90</a>        print(&quot;==&quot;, r[&quot;run&quot;], &quot;requests&quot;, r[&quot;requests&quot;], &quot;blocked&quot;, r[&quot;blocked_requests_not_sent&quot;], r[&quot;reconciliation&quot;])
+</span><span id="L91"><a class=ln href="#L91">91</a>        for k, v in sorted(r[&quot;breakdown&quot;].items()):
+</span><span id="L92"><a class=ln href="#L92">92</a>            if k.startswith((&quot;method:&quot;, &quot;category:&quot;)):
+</span><span id="L93"><a class=ln href="#L93">93</a>                print(f&quot;  {k:55s} req {v[&#x27;requests&#x27;]:4d} fresh {v[&#x27;fresh_input&#x27;]:8d} cached {v[&#x27;cached_read&#x27;]:8d} write {v[&#x27;cache_write&#x27;]:7d} out {v[&#x27;output&#x27;]:6d} (reason {v[&#x27;reasoning_inside_output&#x27;]:6d}) ${v[&#x27;usd&#x27;]:.3f} {v[&#x27;latency_ms&#x27;]/1000:.0f}s&quot;)
+</span><span id="L94"><a class=ln href="#L94">94</a>        print(&quot;  unmeasured:&quot;, r[&quot;unmeasured_categories&quot;])
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

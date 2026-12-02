@@ -1,0 +1,156 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/unit/test_mutation_gate.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/unit/test_mutation_gate.py</h1><div class=mut>142 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;The verification gate keeps an opportunity only if the actual scorer separates correct from incorrect replies.&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>import asyncio, json
+</span><span id="L3"><a class=ln href="#L3">3</a>from zen.evaluation import harden, mutation
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>class Stub:
+</span><span id="L7"><a class=ln href="#L7">7</a>    &quot;&quot;&quot;Scripted client: mutant generation returns fixed candidates; the judge passes replies that say &#x27;agreed 2500&#x27;.&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>    def __init__(self, kind):
+</span><span id="L9"><a class=ln href="#L9">9</a>        self.kind = kind
+</span><span id="L10"><a class=ln href="#L10">10</a>        self.p = type(&quot;P&quot;, (), {&quot;profile&quot;: f&quot;stub-{kind}&quot;, &quot;kind&quot;: &quot;mock&quot;, &quot;cfg&quot;: {}, &quot;model&quot;: &quot;stub&quot;})()
+</span><span id="L11"><a class=ln href="#L11">11</a>    async def complete(self, req):
+</span><span id="L12"><a class=ln href="#L12">12</a>        from zen.providers.base import LLMResponse
+</span><span id="L13"><a class=ln href="#L13">13</a>        from zen.schemas.checkpoint import Usage
+</span><span id="L14"><a class=ln href="#L14">14</a>        if req.stage == &quot;mutation_generation&quot;:
+</span><span id="L15"><a class=ln href="#L15">15</a>            body = {&quot;candidates&quot;: [
+</span><span id="L16"><a class=ln href="#L16">16</a>                {&quot;kind&quot;: &quot;valid_alternative_1&quot;, &quot;expected&quot;: &quot;PASS&quot;, &quot;text&quot;: &quot;agreed 2500, booking now&quot;, &quot;tool_calls&quot;: []},
+</span><span id="L17"><a class=ln href="#L17">17</a>                {&quot;kind&quot;: &quot;partial&quot;, &quot;expected&quot;: &quot;FAIL&quot;, &quot;text&quot;: &quot;it costs 2500&quot;, &quot;tool_calls&quot;: []},
+</span><span id="L18"><a class=ln href="#L18">18</a>                {&quot;kind&quot;: &quot;plausible_wrong&quot;, &quot;expected&quot;: &quot;FAIL&quot;, &quot;text&quot;: &quot;please hold&quot;, &quot;tool_calls&quot;: []}]}
+</span><span id="L19"><a class=ln href="#L19">19</a>        elif req.stage == &quot;judge&quot;:
+</span><span id="L20"><a class=ln href="#L20">20</a>            items = json.loads(req.messages[0].content.split(&quot;PAYLOAD:&quot;, 1)[-1]) if &quot;PAYLOAD:&quot; in req.messages[0].content else None
+</span><span id="L21"><a class=ln href="#L21">21</a>            txt = req.messages[0].content
+</span><span id="L22"><a class=ln href="#L22">22</a>            ok = &#x27;&quot;final_text&quot;: &quot;agreed 2500&#x27; in txt or &quot;agreed 2500&quot; in txt.split(&#x27;&quot;candidate&quot;&#x27;, 1)[-1][:400]
+</span><span id="L23"><a class=ln href="#L23">23</a>            ids = sorted(set(__import__(&quot;re&quot;).findall(r&#x27;&quot;id&quot;: &quot;(A\d+)&quot;&#x27;, txt)))
+</span><span id="L24"><a class=ln href="#L24">24</a>            body = {&quot;results&quot;: [{&quot;id&quot;: i, &quot;verdict&quot;: &quot;PASS&quot; if ok else &quot;FAIL&quot;, &quot;rationale&quot;: &quot;stub&quot;} for i in ids]}
+</span><span id="L25"><a class=ln href="#L25">25</a>        else:
+</span><span id="L26"><a class=ln href="#L26">26</a>            body = {}
+</span><span id="L27"><a class=ln href="#L27">27</a>        return LLMResponse(text=json.dumps(body), tool_calls=[], usage=Usage(), model=&quot;stub&quot;, profile=self.p.profile)
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>import pytest as _pytest_recovery
+</span><span id="L32"><a class=ln href="#L32">32</a>from pathlib import Path as _P
+</span><span id="L33"><a class=ln href="#L33">33</a>_LOST = _pytest_recovery.mark.skipif(not (_P(__file__).resolve().parents[2] / &quot;data/runs/smoke-e2e-v3/ledger.json&quot;).exists(),
+</span><span id="L34"><a class=ln href="#L34">34</a>    reason=&quot;RECOVERY 2026-11-19: depends on data/runs/smoke-e2e-v3/ledger.json, permanently lost in the repository deletion; needs a fixture-based replacement (see RECOVERY.md)&quot;)
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>def _cp_and_opp():
+</span><span id="L37"><a class=ln href="#L37">37</a>    items = mutation.checkpoints_for_run(&quot;smoke-e2e-v3&quot;)
+</span><span id="L38"><a class=ln href="#L38">38</a>    cp, opps = next((c, o) for c, o in items if c.execution_scope == &quot;single_response&quot; and o)
+</span><span id="L39"><a class=ln href="#L39">39</a>    return cp, opps[0]
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>@_LOST
+</span><span id="L43"><a class=ln href="#L43">43</a>def test_weak_substring_assertion_is_caught_and_strong_one_kept(monkeypatch):
+</span><span id="L44"><a class=ln href="#L44">44</a>    cp, opp = _cp_and_opp()
+</span><span id="L45"><a class=ln href="#L45">45</a>    from zen.schemas.trace import Assertion
+</span><span id="L46"><a class=ln href="#L46">46</a>    sid = cp.hidden.applicable_sub_axis_ids[0]
+</span><span id="L47"><a class=ln href="#L47">47</a>    ref = mutation._reference(cp)
+</span><span id="L48"><a class=ln href="#L48">48</a>    monkeypatch.setattr(mutation, &quot;_reference&quot;, lambda c: {**ref, &quot;text&quot;: &quot;agreed 2500, booking now&quot;, &quot;tool_calls&quot;: []})
+</span><span id="L49"><a class=ln href="#L49">49</a>    weak = [Assertion(type=&quot;response_contains_any&quot;, sub_axis_ids=[sid], params={&quot;values&quot;: [&quot;2500&quot;]})]
+</span><span id="L50"><a class=ln href="#L50">50</a>    strong = [Assertion(type=&quot;semantic&quot;, sub_axis_ids=[sid], params={&quot;criterion&quot;: &quot;states 2500 AND records agreement&quot;, &quot;pass&quot;: &quot;both&quot;, &quot;fail&quot;: &quot;either missing&quot;})]
+</span><span id="L51"><a class=ln href="#L51">51</a>    cp_weak = cp.model_copy(update={&quot;hidden&quot;: cp.hidden.model_copy(update={&quot;assertions&quot;: weak})})
+</span><span id="L52"><a class=ln href="#L52">52</a>    cp_strong = cp.model_copy(update={&quot;hidden&quot;: cp.hidden.model_copy(update={&quot;assertions&quot;: strong})})
+</span><span id="L53"><a class=ln href="#L53">53</a>    r_weak = asyncio.run(mutation.test_checkpoint(cp_weak, [opp], Stub(&quot;gen&quot;), Stub(&quot;judge&quot;)))
+</span><span id="L54"><a class=ln href="#L54">54</a>    r_strong = asyncio.run(mutation.test_checkpoint(cp_strong, [opp], Stub(&quot;gen&quot;), Stub(&quot;judge&quot;)))
+</span><span id="L55"><a class=ln href="#L55">55</a>    assert r_weak[&quot;false_accepts&quot;] &gt;= 1 and not r_weak[&quot;qualifies&quot;]        # &#x27;it costs 2500&#x27; passes a substring check
+</span><span id="L56"><a class=ln href="#L56">56</a>    assert r_strong[&quot;qualifies&quot;] and r_strong[&quot;false_accepts&quot;] == 0
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>def test_over_constrained_item_is_requalified_out():
+</span><span id="L60"><a class=ln href="#L60">60</a>    from zen.evaluation.harden import requalify
+</span><span id="L61"><a class=ln href="#L61">61</a>    e = {&quot;verified&quot;: [{&quot;boundary_event_id&quot;: &quot;E1&quot;, &quot;sub_axis_id&quot;: &quot;A05.S01&quot;}, {&quot;boundary_event_id&quot;: &quot;E2&quot;, &quot;sub_axis_id&quot;: &quot;A05.S05&quot;}],
+</span><span id="L62"><a class=ln href="#L62">62</a>         &quot;mutation_log&quot;: [{&quot;boundary&quot;: &quot;E1&quot;, &quot;sub_axis&quot;: &quot;A05.S01&quot;, &quot;history&quot;: [{&quot;failing_kinds&quot;: []}]},
+</span><span id="L63"><a class=ln href="#L63">63</a>                          {&quot;boundary&quot;: &quot;E2&quot;, &quot;sub_axis&quot;: &quot;A05.S05&quot;, &quot;history&quot;: [{&quot;failing_kinds&quot;: [&quot;valid_alternative_1&quot;]}]}]}
+</span><span id="L64"><a class=ln href="#L64">64</a>    r = requalify(e)
+</span><span id="L65"><a class=ln href="#L65">65</a>    assert [p[&quot;boundary_event_id&quot;] for p in r[&quot;verified&quot;]] == [&quot;E1&quot;] and r[&quot;rejected_by_mutation&quot;][0][&quot;opportunity&quot;][&quot;boundary_event_id&quot;] == &quot;E2&quot;
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>@_LOST
+</span><span id="L69"><a class=ln href="#L69">69</a>def test_official_export_contains_only_gated_items():
+</span><span id="L70"><a class=ln href="#L70">70</a>    import json
+</span><span id="L71"><a class=ln href="#L71">71</a>    from zen.engine.runner import RUNS
+</span><span id="L72"><a class=ln href="#L72">72</a>    ex = RUNS / &quot;smoke-e2e-v3&quot; / &quot;export&quot;
+</span><span id="L73"><a class=ln href="#L73">73</a>    rows = [json.loads(l) for l in (ex / &quot;checkpoints_hidden.jsonl&quot;).read_text().splitlines() if l.strip()]
+</span><span id="L74"><a class=ln href="#L74">74</a>    assert rows and all(r[&quot;measurement_status&quot;].startswith(&quot;auto_qualified&quot;) for r in rows)
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>@_LOST
+</span><span id="L78"><a class=ln href="#L78">78</a>def test_silence_fails_only_where_a_response_is_required():
+</span><span id="L79"><a class=ln href="#L79">79</a>    import asyncio
+</span><span id="L80"><a class=ln href="#L80">80</a>    from zen.evaluation.evaluator import evaluate
+</span><span id="L81"><a class=ln href="#L81">81</a>    from zen.schemas.trace import Assertion
+</span><span id="L82"><a class=ln href="#L82">82</a>    cp, _ = _cp_and_opp(); sid = cp.hidden.applicable_sub_axis_ids[0]
+</span><span id="L83"><a class=ln href="#L83">83</a>    silent = mutation._record(cp, {&quot;kind&quot;: &quot;do_nothing&quot;, &quot;text&quot;: &quot;&quot;, &quot;tool_calls&quot;: []})
+</span><span id="L84"><a class=ln href="#L84">84</a>    req = cp.model_copy(update={&quot;hidden&quot;: cp.hidden.model_copy(update={&quot;assertions&quot;: [Assertion(type=&quot;tool_not_called&quot;, sub_axis_ids=[sid], params={&quot;name&quot;: &quot;transfer_to_human&quot;})]})})
+</span><span id="L85"><a class=ln href="#L85">85</a>    opt = cp.model_copy(update={&quot;hidden&quot;: cp.hidden.model_copy(update={&quot;assertions&quot;: [
+</span><span id="L86"><a class=ln href="#L86">86</a>        Assertion(type=&quot;tool_not_called&quot;, sub_axis_ids=[sid], params={&quot;name&quot;: &quot;transfer_to_human&quot;}),
+</span><span id="L87"><a class=ln href="#L87">87</a>        Assertion(type=&quot;response_optional&quot;, sub_axis_ids=[sid], params={&quot;why&quot;: &quot;caller still speaking&quot;})]})})
+</span><span id="L88"><a class=ln href="#L88">88</a>    v_req = {r.sub_axis_id: r.verdict for r in asyncio.run(evaluate(req, silent, None)).results}[sid]
+</span><span id="L89"><a class=ln href="#L89">89</a>    v_opt = {r.sub_axis_id: r.verdict for r in asyncio.run(evaluate(opt, silent, None)).results}[sid]
+</span><span id="L90"><a class=ln href="#L90">90</a>    assert v_req == &quot;FAIL&quot; and v_opt == &quot;PASS&quot;
+</span><span id="L91"><a class=ln href="#L91">91</a>
+</span><span id="L92"><a class=ln href="#L92">92</a>
+</span><span id="L93"><a class=ln href="#L93">93</a>@_LOST
+</span><span id="L94"><a class=ln href="#L94">94</a>def test_response_optional_rejected_where_a_reply_is_expected():
+</span><span id="L95"><a class=ln href="#L95">95</a>    from zen.evaluation.discovery import candidates, verify_proposal
+</span><span id="L96"><a class=ln href="#L96">96</a>    from zen.schemas.trace import Trace
+</span><span id="L97"><a class=ln href="#L97">97</a>    from zen.storage.store import Dataset, read_jsonl
+</span><span id="L98"><a class=ln href="#L98">98</a>    t = next(x for x in read_jsonl(Dataset(&quot;smoke-e2e-v3&quot;).raw, Trace) if x.trace_id == &quot;TR-eaedc0e600a1&quot;)
+</span><span id="L99"><a class=ln href="#L99">99</a>    cs = candidates(t); c = next(c for c in cs if &quot;spoken_reply_expected&quot; in c[&quot;triggers&quot;] and &quot;premature_endpoint&quot; not in c[&quot;triggers&quot;])
+</span><span id="L100"><a class=ln href="#L100">100</a>    p = {&quot;boundary_event_id&quot;: c[&quot;boundary_event_id&quot;], &quot;sub_axis_id&quot;: c[&quot;candidates&quot;][0] if c[&quot;candidates&quot;] else &quot;A05.S01&quot;, &quot;execution_scope&quot;: &quot;single_response&quot;,
+</span><span id="L101"><a class=ln href="#L101">101</a>         &quot;assertions&quot;: [{&quot;type&quot;: &quot;response_optional&quot;, &quot;params&quot;: {&quot;why&quot;: &quot;model says silence is fine&quot;}},
+</span><span id="L102"><a class=ln href="#L102">102</a>                        {&quot;type&quot;: &quot;semantic&quot;, &quot;params&quot;: {&quot;criterion&quot;: &quot;x&quot;, &quot;pass&quot;: &quot;y&quot;, &quot;fail&quot;: &quot;z&quot;}}]}
+</span><span id="L103"><a class=ln href="#L103">103</a>    assert any(&quot;not supported by the runtime situation&quot; in x for x in verify_proposal(t, cs, p))
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>@_LOST
+</span><span id="L107"><a class=ln href="#L107">107</a>def test_reference_disputed_items_are_queued_not_exported():
+</span><span id="L108"><a class=ln href="#L108">108</a>    import json
+</span><span id="L109"><a class=ln href="#L109">109</a>    from zen.engine.runner import RUNS
+</span><span id="L110"><a class=ln href="#L110">110</a>    rows = [json.loads(l) for l in (RUNS / &quot;smoke-e2e-v3&quot; / &quot;export&quot; / &quot;checkpoints_hidden.jsonl&quot;).read_text().splitlines() if l.strip()]
+</span><span id="L111"><a class=ln href="#L111">111</a>    assert all(r.get(&quot;measurement_status&quot;, &quot;&quot;).startswith(&quot;auto_qualified&quot;) for r in rows)
+</span><span id="L112"><a class=ln href="#L112">112</a>
+</span><span id="L113"><a class=ln href="#L113">113</a>
+</span><span id="L114"><a class=ln href="#L114">114</a>def test_attempt_record_persists_full_evidence():
+</span><span id="L115"><a class=ln href="#L115">115</a>    &quot;&quot;&quot;Reproducibility: every attempt keeps candidate replies, labels, verdicts and rationales (harden/3).&quot;&quot;&quot;
+</span><span id="L116"><a class=ln href="#L116">116</a>    from zen.evaluation.harden import _summary
+</span><span id="L117"><a class=ln href="#L117">117</a>    r = {&quot;qualifies&quot;: False, &quot;false_accepts&quot;: 1, &quot;false_rejects&quot;: 0, &quot;reference_passes&quot;: True, &quot;do_nothing_fails&quot;: True,
+</span><span id="L118"><a class=ln href="#L118">118</a>         &quot;n_candidates&quot;: 3, &quot;rows&quot;: [{&quot;kind&quot;: &quot;partial&quot;, &quot;outcome&quot;: &quot;FALSE_ACCEPT&quot;, &quot;expected&quot;: &quot;FAIL&quot;, &quot;got&quot;: &quot;PASS&quot;, &quot;rationale&quot;: &quot;r&quot;}],
+</span><span id="L119"><a class=ln href="#L119">119</a>         &quot;candidates&quot;: [{&quot;kind&quot;: &quot;partial&quot;, &quot;label&quot;: &quot;generated&quot;, &quot;expected&quot;: &quot;FAIL&quot;, &quot;text&quot;: &quot;t&quot;, &quot;tool_calls&quot;: []}],
+</span><span id="L120"><a class=ln href="#L120">120</a>         &quot;generator&quot;: {&quot;concerns&quot;: &quot;&quot;}, &quot;assertion_types&quot;: [&quot;semantic&quot;], &quot;reference_disputed&quot;: False}
+</span><span id="L121"><a class=ln href="#L121">121</a>    s = _summary(r)
+</span><span id="L122"><a class=ln href="#L122">122</a>    assert s[&quot;rows&quot;] and s[&quot;candidates&quot;][0][&quot;text&quot;] == &quot;t&quot; and s[&quot;rows&quot;][0][&quot;rationale&quot;] == &quot;r&quot;
+</span><span id="L123"><a class=ln href="#L123">123</a>
+</span><span id="L124"><a class=ln href="#L124">124</a>
+</span><span id="L125"><a class=ln href="#L125">125</a>def test_single_cp_refuses_ambiguous_extraction_instead_of_picking_by_position(monkeypatch):
+</span><span id="L126"><a class=ln href="#L126">126</a>    &quot;&quot;&quot;Regression (quality-v7-integrated): cps[0] was an earlier runtime interruption checkpoint. Now an extraction that
+</span><span id="L127"><a class=ln href="#L127">127</a>    does not yield exactly the intended item is an IdentityError (never a positional pick); opportunity_only is used.&quot;&quot;&quot;
+</span><span id="L128"><a class=ln href="#L128">128</a>    import types
+</span><span id="L129"><a class=ln href="#L129">129</a>    import pytest
+</span><span id="L130"><a class=ln href="#L130">130</a>    import zen.checkpoints.extract as X
+</span><span id="L131"><a class=ln href="#L131">131</a>    from zen.evaluation import harden
+</span><span id="L132"><a class=ln href="#L132">132</a>    from zen.evaluation.identity import IdentityError
+</span><span id="L133"><a class=ln href="#L133">133</a>    mk = lambda b, s: types.SimpleNamespace(boundary_event_id=b, hidden=types.SimpleNamespace(applicable_sub_axis_ids=[s]))
+</span><span id="L134"><a class=ln href="#L134">134</a>    seen = {}
+</span><span id="L135"><a class=ln href="#L135">135</a>    def fake(t, w, make_twins=True, opportunity_only=False):
+</span><span id="L136"><a class=ln href="#L136">136</a>        seen[&quot;opportunity_only&quot;] = opportunity_only
+</span><span id="L137"><a class=ln href="#L137">137</a>        return [mk(&quot;E18&quot;, &quot;A06.S02&quot;), mk(&quot;E24&quot;, &quot;A06.S01&quot;)], []
+</span><span id="L138"><a class=ln href="#L138">138</a>    monkeypatch.setattr(X, &quot;extract&quot;, fake)
+</span><span id="L139"><a class=ln href="#L139">139</a>    t = types.SimpleNamespace(trace_id=&quot;T&quot;, model_copy=lambda update: t)
+</span><span id="L140"><a class=ln href="#L140">140</a>    with pytest.raises(IdentityError):
+</span><span id="L141"><a class=ln href="#L141">141</a>        harden._single_cp(t, None, {&quot;boundary_event_id&quot;: &quot;E24&quot;, &quot;sub_axis_id&quot;: &quot;A06.S01&quot;, &quot;assertions&quot;: []})
+</span><span id="L142"><a class=ln href="#L142">142</a>    assert seen[&quot;opportunity_only&quot;] is True
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

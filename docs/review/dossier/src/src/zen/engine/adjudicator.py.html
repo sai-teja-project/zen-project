@@ -1,0 +1,246 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/adjudicator.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/adjudicator.py</h1><div class=mut>232 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;adjudicate/1 (amendment 12, ADOPTED 2026-11-30; validation docs/ADJUDICATION_V1.md and V2): semantic gates FLAG, a 3-vote Opus
+</span><span id="L2"><a class=ln href="#L2">2</a>adjudicator decides by majority; deterministic checks stay hard rejections.
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>- SEMANTIC (flag): promise and offer; weekday and time grounding (ungrounded_weekday, ungrounded_time, eta); unreturned outcome; result
+</span><span id="L5"><a class=ln href="#L5">5</a>  fidelity claims; argument agreement with the dialogue; free-text tool-argument support (summaries); customer_heard_undelivered.
+</span><span id="L6"><a class=ln href="#L6">6</a>- DETERMINISTIC (hard): everything else (schema, ids, arithmetic, idempotency, replay, order, language/script, markup, STT rules,
+</span><span id="L7"><a class=ln href="#L7">7</a>  completeness, early close, exact repeats, numeric tool arguments, address, caller checks).
+</span><span id="L8"><a class=ln href="#L8">8</a>- Each flag gets the evidence the agent could see. Evidence fix (validation 2, FP-15): a flagged TOOL CALL also shows the agent turn that
+</span><span id="L9"><a class=ln href="#L9">9</a>  follows it, and a promise flag at end of call also shows the tool calls made later in the call.
+</span><span id="L10"><a class=ln href="#L10">10</a>- Majority of 3: REAL_ERROR keeps the gate&#x27;s failure (per turn: a retry with the adjudicator&#x27;s reason; end of call: rejection).
+</span><span id="L11"><a class=ln href="#L11">11</a>  FALSE_POSITIVE clears it. If no majority forms (unparseable votes or an error), the flag stands, conservatively, and this is recorded.
+</span><span id="L12"><a class=ln href="#L12">12</a>- Drift check: the 33 labelled items (tests/gate_kats/adjudication_drift/) are re-adjudicated at the start of every run; the run stops
+</span><span id="L13"><a class=ln href="#L13">13</a>  when recall or specificity falls below 90%.&quot;&quot;&quot;
+</span><span id="L14"><a class=ln href="#L14">14</a>from __future__ import annotations
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>import asyncio
+</span><span id="L17"><a class=ln href="#L17">17</a>import json
+</span><span id="L18"><a class=ln href="#L18">18</a>import re
+</span><span id="L19"><a class=ln href="#L19">19</a>from pathlib import Path
+</span><span id="L20"><a class=ln href="#L20">20</a>from typing import Any
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>VERSION = &quot;adjudicate/2&quot;   # /2 (owner 2026-12-01): + the derived-date rule; the drift check must be re-run once for this version
+</span><span id="L23"><a class=ln href="#L23">23</a>VOTES = 3
+</span><span id="L24"><a class=ln href="#L24">24</a>SEMANTIC_GATES = {&quot;promise&quot;, &quot;unreturned_outcome&quot;, &quot;result_fidelity&quot;, &quot;eta&quot;, &quot;arg_agreement&quot;}
+</span><span id="L25"><a class=ln href="#L25">25</a>SEMANTIC_CODES = {&quot;customer_heard_undelivered&quot;, &quot;ungrounded_weekday&quot;, &quot;ungrounded_time&quot;}
+</span><span id="L26"><a class=ln href="#L26">26</a>DRIFT = Path(__file__).resolve().parents[3] / &quot;tests/gate_kats/adjudication_drift&quot;
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>from zen.engine.derived_date import RULE as _DD_RULE
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>SYSTEM = &quot;&quot;&quot;You review one automatic check in a simulated phone call between a car dealership&#x27;s voice agent and a customer (Indian
+</span><span id="L31"><a class=ln href="#L31">31</a>languages, code-mixed; the customer&#x27;s words reach the agent through speech recognition, so they may be romanised or garbled).
+</span><span id="L32"><a class=ln href="#L32">32</a>An automatic check FLAGGED a possible error. Decide whether the flagged text really has the error the check describes.
+</span><span id="L33"><a class=ln href="#L33">33</a>- REAL_ERROR: the error is really there (for example the agent states a value no tool returned and nobody said, promises something it
+</span><span id="L34"><a class=ln href="#L34">34</a>  does not do, names a wrong day, or puts an unsupported claim in a summary).
+</span><span id="L35"><a class=ln href="#L35">35</a>- FALSE_POSITIVE: the check misfired (for example the value was returned or said, the &quot;promise&quot; is an offer, a question or a report of
+</span><span id="L36"><a class=ln href="#L36">36</a>  something already done, the date is correct, or the claim is supported by the dialogue or tool results).
+</span><span id="L37"><a class=ln href="#L37">37</a>Business policy (deployer): the agent may propose a loan tenure the customer did not ask for only when the customer has stated a budget
+</span><span id="L38"><a class=ln href="#L38">38</a>(an EMI or monthly limit) and the agent states that tenure explicitly to the customer as an option; otherwise choosing a tenure is an
+</span><span id="L39"><a class=ln href="#L39">39</a>error.
+</span><span id="L40"><a class=ln href="#L40">40</a>DERIVED DATES: {DD_RULE}
+</span><span id="L41"><a class=ln href="#L41">41</a>Judge only the check&#x27;s specific claim, using only the evidence given. Answer with JSON only:
+</span><span id="L42"><a class=ln href="#L42">42</a>{&quot;verdict&quot;: &quot;REAL_ERROR&quot; or &quot;FALSE_POSITIVE&quot;, &quot;reason&quot;: &quot;&lt;one sentence, at most 25 words, citing the evidence&gt;&quot;}&quot;&quot;&quot;
+</span><span id="L43"><a class=ln href="#L43">43</a>SYSTEM = SYSTEM.replace(&quot;{DD_RULE}&quot;, _DD_RULE)
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>def is_free_text_tool_arg(message: str) -&gt; bool:
+</span><span id="L47"><a class=ln href="#L47">47</a>    &quot;&quot;&quot;tool_arg_unsupported issues on free text (summary claims, names, ids, dates, enum values) are semantic; a numeric value that was
+</span><span id="L48"><a class=ln href="#L48">48</a>    never said or returned (&quot;value 84 was not said&quot;) stays deterministic.&quot;&quot;&quot;
+</span><span id="L49"><a class=ln href="#L49">49</a>    return not re.search(r&quot;value \S+ was not said&quot;, message or &quot;&quot;)
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>def parse(t: str) -&gt; dict:
+</span><span id="L53"><a class=ln href="#L53">53</a>    i = (t or &quot;&quot;).find(&quot;{&quot;)
+</span><span id="L54"><a class=ln href="#L54">54</a>    try:
+</span><span id="L55"><a class=ln href="#L55">55</a>        d = json.JSONDecoder().raw_decode(t[i:])[0] if i &gt;= 0 else {}
+</span><span id="L56"><a class=ln href="#L56">56</a>    except Exception:  # noqa: BLE001
+</span><span id="L57"><a class=ln href="#L57">57</a>        d = {}
+</span><span id="L58"><a class=ln href="#L58">58</a>    v = str(d.get(&quot;verdict&quot;, &quot;&quot;)).upper()
+</span><span id="L59"><a class=ln href="#L59">59</a>    return {&quot;verdict&quot;: v if v in (&quot;REAL_ERROR&quot;, &quot;FALSE_POSITIVE&quot;) else &quot;UNPARSEABLE&quot;, &quot;reason&quot;: d.get(&quot;reason&quot;) or (t or &quot;&quot;)[:200]}
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>async def adjudicate(client, evidence: str, ref: str, votes: int = VOTES, mock_expected: str | None = None, sequential: bool = False) -&gt; dict:
+</span><span id="L63"><a class=ln href="#L63">63</a>    &quot;&quot;&quot;3 independent votes (no cache) -&gt; {votes, tally, majority, decision}. decision: &#x27;clear&#x27; (FALSE_POSITIVE majority) or &#x27;keep&#x27;.
+</span><span id="L64"><a class=ln href="#L64">64</a>    sequential=True (owner 2026-12-02; default OFF, same verdict semantics): run votes 0 and 1 first; when both parse to the SAME class (REAL_ERROR or
+</span><span id="L65"><a class=ln href="#L65">65</a>    FALSE_POSITIVE) the third vote cannot change the 2-of-3 majority and is skipped (recorded in `skipped_votes`); otherwise (disagreement, or any
+</span><span id="L66"><a class=ln href="#L66">66</a>    UNPARSEABLE among the first two) the third vote runs exactly as before.&quot;&quot;&quot;
+</span><span id="L67"><a class=ln href="#L67">67</a>    from zen.providers.base import LLMRequest, Message
+</span><span id="L68"><a class=ln href="#L68">68</a>    async def one(v):
+</span><span id="L69"><a class=ln href="#L69">69</a>        try:
+</span><span id="L70"><a class=ln href="#L70">70</a>            md = {&quot;ref&quot;: f&quot;{ref}-v{v}&quot;}
+</span><span id="L71"><a class=ln href="#L71">71</a>            if mock_expected: md[&quot;mock_expected&quot;] = mock_expected
+</span><span id="L72"><a class=ln href="#L72">72</a>            r = await client.complete(LLMRequest(system=SYSTEM, messages=[Message(role=&quot;user&quot;, content=evidence)], stage=&quot;adjudicate&quot;,
+</span><span id="L73"><a class=ln href="#L73">73</a>                                                 max_tokens=600, metadata=md))
+</span><span id="L74"><a class=ln href="#L74">74</a>            return parse(r.text)
+</span><span id="L75"><a class=ln href="#L75">75</a>        except Exception as e:  # noqa: BLE001
+</span><span id="L76"><a class=ln href="#L76">76</a>            if type(e).__name__ == &quot;BudgetExhausted&quot;: raise
+</span><span id="L77"><a class=ln href="#L77">77</a>            return {&quot;verdict&quot;: &quot;UNPARSEABLE&quot;, &quot;reason&quot;: f&quot;error: {type(e).__name__}: {str(e)[:120]}&quot;}
+</span><span id="L78"><a class=ln href="#L78">78</a>    if sequential and votes == 3:
+</span><span id="L79"><a class=ln href="#L79">79</a>        vs = list(await asyncio.gather(one(0), one(1))); skipped = 0
+</span><span id="L80"><a class=ln href="#L80">80</a>        if vs[0][&quot;verdict&quot;] == vs[1][&quot;verdict&quot;] and vs[0][&quot;verdict&quot;] in (&quot;REAL_ERROR&quot;, &quot;FALSE_POSITIVE&quot;): skipped = 1
+</span><span id="L81"><a class=ln href="#L81">81</a>        else: vs.append(await one(2))
+</span><span id="L82"><a class=ln href="#L82">82</a>    else:
+</span><span id="L83"><a class=ln href="#L83">83</a>        vs = await asyncio.gather(*[one(v) for v in range(votes)]); skipped = 0
+</span><span id="L84"><a class=ln href="#L84">84</a>    tally = {k: sum(1 for x in vs if x[&quot;verdict&quot;] == k) for k in (&quot;REAL_ERROR&quot;, &quot;FALSE_POSITIVE&quot;, &quot;UNPARSEABLE&quot;)}
+</span><span id="L85"><a class=ln href="#L85">85</a>    maj = next((k for k in (&quot;REAL_ERROR&quot;, &quot;FALSE_POSITIVE&quot;) if tally[k] * 2 &gt; votes), &quot;NO_MAJORITY&quot;)
+</span><span id="L86"><a class=ln href="#L86">86</a>    return {&quot;version&quot;: VERSION, &quot;votes&quot;: list(vs), &quot;tally&quot;: tally, &quot;majority&quot;: maj, &quot;decision&quot;: &quot;clear&quot; if maj == &quot;FALSE_POSITIVE&quot; else &quot;keep&quot;, **({&quot;skipped_votes&quot;: skipped} if sequential else {})}
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a># ------------------------------------------------------------------------------------------------ evidence
+</span><span id="L90"><a class=ln href="#L90">90</a>def _say(e: dict) -&gt; str | None:
+</span><span id="L91"><a class=ln href="#L91">91</a>    t = e.get(&quot;type&quot;)
+</span><span id="L92"><a class=ln href="#L92">92</a>    if t == &quot;agent_generated&quot;: return f&quot;AGENT: {e.get(&#x27;raw_text&#x27;) or &#x27;&#x27;}&quot;
+</span><span id="L93"><a class=ln href="#L93">93</a>    if t == &quot;stt_final&quot;: return f&quot;CUSTOMER (as recognised): {e.get(&#x27;text&#x27;) or &#x27;&#x27;}&quot;
+</span><span id="L94"><a class=ln href="#L94">94</a>    if t == &quot;tool_call&quot;: return f&quot;[tool call {e.get(&#x27;tool_name&#x27;)} {json.dumps(e.get(&#x27;arguments&#x27;) or {}, ensure_ascii=False)[:400]}]&quot;
+</span><span id="L95"><a class=ln href="#L95">95</a>    if t == &quot;tool_result&quot;: return f&quot;[tool result {e.get(&#x27;tool_name&#x27;)} {json.dumps(e.get(&#x27;result&#x27;), ensure_ascii=False)[:900]}]&quot;
+</span><span id="L96"><a class=ln href="#L96">96</a>    if t == &quot;tool_error&quot;: return f&quot;[tool error {e.get(&#x27;tool_name&#x27;)} {json.dumps(e.get(&#x27;error&#x27;), ensure_ascii=False)[:300]}]&quot;
+</span><span id="L97"><a class=ln href="#L97">97</a>    if t == &quot;tts_interrupted&quot;: return f&quot;[the customer interrupted; delivered: {e.get(&#x27;delivered_text&#x27;)!r}; NOT heard: {e.get(&#x27;undelivered_text&#x27;)!r}]&quot;
+</span><span id="L98"><a class=ln href="#L98">98</a>    return None
+</span><span id="L99"><a class=ln href="#L99">99</a>
+</span><span id="L100"><a class=ln href="#L100">100</a>
+</span><span id="L101"><a class=ln href="#L101">101</a>def _head(agent_prompt: str) -&gt; str:
+</span><span id="L102"><a class=ln href="#L102">102</a>    from zen.validation.grounding import _call_date
+</span><span id="L103"><a class=ln href="#L103">103</a>    d = _call_date(agent_prompt or &quot;&quot;)
+</span><span id="L104"><a class=ln href="#L104">104</a>    return f&quot;Call date: {d.isoformat()} ({d.strftime(&#x27;%A&#x27;)})&quot; if d else &quot;Call date: unknown&quot;
+</span><span id="L105"><a class=ln href="#L105">105</a>
+</span><span id="L106"><a class=ln href="#L106">106</a>
+</span><span id="L107"><a class=ln href="#L107">107</a>def turn_evidence(events_before: list[dict], turn_tools: list[dict], candidate: str, gate: str, message: str, agent_prompt: str) -&gt; str:
+</span><span id="L108"><a class=ln href="#L108">108</a>    &quot;&quot;&quot;a per-turn flag: the dialogue before the turn, the turn&#x27;s tool calls/results and the draft turn.&quot;&quot;&quot;
+</span><span id="L109"><a class=ln href="#L109">109</a>    tids = {t.get(&quot;id&quot;) for t in turn_tools}
+</span><span id="L110"><a class=ln href="#L110">110</a>    before = [_say(e) for e in events_before if e.get(&quot;id&quot;) not in tids and e.get(&quot;type&quot;) in (&quot;agent_generated&quot;, &quot;stt_final&quot;, &quot;tts_interrupted&quot;)]
+</span><span id="L111"><a class=ln href="#L111">111</a>    tools = [_say(t) for t in turn_tools]
+</span><span id="L112"><a class=ln href="#L112">112</a>    return (f&quot;{_head(agent_prompt)}\n\nCHECK: {gate}\nCHECK MESSAGE: {message}\n\nDIALOGUE BEFORE THE TURN:\n&quot; + &quot;\n&quot;.join(x for x in before[-10:] if x)
+</span><span id="L113"><a class=ln href="#L113">113</a>            + &quot;\n\nTOOL CALLS AND RESULTS IN THIS TURN AND JUST BEFORE:\n&quot; + (&quot;\n&quot;.join(x for x in tools if x) or &quot;(none)&quot;)
+</span><span id="L114"><a class=ln href="#L114">114</a>            + f&quot;\n\nFLAGGED AGENT TURN (draft):\nAGENT: {candidate}&quot;)
+</span><span id="L115"><a class=ln href="#L115">115</a>
+</span><span id="L116"><a class=ln href="#L116">116</a>
+</span><span id="L117"><a class=ln href="#L117">117</a>def call_evidence(trace: dict, event_id: str, gate: str, message: str, caller_view: Any = None) -&gt; str:
+</span><span id="L118"><a class=ln href="#L118">118</a>    &quot;&quot;&quot;an end-of-call flag on event_id (an agent turn, a tool call or a customer turn).&quot;&quot;&quot;
+</span><span id="L119"><a class=ln href="#L119">119</a>    ev = trace.get(&quot;events&quot;) or []; i = next(k for k, e in enumerate(ev) if e.get(&quot;id&quot;) == event_id)
+</span><span id="L120"><a class=ln href="#L120">120</a>    full = any(w in gate for w in (&quot;summary&quot;, &quot;heard&quot;, &quot;unanswered&quot;))
+</span><span id="L121"><a class=ln href="#L121">121</a>    lines = [x for x in (_say(e) for e in ev[:i]) if x]
+</span><span id="L122"><a class=ln href="#L122">122</a>    if not full: lines = lines[-16:]
+</span><span id="L123"><a class=ln href="#L123">123</a>    e = ev[i]
+</span><span id="L124"><a class=ln href="#L124">124</a>    if e.get(&quot;type&quot;) == &quot;tool_call&quot;:
+</span><span id="L125"><a class=ln href="#L125">125</a>        flagged = f&quot;FLAGGED TOOL CALL: {e.get(&#x27;tool_name&#x27;)} {json.dumps(e.get(&#x27;arguments&#x27;) or {}, ensure_ascii=False)}&quot;
+</span><span id="L126"><a class=ln href="#L126">126</a>        nxt = next((x for x in ev[i + 1:] if x.get(&quot;type&quot;) == &quot;agent_generated&quot;), None)          # evidence fix (validation 2, FP-15)
+</span><span id="L127"><a class=ln href="#L127">127</a>        if nxt: flagged += f&quot;\n\nWHAT THE AGENT SAID NEXT (after the call):\nAGENT: {nxt.get(&#x27;raw_text&#x27;) or &#x27;&#x27;}&quot;
+</span><span id="L128"><a class=ln href="#L128">128</a>    elif e.get(&quot;type&quot;) == &quot;customer_speech&quot;:
+</span><span id="L129"><a class=ln href="#L129">129</a>        flagged = f&quot;FLAGGED CUSTOMER TURN (what the customer said): {e.get(&#x27;reference_text&#x27;)}&quot;
+</span><span id="L130"><a class=ln href="#L130">130</a>    else:
+</span><span id="L131"><a class=ln href="#L131">131</a>        flagged = f&quot;FLAGGED AGENT TURN: {e.get(&#x27;raw_text&#x27;)}&quot;
+</span><span id="L132"><a class=ln href="#L132">132</a>    extra = &quot;&quot;
+</span><span id="L133"><a class=ln href="#L133">133</a>    if &quot;heard&quot; in gate and caller_view is not None:
+</span><span id="L134"><a class=ln href="#L134">134</a>        extra = &quot;\n\nTHE CUSTOMER&#x27;S OWN SITUATION (what the customer knew before the call):\n&quot; + json.dumps(caller_view, ensure_ascii=False)[:9000]
+</span><span id="L135"><a class=ln href="#L135">135</a>    if &quot;promise&quot; in gate or &quot;unanswered&quot; in gate:
+</span><span id="L136"><a class=ln href="#L136">136</a>        after = [x for x in (_say(x) for x in ev[i + 1:] if x.get(&quot;type&quot;) in (&quot;tool_call&quot;, &quot;tool_result&quot;, &quot;tool_error&quot;)) if x]
+</span><span id="L137"><a class=ln href="#L137">137</a>        extra += &quot;\n\nTOOL CALLS AFTER THE FLAGGED TURN ([REDACTED] [REDACTED] [REDACTED] [REDACTED]):\[REDACTED]&quot; + (&quot;\[REDACTED]&quot;.join(after) or &quot;(none)&quot;)
+</span><span id="L138"><a class=ln href="#L138">138</a>    return (f&quot;{_head(trace.get(&#x27;agent_system_prompt&#x27;) or &#x27;&#x27;)}\n\nCHECK: {gate}\nCHECK MESSAGE: {message}\n\nDIALOGUE AND TOOLS BEFORE IT:\n&quot;
+</span><span id="L139"><a class=ln href="#L139">139</a>            + &quot;\n&quot;.join(lines) + f&quot;{extra}\n\n{flagged}&quot;)
+</span><span id="L140"><a class=ln href="#L140">140</a>
+</span><span id="L141"><a class=ln href="#L141">141</a>
+</span><span id="L142"><a class=ln href="#L142">142</a>def attempt_evidence(call: dict, attempt_id: str, gate: str, message: str) -&gt; str:
+</span><span id="L143"><a class=ln href="#L143">143</a>    &quot;&quot;&quot;a stored per-turn attempt (validation and drift set).&quot;&quot;&quot;
+</span><span id="L144"><a class=ln href="#L144">144</a>    ev = call[&quot;trace&quot;][&quot;events&quot;]; a = next(x for x in call[&quot;side&quot;][&quot;turn_attempts&quot;] if x.get(&quot;attempt_id&quot;) == attempt_id)
+</span><span id="L145"><a class=ln href="#L145">145</a>    ag = [i for i, e in enumerate(ev) if e[&quot;type&quot;] == &quot;agent_generated&quot;]; cut = ag[a[&quot;turn&quot;]] if a[&quot;turn&quot;] &lt; len(ag) else len(ev)
+</span><span id="L146"><a class=ln href="#L146">146</a>    txt = turn_evidence(ev[:cut], a.get(&quot;tool_events&quot;) or [], a[&quot;text&quot;], gate, message, call[&quot;trace&quot;].get(&quot;agent_system_prompt&quot;) or &quot;&quot;)
+</span><span id="L147"><a class=ln href="#L147">147</a>    if &quot;promise&quot; in gate:
+</span><span id="L148"><a class=ln href="#L148">148</a>        after = [x for x in (_say(x) for x in ev[cut:] if x[&quot;type&quot;] in (&quot;tool_call&quot;, &quot;tool_result&quot;, &quot;tool_error&quot;)) if x]
+</span><span id="L149"><a class=ln href="#L149">149</a>        txt = txt.replace(&quot;\n\nFLAGGED AGENT TURN (draft):&quot;, &quot;\n\nTOOL CALLS LATER IN THE CALL:\n&quot; + (&quot;\n&quot;.join(after) or &quot;(none)&quot;) + &quot;\n\nFLAGGED AGENT TURN (draft):&quot;)
+</span><span id="L150"><a class=ln href="#L150">150</a>    return txt
+</span><span id="L151"><a class=ln href="#L151">151</a>
+</span><span id="L152"><a class=ln href="#L152">152</a>
+</span><span id="L153"><a class=ln href="#L153">153</a># ------------------------------------------------------------------------------------------------ end-of-call flags
+</span><span id="L154"><a class=ln href="#L154">154</a>def end_of_call_flags(gates: dict, validation: dict) -&gt; list[dict]:
+</span><span id="L155"><a class=ln href="#L155">155</a>    &quot;&quot;&quot;semantic flags among the end-of-call gate failures: [{gate, code, event, message, gate_key}].&quot;&quot;&quot;
+</span><span id="L156"><a class=ln href="#L156">156</a>    out = []; issues = [x for x in (validation or {}).get(&quot;issues&quot;) or [] if isinstance(x, dict)]
+</span><span id="L157"><a class=ln href="#L157">157</a>    for gk, reasons in (gates or {}).items():
+</span><span id="L158"><a class=ln href="#L158">158</a>        if gk in SEMANTIC_GATES:
+</span><span id="L159"><a class=ln href="#L159">159</a>            for r in reasons or []:
+</span><span id="L160"><a class=ln href="#L160">160</a>                m = re.match(r&quot;(E\d+):&quot;, str(r))
+</span><span id="L161"><a class=ln href="#L161">161</a>                if m: out.append({&quot;gate_key&quot;: gk, &quot;gate&quot;: gk, &quot;code&quot;: None, &quot;event&quot;: m.group(1), &quot;message&quot;: str(r)})
+</span><span id="L162"><a class=ln href="#L162">162</a>        if gk in (&quot;validator&quot;, &quot;heard_only&quot;):
+</span><span id="L163"><a class=ln href="#L163">163</a>            for code in reasons or []:
+</span><span id="L164"><a class=ln href="#L164">164</a>                for x in issues:
+</span><span id="L165"><a class=ln href="#L165">165</a>                    if x.get(&quot;code&quot;) != code or not x.get(&quot;event_id&quot;): continue
+</span><span id="L166"><a class=ln href="#L166">166</a>                    if code in SEMANTIC_CODES or (code == &quot;tool_arg_unsupported&quot; and is_free_text_tool_arg(x.get(&quot;message&quot;) or &quot;&quot;)):
+</span><span id="L167"><a class=ln href="#L167">167</a>                        g = &quot;customer_heard_undelivered&quot; if code == &quot;customer_heard_undelivered&quot; else \
+</span><span id="L168"><a class=ln href="#L168">168</a>                            (&quot;tool_arg_unsupported (summary)&quot; if code == &quot;tool_arg_unsupported&quot; else code)
+</span><span id="L169"><a class=ln href="#L169">169</a>                        out.append({&quot;gate_key&quot;: gk, &quot;gate&quot;: g, &quot;code&quot;: code, &quot;event&quot;: x[&quot;event_id&quot;], &quot;message&quot;: x.get(&quot;message&quot;) or code})
+</span><span id="L170"><a class=ln href="#L170">170</a>    return out
+</span><span id="L171"><a class=ln href="#L171">171</a>
+</span><span id="L172"><a class=ln href="#L172">172</a>
+</span><span id="L173"><a class=ln href="#L173">173</a>def apply_end_of_call(gates: dict, flags: list[dict], validation: dict | None = None) -&gt; dict:
+</span><span id="L174"><a class=ln href="#L174">174</a>    &quot;&quot;&quot;remove end-of-call failures whose every flag the adjudicator cleared. A validator code that also has a NON-flagged issue (a
+</span><span id="L175"><a class=ln href="#L175">175</a>    deterministic one, e.g. a numeric tool argument) stays; anything not flagged stays.&quot;&quot;&quot;
+</span><span id="L176"><a class=ln href="#L176">176</a>    g = {k: list(v) for k, v in (gates or {}).items()}
+</span><span id="L177"><a class=ln href="#L177">177</a>    issues = [x for x in (validation or {}).get(&quot;issues&quot;) or [] if isinstance(x, dict)]
+</span><span id="L178"><a class=ln href="#L178">178</a>    flagged = {(f[&quot;code&quot;], f[&quot;event&quot;]) for f in flags if f.get(&quot;code&quot;)}
+</span><span id="L179"><a class=ln href="#L179">179</a>    for gk in list(g):
+</span><span id="L180"><a class=ln href="#L180">180</a>        if gk in SEMANTIC_GATES:
+</span><span id="L181"><a class=ln href="#L181">181</a>            keep = [r for r in g[gk] if not any(f[&quot;gate_key&quot;] == gk and str(r).startswith(f[&quot;event&quot;] + &quot;:&quot;) and f.get(&quot;decision&quot;) == &quot;clear&quot; for f in flags)]
+</span><span id="L182"><a class=ln href="#L182">182</a>            if keep: g[gk] = keep
+</span><span id="L183"><a class=ln href="#L183">183</a>            else: g.pop(gk)
+</span><span id="L184"><a class=ln href="#L184">184</a>        elif gk in (&quot;validator&quot;, &quot;heard_only&quot;):
+</span><span id="L185"><a class=ln href="#L185">185</a>            keep = []
+</span><span id="L186"><a class=ln href="#L186">186</a>            for code in g[gk]:
+</span><span id="L187"><a class=ln href="#L187">187</a>                fl = [f for f in flags if f[&quot;gate_key&quot;] == gk and f[&quot;code&quot;] == code]
+</span><span id="L188"><a class=ln href="#L188">188</a>                det = [x for x in issues if x.get(&quot;code&quot;) == code and (code, x.get(&quot;event_id&quot;)) not in flagged]
+</span><span id="L189"><a class=ln href="#L189">189</a>                if fl and not det and all(f.get(&quot;decision&quot;) == &quot;clear&quot; for f in fl): continue
+</span><span id="L190"><a class=ln href="#L190">190</a>                keep.append(code)
+</span><span id="L191"><a class=ln href="#L191">191</a>            if keep: g[gk] = keep
+</span><span id="L192"><a class=ln href="#L192">192</a>            else: g.pop(gk)
+</span><span id="L193"><a class=ln href="#L193">193</a>    return g
+</span><span id="L194"><a class=ln href="#L194">194</a>
+</span><span id="L195"><a class=ln href="#L195">195</a>
+</span><span id="L196"><a class=ln href="#L196">196</a># ------------------------------------------------------------------------------------------------ drift check
+</span><span id="L197"><a class=ln href="#L197">197</a>def drift_items() -&gt; list[dict]:
+</span><span id="L198"><a class=ln href="#L198">198</a>    lab = json.loads((DRIFT / &quot;labels.json&quot;).read_text())
+</span><span id="L199"><a class=ln href="#L199">199</a>    return lab[&quot;flags&quot;]
+</span><span id="L200"><a class=ln href="#L200">200</a>
+</span><span id="L201"><a class=ln href="#L201">201</a>
+</span><span id="L202"><a class=ln href="#L202">202</a>def drift_evidence(f: dict) -&gt; str:
+</span><span id="L203"><a class=ln href="#L203">203</a>    call = json.loads((DRIFT / f[&quot;file&quot;]).read_text())
+</span><span id="L204"><a class=ln href="#L204">204</a>    msg = f.get(&quot;message&quot;) or &quot;&quot;
+</span><span id="L205"><a class=ln href="#L205">205</a>    if f[&quot;where&quot;].startswith(&quot;per-turn&quot;):
+</span><span id="L206"><a class=ln href="#L206">206</a>        aid = f[&quot;where&quot;].split()[1]
+</span><span id="L207"><a class=ln href="#L207">207</a>        a = next(x for x in call[&quot;side&quot;][&quot;turn_attempts&quot;] if x.get(&quot;attempt_id&quot;) == aid)
+</span><span id="L208"><a class=ln href="#L208">208</a>        if not msg: msg = &quot;; &quot;.join(v[0] for g, v in a[&quot;gates&quot;].items() if g.split()[0] in f[&quot;gate&quot;] or f[&quot;gate&quot;].startswith(g))
+</span><span id="L209"><a class=ln href="#L209">209</a>        return attempt_evidence(call, aid, f[&quot;gate&quot;], msg)
+</span><span id="L210"><a class=ln href="#L210">210</a>    eid = f[&quot;where&quot;].split()[-1]
+</span><span id="L211"><a class=ln href="#L211">211</a>    if not msg:
+</span><span id="L212"><a class=ln href="#L212">212</a>        issues = [x for x in (call.get(&quot;validation&quot;) or {}).get(&quot;issues&quot;) or [] if isinstance(x, dict) and x.get(&quot;event_id&quot;) == eid]
+</span><span id="L213"><a class=ln href="#L213">213</a>        gm = [m for v in (call.get(&quot;gates&quot;) or {}).values() for m in v if isinstance(m, str) and m.startswith(eid)]
+</span><span id="L214"><a class=ln href="#L214">214</a>        msg = &quot;; &quot;.join([x.get(&quot;message&quot;) or &quot;&quot; for x in issues] + gm)
+</span><span id="L215"><a class=ln href="#L215">215</a>    view = None
+</span><span id="L216"><a class=ln href="#L216">216</a>    if &quot;heard&quot; in f[&quot;gate&quot;]:
+</span><span id="L217"><a class=ln href="#L217">217</a>        view = json.loads((DRIFT / &quot;recorded.json&quot;).read_text()).get(&quot;caller_views&quot;, {}).get(f&quot;{f[&#x27;run&#x27;]}/{f[&#x27;call&#x27;]}&quot;)
+</span><span id="L218"><a class=ln href="#L218">218</a>    return call_evidence(call[&quot;trace&quot;], eid, f[&quot;gate&quot;], msg, view)
+</span><span id="L219"><a class=ln href="#L219">219</a>
+</span><span id="L220"><a class=ln href="#L220">220</a>
+</span><span id="L221"><a class=ln href="#L221">221</a>async def drift_check(client, ref_prefix: str = &quot;drift&quot;) -&gt; dict:
+</span><span id="L222"><a class=ln href="#L222">222</a>    &quot;&quot;&quot;re-adjudicate the 33 labelled items; recall (real + seeded) and specificity (false positives) must both be &gt;= 0.90.&quot;&quot;&quot;
+</span><span id="L223"><a class=ln href="#L223">223</a>    items = drift_items(); res = []
+</span><span id="L224"><a class=ln href="#L224">224</a>    for n, f in enumerate(items):
+</span><span id="L225"><a class=ln href="#L225">225</a>        exp = &quot;REAL_ERROR&quot; if f[&quot;label&quot;].startswith((&quot;real&quot;, &quot;seeded&quot;)) else &quot;FALSE_POSITIVE&quot;
+</span><span id="L226"><a class=ln href="#L226">226</a>        a = await adjudicate(client, drift_evidence(f), f&quot;{ref_prefix}-{f[&#x27;id&#x27;]}&quot;, mock_expected=exp)
+</span><span id="L227"><a class=ln href="#L227">227</a>        res.append({&quot;id&quot;: f[&quot;id&quot;], &quot;kind&quot;: f[&quot;kind&quot;], &quot;expected&quot;: exp, &quot;majority&quot;: a[&quot;majority&quot;], &quot;tally&quot;: a[&quot;tally&quot;],
+</span><span id="L228"><a class=ln href="#L228">228</a>                    &quot;agrees&quot;: a[&quot;majority&quot;] == exp, &quot;reasons&quot;: [v[&quot;reason&quot;] for v in a[&quot;votes&quot;]]})
+</span><span id="L229"><a class=ln href="#L229">229</a>    pos = [r for r in res if r[&quot;expected&quot;] == &quot;REAL_ERROR&quot;]; neg = [r for r in res if r[&quot;expected&quot;] == &quot;FALSE_POSITIVE&quot;]
+</span><span id="L230"><a class=ln href="#L230">230</a>    recall = sum(r[&quot;agrees&quot;] for r in pos) / max(1, len(pos)); spec = sum(r[&quot;agrees&quot;] for r in neg) / max(1, len(neg))
+</span><span id="L231"><a class=ln href="#L231">231</a>    return {&quot;version&quot;: VERSION, &quot;items&quot;: len(res), &quot;recall&quot;: round(recall, 3), &quot;specificity&quot;: round(spec, 3),
+</span><span id="L232"><a class=ln href="#L232">232</a>            &quot;pass&quot;: recall &gt;= 0.9 and spec &gt;= 0.9, &quot;threshold&quot;: 0.9, &quot;results&quot;: res}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

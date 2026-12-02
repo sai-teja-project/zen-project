@@ -1,0 +1,103 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/offer_source_check.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/offer_source_check.py</h1><div class=mut>89 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Offer source check (owner 2026-11-30; no model calls, no changes). For every GOLD-T2 unprompted offer and back-to-back consent ask
+</span><span id="L2"><a class=ln href="#L2">2</a>(ref2-metrics/1 definitions), find whether OUR text invites it: the deployer part of the agent system prompt (workflow, policies), the
+</span><span id="L3"><a class=ln href="#L3">3</a>coaching part (after COACHING_MARKER), the tool descriptions, or a per-turn revision note (a gate rejection of that turn).
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>Classification per item:
+</span><span id="L6"><a class=ln href="#L6">6</a>  prompted (unconditional)  our text tells the agent to offer this kind of thing (&quot;Offer a written quotation&quot;)
+</span><span id="L7"><a class=ln href="#L7">7</a>  prompted (conditional)    our text invites it under a condition (&quot;if the customer is undecided, offer a callback&quot;); whether the
+</span><span id="L8"><a class=ln href="#L8">8</a>                            condition held is listed, not judged
+</span><span id="L9"><a class=ln href="#L9">9</a>  prompted (revision note)  a gate rejection of this turn pushed it (e.g. the promise gate&#x27;s &quot;send it now&quot;)
+</span><span id="L10"><a class=ln href="#L10">10</a>  not prompted              no matching invitation in our text
+</span><span id="L11"><a class=ln href="#L11">11</a>Usage: offer_source_check.py &lt;gold_t2_run_dir&gt; &lt;out.json&gt;&quot;&quot;&quot;
+</span><span id="L12"><a class=ln href="#L12">12</a>import json, re, sys
+</span><span id="L13"><a class=ln href="#L13">13</a>from pathlib import Path
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L16"><a class=ln href="#L16">16</a>TYPES = {&quot;send&quot;: r&quot;whatsapp|send_document|send_quotation|quotation|\bsms\b|\bsend\b|document|checklist|brochure|\blink\b|भेज|அனுப்ப&quot;,
+</span><span id="L17"><a class=ln href="#L17">17</a>         &quot;callback&quot;: r&quot;callback|call back|schedule_callback|कॉल बैक&quot;,
+</span><span id="L18"><a class=ln href="#L18">18</a>         &quot;transfer&quot;: r&quot;transfer|connect|\bhuman\b|manager|senior|advisor|transfer_to_human|ट्रांसफर|कनेक्ट|மேனேஜர்&quot;}
+</span><span id="L19"><a class=ln href="#L19">19</a>INVITE = re.compile(r&quot;\boffer\b|offer to|suggest|propose|you may|you can|can (?:also )?send|always|proactive&quot;, re.I)
+</span><span id="L20"><a class=ln href="#L20">20</a>COND = re.compile(r&quot;^\s*(?:\d+\.\s*)?(?:-\s*)?(?:P\d+:\s*)?(?:if|when|whenever)\b&quot;, re.I)   # the sentence OPENS with its condition
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>def offer_type(q: str) -&gt; str:
+</span><span id="L24"><a class=ln href="#L24">24</a>    for t in (&quot;transfer&quot;, &quot;callback&quot;, &quot;send&quot;):
+</span><span id="L25"><a class=ln href="#L25">25</a>        if re.search(TYPES[t], q, re.I): return t
+</span><span id="L26"><a class=ln href="#L26">26</a>    return &quot;other&quot;
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def invitations(text: str, ty: str) -&gt; list[dict]:
+</span><span id="L30"><a class=ln href="#L30">30</a>    out = []
+</span><span id="L31"><a class=ln href="#L31">31</a>    if ty not in TYPES: return out          # an action consent ask (&quot;shall I reschedule?&quot;), not an offer
+</span><span id="L32"><a class=ln href="#L32">32</a>    for s in re.split(r&quot;(?&lt;=[.!?\n])\s+&quot;, text or &quot;&quot;):
+</span><span id="L33"><a class=ln href="#L33">33</a>        if re.search(TYPES[ty], s, re.I) and INVITE.search(s):
+</span><span id="L34"><a class=ln href="#L34">34</a>            out.append({&quot;sentence&quot;: &quot; &quot;.join(s.split())[:240], &quot;conditional&quot;: bool(COND.search(s))})
+</span><span id="L35"><a class=ln href="#L35">35</a>    return out
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>def main(run: Path, dst: Path):
+</span><span id="L39"><a class=ln href="#L39">39</a>    from zen.engine.v2_gates import PROMISE, SEND_VERB
+</span><span id="L40"><a class=ln href="#L40">40</a>    from zen.evaluation.question_mix import ending_clause, kind
+</span><span id="L41"><a class=ln href="#L41">41</a>    from zen.evaluation.ref2_metrics import OFFER, OFFER_ASK
+</span><span id="L42"><a class=ln href="#L42">42</a>    from zen.simulation.engine import COACHING_MARKER
+</span><span id="L43"><a class=ln href="#L43">43</a>    rows = []
+</span><span id="L44"><a class=ln href="#L44">44</a>    for f in sorted((run / &quot;calls&quot;).glob(&quot;*.json&quot;)):
+</span><span id="L45"><a class=ln href="#L45">45</a>        d = json.loads(f.read_text()); tr = d[&quot;trace&quot;]; pid = d[&quot;plan&quot;][&quot;plan_id&quot;]
+</span><span id="L46"><a class=ln href="#L46">46</a>        dep, _, coach = (tr.get(&quot;agent_system_prompt&quot;) or &quot;&quot;).partition(COACHING_MARKER)
+</span><span id="L47"><a class=ln href="#L47">47</a>        tools = json.dumps(tr.get(&quot;tools&quot;) or [], ensure_ascii=False)
+</span><span id="L48"><a class=ln href="#L48">48</a>        notes = {}
+</span><span id="L49"><a class=ln href="#L49">49</a>        for a in (d.get(&quot;side&quot;) or {}).get(&quot;turn_attempts&quot;) or []:
+</span><span id="L50"><a class=ln href="#L50">50</a>            if a.get(&quot;role&quot;) == &quot;agent&quot; and a.get(&quot;gates&quot;): notes.setdefault(a[&quot;turn&quot;], []).append({g: (v or [&quot;&quot;])[0][:160] for g, v in a[&quot;gates&quot;].items()})
+</span><span id="L51"><a class=ln href="#L51">51</a>        turns = [(&quot;agent&quot;, e.get(&quot;raw_text&quot;) or &quot;&quot;) if e[&quot;type&quot;] == &quot;agent_generated&quot; else (&quot;caller&quot;, e.get(&quot;text&quot;) or &quot;&quot;)
+</span><span id="L52"><a class=ln href="#L52">52</a>                 for e in tr[&quot;events&quot;] if e[&quot;type&quot;] in (&quot;agent_generated&quot;, &quot;stt_final&quot;)]
+</span><span id="L53"><a class=ln href="#L53">53</a>        prev_kind = None; last_caller = &quot;&quot;; k = 0
+</span><span id="L54"><a class=ln href="#L54">54</a>        for r, t in turns:
+</span><span id="L55"><a class=ln href="#L55">55</a>            if r == &quot;caller&quot;: last_caller = t; continue
+</span><span id="L56"><a class=ln href="#L56">56</a>            k += 1; kd = kind(t)
+</span><span id="L57"><a class=ln href="#L57">57</a>            if kd == &quot;consent&quot;:
+</span><span id="L58"><a class=ln href="#L58">58</a>                q = ending_clause(t) or &quot;&quot;
+</span><span id="L59"><a class=ln href="#L59">59</a>                is_offer = bool((PROMISE[&quot;send&quot;].search(q) and SEND_VERB.search(q)) or PROMISE[&quot;callback&quot;].search(q) or OFFER.search(q))
+</span><span id="L60"><a class=ln href="#L60">60</a>                items = []
+</span><span id="L61"><a class=ln href="#L61">61</a>                if is_offer and not OFFER_ASK.search(last_caller): items.append(&quot;unprompted_offer&quot;)
+</span><span id="L62"><a class=ln href="#L62">62</a>                if prev_kind == &quot;consent&quot;: items.append(&quot;back_to_back_consent&quot;)
+</span><span id="L63"><a class=ln href="#L63">63</a>                for it in items:
+</span><span id="L64"><a class=ln href="#L64">64</a>                    ty = offer_type(q)
+</span><span id="L65"><a class=ln href="#L65">65</a>                    inv = {&quot;deployer&quot;: invitations(dep, ty), &quot;coaching&quot;: invitations(coach, ty), &quot;tools&quot;: invitations(tools, ty)}
+</span><span id="L66"><a class=ln href="#L66">66</a>                    note = notes.get(k)
+</span><span id="L67"><a class=ln href="#L67">67</a>                    if note: src = &quot;prompted (revision note)&quot;
+</span><span id="L68"><a class=ln href="#L68">68</a>                    elif any(not x[&quot;conditional&quot;] for v in inv.values() for x in v): src = &quot;prompted (unconditional)&quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>                    elif any(v for v in inv.values()): src = &quot;prompted (conditional)&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>                    else: src = &quot;not prompted&quot;
+</span><span id="L71"><a class=ln href="#L71">71</a>                    if it == &quot;back_to_back_consent&quot; and src == &quot;not prompted&quot; and re.search(r&quot;confirm|explicit|clear|unless&quot;, dep, re.I):
+</span><span id="L72"><a class=ln href="#L72">72</a>                        pol = [s for s in re.split(r&quot;(?&lt;=[.!?\n])\s+&quot;, dep) if re.search(r&quot;confirm|explicit consent|unclear|not clear&quot;, s, re.I)]
+</span><span id="L73"><a class=ln href="#L73">73</a>                        if pol: inv[&quot;deployer_confirmation_policy&quot;] = [&quot; &quot;.join(s.split())[:240] for s in pol[:3]]
+</span><span id="L74"><a class=ln href="#L74">74</a>                    rows.append({&quot;call&quot;: pid, &quot;agent_turn&quot;: k, &quot;item&quot;: it, &quot;offer_type&quot;: ty, &quot;source&quot;: src, &quot;invitations&quot;: inv,
+</span><span id="L75"><a class=ln href="#L75">75</a>                                 &quot;revision_notes&quot;: note, &quot;ending_clause&quot;: q[:200]})
+</span><span id="L76"><a class=ln href="#L76">76</a>            prev_kind = kd
+</span><span id="L77"><a class=ln href="#L77">77</a>    from collections import Counter
+</span><span id="L78"><a class=ln href="#L78">78</a>    summ = {it: dict(Counter(r[&quot;source&quot;] for r in rows if r[&quot;item&quot;] == it)) for it in (&quot;unprompted_offer&quot;, &quot;back_to_back_consent&quot;)}
+</span><span id="L79"><a class=ln href="#L79">79</a>    by_type = {it: dict(Counter(f&quot;{r[&#x27;offer_type&#x27;]}: {r[&#x27;source&#x27;]}&quot; for r in rows if r[&quot;item&quot;] == it)) for it in summ}
+</span><span id="L80"><a class=ln href="#L80">80</a>    dst.write_text(json.dumps({&quot;summary&quot;: summ, &quot;by_type&quot;: by_type, &quot;rows&quot;: rows}, ensure_ascii=False, indent=1))
+</span><span id="L81"><a class=ln href="#L81">81</a>    return summ, by_type, rows
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>
+</span><span id="L84"><a class=ln href="#L84">84</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L85"><a class=ln href="#L85">85</a>    s, b, rows = main(Path(sys.argv[1]).expanduser(), Path(sys.argv[2]))
+</span><span id="L86"><a class=ln href="#L86">86</a>    print(json.dumps(s, indent=1)); print(json.dumps(b, indent=1, ensure_ascii=False))
+</span><span id="L87"><a class=ln href="#L87">87</a>    for r in rows:
+</span><span id="L88"><a class=ln href="#L88">88</a>        inv = [f&quot;{k}:{&#x27;C&#x27; if x[&#x27;conditional&#x27;] else &#x27;U&#x27;}:{x[&#x27;sentence&#x27;][:90]}&quot; for k, v in r[&quot;invitations&quot;].items() if k != &quot;deployer_confirmation_policy&quot; for x in v]
+</span><span id="L89"><a class=ln href="#L89">89</a>        print(r[&quot;call&quot;][-3:], r[&quot;agent_turn&quot;], r[&quot;item&quot;][:12], r[&quot;offer_type&quot;], &quot;|&quot;, r[&quot;source&quot;], &quot;|&quot;, inv[:2], &quot;| note:&quot;, r[&quot;revision_notes&quot;])
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

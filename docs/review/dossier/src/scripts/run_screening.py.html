@@ -1,0 +1,141 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/run_screening.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/run_screening.py</h1><div class=mut>127 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Run the generation-methodology screening (experiments/&lt;name&gt;.yaml). 2026-11-19.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Gates (all must hold for a PAID run; --mock rehearses offline with mock profiles and skips only the approval gates):
+</span><span id="L4"><a class=ln href="#L4">4</a>  config approved: true; every situation status: approved and validates; sanitized colloquial resource approved;
+</span><span id="L5"><a class=ln href="#L5">5</a>  persistence.sync_command and verify_command configured and a probe round-trip succeeds.
+</span><span id="L6"><a class=ln href="#L6">6</a>Every attempt is saved as soon as it ends (including failures), with the exact config sha, code commit, situation sha,
+</span><span id="L7"><a class=ln href="#L7">7</a>all requests/payloads/responses, participant state, guidance records, runtime and director decisions, sandbox receipts
+</span><span id="L8"><a class=ln href="#L8">8</a>(final state + trace tool events) and validation; the manifest is rewritten and synced after each call. Nothing is
+</span><span id="L9"><a class=ln href="#L9">9</a>repaired or discarded.
+</span><span id="L10"><a class=ln href="#L10">10</a>Usage: python scripts/run_screening.py experiments/screening_v1.yaml [--mock]&quot;&quot;&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>import asyncio, datetime, hashlib, json, os, subprocess, sys
+</span><span id="L12"><a class=ln href="#L12">12</a>from dataclasses import asdict
+</span><span id="L13"><a class=ln href="#L13">13</a>from pathlib import Path
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>import yaml
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>cfg_path, mock = sys.argv[1], &quot;--mock&quot; in sys.argv
+</span><span id="L18"><a class=ln href="#L18">18</a>raw = Path(cfg_path).read_text(); cfg = yaml.safe_load(raw)
+</span><span id="L19"><a class=ln href="#L19">19</a>cfg_sha = hashlib.sha256(raw.encode()).hexdigest()
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.linguistics.guidance import resource_status
+</span><span id="L21"><a class=ln href="#L21">21</a>from zen.providers.base import make_client
+</span><span id="L22"><a class=ln href="#L22">22</a>from zen.simulation import engine as E
+</span><span id="L23"><a class=ln href="#L23">23</a>from zen.simulation.situation import load, situations_dir, validate
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>out = Path(cfg[&quot;persistence&quot;][&quot;local_dir&quot;] + (&quot;-mock&quot; if mock else &quot;&quot;)); out.mkdir(parents=True, exist_ok=True)
+</span><span id="L26"><a class=ln href="#L26">26</a>sits = {s: load(situations_dir() / f&quot;{s}.yaml&quot;) for s in cfg[&quot;situations&quot;]}
+</span><span id="L27"><a class=ln href="#L27">27</a>problems = {s: validate(x) for s, x in sits.items() if validate(x)}
+</span><span id="L28"><a class=ln href="#L28">28</a>gates = {&quot;situations_valid&quot;: not problems}
+</span><span id="L29"><a class=ln href="#L29">29</a>if not mock:
+</span><span id="L30"><a class=ln href="#L30">30</a>    gates.update({&quot;config_approved&quot;: bool(cfg.get(&quot;approved&quot;)),
+</span><span id="L31"><a class=ln href="#L31">31</a>                  &quot;situations_approved&quot;: all(x.status == &quot;approved&quot; for x in sits.values()),
+</span><span id="L32"><a class=ln href="#L32">32</a>                  &quot;sanitized_resource_approved&quot;: resource_status().get(&quot;why&quot;) == &quot;approved&quot;,
+</span><span id="L33"><a class=ln href="#L33">33</a>                  &quot;sync_configured&quot;: bool(cfg[&quot;persistence&quot;].get(&quot;sync_command&quot;) and cfg[&quot;persistence&quot;].get(&quot;verify_command&quot;))})
+</span><span id="L34"><a class=ln href="#L34">34</a>    if gates[&quot;sync_configured&quot;]:
+</span><span id="L35"><a class=ln href="#L35">35</a>        probe = out / &quot;SYNC_PROBE.txt&quot;; probe.write_text(cfg_sha)
+</span><span id="L36"><a class=ln href="#L36">36</a>        ok = subprocess.run(cfg[&quot;persistence&quot;][&quot;sync_command&quot;].format(path=str(probe)), shell=True).returncode == 0 and \
+</span><span id="L37"><a class=ln href="#L37">37</a>             subprocess.run(cfg[&quot;persistence&quot;][&quot;verify_command&quot;].format(path=str(probe)), shell=True).returncode == 0
+</span><span id="L38"><a class=ln href="#L38">38</a>        gates[&quot;sync_round_trip&quot;] = ok
+</span><span id="L39"><a class=ln href="#L39">39</a>blocked = [k for k, v in gates.items() if not v]
+</span><span id="L40"><a class=ln href="#L40">40</a>if blocked:
+</span><span id="L41"><a class=ln href="#L41">41</a>    print(json.dumps({&quot;refused&quot;: blocked, &quot;situation_problems&quot;: problems}, indent=1)); sys.exit(2)
+</span><span id="L42"><a class=ln href="#L42">42</a>if mock:
+</span><span id="L43"><a class=ln href="#L43">43</a>    os.environ[&quot;ZEN_ALLOW_PENDING_SANITIZED&quot;] = &quot;1&quot;
+</span><span id="L44"><a class=ln href="#L44">44</a>os.environ[&quot;ZEN_SIM_PARTIAL_DIR&quot;] = str(out / &quot;partials&quot;)      # per-turn partial evidence (survives blocks/crashes)
+</span><span id="L45"><a class=ln href="#L45">45</a>prof = {k: (f&quot;mock-sim-{&#x27;customer&#x27; if k == &#x27;customer&#x27; else &#x27;agent&#x27; if k == &#x27;agent&#x27; else &#x27;director&#x27; if k == &#x27;director&#x27; else &#x27;author&#x27; if k == &#x27;author&#x27; else &#x27;realiser&#x27;}&quot;
+</span><span id="L46"><a class=ln href="#L46">46</a>            if mock else v) for k, v in cfg[&quot;profiles&quot;].items() if k != &quot;semantic_review&quot;}
+</span><span id="L47"><a class=ln href="#L47">47</a>ledger = out / &quot;api_ledger.jsonl&quot;
+</span><span id="L48"><a class=ln href="#L48">48</a>cl = lambda p: make_client(p, ledger_path=ledger, cache=False)
+</span><span id="L49"><a class=ln href="#L49">49</a>commit = subprocess.run([&quot;git&quot;, &quot;rev-parse&quot;, &quot;HEAD&quot;], capture_output=True, text=True).stdout.strip()
+</span><span id="L50"><a class=ln href="#L50">50</a>MAN_PATH = out / &quot;MANIFEST.json&quot;
+</span><span id="L51"><a class=ln href="#L51">51</a>manifest = json.loads(MAN_PATH.read_text()) if (&quot;--only&quot; in sys.argv and MAN_PATH.exists()) else {&quot;name&quot;: cfg[&quot;name&quot;], &quot;config_sha256&quot;: cfg_sha, &quot;code_commit&quot;: commit, &quot;mock&quot;: mock, &quot;started&quot;: datetime.datetime.utcnow().isoformat() + &quot;Z&quot;, &quot;calls&quot;: []}
+</span><span id="L52"><a class=ln href="#L52">52</a>
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>def sync(path):
+</span><span id="L55"><a class=ln href="#L55">55</a>    c = cfg[&quot;persistence&quot;].get(&quot;sync_command&quot;)
+</span><span id="L56"><a class=ln href="#L56">56</a>    if c and not mock:
+</span><span id="L57"><a class=ln href="#L57">57</a>        subprocess.run(c.format(path=str(path)), shell=True, check=False)
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>async def review(s, rec):
+</span><span id="L61"><a class=ln href="#L61">61</a>    &quot;&quot;&quot;Existing logic-review prompt (zen.orchestrator._logic). Preliminary model judgement, not human validation.&quot;&quot;&quot;
+</span><span id="L62"><a class=ln href="#L62">62</a>    import types
+</span><span id="L63"><a class=ln href="#L63">63</a>    from zen import orchestrator as O
+</span><span id="L64"><a class=ln href="#L64">64</a>    from zen.schemas.trace import Trace
+</span><span id="L65"><a class=ln href="#L65">65</a>    from zen.simulation.privacy import PrivacyGuardClient, allowed_from
+</span><span id="L66"><a class=ln href="#L66">66</a>    from zen.simulation.situation import build, customer_view
+</span><span id="L67"><a class=ln href="#L67">67</a>    t = Trace.model_validate(rec.trace)
+</span><span id="L68"><a class=ln href="#L68">68</a>    c = types.SimpleNamespace(customer=customer_view(s), environment=s.channel, business={&quot;legitimate_outcomes&quot;: s.legitimate_outcomes},
+</span><span id="L69"><a class=ln href="#L69">69</a>                              target_variants=[])
+</span><span id="L70"><a class=ln href="#L70">70</a>    stub = types.SimpleNamespace(exp=cfg[&quot;name&quot;], batch=0, log=lambda step, **kw: None)
+</span><span id="L71"><a class=ln href="#L71">71</a>    rv = PrivacyGuardClient(cl(prof_review), allowed_from(build(s).initial_state) | set(s.synthetic_identifiers), rec.privacy_log, rec.payloads)
+</span><span id="L72"><a class=ln href="#L72">72</a>    out = await O._logic([t], {t.provenance.config_id: c}, rv, stub)
+</span><span id="L73"><a class=ln href="#L73">73</a>    return out.get(t.trace_id, {&quot;note&quot;: &quot;reviewer returned no verdict for this call&quot;})
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>ONLY = tuple(sys.argv[sys.argv.index(&quot;--only&quot;) + 1].split(&quot;,&quot;)) if &quot;--only&quot; in sys.argv else None   # (situation,method)
+</span><span id="L77"><a class=ln href="#L77">77</a>ATTEMPT_OFFSET = int(sys.argv[sys.argv.index(&quot;--attempt-offset&quot;) + 1]) if &quot;--attempt-offset&quot; in sys.argv else 0
+</span><span id="L78"><a class=ln href="#L78">78</a>prof_review = &quot;mock-reviewer&quot; if mock else cfg[&quot;profiles&quot;][&quot;semantic_review&quot;]
+</span><span id="L79"><a class=ln href="#L79">79</a>prof_verifier = &quot;mock-reviewer&quot; if mock else cfg[&quot;profiles&quot;].get(&quot;agent_view_verifier&quot;) or cfg[&quot;profiles&quot;][&quot;semantic_review&quot;]
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>async def main():
+</span><span id="L83"><a class=ln href="#L83">83</a>    for sid in cfg[&quot;situations&quot;]:
+</span><span id="L84"><a class=ln href="#L84">84</a>        s = sits[sid]
+</span><span id="L85"><a class=ln href="#L85">85</a>        for m in cfg[&quot;methods&quot;]:
+</span><span id="L86"><a class=ln href="#L86">86</a>            if ONLY and (sid, m) != ONLY:
+</span><span id="L87"><a class=ln href="#L87">87</a>                continue
+</span><span id="L88"><a class=ln href="#L88">88</a>            for a in range(cfg.get(&quot;attempts_per_cell&quot;, 1)):
+</span><span id="L89"><a class=ln href="#L89">89</a>                a = a + ATTEMPT_OFFSET
+</span><span id="L90"><a class=ln href="#L90">90</a>                os.environ[&quot;ZEN_SIM_RUN_ID&quot;] = f&quot;{cfg[&#x27;name&#x27;]}|{sid}|{m}|a{a + 1}|{&#x27;mock&#x27; if mock else &#x27;live&#x27;}&quot;
+</span><span id="L91"><a class=ln href="#L91">91</a>                try:
+</span><span id="L92"><a class=ln href="#L92">92</a>                    if m == &quot;A&quot;:
+</span><span id="L93"><a class=ln href="#L93">93</a>                        rec = await E.run_single_author(s, cl(prof[&quot;author&quot;]))
+</span><span id="L94"><a class=ln href="#L94">94</a>                    else:
+</span><span id="L95"><a class=ln href="#L95">95</a>                        rec = await E.run_interactive(s, m, {&quot;customer&quot;: cl(prof[&quot;customer&quot;]), &quot;agent&quot;: cl(prof[&quot;agent&quot;]),
+</span><span id="L96"><a class=ln href="#L96">96</a>                                                            &quot;director&quot;: cl(prof[&quot;director&quot;]) if m == &quot;C&quot; else None,
+</span><span id="L97"><a class=ln href="#L97">97</a>                                                            &quot;realiser&quot;: cl(prof[&quot;recognition_realiser&quot;]),
+</span><span id="L98"><a class=ln href="#L98">98</a>                                                            # self-check/1 semantic verifier = the gate&#x27;s agent-view verifier profile
+</span><span id="L99"><a class=ln href="#L99">99</a>                                                            &quot;verifier&quot;: cl(prof_verifier)})
+</span><span id="L100"><a class=ln href="#L100">100</a>                except E.RealisationFailed as e:          # partial evidence kept
+</span><span id="L101"><a class=ln href="#L101">101</a>                    rec = e.rec
+</span><span id="L102"><a class=ln href="#L102">102</a>                except Exception as e:  # noqa: BLE001  kept as a failed attempt, never retried silently
+</span><span id="L103"><a class=ln href="#L103">103</a>                    rec = E.SimulationRecord(E.SIM_VERSION, m, sid, hashlib.sha256(s.model_dump_json().encode()).hexdigest(),
+</span><span id="L104"><a class=ln href="#L104">104</a>                                             status=&quot;failed&quot;, notes=[f&quot;{type(e).__name__}: {e}&quot;[:500]])
+</span><span id="L105"><a class=ln href="#L105">105</a>                rec.notes.append(f&quot;config_sha256 {cfg_sha}; code_commit {commit}; attempt {a + 1}&quot;)
+</span><span id="L106"><a class=ln href="#L106">106</a>                if rec.trace:                                   # independent semantic validity review (Gemini), via the privacy gate
+</span><span id="L107"><a class=ln href="#L107">107</a>                    try:
+</span><span id="L108"><a class=ln href="#L108">108</a>                        rec.validation[&quot;semantic_review&quot;] = await review(s, rec)
+</span><span id="L109"><a class=ln href="#L109">109</a>                    except Exception as e:  # noqa: BLE001
+</span><span id="L110"><a class=ln href="#L110">110</a>                        rec.validation[&quot;semantic_review&quot;] = {&quot;error&quot;: f&quot;{type(e).__name__}: {e}&quot;[:300]}
+</span><span id="L111"><a class=ln href="#L111">111</a>                f = out / f&quot;{sid}__{m}__a{a + 1}.json&quot;
+</span><span id="L112"><a class=ln href="#L112">112</a>                f.write_text(json.dumps(asdict(rec), ensure_ascii=False, indent=1, default=str))
+</span><span id="L113"><a class=ln href="#L113">113</a>                sr = (rec.validation or {}).get(&quot;semantic_review&quot;) or {}
+</span><span id="L114"><a class=ln href="#L114">114</a>                auto_ok = rec.status == &quot;realised&quot; and not (rec.validation or {}).get(&quot;errors&quot;) and sr.get(&quot;overall&quot;) in (&quot;natural&quot;, &quot;minor_issues&quot;)
+</span><span id="L115"><a class=ln href="#L115">115</a>                manifest[&quot;calls&quot;].append({&quot;file&quot;: f.name, &quot;sha256&quot;: hashlib.sha256(f.read_bytes()).hexdigest(), &quot;situation&quot;: sid,
+</span><span id="L116"><a class=ln href="#L116">116</a>                                          &quot;method&quot;: m, &quot;attempt&quot;: a + 1, &quot;status&quot;: rec.status, &quot;validation&quot;: rec.validation,
+</span><span id="L117"><a class=ln href="#L117">117</a>                                          &quot;ended_by&quot;: rec.ended_by,
+</span><span id="L118"><a class=ln href="#L118">118</a>                                          &quot;automated_acceptance&quot;: {&quot;accepted&quot;: auto_ok, &quot;rule&quot;: &quot;realised AND no validator errors AND semantic review natural|minor_issues&quot;,
+</span><span id="L119"><a class=ln href="#L119">119</a>                                                                   &quot;note&quot;: &quot;automated + model review only; not human validation&quot;}})
+</span><span id="L120"><a class=ln href="#L120">120</a>                (out / &quot;MANIFEST.json&quot;).write_text(json.dumps(manifest, indent=1))
+</span><span id="L121"><a class=ln href="#L121">121</a>                sync(f); sync(out / &quot;MANIFEST.json&quot;)
+</span><span id="L122"><a class=ln href="#L122">122</a>                print(sid, m, rec.status, rec.ended_by, rec.validation.get(&quot;errors&quot;))
+</span><span id="L123"><a class=ln href="#L123">123</a>
+</span><span id="L124"><a class=ln href="#L124">124</a>asyncio.run(main())
+</span><span id="L125"><a class=ln href="#L125">125</a>from zen.simulation.review import export
+</span><span id="L126"><a class=ln href="#L126">126</a>recs = [json.loads((out / c[&quot;file&quot;]).read_text()) for c in manifest[&quot;calls&quot;] if c[&quot;status&quot;] != &quot;failed&quot;]
+</span><span id="L127"><a class=ln href="#L127">127</a>print(export(recs, {k: v.model_dump() for k, v in sits.items()}, out / &quot;blind_review&quot;))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

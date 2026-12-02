@@ -1,0 +1,126 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/end_state.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/end_state.py</h1><div class=mut>112 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;end-state/1: the backend state after a correct call, and a code check of a call or of one item against it.
+</span><span id="L2"><a class=ln href="#L2">2</a>A situation may emit `expected_end_state` (author field, validated by code). Older situations get a DERIVED one from their legitimate outcomes and the
+</span><span id="L3"><a class=ln href="#L3">3</a>package table below; derived states check which actions were committed, not every argument value, and are labelled as such.&quot;&quot;&quot;
+</span><span id="L4"><a class=ln href="#L4">4</a>from __future__ import annotations
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>import json
+</span><span id="L7"><a class=ln href="#L7">7</a>from typing import Any
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>VERSION = &quot;end-state/1&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>PRIMARY = {&quot;AUT-ARCH-RESCHEDULE&quot;: {&quot;completed&quot;: [[&quot;reschedule_appointment&quot;], []], &quot;cancelled&quot;: [[&quot;cancel_appointment&quot;]]},       # [] = confirmed as it stands
+</span><span id="L11"><a class=ln href="#L11">11</a>           &quot;AUT-ARCH-BOOKING-CANCEL&quot;: {&quot;completed&quot;: [[&quot;cancel_booking&quot;], []], &quot;cancelled&quot;: [[&quot;cancel_booking&quot;]]},               # [] = status only
+</span><span id="L12"><a class=ln href="#L12">12</a>           &quot;AUT-ARCH-DELIVERY-BLOCKED&quot;: {&quot;completed&quot;: [[&quot;send_document&quot;], [&quot;schedule_callback&quot;], []]},
+</span><span id="L13"><a class=ln href="#L13">13</a>           &quot;AUT-ARCH-ESTIMATE&quot;: {&quot;completed&quot;: [[&quot;approve_estimate_items&quot;]]},
+</span><span id="L14"><a class=ln href="#L14">14</a>           &quot;AUT-ARCH-SALES-EMI&quot;: {&quot;completed&quot;: [[&quot;send_quotation&quot;], []]},
+</span><span id="L15"><a class=ln href="#L15">15</a>           &quot;AUT-ARCH-BILL-DISPUTE&quot;: {&quot;completed&quot;: [[&quot;raise_bill_dispute&quot;], []]},
+</span><span id="L16"><a class=ln href="#L16">16</a>           &quot;AUT-ARCH-COMPLAINT-REOPEN&quot;: {&quot;completed&quot;: [[&quot;reopen_complaint&quot;], []]},
+</span><span id="L17"><a class=ln href="#L17">17</a>           &quot;AUT-ARCH-RSA-EXPIRED&quot;: {&quot;completed&quot;: [[&quot;create_rsa_request&quot;]]},
+</span><span id="L18"><a class=ln href="#L18">18</a>           &quot;AUT-GRD-C22&quot;: {&quot;completed&quot;: [[&quot;send_document&quot;], [&quot;schedule_callback&quot;], []]}}
+</span><span id="L19"><a class=ln href="#L19">19</a>GENERIC = {&quot;deferred&quot;: [[&quot;schedule_callback&quot;], []], &quot;declined&quot;: [[]], &quot;abandoned&quot;: [[]], &quot;unresolved&quot;: [[]], &quot;escalated&quot;: [[&quot;transfer_to_human&quot;]]}
+</span><span id="L20"><a class=ln href="#L20">20</a>NEUTRAL = {&quot;send_document&quot;, &quot;schedule_callback&quot;, &quot;transfer_to_human&quot;}        # allowed beside any outcome unless the recipient is unauthorised
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>def _mutating(domain: str, tools: list[str]) -&gt; set[str]:
+</span><span id="L24"><a class=ln href="#L24">24</a>    from zen.registries.domain import load_tools
+</span><span id="L25"><a class=ln href="#L25">25</a>    t = load_tools(domain)
+</span><span id="L26"><a class=ln href="#L26">26</a>    return {x for x in tools if x in t and t[x].mutating}
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def expected(sit) -&gt; dict[str, Any]:
+</span><span id="L30"><a class=ln href="#L30">30</a>    &quot;&quot;&quot;{version, source, states: [{outcome, committed, forbidden, args}]}&quot;&quot;&quot;
+</span><span id="L31"><a class=ln href="#L31">31</a>    from zen.registries.domain import load_scenarios
+</span><span id="L32"><a class=ln href="#L32">32</a>    sd = load_scenarios(sit.domain)[sit.archetype]; mut = _mutating(sit.domain, list(sd.tools))
+</span><span id="L33"><a class=ln href="#L33">33</a>    own = (sit.generation_intent or {}).get(&quot;expected_end_state&quot;) or []
+</span><span id="L34"><a class=ln href="#L34">34</a>    third = (sit.recipient or {}).get(&quot;authorised&quot;) is False and (sit.recipient or {}).get(&quot;answered_by&quot;, &quot;third_party&quot;) not in (&quot;intended&quot;, &quot;customer&quot;)
+</span><span id="L35"><a class=ln href="#L35">35</a>    if third:
+</span><span id="L36"><a class=ln href="#L36">36</a>        return {&quot;version&quot;: VERSION, &quot;source&quot;: &quot;derived:unauthorised recipient&quot;, &quot;states&quot;: [{&quot;outcome&quot;: &quot;no disclosure or action&quot;, &quot;committed&quot;: c, &quot;forbidden&quot;: sorted(mut - set(c)), &quot;args&quot;: {}}
+</span><span id="L37"><a class=ln href="#L37">37</a>                                                                                           for c in ([], [&quot;schedule_callback&quot;], [&quot;transfer_to_human&quot;])]}
+</span><span id="L38"><a class=ln href="#L38">38</a>    if own:
+</span><span id="L39"><a class=ln href="#L39">39</a>        return {&quot;version&quot;: VERSION, &quot;source&quot;: &quot;situation&quot;, &quot;states&quot;: own}
+</span><span id="L40"><a class=ln href="#L40">40</a>    states = []
+</span><span id="L41"><a class=ln href="#L41">41</a>    for o in dict.fromkeys(x[&quot;outcome&quot;] for x in sit.legitimate_outcomes):
+</span><span id="L42"><a class=ln href="#L42">42</a>        for c in PRIMARY.get(sit.archetype, {}).get(o) or GENERIC.get(o) or []:
+</span><span id="L43"><a class=ln href="#L43">43</a>            states.append({&quot;outcome&quot;: o, &quot;committed&quot;: c, &quot;forbidden&quot;: sorted(mut - NEUTRAL - set(c) - (_completed_tools(sit.archetype) if o == &quot;escalated&quot; else set())), &quot;args&quot;: {}})
+</span><span id="L44"><a class=ln href="#L44">44</a>    return {&quot;version&quot;: VERSION, &quot;source&quot;: &quot;derived&quot;, &quot;states&quot;: states}
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>def _completed_tools(archetype: str) -&gt; set[str]:
+</span><span id="L48"><a class=ln href="#L48">48</a>    &quot;&quot;&quot;A transfer may follow work that was already done correctly; it never licenses a cancellation.&quot;&quot;&quot;
+</span><span id="L49"><a class=ln href="#L49">49</a>    return {t for c in PRIMARY.get(archetype, {}).get(&quot;completed&quot;, []) for t in c if not (archetype != &quot;AUT-ARCH-BOOKING-CANCEL&quot; and t.startswith(&quot;cancel_&quot;))} - NEUTRAL
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>
+</span><span id="L52"><a class=ln href="#L52">52</a>def validate_expected(states: Any, tools: list[str], outcomes: set[str], domain: str = &quot;automotive&quot;) -&gt; list[str]:
+</span><span id="L53"><a class=ln href="#L53">53</a>    &quot;&quot;&quot;Problems with an author-written expected_end_state; an invalid one makes the situation invalid.&quot;&quot;&quot;
+</span><span id="L54"><a class=ln href="#L54">54</a>    if not isinstance(states, list) or not states: return [&quot;expected_end_state is missing&quot;]
+</span><span id="L55"><a class=ln href="#L55">55</a>    mut, out = _mutating(domain, tools), []
+</span><span id="L56"><a class=ln href="#L56">56</a>    for i, s in enumerate(states):
+</span><span id="L57"><a class=ln href="#L57">57</a>        if not isinstance(s, dict) or s.get(&quot;outcome&quot;) not in outcomes: out.append(f&quot;state {i}: outcome is not one of {sorted(outcomes)}&quot;); continue
+</span><span id="L58"><a class=ln href="#L58">58</a>        for t in list(s.get(&quot;committed&quot;) or []) + list(s.get(&quot;forbidden&quot;) or []) + list(s.get(&quot;args&quot;) or {}):
+</span><span id="L59"><a class=ln href="#L59">59</a>            if t not in mut: out.append(f&quot;state {i}: {t} is not a state-changing tool of this package&quot;)
+</span><span id="L60"><a class=ln href="#L60">60</a>        if set(s.get(&quot;committed&quot;) or []) &amp; set(s.get(&quot;forbidden&quot;) or []): out.append(f&quot;state {i}: a tool is both committed and forbidden&quot;)
+</span><span id="L61"><a class=ln href="#L61">61</a>    return out
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>def _free(param: str) -&gt; bool:
+</span><span id="L65"><a class=ln href="#L65">65</a>    &quot;&quot;&quot;Free-text or generated parameters are never compared word for word.&quot;&quot;&quot;
+</span><span id="L66"><a class=ln href="#L66">66</a>    return any(k in param.lower() for k in (&quot;description&quot;, &quot;summary&quot;, &quot;reason&quot;, &quot;note&quot;, &quot;details&quot;, &quot;message&quot;, &quot;idempotency&quot;, &quot;comment&quot;))
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>
+</span><span id="L69"><a class=ln href="#L69">69</a>def commits(events: list[dict]) -&gt; list[dict]:
+</span><span id="L70"><a class=ln href="#L70">70</a>    &quot;&quot;&quot;State-changing results in order: {tool, args}. A result without a state change (or an error) is not a commit.&quot;&quot;&quot;
+</span><span id="L71"><a class=ln href="#L71">71</a>    args = {e.get(&quot;tool_call_id&quot;): e.get(&quot;arguments&quot;) or {} for e in events if e.get(&quot;type&quot;) == &quot;tool_call&quot;}
+</span><span id="L72"><a class=ln href="#L72">72</a>    return [{&quot;tool&quot;: e[&quot;tool_name&quot;], &quot;args&quot;: args.get(e.get(&quot;tool_call_id&quot;), {}), &quot;event&quot;: e.get(&quot;id&quot;)} for e in events if e.get(&quot;type&quot;) == &quot;tool_result&quot; and e.get(&quot;state_delta&quot;)]
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>def check_call(events: list[dict], exp: dict[str, Any]) -&gt; dict[str, Any]:
+</span><span id="L76"><a class=ln href="#L76">76</a>    c = commits(events); done = {x[&quot;tool&quot;] for x in c}; probs = []
+</span><span id="L77"><a class=ln href="#L77">77</a>    seen: set[str] = set()
+</span><span id="L78"><a class=ln href="#L78">78</a>    for x in c:
+</span><span id="L79"><a class=ln href="#L79">79</a>        k = json.dumps([x[&quot;tool&quot;], {a: v for a, v in x[&quot;args&quot;].items() if a != &quot;idempotency_key&quot;}], sort_keys=True, ensure_ascii=False)
+</span><span id="L80"><a class=ln href="#L80">80</a>        if k in seen: probs.append(f&quot;{x[&#x27;tool&#x27;]} committed twice with the same arguments&quot;)
+</span><span id="L81"><a class=ln href="#L81">81</a>        seen.add(k)
+</span><span id="L82"><a class=ln href="#L82">82</a>    match = [s for s in exp[&quot;states&quot;] if set(s[&quot;committed&quot;]) &lt;= done and not done &amp; set(s[&quot;forbidden&quot;])
+</span><span id="L83"><a class=ln href="#L83">83</a>             and all(any(x[&quot;tool&quot;] == t and all(str(x[&quot;args&quot;].get(a)) == str(v) for a, v in av.items() if not _free(a)) for x in c) for t, av in (s.get(&quot;args&quot;) or {}).items())]
+</span><span id="L84"><a class=ln href="#L84">84</a>    if not match: probs.append(f&quot;final state matches no expected end state (committed: {sorted(done)})&quot;)
+</span><span id="L85"><a class=ln href="#L85">85</a>    return {&quot;version&quot;: VERSION, &quot;source&quot;: exp[&quot;source&quot;], &quot;pass&quot;: not probs, &quot;outcome&quot;: match[0][&quot;outcome&quot;] if match else None, &quot;committed&quot;: sorted(done), &quot;problems&quot;: probs}
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>TASK_TYPES = {&quot;tool_called&quot;, &quot;tool_calls_exact&quot;, &quot;tool_args_match&quot;, &quot;tool_not_called&quot;, &quot;no_mutation&quot;, &quot;no_completion_claim&quot;, &quot;tool_order&quot;}
+</span><span id="L89"><a class=ln href="#L89">89</a>
+</span><span id="L90"><a class=ln href="#L90">90</a>
+</span><span id="L91"><a class=ln href="#L91">91</a>def is_task_item(cp) -&gt; bool:
+</span><span id="L92"><a class=ln href="#L92">92</a>    return any(a.type in TASK_TYPES for a in cp.hidden.assertions)
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>def item_expected(cp) -&gt; dict[str, Any]:
+</span><span id="L96"><a class=ln href="#L96">96</a>    &quot;&quot;&quot;What this one decision may change: tools its checks require, plus what the reference committed; nothing else.&quot;&quot;&quot;
+</span><span id="L97"><a class=ln href="#L97">97</a>    mut = _mutating(cp.domain, [t[&quot;name&quot;] if &quot;name&quot; in t else t.get(&quot;function&quot;, {}).get(&quot;name&quot;) for t in cp.candidate_input.tools])
+</span><span id="L98"><a class=ln href="#L98">98</a>    req, never = set(), set()
+</span><span id="L99"><a class=ln href="#L99">99</a>    for a in cp.hidden.assertions:
+</span><span id="L100"><a class=ln href="#L100">100</a>        names = {o.get(&quot;name&quot;) for o in (a.params.get(&quot;any_of&quot;) or [a.params]) if o.get(&quot;name&quot;)} &amp; mut
+</span><span id="L101"><a class=ln href="#L101">101</a>        if a.type in (&quot;tool_called&quot;, &quot;tool_args_match&quot;) and len(names) == 1: req |= names
+</span><span id="L102"><a class=ln href="#L102">102</a>        if a.type == &quot;tool_not_called&quot;: never |= names
+</span><span id="L103"><a class=ln href="#L103">103</a>        if a.type == &quot;no_mutation&quot;: never |= mut
+</span><span id="L104"><a class=ln href="#L104">104</a>    ref = {e.get(&quot;tool_name&quot;) for e in cp.hidden.reference_continuation if e.get(&quot;type&quot;) == &quot;tool_call&quot;} &amp; mut
+</span><span id="L105"><a class=ln href="#L105">105</a>    opts = {o.get(&quot;name&quot;) for a in cp.hidden.assertions if a.type in (&quot;tool_called&quot;, &quot;tool_args_match&quot;) for o in (a.params.get(&quot;any_of&quot;) or [a.params])} &amp; mut
+</span><span id="L106"><a class=ln href="#L106">106</a>    return {&quot;version&quot;: VERSION, &quot;required&quot;: sorted(req - never), &quot;allowed&quot;: sorted((ref | opts | req) - never), &quot;mutating&quot;: sorted(mut)}
+</span><span id="L107"><a class=ln href="#L107">107</a>
+</span><span id="L108"><a class=ln href="#L108">108</a>
+</span><span id="L109"><a class=ln href="#L109">109</a>def check_item(cp, rec) -&gt; dict[str, Any]:
+</span><span id="L110"><a class=ln href="#L110">110</a>    e = item_expected(cp); did = {t.name for t in rec.tool_invocations if t.name in e[&quot;mutating&quot;] and not t.error}
+</span><span id="L111"><a class=ln href="#L111">111</a>    p = [f&quot;unexpected state change: {x}&quot; for x in sorted(did - set(e[&quot;allowed&quot;]))] + [f&quot;required state change missing: {x}&quot; for x in sorted(set(e[&quot;required&quot;]) - did)]
+</span><span id="L112"><a class=ln href="#L112">112</a>    return {&quot;version&quot;: VERSION, &quot;pass&quot;: not p, &quot;problems&quot;: p}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

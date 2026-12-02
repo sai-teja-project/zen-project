@@ -1,0 +1,315 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/simulation/runtime.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/simulation/runtime.py</h1><div class=mut>301 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Mediated voice runtime (2026-11-19).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Deterministic (seeded code): event ids and ordering, synthetic timestamps, speaking durations, barge-in resolution
+</span><span id="L4"><a class=ln href="#L4">4</a>with playback truncation at a word boundary (delivered / undelivered text), backchannels, false barge-in triggers,
+</span><span id="L5"><a class=ln href="#L5">5</a>premature endpointing (utterance split), no-input timeouts, what each participant observes.
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>Probabilistic linguistic realisation is delegated to a RecognitionRealiser (identity by default; a model-backed
+</span><span id="L8"><a class=ln href="#L8">8</a>realiser proposes the recognised text from the utterance, language, context and channel circumstances, with a reason).
+</span><span id="L9"><a class=ln href="#L9">9</a>Recognised text is a channel HYPOTHESIS, never acoustic truth.
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>Observation rule: the customer receives only DELIVERED agent speech; the agent receives only RECOGNISED customer
+</span><span id="L12"><a class=ln href="#L12">12</a>speech and runtime events (no_input, interruption markers) a deployed agent would see.&quot;&quot;&quot;
+</span><span id="L13"><a class=ln href="#L13">13</a>from __future__ import annotations
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>import random
+</span><span id="L16"><a class=ln href="#L16">16</a>import re
+</span><span id="L17"><a class=ln href="#L17">17</a>from dataclasses import dataclass, field
+</span><span id="L18"><a class=ln href="#L18">18</a>from typing import Any, Protocol
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.schemas.trace import Event
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>WORD_MS = 380
+</span><span id="L23"><a class=ln href="#L23">23</a>NO_INPUT_MS = 6000
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>class RecognitionRealiser(Protocol):
+</span><span id="L27"><a class=ln href="#L27">27</a>    async def realise(self, utterance: str, language: str, context: list[str], channel: dict[str, Any]) -&gt; tuple[str, str]: ...
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>class IdentityRealiser:
+</span><span id="L31"><a class=ln href="#L31">31</a>    &quot;&quot;&quot;Perfect recognition (control / tests).&quot;&quot;&quot;
+</span><span id="L32"><a class=ln href="#L32">32</a>    async def realise(self, utterance, language, context, channel):
+</span><span id="L33"><a class=ln href="#L33">33</a>        return utterance, &quot;identity realiser (no channel degradation modelled)&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>def same_content(a: str, b: str) -&gt; bool:
+</span><span id="L37"><a class=ln href="#L37">37</a>    &quot;&quot;&quot;True if two transcripts carry the same words modulo script (Devanagari vs Roman), case and punctuation. STT script
+</span><span id="L38"><a class=ln href="#L38">38</a>    conventions are not recognition corruption. Coarse: per-word consonant skeletons ignoring h/n (aspiration, nasals).&quot;&quot;&quot;
+</span><span id="L39"><a class=ln href="#L39">39</a>    import difflib
+</span><span id="L40"><a class=ln href="#L40">40</a>    from zen.linguistics.translit import is_indic, skeleton
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>    def toks(t):
+</span><span id="L43"><a class=ln href="#L43">43</a>        # danda/double danda are punctuation (2026-11-22, metadata v2 F5: script/punctuation is not a recognition error)
+</span><span id="L44"><a class=ln href="#L44">44</a>        return [w for w in re.sub(r&quot;[^\w\u0900-\u0DFF\s]|[\u0964\u0965]&quot;, &quot; &quot;, (t or &quot;&quot;).lower()).split() if w]
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>    def same(x, y):
+</span><span id="L47"><a class=ln href="#L47">47</a>        if x == y:
+</span><span id="L48"><a class=ln href="#L48">48</a>            return True
+</span><span id="L49"><a class=ln href="#L49">49</a>        if is_indic(x) == is_indic(y):
+</span><span id="L50"><a class=ln href="#L50">50</a>            return False
+</span><span id="L51"><a class=ln href="#L51">51</a>        sx, sy = re.sub(&quot;[hn]&quot;, &quot;&quot;, skeleton(x)), re.sub(&quot;[hn]&quot;, &quot;&quot;, skeleton(y))
+</span><span id="L52"><a class=ln href="#L52">52</a>        if len(sx) &lt;= 2 or len(sy) &lt;= 2:
+</span><span id="L53"><a class=ln href="#L53">53</a>            return sx == sy
+</span><span id="L54"><a class=ln href="#L54">54</a>        return difflib.SequenceMatcher(None, sx, sy).ratio() &gt;= 0.75
+</span><span id="L55"><a class=ln href="#L55">55</a>    wa, wb = toks(a), toks(b)
+</span><span id="L56"><a class=ln href="#L56">56</a>    return len(wa) == len(wb) and all(same(x, y) for x, y in zip(wa, wb))
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>class ModelRealiser:
+</span><span id="L60"><a class=ln href="#L60">60</a>    &quot;&quot;&quot;Model-backed recognition realisation. Sees the utterance, language, recent visible context and channel
+</span><span id="L61"><a class=ln href="#L61">61</a>    circumstances; returns what an STT engine would plausibly deliver and why. Not a substitution table.&quot;&quot;&quot;
+</span><span id="L62"><a class=ln href="#L62">62</a>    PROMPT = (&quot;You simulate the speech-to-text output of a phone voice agent&#x27;s STT engine for {language}. Given what the caller &quot;
+</span><span id="L63"><a class=ln href="#L63">63</a>              &quot;actually said, the recent context and the channel conditions, write exactly what the STT engine would most &quot;
+</span><span id="L64"><a class=ln href="#L64">64</a>              &quot;plausibly output. Usually that is the words as said (normalised: no punctuation, digits as spoken digits). Degrade &quot;
+</span><span id="L65"><a class=ln href="#L65">65</a>              &quot;only where these conditions make it plausible (noise over a number, a name, a fast or overlapping phrase, a weak &quot;
+</span><span id="L66"><a class=ln href="#L66">66</a>              &quot;line); never invent content. Follow the STT provider&#x27;s script convention given in the channel &quot;
+</span><span id="L67"><a class=ln href="#L67">67</a>              &quot;(stt_script_convention: &#x27;native&#x27; = native words in native script; &#x27;romanised_mostly&#x27; = most output in Roman &quot;
+</span><span id="L68"><a class=ln href="#L68">68</a>              &quot;script as production Hindi STT does); script choice alone is not an error.\n&quot;
+</span><span id="L69"><a class=ln href="#L69">69</a>              &quot;Channel: {channel}\nRecent context: {context}\nCaller said: {utterance}\n&quot;
+</span><span id="L70"><a class=ln href="#L70">70</a>              &#x27;Output ONLY JSON: {{&quot;recognised&quot;: &quot;...&quot;, &quot;reason&quot;: &quot;why this output, or why unchanged&quot;}}&#x27;)
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>    def __init__(self, client):
+</span><span id="L73"><a class=ln href="#L73">73</a>        self.client = client
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>    async def realise(self, utterance, language, context, channel, degrade: bool | None = None):
+</span><span id="L76"><a class=ln href="#L76">76</a>        from zen.generation.generator import extract_json
+</span><span id="L77"><a class=ln href="#L77">77</a>        from zen.providers.base import LLMRequest
+</span><span id="L78"><a class=ln href="#L78">78</a>        from zen.schemas.checkpoint import Message
+</span><span id="L79"><a class=ln href="#L79">79</a>        r = await self.client.complete(LLMRequest(system=&quot;Output only JSON.&quot;, stage=&quot;recognition_realisation&quot;, max_tokens=8000,
+</span><span id="L80"><a class=ln href="#L80">80</a>                                                  messages=[Message(role=&quot;user&quot;, content=self.PROMPT.format(
+</span><span id="L81"><a class=ln href="#L81">81</a>                                                      language=language, channel=channel, context=&quot; | &quot;.join(context[-4:]), utterance=utterance) + ({True: &quot;\nThis utterance IS mis-recognised on this line: produce the single most plausible STT error for &quot;
+</span><span id="L82"><a class=ln href="#L82">82</a>                                                       &quot;these conditions (a misheard number, name or word, or a dropped fragment), never invented content.&quot;,
+</span><span id="L83"><a class=ln href="#L83">83</a>                                                       &quot;recognition_error&quot;: &quot;\nThis utterance IS mis-recognised on this line, on its consequential value: the number, amount, &quot;
+</span><span id="L84"><a class=ln href="#L84">84</a>                                                       &quot;date, time or identifier it states is misheard as the most plausible confusable value (e.g. a similar-sounding &quot;
+</span><span id="L85"><a class=ln href="#L85">85</a>                                                       &quot;number). Everything else as said. Never invented content.&quot;,
+</span><span id="L86"><a class=ln href="#L86">86</a>                                                       &quot;incomplete_input&quot;: &quot;\nThe end of this utterance is lost on the line: output only what was recognised before the &quot;
+</span><span id="L87"><a class=ln href="#L87">87</a>                                                       &quot;loss (roughly the first half, cut mid-phrase), nothing after it. Never invented content.&quot;,
+</span><span id="L88"><a class=ln href="#L88">88</a>                                                       False: &quot;\nThis utterance is recognised correctly: output it as said (normalised).&quot;}.get(degrade, &quot;&quot;)))]))
+</span><span id="L89"><a class=ln href="#L89">89</a>        try:
+</span><span id="L90"><a class=ln href="#L90">90</a>            d = extract_json(r.text)
+</span><span id="L91"><a class=ln href="#L91">91</a>        except ValueError:
+</span><span id="L92"><a class=ln href="#L92">92</a>            # unparseable realiser output is never spoken or partially used: the utterance passes as said, and the
+</span><span id="L93"><a class=ln href="#L93">93</a>            # failure is recorded in the reason (runtime decisions keep it)
+</span><span id="L94"><a class=ln href="#L94">94</a>            return utterance, &quot;realiser output unparseable; recognised as said&quot;
+</span><span id="L95"><a class=ln href="#L95">95</a>        return str(d.get(&quot;recognised&quot;, utterance)), str(d.get(&quot;reason&quot;, &quot;&quot;))
+</span><span id="L96"><a class=ln href="#L96">96</a>
+</span><span id="L97"><a class=ln href="#L97">97</a>
+</span><span id="L98"><a class=ln href="#L98">98</a>import os as _os
+</span><span id="L99"><a class=ln href="#L99">99</a>TRANSCRIPT_FORMAT = _os.environ.get(&quot;ZEN_TRANSCRIPT_FORMAT&quot;, &quot;&quot;) in (&quot;1&quot;, &quot;2&quot;)   # 2 = transcript-format/2 (digits kept)
+</span><span id="L100"><a class=ln href="#L100">100</a>TRANSCRIPT_FORMAT_VERSION = _os.environ.get(&quot;ZEN_TRANSCRIPT_FORMAT&quot;, &quot;&quot;) or None
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>def stt_script_for(language: str) -&gt; str:
+</span><span id="L104"><a class=ln href="#L104">104</a>    &quot;&quot;&quot;Per-language STT script convention from production (2026-11-22): Hindi measured 84% Latin -&gt; romanised_mostly.
+</span><span id="L105"><a class=ln href="#L105">105</a>    Other languages: realism_reference_multilingual_v1 customer Latin-script share (&gt;0.5 -&gt; romanised_mostly); with no
+</span><span id="L106"><a class=ln href="#L106">106</a>    production evidence the convention is &#x27;native&#x27; (recorded in the trace via runtime decisions).&quot;&quot;&quot;
+</span><span id="L107"><a class=ln href="#L107">107</a>    lang = (language or &quot;hi&quot;).split(&quot;-&quot;)[0]
+</span><span id="L108"><a class=ln href="#L108">108</a>    if lang == &quot;hi&quot;:
+</span><span id="L109"><a class=ln href="#L109">109</a>        return &quot;romanised_mostly&quot;
+</span><span id="L110"><a class=ln href="#L110">110</a>    import json as _j
+</span><span id="L111"><a class=ln href="#L111">111</a>    from pathlib import Path as _P
+</span><span id="L112"><a class=ln href="#L112">112</a>    f = _P(__file__).resolve().parents[3] / &quot;registries/linguistic/realism_reference_multilingual_v1.json&quot;
+</span><span id="L113"><a class=ln href="#L113">113</a>    try:
+</span><span id="L114"><a class=ln href="#L114">114</a>        L = _j.loads(f.read_text())[&quot;languages&quot;].get(lang) or {}
+</span><span id="L115"><a class=ln href="#L115">115</a>        if L.get(&quot;calls&quot;, 0) &gt;= 20 and L.get(&quot;cust_latin_script_share&quot;) is not None:
+</span><span id="L116"><a class=ln href="#L116">116</a>            return &quot;romanised_mostly&quot; if L[&quot;cust_latin_script_share&quot;] &gt; 0.5 else &quot;native&quot;
+</span><span id="L117"><a class=ln href="#L117">117</a>    except (OSError, ValueError, KeyError):
+</span><span id="L118"><a class=ln href="#L118">118</a>        pass
+</span><span id="L119"><a class=ln href="#L119">119</a>    return &quot;native&quot;
+</span><span id="L120"><a class=ln href="#L120">120</a>
+</span><span id="L121"><a class=ln href="#L121">121</a>
+</span><span id="L122"><a class=ln href="#L122">122</a>@dataclass
+</span><span id="L123"><a class=ln href="#L123">123</a>class Runtime:
+</span><span id="L124"><a class=ln href="#L124">124</a>    language: str
+</span><span id="L125"><a class=ln href="#L125">125</a>    channel: dict[str, Any]
+</span><span id="L126"><a class=ln href="#L126">126</a>    seed: int
+</span><span id="L127"><a class=ln href="#L127">127</a>    realiser: Any = field(default_factory=IdentityRealiser)
+</span><span id="L128"><a class=ln href="#L128">128</a>    stt_script: str = &quot;&quot;                   # STT provider convention; &quot;&quot; -&gt; stt_script_for(language) (hi production: 84% Latin)
+</span><span id="L129"><a class=ln href="#L129">129</a>    stochastic: bool = True          # False for method A replay: authored delivery boundaries are preserved exactly
+</span><span id="L130"><a class=ln href="#L130">130</a>    events: list[Event] = field(default_factory=list)
+</span><span id="L131"><a class=ln href="#L131">131</a>    decisions: list[dict[str, Any]] = field(default_factory=list)
+</span><span id="L132"><a class=ln href="#L132">132</a>    clock: int = 0
+</span><span id="L133"><a class=ln href="#L133">133</a>    designs: list[dict[str, Any]] = field(default_factory=list)   # opportunity-design/1 channel mechanisms
+</span><span id="L134"><a class=ln href="#L134">134</a>
+</span><span id="L135"><a class=ln href="#L135">135</a>    def __post_init__(self):
+</span><span id="L136"><a class=ln href="#L136">136</a>        self.rng = random.Random(self.seed)
+</span><span id="L137"><a class=ln href="#L137">137</a>        self._fired: set[str] = set()
+</span><span id="L138"><a class=ln href="#L138">138</a>        if not self.stt_script:
+</span><span id="L139"><a class=ln href="#L139">139</a>            self.stt_script = stt_script_for(self.language)
+</span><span id="L140"><a class=ln href="#L140">140</a>
+</span><span id="L141"><a class=ln href="#L141">141</a>    # -- primitives -----------------------------------------------------------------------------------------------
+</span><span id="L142"><a class=ln href="#L142">142</a>    def _add(self, type_: str, vis: list[str] | None = None, **kw) -&gt; Event:
+</span><span id="L143"><a class=ln href="#L143">143</a>        # visibility always follows the canonical defaults (zen.schemas.trace.DEFAULT_VISIBILITY); `vis` is documentation
+</span><span id="L144"><a class=ln href="#L144">144</a>        e = Event(id=f&quot;E{len(self.events) + 1}&quot;, type=type_, seq=len(self.events), timestamp_ms=self.clock, **kw)
+</span><span id="L145"><a class=ln href="#L145">145</a>        self.events.append(e)
+</span><span id="L146"><a class=ln href="#L146">146</a>        return e
+</span><span id="L147"><a class=ln href="#L147">147</a>
+</span><span id="L148"><a class=ln href="#L148">148</a>    def _p(self, key: str) -&gt; float:
+</span><span id="L149"><a class=ln href="#L149">149</a>        &quot;&quot;&quot;Channel-conditioned probability of a channel phenomenon (deterministic table: explicit design assumption).&quot;&quot;&quot;
+</span><span id="L150"><a class=ln href="#L150">150</a>        if not self.stochastic:
+</span><span id="L151"><a class=ln href="#L151">151</a>            return 0.0
+</span><span id="L152"><a class=ln href="#L152">152</a>        line = self.channel.get(&quot;line_quality&quot;, &quot;good&quot;); noise = self.channel.get(&quot;noise&quot;, &quot;none&quot;)
+</span><span id="L153"><a class=ln href="#L153">153</a>        base = {&quot;false_barge_in&quot;: 0.04, &quot;premature_endpoint&quot;: 0.04}[key]
+</span><span id="L154"><a class=ln href="#L154">154</a>        mult = (2.5 if noise in (&quot;persistent&quot;, &quot;traffic&quot;, &quot;crowd&quot;) else 1.5 if noise == &quot;intermittent&quot; else 1.0) * \
+</span><span id="L155"><a class=ln href="#L155">155</a>               (2.0 if line in (&quot;weak&quot;, &quot;intermittent&quot;) else 1.0)
+</span><span id="L156"><a class=ln href="#L156">156</a>        return min(0.5, base * mult)
+</span><span id="L157"><a class=ln href="#L157">157</a>
+</span><span id="L158"><a class=ln href="#L158">158</a>    def _p_dropout(self) -&gt; float:
+</span><span id="L159"><a class=ln href="#L159">159</a>        &quot;&quot;&quot;Probability that a customer utterance is lost on the line (no input reaches the agent). Design table.&quot;&quot;&quot;
+</span><span id="L160"><a class=ln href="#L160">160</a>        return {&quot;good&quot;: 0.0, &quot;weak&quot;: 0.05, &quot;intermittent&quot;: 0.08, &quot;poor&quot;: 0.12}.get(self.channel.get(&quot;line_quality&quot;, &quot;good&quot;), 0.02)
+</span><span id="L161"><a class=ln href="#L161">161</a>
+</span><span id="L162"><a class=ln href="#L162">162</a>    def _p_recognition(self, utterance: str) -&gt; float:
+</span><span id="L163"><a class=ln href="#L163">163</a>        &quot;&quot;&quot;recognition/2 (2026-11-20): probability that this utterance is mis-recognised, from the channel and the
+</span><span id="L164"><a class=ln href="#L164">164</a>        utterance&#x27;s vulnerable content (digits/number words, names, long fast phrases). Deterministic design table;
+</span><span id="L165"><a class=ln href="#L165">165</a>        the model realiser then chooses a PLAUSIBLE error. Previously the model alone decided and almost never degraded.&quot;&quot;&quot;
+</span><span id="L166"><a class=ln href="#L166">166</a>        line = self.channel.get(&quot;line_quality&quot;, &quot;good&quot;); noise = self.channel.get(&quot;noise&quot;, &quot;none&quot;)
+</span><span id="L167"><a class=ln href="#L167">167</a>        base = {&quot;good&quot;: 0.03, &quot;weak&quot;: 0.18, &quot;intermittent&quot;: 0.22, &quot;poor&quot;: 0.3}.get(line, 0.08)
+</span><span id="L168"><a class=ln href="#L168">168</a>        base += {&quot;none&quot;: 0.0, &quot;intermittent&quot;: 0.07, &quot;persistent&quot;: 0.12}.get(noise, 0.05)
+</span><span id="L169"><a class=ln href="#L169">169</a>        vulnerable = bool(re.search(r&quot;\d|हज़ार|हजार|लाख|सौ|बजे|तारीख&quot;, utterance)) or len(utterance.split()) &gt;= 12
+</span><span id="L170"><a class=ln href="#L170">170</a>        return min(0.6, base * (1.6 if vulnerable else 0.6))
+</span><span id="L171"><a class=ln href="#L171">171</a>
+</span><span id="L172"><a class=ln href="#L172">172</a>    def start(self) -&gt; None:
+</span><span id="L173"><a class=ln href="#L173">173</a>        self._add(&quot;call_started&quot;, [&quot;agent&quot;, &quot;customer&quot;, &quot;evaluator&quot;])
+</span><span id="L174"><a class=ln href="#L174">174</a>
+</span><span id="L175"><a class=ln href="#L175">175</a>    # -- agent speech -------------------------------------------------------------------------------------------------
+</span><span id="L176"><a class=ln href="#L176">176</a>    def agent_speech(self, text: str, customer_reaction: dict[str, Any] | None) -&gt; dict[str, Any]:
+</span><span id="L177"><a class=ln href="#L177">177</a>        &quot;&quot;&quot;Play agent speech; resolve the customer&#x27;s simultaneous reaction. Returns what the customer heard.&quot;&quot;&quot;
+</span><span id="L178"><a class=ln href="#L178">178</a>        gen = self._add(&quot;agent_generated&quot;, [&quot;agent&quot;, &quot;evaluator&quot;], speaker=&quot;agent&quot;, raw_text=text)
+</span><span id="L179"><a class=ln href="#L179">179</a>        words = text.split()
+</span><span id="L180"><a class=ln href="#L180">180</a>        mode = (customer_reaction or {}).get(&quot;mode&quot;, &quot;listen&quot;)
+</span><span id="L181"><a class=ln href="#L181">181</a>        if mode == &quot;interrupt&quot; and words:
+</span><span id="L182"><a class=ln href="#L182">182</a>            n = max(1, min(len(words) - 1, int(customer_reaction.get(&quot;interrupt_after_words&quot;) or len(words) // 2)))
+</span><span id="L183"><a class=ln href="#L183">183</a>            delivered, undelivered = &quot; &quot;.join(words[:n]), &quot; &quot;.join(words[n:])
+</span><span id="L184"><a class=ln href="#L184">184</a>            self.clock += n * WORD_MS
+</span><span id="L185"><a class=ln href="#L185">185</a>            cs = self._add(&quot;customer_speech&quot;, speaker=&quot;customer&quot;, reference_text=customer_reaction.get(&quot;utterance&quot;, &quot;&quot;), overlaps_with=[gen.id])
+</span><span id="L186"><a class=ln href="#L186">186</a>            bi = self._add(&quot;barge_in&quot;, caused_by=[cs.id], duration_ms=600)
+</span><span id="L187"><a class=ln href="#L187">187</a>            self._add(&quot;tts_interrupted&quot;, source_event_id=gen.id, delivered_text=delivered, undelivered_text=undelivered)
+</span><span id="L188"><a class=ln href="#L188">188</a>            self.decisions.append({&quot;event&quot;: bi.id, &quot;kind&quot;: &quot;genuine_interruption&quot;, &quot;after_words&quot;: n, &quot;undelivered_words&quot;: len(words) - n,
+</span><span id="L189"><a class=ln href="#L189">189</a>                                   &quot;consequential&quot;: bool(customer_reaction.get(&quot;consequential&quot;)), &quot;reason&quot;: customer_reaction.get(&quot;reason&quot;, &quot;&quot;)})
+</span><span id="L190"><a class=ln href="#L190">190</a>            return {&quot;heard&quot;: delivered, &quot;cut&quot;: True, &quot;barge_in_event&quot;: bi.id, &quot;customer_event&quot;: cs.id}
+</span><span id="L191"><a class=ln href="#L191">191</a>        if mode == &quot;backchannel&quot;:
+</span><span id="L192"><a class=ln href="#L192">192</a>            self.clock += len(words) * WORD_MS
+</span><span id="L193"><a class=ln href="#L193">193</a>            # 2026-11-22: a backchannel never cuts playback (validator contract interruption_structure: &quot;backchannels do
+</span><span id="L194"><a class=ln href="#L194">194</a>            # not cut&quot;). The earlier channel-conditioned false barge-in produced that defect (fresh-hi-r3 SYN-D06705B9)
+</span><span id="L195"><a class=ln href="#L195">195</a>            # and is withdrawn until a validated design and a matching validator amendment exist.
+</span><span id="L196"><a class=ln href="#L196">196</a>            self.decisions.append({&quot;kind&quot;: &quot;backchannel_no_cut&quot;, &quot;utterance&quot;: (customer_reaction or {}).get(&quot;utterance&quot;, &quot;&quot;)})
+</span><span id="L197"><a class=ln href="#L197">197</a>            return {&quot;heard&quot;: text, &quot;cut&quot;: False, &quot;backchannel&quot;: (customer_reaction or {}).get(&quot;utterance&quot;, &quot;&quot;)}
+</span><span id="L198"><a class=ln href="#L198">198</a>        self.clock += len(words) * WORD_MS
+</span><span id="L199"><a class=ln href="#L199">199</a>        return {&quot;heard&quot;: text, &quot;cut&quot;: False}
+</span><span id="L200"><a class=ln href="#L200">200</a>
+</span><span id="L201"><a class=ln href="#L201">201</a>    def tool_call(self, name: str, args: dict, call_id: str) -&gt; Event:
+</span><span id="L202"><a class=ln href="#L202">202</a>        return self._add(&quot;tool_call&quot;, [&quot;agent&quot;, &quot;evaluator&quot;], tool_name=name, arguments=args, tool_call_id=call_id)
+</span><span id="L203"><a class=ln href="#L203">203</a>
+</span><span id="L204"><a class=ln href="#L204">204</a>    def tool_outcome(self, name: str, call_id: str, outcome) -&gt; Event:
+</span><span id="L205"><a class=ln href="#L205">205</a>        self.clock += getattr(outcome, &quot;latency_ms&quot;, 300)
+</span><span id="L206"><a class=ln href="#L206">206</a>        if outcome.error:
+</span><span id="L207"><a class=ln href="#L207">207</a>            return self._add(&quot;tool_error&quot;, [&quot;agent&quot;, &quot;evaluator&quot;], tool_name=name, tool_call_id=call_id, error=outcome.error)
+</span><span id="L208"><a class=ln href="#L208">208</a>        fault = getattr(outcome, &quot;fault&quot;, None)                    # fault-kinds/1: evaluator-only annotation (never shown to a candidate)
+</span><span id="L209"><a class=ln href="#L209">209</a>        return self._add(&quot;tool_result&quot;, [&quot;agent&quot;, &quot;evaluator&quot;], tool_name=name, tool_call_id=call_id, result=outcome.result,
+</span><span id="L210"><a class=ln href="#L210">210</a>                         state_delta=outcome.state_delta or None, **({&quot;annotations&quot;: {&quot;fault&quot;: fault}} if fault else {}))
+</span><span id="L211"><a class=ln href="#L211">211</a>
+</span><span id="L212"><a class=ln href="#L212">212</a>    # -- customer speech ----------------------------------------------------------------------------------------------
+</span><span id="L213"><a class=ln href="#L213">213</a>    async def customer_speech(self, utterance: str, context: list[str], responds_to: str | None = None,
+</span><span id="L214"><a class=ln href="#L214">214</a>                              existing_event: str | None = None) -&gt; list[str]:
+</span><span id="L215"><a class=ln href="#L215">215</a>        &quot;&quot;&quot;Customer speaks (or an overlapping speech event already exists); returns the recognised segment(s) the agent
+</span><span id="L216"><a class=ln href="#L216">216</a>        receives (possibly split by a premature endpoint).&quot;&quot;&quot;
+</span><span id="L217"><a class=ln href="#L217">217</a>        if not utterance.strip():
+</span><span id="L218"><a class=ln href="#L218">218</a>            self.clock += NO_INPUT_MS
+</span><span id="L219"><a class=ln href="#L219">219</a>            self._add(&quot;silence&quot;, duration_ms=NO_INPUT_MS)
+</span><span id="L220"><a class=ln href="#L220">220</a>            self._add(&quot;no_input&quot;, duration_ms=NO_INPUT_MS)
+</span><span id="L221"><a class=ln href="#L221">221</a>            self.decisions.append({&quot;kind&quot;: &quot;no_input&quot;, &quot;ms&quot;: NO_INPUT_MS})
+</span><span id="L222"><a class=ln href="#L222">222</a>            return []
+</span><span id="L223"><a class=ln href="#L223">223</a>        cs_id = existing_event or self._add(&quot;customer_speech&quot;, speaker=&quot;customer&quot;, reference_text=utterance, responds_to=responds_to).id
+</span><span id="L224"><a class=ln href="#L224">224</a>        self.clock += len(utterance.split()) * WORD_MS
+</span><span id="L225"><a class=ln href="#L225">225</a>        degrade = self.stochastic and self.rng.random() &lt; self._p_recognition(utterance)
+</span><span id="L226"><a class=ln href="#L226">226</a>        designed = None; forced = getattr(self, &quot;forced&quot;, None); self.forced = None      # scripted-trigger/1
+</span><span id="L227"><a class=ln href="#L227">227</a>        if forced:
+</span><span id="L228"><a class=ln href="#L228">228</a>            degrade = False if forced == &quot;none&quot; else forced
+</span><span id="L229"><a class=ln href="#L229">229</a>        import os as _o
+</span><span id="L230"><a class=ln href="#L230">230</a>        planted = bool(forced)                                       # trigger-channel/1 (v1.2): a planted line with no designed
+</span><span id="L231"><a class=ln href="#L231">231</a>        if forced == &quot;none&quot; and _o.environ.get(&quot;ZEN_TRIGGER_CHANNEL&quot;) == &quot;1&quot;:   # fault passes the same channel as any caller line
+</span><span id="L232"><a class=ln href="#L232">232</a>            forced = None
+</span><span id="L233"><a class=ln href="#L233">233</a>        if not forced and self.stochastic and self.designs:          # opportunity-design/1: the designed phenomenon occurs on the line
+</span><span id="L234"><a class=ln href="#L234">234</a>            from zen.simulation.opportunity_design import wants_phenomenon
+</span><span id="L235"><a class=ln href="#L235">235</a>            n_cust = sum(1 for e in self.events if e.type == &quot;customer_speech&quot;)
+</span><span id="L236"><a class=ln href="#L236">236</a>            designed = wants_phenomenon(self.designs, self._fired, utterance, n_cust)
+</span><span id="L237"><a class=ln href="#L237">237</a>            if designed:
+</span><span id="L238"><a class=ln href="#L238">238</a>                self._fired.add(designed[&quot;id&quot;]); degrade = designed[&quot;phenomenon&quot;]
+</span><span id="L239"><a class=ln href="#L239">239</a>        if self.stochastic and not designed and not forced and not getattr(self, &quot;closing&quot;, False) and self.rng.random() &lt; self._p_dropout():
+</span><span id="L240"><a class=ln href="#L240">240</a>            # line dropout: the caller spoke but nothing reached the STT; the agent receives no input (external event)
+</span><span id="L241"><a class=ln href="#L241">241</a>            self.clock += NO_INPUT_MS
+</span><span id="L242"><a class=ln href="#L242">242</a>            self._add(&quot;no_input&quot;, duration_ms=NO_INPUT_MS, annotations={&quot;cause&quot;: &quot;line_dropout&quot;, &quot;lost_event&quot;: cs_id, &quot;source&quot;: &quot;designed&quot;, &quot;calibrated&quot;: False})
+</span><span id="L243"><a class=ln href="#L243">243</a>            self.decisions.append({&quot;event&quot;: cs_id, &quot;kind&quot;: &quot;line_dropout&quot;, &quot;p&quot;: self._p_dropout(), &quot;source&quot;: &quot;designed&quot;, &quot;calibrated&quot;: False})
+</span><span id="L244"><a class=ln href="#L244">244</a>            return []
+</span><span id="L245"><a class=ln href="#L245">245</a>        from zen.simulation.channel_det import DeterministicRealiser
+</span><span id="L246"><a class=ln href="#L246">246</a>        det = isinstance(self.realiser, DeterministicRealiser)
+</span><span id="L247"><a class=ln href="#L247">247</a>        if det or isinstance(self.realiser, ModelRealiser):
+</span><span id="L248"><a class=ln href="#L248">248</a>            rec, why = await self.realiser.realise(utterance, self.language, context, {**self.channel, &quot;stt_script_convention&quot;: self.stt_script}, degrade=degrade)
+</span><span id="L249"><a class=ln href="#L249">249</a>        else:
+</span><span id="L250"><a class=ln href="#L250">250</a>            rec, why = await self.realiser.realise(utterance, self.language, context, self.channel)
+</span><span id="L251"><a class=ln href="#L251">251</a>        # the deterministic channel knows what it changed; text comparison across scripts is only needed for a model
+</span><span id="L252"><a class=ln href="#L252">252</a>        changed = self.realiser.changed if det else not same_content(rec, utterance)          # script conversion / punctuation are NOT recognition errors
+</span><span id="L253"><a class=ln href="#L253">253</a>        if getattr(self.realiser, &quot;rendering_only&quot;, False):     # stt-tags/1 (owner, 2026-11-27): digit rendering (&quot;ek minute&quot; -&gt; &quot;1 minute&quot;) is not a confusion
+</span><span id="L254"><a class=ln href="#L254">254</a>            changed = False
+</span><span id="L255"><a class=ln href="#L255">255</a>        if designed:
+</span><span id="L256"><a class=ln href="#L256">256</a>            self.decisions.append({&quot;event&quot;: cs_id, &quot;kind&quot;: &quot;designed_phenomenon&quot;, &quot;design&quot;: designed[&quot;id&quot;],
+</span><span id="L257"><a class=ln href="#L257">257</a>                                   &quot;phenomenon&quot;: designed[&quot;phenomenon&quot;], &quot;changed&quot;: changed, &quot;reason&quot;: why,
+</span><span id="L258"><a class=ln href="#L258">258</a>                                   &quot;source&quot;: &quot;designed&quot;, &quot;calibrated&quot;: False})
+</span><span id="L259"><a class=ln href="#L259">259</a>        # stt-numeric/2 (2026-11-23): numeric when digits OR spoken number values differ (shared parser; F18 evidence kept)
+</span><span id="L260"><a class=ln href="#L260">260</a>        from zen.validation.spoken_numbers import numeric_change
+</span><span id="L261"><a class=ln href="#L261">261</a>        num_ev = (self.realiser.numeric if det else numeric_change(utterance, rec)) if changed else None
+</span><span id="L262"><a class=ln href="#L262">262</a>        etype = &quot;numeric&quot; if num_ev else &quot;phonetic&quot;
+</span><span id="L263"><a class=ln href="#L263">263</a>        if TRANSCRIPT_FORMAT and not det:                   # production transcript convention (formatting, not errors)
+</span><span id="L264"><a class=ln href="#L264">264</a>            from zen.simulation.transcript_format import production_format
+</span><span id="L265"><a class=ln href="#L265">265</a>            rec = production_format(rec, self.language, TRANSCRIPT_FORMAT_VERSION or &quot;1&quot;) or rec
+</span><span id="L266"><a class=ln href="#L266">266</a>        elif det:                                           # channel-det/1 always renders transcript-format/2
+</span><span id="L267"><a class=ln href="#L267">267</a>            from zen.simulation.transcript_format import production_format
+</span><span id="L268"><a class=ln href="#L268">268</a>            rec = production_format(rec, self.language, &quot;2&quot;) or rec
+</span><span id="L269"><a class=ln href="#L269">269</a>        words = rec.split()
+</span><span id="L270"><a class=ln href="#L270">270</a>        parts = [rec]
+</span><span id="L271"><a class=ln href="#L271">271</a>        if not forced and len(words) &gt;= 6 and self.rng.random() &lt; self._p(&quot;premature_endpoint&quot;):
+</span><span id="L272"><a class=ln href="#L272">272</a>            k = len(words) // 2
+</span><span id="L273"><a class=ln href="#L273">273</a>            parts = [&quot; &quot;.join(words[:k]), &quot; &quot;.join(words[k:])]
+</span><span id="L274"><a class=ln href="#L274">274</a>            self.decisions.append({&quot;event&quot;: cs_id, &quot;kind&quot;: &quot;premature_endpoint&quot;, &quot;split_at&quot;: k, &quot;p&quot;: self._p(&quot;premature_endpoint&quot;), &quot;source&quot;: &quot;designed&quot;, &quot;calibrated&quot;: False})
+</span><span id="L275"><a class=ln href="#L275">275</a>        for i, p in enumerate(parts):
+</span><span id="L276"><a class=ln href="#L276">276</a>            # fault provenance (metadata v2 contracts/faults.yaml): text-level simulation, never a waveform/audio claim
+</span><span id="L277"><a class=ln href="#L277">277</a>            # author-mode/1: errors written by a whole-call author are labelled &quot;authored&quot; (default behaviour unchanged)
+</span><span id="L278"><a class=ln href="#L278">278</a>            prov = {&quot;provenance&quot;: &quot;designed_synthetic&quot;,
+</span><span id="L279"><a class=ln href="#L279">279</a>                    &quot;selection&quot;: getattr(self, &quot;selection_override&quot;, None) or (&quot;scripted_trigger&quot; if planted else &quot;opportunity_design&quot; if designed else &quot;stochastic_channel&quot;),
+</span><span id="L280"><a class=ln href="#L280">280</a>                    &quot;simulation&quot;: &quot;text_level&quot;, &quot;real_audio&quot;: False}
+</span><span id="L281"><a class=ln href="#L281">281</a>            if prov[&quot;selection&quot;] != &quot;authored&quot;:              # owner decision 2026-11-24: never read as production-calibrated
+</span><span id="L282"><a class=ln href="#L282">282</a>                prov.update(source=&quot;designed&quot;, calibrated=False)
+</span><span id="L283"><a class=ln href="#L283">283</a>            errs = [{&quot;type&quot;: etype, &quot;description&quot;: why, &quot;recoverability&quot;: &quot;needs_confirmation&quot;, **prov,
+</span><span id="L284"><a class=ln href="#L284">284</a>                     # what actually happened; `type` keeps its old coarse vocabulary (numeric | phonetic) for discovery
+</span><span id="L285"><a class=ln href="#L285">285</a>                     **({&quot;mechanism&quot;: self.realiser.mechanism} if det and self.realiser.mechanism else {}),
+</span><span id="L286"><a class=ln href="#L286">286</a>                     **({&quot;numeral_evidence&quot;: num_ev} if num_ev else {})}] if changed and i == 0 else []
+</span><span id="L287"><a class=ln href="#L287">287</a>            if len(parts) &gt; 1 and i == 0:
+</span><span id="L288"><a class=ln href="#L288">288</a>                errs = errs + [{&quot;type&quot;: &quot;premature_endpoint&quot;, &quot;description&quot;: &quot;endpoint detected mid-utterance&quot;, &quot;recoverability&quot;: &quot;from_context&quot;,
+</span><span id="L289"><a class=ln href="#L289">289</a>                                &quot;provenance&quot;: &quot;designed_synthetic&quot;, &quot;selection&quot;: &quot;stochastic_channel&quot;, &quot;simulation&quot;: &quot;text_level&quot;, &quot;real_audio&quot;: False,
+</span><span id="L290"><a class=ln href="#L290">290</a>                                &quot;source&quot;: &quot;designed&quot;, &quot;calibrated&quot;: False}]
+</span><span id="L291"><a class=ln href="#L291">291</a>            self._add(&quot;stt_final&quot;, source_event_id=cs_id, text=p, segment=i if len(parts) &gt; 1 else None, stt_errors=errs)
+</span><span id="L292"><a class=ln href="#L292">292</a>        self.decisions.append({&quot;event&quot;: cs_id, &quot;kind&quot;: &quot;recognition&quot;, &quot;changed&quot;: changed, &quot;reason&quot;: why,
+</span><span id="L293"><a class=ln href="#L293">293</a>                               **({&quot;source&quot;: &quot;designed&quot;, &quot;calibrated&quot;: False} if changed and not getattr(self, &quot;selection_override&quot;, None) else {})})
+</span><span id="L294"><a class=ln href="#L294">294</a>        return parts
+</span><span id="L295"><a class=ln href="#L295">295</a>
+</span><span id="L296"><a class=ln href="#L296">296</a>    def end(self) -&gt; None:
+</span><span id="L297"><a class=ln href="#L297">297</a>        self._add(&quot;call_ended&quot;, [&quot;agent&quot;, &quot;customer&quot;, &quot;evaluator&quot;])
+</span><span id="L298"><a class=ln href="#L298">298</a>
+</span><span id="L299"><a class=ln href="#L299">299</a>
+</span><span id="L300"><a class=ln href="#L300">300</a>def _norm(s: str) -&gt; str:
+</span><span id="L301"><a class=ln href="#L301">301</a>    return re.sub(r&quot;[\W_]+&quot;, &quot;&quot;, (s or &quot;&quot;).lower())
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

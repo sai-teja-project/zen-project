@@ -1,0 +1,378 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/compare.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/compare.py</h1><div class=mut>364 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Controlled author x reviewer comparison on ONE frozen, matched-multilingual config set (automotive only).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>    zen engine compare-freeze specs/compare_&lt;name&gt;.yaml   # sample + freeze configs (no model calls)
+</span><span id="L4"><a class=ln href="#L4">4</a>    zen engine compare-run    specs/compare_&lt;name&gt;.yaml   # author with each author profile, review with each arm
+</span><span id="L5"><a class=ln href="#L5">5</a>    zen engine compare-report specs/compare_&lt;name&gt;.yaml   # recompute the report from stored artefacts (no model calls)
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>Pipeline per author (no Claude Code at runtime, no subagents):
+</span><span id="L8"><a class=ln href="#L8">8</a>  frozen configs -&gt; author (API; one inference or bounded tool loop) -&gt; deterministic validation/replay
+</span><span id="L9"><a class=ln href="#L9">9</a>  -&gt; at most one retry (hard-rule violation or generation failure; trace id suffix -R2; every attempt kept)
+</span><span id="L10"><a class=ln href="#L10">10</a>  -&gt; for each reviewer arm, on the validated traces:
+</span><span id="L11"><a class=ln href="#L11">11</a>       separate: logic review call + discovery call (current engine design)
+</span><span id="L12"><a class=ln href="#L12">12</a>       combined: ONE structured call returning {&quot;logic&quot;: ..., &quot;discovery&quot;: ...}
+</span><span id="L13"><a class=ln href="#L13">13</a>     then deterministic proposal verification, reference-defect exclusion, targets.check.
+</span><span id="L14"><a class=ln href="#L14">14</a>Every author and every arm has its own ledger, so tokens and USD are attributable. The budget (USD and tokens over
+</span><span id="L15"><a class=ln href="#L15">15</a>all ledgers of the experiment) is checked before every model step; a step that would start over budget is skipped
+</span><span id="L16"><a class=ln href="#L16">16</a>and recorded. Coverage is never awarded here: this is a model-selection experiment, outputs are not benchmark items.
+</span><span id="L17"><a class=ln href="#L17">17</a>&quot;&quot;&quot;
+</span><span id="L18"><a class=ln href="#L18">18</a>from __future__ import annotations
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>import asyncio
+</span><span id="L21"><a class=ln href="#L21">21</a>import collections
+</span><span id="L22"><a class=ln href="#L22">22</a>import hashlib
+</span><span id="L23"><a class=ln href="#L23">23</a>import json
+</span><span id="L24"><a class=ln href="#L24">24</a>import os
+</span><span id="L25"><a class=ln href="#L25">25</a>import shutil
+</span><span id="L26"><a class=ln href="#L26">26</a>from pathlib import Path
+</span><span id="L27"><a class=ln href="#L27">27</a>from typing import Any, Literal
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>from pydantic import BaseModel, Field
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>from zen import orchestrator as O
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>EXP = O.ROOT / &quot;data&quot; / &quot;experiments&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>class BaseItem(BaseModel):
+</span><span id="L37"><a class=ln href="#L37">37</a>    scenario: str
+</span><span id="L38"><a class=ln href="#L38">38</a>    mode: Literal[&quot;naturalistic&quot;, &quot;diagnostic&quot;] = &quot;naturalistic&quot;
+</span><span id="L39"><a class=ln href="#L39">39</a>    target_variant: str | None = None        # diagnostic lever (generation guidance; scoring stays at sub-axis level)
+</span><span id="L40"><a class=ln href="#L40">40</a>
+</span><span id="L41"><a class=ln href="#L41">41</a>
+</span><span id="L42"><a class=ln href="#L42">42</a>class Arm(BaseModel):
+</span><span id="L43"><a class=ln href="#L43">43</a>    name: str
+</span><span id="L44"><a class=ln href="#L44">44</a>    profile: str
+</span><span id="L45"><a class=ln href="#L45">45</a>    mode: Literal[&quot;separate&quot;, &quot;combined&quot;]
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>
+</span><span id="L48"><a class=ln href="#L48">48</a>class CompareSpec(BaseModel):
+</span><span id="L49"><a class=ln href="#L49">49</a>    name: str
+</span><span id="L50"><a class=ln href="#L50">50</a>    industry: str = &quot;automotive&quot;
+</span><span id="L51"><a class=ln href="#L51">51</a>    languages: list[str]
+</span><span id="L52"><a class=ln href="#L52">52</a>    base: list[BaseItem]
+</span><span id="L53"><a class=ln href="#L53">53</a>    authors: list[str]
+</span><span id="L54"><a class=ln href="#L54">54</a>    author_mode: Literal[&quot;single&quot;, &quot;tool_assisted&quot;] = &quot;tool_assisted&quot;
+</span><span id="L55"><a class=ln href="#L55">55</a>    arms: list[Arm]
+</span><span id="L56"><a class=ln href="#L56">56</a>    max_attempts_per_config: int = 2
+</span><span id="L57"><a class=ln href="#L57">57</a>    concurrency: int = 4
+</span><span id="L58"><a class=ln href="#L58">58</a>    seed: int = 2027
+</span><span id="L59"><a class=ln href="#L59">59</a>    max_usd: float
+</span><span id="L60"><a class=ln href="#L60">60</a>    max_tokens: int
+</span><span id="L61"><a class=ln href="#L61">61</a>    only: dict[str, list[str]] = Field(default_factory=dict)   # optional subset, e.g. {&quot;languages&quot;: [&quot;hi-IN&quot;], &quot;base&quot;: [&quot;0&quot;]}
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>def load(path: str) -&gt; CompareSpec:
+</span><span id="L65"><a class=ln href="#L65">65</a>    import yaml
+</span><span id="L66"><a class=ln href="#L66">66</a>    return CompareSpec.model_validate(yaml.safe_load(Path(path).read_text(encoding=&quot;utf-8&quot;)))
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>
+</span><span id="L69"><a class=ln href="#L69">69</a>def _dir(spec: CompareSpec) -&gt; Path:
+</span><span id="L70"><a class=ln href="#L70">70</a>    d = EXP / spec.name; d.mkdir(parents=True, exist_ok=True); return d
+</span><span id="L71"><a class=ln href="#L71">71</a>
+</span><span id="L72"><a class=ln href="#L72">72</a>
+</span><span id="L73"><a class=ln href="#L73">73</a>def _slug(profile: str) -&gt; str:
+</span><span id="L74"><a class=ln href="#L74">74</a>    return profile.replace(&quot;litellm-&quot;, &quot;&quot;).replace(&quot;.&quot;, &quot;_&quot;)
+</span><span id="L75"><a class=ln href="#L75">75</a>
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>def freeze(spec: CompareSpec) -&gt; dict[str, Any]:
+</span><span id="L78"><a class=ln href="#L78">78</a>    &quot;&quot;&quot;Sample the base configs and render each in every language. Immutable once written.&quot;&quot;&quot;
+</span><span id="L79"><a class=ln href="#L79">79</a>    import yaml
+</span><span id="L80"><a class=ln href="#L80">80</a>    from zen.engine.opportunities import faults as domain_faults
+</span><span id="L81"><a class=ln href="#L81">81</a>    FAULTS = domain_faults(spec.industry)
+</span><span id="L82"><a class=ln href="#L82">82</a>    from zen.sampling.sampler import Sampler
+</span><span id="L83"><a class=ln href="#L83">83</a>    d = _dir(spec); f = d / &quot;FREEZE.json&quot;
+</span><span id="L84"><a class=ln href="#L84">84</a>    if f.exists():
+</span><span id="L85"><a class=ln href="#L85">85</a>        return json.loads(f.read_text())
+</span><span id="L86"><a class=ln href="#L86">86</a>    from zen.domains import load as load_domain
+</span><span id="L87"><a class=ln href="#L87">87</a>    s = Sampler(seed=spec.seed, cfg=load_domain(spec.industry).sampling_config())
+</span><span id="L88"><a class=ln href="#L88">88</a>    cfgs = []
+</span><span id="L89"><a class=ln href="#L89">89</a>    for i, b in enumerate(spec.base):
+</span><span id="L90"><a class=ln href="#L90">90</a>        tv = [b.target_variant] if b.target_variant else []
+</span><span id="L91"><a class=ln href="#L91">91</a>        c = s.sample_one(scenario_id=b.scenario, language=spec.languages[0], mode=b.mode, target_variants=tv)
+</span><span id="L92"><a class=ln href="#L92">92</a>        if tv:
+</span><span id="L93"><a class=ln href="#L93">93</a>            sub = &quot;.&quot;.join(b.target_variant.split(&quot;.&quot;)[:2])
+</span><span id="L94"><a class=ln href="#L94">94</a>            c.business_system = {**{t: &quot;normal&quot; for t in c.business_system}, **FAULTS.get(sub, {}).get(b.scenario, {})}
+</span><span id="L95"><a class=ln href="#L95">95</a>        for m in Sampler.matched_multilingual(c, spec.languages, spec.seed + i):
+</span><span id="L96"><a class=ln href="#L96">96</a>            cfgs.append({&quot;base&quot;: str(i), **json.loads(m.model_dump_json())})
+</span><span id="L97"><a class=ln href="#L97">97</a>    body = json.dumps(cfgs, ensure_ascii=False, sort_keys=True)
+</span><span id="L98"><a class=ln href="#L98">98</a>    out = {&quot;name&quot;: spec.name, &quot;n_configs&quot;: len(cfgs), &quot;sha256&quot;: hashlib.sha256(body.encode()).hexdigest(),
+</span><span id="L99"><a class=ln href="#L99">99</a>           &quot;config_ids&quot;: [c[&quot;config_id&quot;] for c in cfgs], &quot;spec&quot;: json.loads(spec.model_dump_json())}
+</span><span id="L100"><a class=ln href="#L100">100</a>    (d / &quot;configs.json&quot;).write_text(json.dumps(cfgs, ensure_ascii=False, indent=1))
+</span><span id="L101"><a class=ln href="#L101">101</a>    f.write_text(json.dumps(out, indent=1))
+</span><span id="L102"><a class=ln href="#L102">102</a>    return out
+</span><span id="L103"><a class=ln href="#L103">103</a>
+</span><span id="L104"><a class=ln href="#L104">104</a>
+</span><span id="L105"><a class=ln href="#L105">105</a>def _frozen(spec: CompareSpec):
+</span><span id="L106"><a class=ln href="#L106">106</a>    from zen.schemas.config import ScenarioConfig
+</span><span id="L107"><a class=ln href="#L107">107</a>    d = _dir(spec); fr = json.loads((d / &quot;FREEZE.json&quot;).read_text())
+</span><span id="L108"><a class=ln href="#L108">108</a>    raw = json.loads((d / &quot;configs.json&quot;).read_text())
+</span><span id="L109"><a class=ln href="#L109">109</a>    if hashlib.sha256(json.dumps(raw, ensure_ascii=False, sort_keys=True).encode()).hexdigest() != fr[&quot;sha256&quot;]:
+</span><span id="L110"><a class=ln href="#L110">110</a>        raise SystemExit(&quot;frozen configs were modified after freezing; refusing to run&quot;)
+</span><span id="L111"><a class=ln href="#L111">111</a>    sel = [r for r in raw if (not spec.only.get(&quot;languages&quot;) or r[&quot;language&quot;] in spec.only[&quot;languages&quot;])
+</span><span id="L112"><a class=ln href="#L112">112</a>           and (not spec.only.get(&quot;base&quot;) or r[&quot;base&quot;] in spec.only[&quot;base&quot;])]
+</span><span id="L113"><a class=ln href="#L113">113</a>    return [ScenarioConfig.model_validate({k: v for k, v in r.items() if k != &quot;base&quot;}) for r in sel]
+</span><span id="L114"><a class=ln href="#L114">114</a>
+</span><span id="L115"><a class=ln href="#L115">115</a>
+</span><span id="L116"><a class=ln href="#L116">116</a>def _ledgers(spec: CompareSpec) -&gt; list[Path]:
+</span><span id="L117"><a class=ln href="#L117">117</a>    return sorted((O.ROOT / &quot;data&quot; / &quot;datasets&quot;).glob(f&quot;{spec.name}--*/ledger*.jsonl&quot;))
+</span><span id="L118"><a class=ln href="#L118">118</a>
+</span><span id="L119"><a class=ln href="#L119">119</a>
+</span><span id="L120"><a class=ln href="#L120">120</a>def spend(spec: CompareSpec) -&gt; dict[str, Any]:
+</span><span id="L121"><a class=ln href="#L121">121</a>    from zen.providers.base import Ledger
+</span><span id="L122"><a class=ln href="#L122">122</a>    tot = {&quot;requests&quot;: 0, &quot;input_tokens&quot;: 0, &quot;output_tokens&quot;: 0, &quot;cached_tokens&quot;: 0, &quot;cost_usd&quot;: 0.0, &quot;errors&quot;: 0}
+</span><span id="L123"><a class=ln href="#L123">123</a>    by = {}
+</span><span id="L124"><a class=ln href="#L124">124</a>    for p in _ledgers(spec):
+</span><span id="L125"><a class=ln href="#L125">125</a>        key = p.parent.name.split(&quot;--&quot;, 1)[1] + (&quot;/&quot; + p.stem.split(&quot;ledger_&quot;, 1)[1] if &quot;ledger_&quot; in p.stem else &quot;/author&quot;)
+</span><span id="L126"><a class=ln href="#L126">126</a>        s = by.setdefault(key, {k: 0 for k in tot}); s[&quot;cost_usd&quot;] = s[&quot;cost_usd&quot;] or 0.0
+</span><span id="L127"><a class=ln href="#L127">127</a>        for r in Ledger(p).rows():
+</span><span id="L128"><a class=ln href="#L128">128</a>            if r.get(&quot;cached&quot;):
+</span><span id="L129"><a class=ln href="#L129">129</a>                continue
+</span><span id="L130"><a class=ln href="#L130">130</a>            for x in (s, tot):
+</span><span id="L131"><a class=ln href="#L131">131</a>                x[&quot;requests&quot;] += 1; x[&quot;input_tokens&quot;] += r.get(&quot;input_tokens&quot;, 0); x[&quot;output_tokens&quot;] += r.get(&quot;output_tokens&quot;, 0)
+</span><span id="L132"><a class=ln href="#L132">132</a>                x[&quot;cached_tokens&quot;] += r.get(&quot;cached_tokens&quot;, 0); x[&quot;cost_usd&quot;] += r.get(&quot;cost_usd&quot;, 0.0) or 0.0; x[&quot;errors&quot;] += bool(r.get(&quot;error&quot;))
+</span><span id="L133"><a class=ln href="#L133">133</a>    tot[&quot;tokens&quot;] = tot[&quot;input_tokens&quot;] + tot[&quot;output_tokens&quot;]
+</span><span id="L134"><a class=ln href="#L134">134</a>    return {&quot;total&quot;: tot, &quot;by&quot;: by}
+</span><span id="L135"><a class=ln href="#L135">135</a>
+</span><span id="L136"><a class=ln href="#L136">136</a>
+</span><span id="L137"><a class=ln href="#L137">137</a>class _Log:
+</span><span id="L138"><a class=ln href="#L138">138</a>    def __init__(self, d: Path, tag: str):
+</span><span id="L139"><a class=ln href="#L139">139</a>        self.dir, self.batch, self.exp, self.tag = d, 1, d.name, tag
+</span><span id="L140"><a class=ln href="#L140">140</a>
+</span><span id="L141"><a class=ln href="#L141">141</a>    def log(self, step: str, **kw: Any) -&gt; None:
+</span><span id="L142"><a class=ln href="#L142">142</a>        import time
+</span><span id="L143"><a class=ln href="#L143">143</a>        row = {&quot;ts&quot;: time.strftime(&quot;%Y-%m-%dT%H:%M:%S&quot;), &quot;who&quot;: self.tag, &quot;step&quot;: step, **kw}
+</span><span id="L144"><a class=ln href="#L144">144</a>        with (self.dir / &quot;run.log&quot;).open(&quot;a&quot;, encoding=&quot;utf-8&quot;) as f:
+</span><span id="L145"><a class=ln href="#L145">145</a>            f.write(json.dumps(row, ensure_ascii=False, default=str) + &quot;\n&quot;)
+</span><span id="L146"><a class=ln href="#L146">146</a>
+</span><span id="L147"><a class=ln href="#L147">147</a>
+</span><span id="L148"><a class=ln href="#L148">148</a>COMBINED_HEAD = &quot;&quot;&quot;You perform TWO independent tasks on ONE call and return ONE JSON object.
+</span><span id="L149"><a class=ln href="#L149">149</a>
+</span><span id="L150"><a class=ln href="#L150">150</a>TASK A (conversation logic review) uses SECTION A, which includes private authoring context and the customer&#x27;s real
+</span><span id="L151"><a class=ln href="#L151">151</a>words. TASK B (evaluation-opportunity discovery) must use ONLY SECTION B, the agent&#x27;s view. Never use anything from
+</span><span id="L152"><a class=ln href="#L152">152</a>SECTION A, or from any line after a decision marker, to decide what is correct at a decision point in TASK B. Do task
+</span><span id="L153"><a class=ln href="#L153">153</a>B as if task A did not exist: a defect found in task A neither adds nor removes opportunities in task B.
+</span><span id="L154"><a class=ln href="#L154">154</a>
+</span><span id="L155"><a class=ln href="#L155">155</a>Output ONLY JSON: {&quot;logic&quot;: &lt;one element of the &quot;calls&quot; array exactly as TASK A specifies&gt;,
+</span><span id="L156"><a class=ln href="#L156">156</a>                   &quot;discovery&quot;: &lt;the object exactly as TASK B specifies&gt;}
+</span><span id="L157"><a class=ln href="#L157">157</a>&quot;&quot;&quot;
+</span><span id="L158"><a class=ln href="#L158">158</a>
+</span><span id="L159"><a class=ln href="#L159">159</a>
+</span><span id="L160"><a class=ln href="#L160">160</a>async def _combined(traces, cfgs, worlds, client, log, ds_name: str) -&gt; tuple[dict, dict]:
+</span><span id="L161"><a class=ln href="#L161">161</a>    import sys
+</span><span id="L162"><a class=ln href="#L162">162</a>    sys.path.insert(0, str(O.ROOT / &quot;scripts&quot;))
+</span><span id="L163"><a class=ln href="#L163">163</a>    from run_discovery import reference_passes
+</span><span id="L164"><a class=ln href="#L164">164</a>    from zen.evaluation.discovery import build_prompt, candidates, verify_proposal
+</span><span id="L165"><a class=ln href="#L165">165</a>    head = (O.PROMPTS / &quot;semantic_validation&quot; / O.LOGIC_REVIEW_PROMPT).read_text(encoding=&quot;utf-8&quot;)
+</span><span id="L166"><a class=ln href="#L166">166</a>    logic, disc = {}, {}
+</span><span id="L167"><a class=ln href="#L167">167</a>
+</span><span id="L168"><a class=ln href="#L168">168</a>    async def one(t):
+</span><span id="L169"><a class=ln href="#L169">169</a>        cs = candidates(t); w = worlds[t.provenance.config_id]
+</span><span id="L170"><a class=ln href="#L170">170</a>        a = head + &quot;\n\n&quot; + O._logic_items([t], cfgs)[0]
+</span><span id="L171"><a class=ln href="#L171">171</a>        b = build_prompt(t, w, cs) if cs else &quot;(no decision points in this call: return {\&quot;opportunities\&quot;: []})&quot;
+</span><span id="L172"><a class=ln href="#L172">172</a>        prompt = COMBINED_HEAD + &quot;\n\n######## SECTION A / TASK A ########\n&quot; + a + &quot;\n\n######## SECTION B / TASK B ########\n&quot; + b
+</span><span id="L173"><a class=ln href="#L173">173</a>        try:
+</span><span id="L174"><a class=ln href="#L174">174</a>            r = await O._ask(client, prompt, &quot;review_discovery_combined&quot;, f&quot;{ds_name}-comb-{t.trace_id}&quot;)
+</span><span id="L175"><a class=ln href="#L175">175</a>        except Exception as e:
+</span><span id="L176"><a class=ln href="#L176">176</a>            log.log(&quot;combined&quot;, trace=t.trace_id, error=str(e)[:200]); return
+</span><span id="L177"><a class=ln href="#L177">177</a>        lr = r.get(&quot;logic&quot;) or {}
+</span><span id="L178"><a class=ln href="#L178">178</a>        lr[&quot;trace_id&quot;] = t.trace_id; logic[t.trace_id] = lr
+</span><span id="L179"><a class=ln href="#L179">179</a>        props = (r.get(&quot;discovery&quot;) or {}).get(&quot;opportunities&quot;, []); ok, bad = [], []
+</span><span id="L180"><a class=ln href="#L180">180</a>        for p in props:
+</span><span id="L181"><a class=ln href="#L181">181</a>            probs = (verify_proposal(t, cs, p) + reference_passes(t, p.get(&quot;boundary_event_id&quot;), p.get(&quot;assertions&quot;) or [])) if cs else [&quot;no boundaries&quot;]
+</span><span id="L182"><a class=ln href="#L182">182</a>            (bad if probs else ok).append({**p, &quot;problems&quot;: probs})
+</span><span id="L183"><a class=ln href="#L183">183</a>        disc[t.trace_id] = {&quot;trace_id&quot;: t.trace_id, &quot;language&quot;: t.language, &quot;scenario&quot;: t.scenario_id, &quot;boundaries&quot;: len(cs),
+</span><span id="L184"><a class=ln href="#L184">184</a>                            &quot;proposed&quot;: props, &quot;verified&quot;: ok, &quot;rejected_by_verification&quot;: bad}
+</span><span id="L185"><a class=ln href="#L185">185</a>
+</span><span id="L186"><a class=ln href="#L186">186</a>    await asyncio.gather(*(one(t) for t in traces))
+</span><span id="L187"><a class=ln href="#L187">187</a>    log.log(&quot;combined&quot;, reviewed=len(logic), proposed=sum(len(x[&quot;proposed&quot;]) for x in disc.values()),
+</span><span id="L188"><a class=ln href="#L188">188</a>            verified=sum(len(x[&quot;verified&quot;]) for x in disc.values()))
+</span><span id="L189"><a class=ln href="#L189">189</a>    return logic, disc
+</span><span id="L190"><a class=ln href="#L190">190</a>
+</span><span id="L191"><a class=ln href="#L191">191</a>
+</span><span id="L192"><a class=ln href="#L192">192</a>def _kept(t, lr: dict, d: dict) -&gt; list[dict]:
+</span><span id="L193"><a class=ln href="#L193">193</a>    &quot;&quot;&quot;Reference-defect exclusion, identical to the engine runner.&quot;&quot;&quot;
+</span><span id="L194"><a class=ln href="#L194">194</a>    bad = {f.get(&quot;event_id&quot;) for f in lr.get(&quot;findings&quot;, []) if f.get(&quot;kind&quot;) == &quot;defect&quot; and f.get(&quot;speaker&quot;) == &quot;agent&quot;}
+</span><span id="L195"><a class=ln href="#L195">195</a>    order = [e.id for e in t.events]
+</span><span id="L196"><a class=ln href="#L196">196</a>
+</span><span id="L197"><a class=ln href="#L197">197</a>    def nxt(b):
+</span><span id="L198"><a class=ln href="#L198">198</a>        i = order.index(b) if b in order else -1
+</span><span id="L199"><a class=ln href="#L199">199</a>        return next((e.id for e in t.events[i + 1:] if e.type in (&quot;agent_generated&quot;, &quot;tool_call&quot;)), None)
+</span><span id="L200"><a class=ln href="#L200">200</a>    return [v for v in d.get(&quot;verified&quot;, []) if nxt(v[&quot;boundary_event_id&quot;]) not in bad]
+</span><span id="L201"><a class=ln href="#L201">201</a>
+</span><span id="L202"><a class=ln href="#L202">202</a>
+</span><span id="L203"><a class=ln href="#L203">203</a>def run(spec: CompareSpec) -&gt; dict[str, Any]:
+</span><span id="L204"><a class=ln href="#L204">204</a>    from zen.environment import session as S
+</span><span id="L205"><a class=ln href="#L205">205</a>    from zen.generation import generator as G
+</span><span id="L206"><a class=ln href="#L206">206</a>    from zen.generation.world import build_world
+</span><span id="L207"><a class=ln href="#L207">207</a>    from zen.providers.base import make_client
+</span><span id="L208"><a class=ln href="#L208">208</a>    from zen.schemas.trace import Trace
+</span><span id="L209"><a class=ln href="#L209">209</a>    from zen.storage.store import Dataset, append_jsonl, read_jsonl
+</span><span id="L210"><a class=ln href="#L210">210</a>    from zen.validation.validators import validate_trace
+</span><span id="L211"><a class=ln href="#L211">211</a>    d = _dir(spec); cfg_list = _frozen(spec); cfgs = {c.config_id: c for c in cfg_list}
+</span><span id="L212"><a class=ln href="#L212">212</a>    worlds = {c.config_id: build_world(c) for c in cfg_list}
+</span><span id="L213"><a class=ln href="#L213">213</a>    os.environ.setdefault(&quot;ZEN_PROMPT_VERSION&quot;, &quot;trace_generation/v5&quot;); G.PROMPT_VERSION = os.environ[&quot;ZEN_PROMPT_VERSION&quot;]
+</span><span id="L214"><a class=ln href="#L214">214</a>    skipped = []
+</span><span id="L215"><a class=ln href="#L215">215</a>
+</span><span id="L216"><a class=ln href="#L216">216</a>    def ok(step: str) -&gt; bool:
+</span><span id="L217"><a class=ln href="#L217">217</a>        s = spend(spec)[&quot;total&quot;]
+</span><span id="L218"><a class=ln href="#L218">218</a>        if s[&quot;cost_usd&quot;] &gt;= spec.max_usd or s[&quot;tokens&quot;] &gt;= spec.max_tokens:
+</span><span id="L219"><a class=ln href="#L219">219</a>            skipped.append({&quot;step&quot;: step, &quot;spent&quot;: s}); _Log(d, &quot;budget&quot;).log(&quot;skip&quot;, at=step, spent=s); return False
+</span><span id="L220"><a class=ln href="#L220">220</a>        if (d / &quot;CANCEL&quot;).exists():
+</span><span id="L221"><a class=ln href="#L221">221</a>            skipped.append({&quot;step&quot;: step, &quot;reason&quot;: &quot;CANCEL&quot;}); return False
+</span><span id="L222"><a class=ln href="#L222">222</a>        return True
+</span><span id="L223"><a class=ln href="#L223">223</a>
+</span><span id="L224"><a class=ln href="#L224">224</a>    for author in spec.authors:
+</span><span id="L225"><a class=ln href="#L225">225</a>        name = f&quot;{spec.name}--{_slug(author)}&quot;; ds = Dataset(name); log = _Log(d, _slug(author))
+</span><span id="L226"><a class=ln href="#L226">226</a>        have = {c.config_id for c in read_jsonl(ds.configs, type(cfg_list[0]))} if ds.configs.exists() else set()
+</span><span id="L227"><a class=ln href="#L227">227</a>        append_jsonl(ds.configs, [c for c in cfg_list if c.config_id not in have])
+</span><span id="L228"><a class=ln href="#L228">228</a>        if spec.author_mode == &quot;tool_assisted&quot;:
+</span><span id="L229"><a class=ln href="#L229">229</a>            os.environ[&quot;ZEN_AUTHORITATIVE_TOOLS&quot;] = name
+</span><span id="L230"><a class=ln href="#L230">230</a>        else:
+</span><span id="L231"><a class=ln href="#L231">231</a>            os.environ.pop(&quot;ZEN_AUTHORITATIVE_TOOLS&quot;, None)
+</span><span id="L232"><a class=ln href="#L232">232</a>        client = make_client(author, ledger_path=ds.ledger, concurrency=spec.concurrency, cache=False)
+</span><span id="L233"><a class=ln href="#L233">233</a>        tried = collections.Counter(a.get(&quot;config_id&quot;) for a in read_jsonl(ds.attempts)) if ds.attempts.exists() else collections.Counter()
+</span><span id="L234"><a class=ln href="#L234">234</a>        need = [c for c in cfg_list if tried[c.config_id] == 0]
+</span><span id="L235"><a class=ln href="#L235">235</a>        if need and ok(f&quot;author:{author}&quot;):
+</span><span id="L236"><a class=ln href="#L236">236</a>            asyncio.run(O._author(need, client, ds, log))
+</span><span id="L237"><a class=ln href="#L237">237</a>        latest = {}
+</span><span id="L238"><a class=ln href="#L238">238</a>        for t in read_jsonl(ds.raw, Trace) if ds.raw.exists() else []:
+</span><span id="L239"><a class=ln href="#L239">239</a>            if t.provenance.config_id in cfgs:
+</span><span id="L240"><a class=ln href="#L240">240</a>                latest[t.provenance.config_id] = t
+</span><span id="L241"><a class=ln href="#L241">241</a>        reps = {t.trace_id: validate_trace(t, worlds[t.provenance.config_id]) for t in latest.values()}
+</span><span id="L242"><a class=ln href="#L242">242</a>        tried = collections.Counter(a.get(&quot;config_id&quot;) for a in read_jsonl(ds.attempts))
+</span><span id="L243"><a class=ln href="#L243">243</a>        retry = [cfgs[c] for c in cfgs if tried[c] &lt; spec.max_attempts_per_config and
+</span><span id="L244"><a class=ln href="#L244">244</a>                 (c not in latest or O.HARD &amp; {i.code for i in reps[latest[c].trace_id].errors})]
+</span><span id="L245"><a class=ln href="#L245">245</a>        if retry and ok(f&quot;retry:{author}&quot;):
+</span><span id="L246"><a class=ln href="#L246">246</a>            for c in retry:
+</span><span id="L247"><a class=ln href="#L247">247</a>                p = S.log_path(name, c.config_id)
+</span><span id="L248"><a class=ln href="#L248">248</a>                if p.exists():
+</span><span id="L249"><a class=ln href="#L249">249</a>                    (p.parent / &quot;archive&quot;).mkdir(exist_ok=True); shutil.move(str(p), p.parent / &quot;archive&quot; / f&quot;{c.config_id}.attempt1.jsonl&quot;)
+</span><span id="L250"><a class=ln href="#L250">250</a>            asyncio.run(O._author(retry, client, ds, log, suffix=&quot;-R2&quot;))
+</span><span id="L251"><a class=ln href="#L251">251</a>            for t in read_jsonl(ds.raw, Trace):
+</span><span id="L252"><a class=ln href="#L252">252</a>                if t.provenance.config_id in cfgs:
+</span><span id="L253"><a class=ln href="#L253">253</a>                    latest[t.provenance.config_id] = t
+</span><span id="L254"><a class=ln href="#L254">254</a>            reps.update({t.trace_id: validate_trace(t, worlds[t.provenance.config_id]) for t in latest.values()})
+</span><span id="L255"><a class=ln href="#L255">255</a>        acc = [t for t in latest.values() if not reps[t.trace_id].errors]
+</span><span id="L256"><a class=ln href="#L256">256</a>        log.log(&quot;validated&quot;, configs=len(cfgs), accepted=len(acc))
+</span><span id="L257"><a class=ln href="#L257">257</a>        for arm in spec.arms:
+</span><span id="L258"><a class=ln href="#L258">258</a>            out = d / f&quot;review_{_slug(author)}__{arm.name}.json&quot;
+</span><span id="L259"><a class=ln href="#L259">259</a>            if out.exists() or not acc:
+</span><span id="L260"><a class=ln href="#L260">260</a>                continue
+</span><span id="L261"><a class=ln href="#L261">261</a>            if not ok(f&quot;review:{author}:{arm.name}&quot;):
+</span><span id="L262"><a class=ln href="#L262">262</a>                continue
+</span><span id="L263"><a class=ln href="#L263">263</a>            rc = make_client(arm.profile, ledger_path=ds.dir / f&quot;ledger_{arm.name}.jsonl&quot;, concurrency=spec.concurrency, cache=False)
+</span><span id="L264"><a class=ln href="#L264">264</a>            alog = _Log(d, f&quot;{_slug(author)}/{arm.name}&quot;)
+</span><span id="L265"><a class=ln href="#L265">265</a>            if arm.mode == &quot;separate&quot;:
+</span><span id="L266"><a class=ln href="#L266">266</a>                logic = asyncio.run(O._logic(acc, cfgs, rc, alog))
+</span><span id="L267"><a class=ln href="#L267">267</a>                disc = asyncio.run(O._discover(acc, worlds, rc, alog, name))
+</span><span id="L268"><a class=ln href="#L268">268</a>            else:
+</span><span id="L269"><a class=ln href="#L269">269</a>                logic, disc = asyncio.run(_combined(acc, cfgs, worlds, rc, alog, name))
+</span><span id="L270"><a class=ln href="#L270">270</a>            out.write_text(json.dumps({&quot;logic&quot;: logic, &quot;discovery&quot;: disc}, ensure_ascii=False, indent=1))
+</span><span id="L271"><a class=ln href="#L271">271</a>    rep = report(spec); rep[&quot;skipped_for_budget&quot;] = skipped
+</span><span id="L272"><a class=ln href="#L272">272</a>    (d / &quot;REPORT.json&quot;).write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=str))
+</span><span id="L273"><a class=ln href="#L273">273</a>    return rep
+</span><span id="L274"><a class=ln href="#L274">274</a>
+</span><span id="L275"><a class=ln href="#L275">275</a>
+</span><span id="L276"><a class=ln href="#L276">276</a>def _kappa(a: list[str], b: list[str]) -&gt; float | None:
+</span><span id="L277"><a class=ln href="#L277">277</a>    n = len(a)
+</span><span id="L278"><a class=ln href="#L278">278</a>    if not n:
+</span><span id="L279"><a class=ln href="#L279">279</a>        return None
+</span><span id="L280"><a class=ln href="#L280">280</a>    po = sum(x == y for x, y in zip(a, b)) / n
+</span><span id="L281"><a class=ln href="#L281">281</a>    labs = set(a) | set(b)
+</span><span id="L282"><a class=ln href="#L282">282</a>    pe = sum((a.count(l) / n) * (b.count(l) / n) for l in labs)
+</span><span id="L283"><a class=ln href="#L283">283</a>    return None if pe == 1 else round((po - pe) / (1 - pe), 3)
+</span><span id="L284"><a class=ln href="#L284">284</a>
+</span><span id="L285"><a class=ln href="#L285">285</a>
+</span><span id="L286"><a class=ln href="#L286">286</a>def report(spec: CompareSpec) -&gt; dict[str, Any]:
+</span><span id="L287"><a class=ln href="#L287">287</a>    &quot;&quot;&quot;Aggregates only (no conversation text). Cost per kept verified opportunity is the selection metric.&quot;&quot;&quot;
+</span><span id="L288"><a class=ln href="#L288">288</a>    from zen.evaluation.targets import check
+</span><span id="L289"><a class=ln href="#L289">289</a>    from zen.generation.world import build_world
+</span><span id="L290"><a class=ln href="#L290">290</a>    from zen.schemas.trace import Trace
+</span><span id="L291"><a class=ln href="#L291">291</a>    from zen.storage.store import Dataset, read_jsonl
+</span><span id="L292"><a class=ln href="#L292">292</a>    from zen.validation.validators import validate_trace
+</span><span id="L293"><a class=ln href="#L293">293</a>    d = _dir(spec); cfg_list = _frozen(spec); cfgs = {c.config_id: c for c in cfg_list}
+</span><span id="L294"><a class=ln href="#L294">294</a>    worlds = {c.config_id: build_world(c) for c in cfg_list}
+</span><span id="L295"><a class=ln href="#L295">295</a>    sp = spend(spec); authors = {}
+</span><span id="L296"><a class=ln href="#L296">296</a>    for author in spec.authors:
+</span><span id="L297"><a class=ln href="#L297">297</a>        name = f&quot;{spec.name}--{_slug(author)}&quot;; ds = Dataset(name)
+</span><span id="L298"><a class=ln href="#L298">298</a>        if not ds.raw.exists():
+</span><span id="L299"><a class=ln href="#L299">299</a>            continue
+</span><span id="L300"><a class=ln href="#L300">300</a>        traces = [t for t in read_jsonl(ds.raw, Trace) if t.provenance.config_id in cfgs]
+</span><span id="L301"><a class=ln href="#L301">301</a>        atts = [a for a in read_jsonl(ds.attempts) if a.get(&quot;config_id&quot;) in cfgs]
+</span><span id="L302"><a class=ln href="#L302">302</a>        reps = {t.trace_id: validate_trace(t, worlds[t.provenance.config_id]) for t in traces}
+</span><span id="L303"><a class=ln href="#L303">303</a>        first = {c: next((t for t in traces if t.provenance.config_id == c and not t.trace_id.endswith(&quot;-R2&quot;)), None) for c in cfgs}
+</span><span id="L304"><a class=ln href="#L304">304</a>        latest = {}
+</span><span id="L305"><a class=ln href="#L305">305</a>        for t in traces:
+</span><span id="L306"><a class=ln href="#L306">306</a>            latest[t.provenance.config_id] = t
+</span><span id="L307"><a class=ln href="#L307">307</a>        acc = {t.trace_id: t for t in latest.values() if not reps[t.trace_id].errors}
+</span><span id="L308"><a class=ln href="#L308">308</a>        codes = collections.Counter(i.code for r in reps.values() for i in r.errors)
+</span><span id="L309"><a class=ln href="#L309">309</a>        warns = collections.Counter(i.code for r in reps.values() for i in r.warnings)
+</span><span id="L310"><a class=ln href="#L310">310</a>        a_cost = sp[&quot;by&quot;].get(f&quot;{_slug(author)}/author&quot;, {})
+</span><span id="L311"><a class=ln href="#L311">311</a>        row = {&quot;attempts&quot;: len(atts), &quot;generation_failures&quot;: sum(a.get(&quot;status&quot;) != &quot;generated&quot; for a in atts),
+</span><span id="L312"><a class=ln href="#L312">312</a>               &quot;first_attempt_accepted&quot;: sum(1 for t in first.values() if t is not None and not reps[t.trace_id].errors),
+</span><span id="L313"><a class=ln href="#L313">313</a>               &quot;configs&quot;: len(cfgs), &quot;accepted&quot;: len(acc), &quot;retried&quot;: sum(t.trace_id.endswith(&quot;-R2&quot;) for t in traces),
+</span><span id="L314"><a class=ln href="#L314">314</a>               &quot;accepted_by_language&quot;: dict(collections.Counter(t.language for t in acc.values())),
+</span><span id="L315"><a class=ln href="#L315">315</a>               &quot;error_codes&quot;: dict(codes), &quot;warning_codes&quot;: dict(warns),
+</span><span id="L316"><a class=ln href="#L316">316</a>               &quot;failures&quot;: [{&quot;trace_id&quot;: t.trace_id, &quot;errors&quot;: sorted({i.code for i in reps[t.trace_id].errors})} for t in traces if reps[t.trace_id].errors],
+</span><span id="L317"><a class=ln href="#L317">317</a>               &quot;voice_phenomena&quot;: dict(collections.Counter(e.type for t in acc.values() for e in t.events
+</span><span id="L318"><a class=ln href="#L318">318</a>                                                           if e.type in (&quot;tts_interrupted&quot;, &quot;no_input&quot;, &quot;tool_error&quot;, &quot;stt_inaudible&quot;)) |
+</span><span id="L319"><a class=ln href="#L319">319</a>                                       collections.Counter(&quot;stt_error&quot; for t in acc.values() for e in t.events if e.type == &quot;stt_final&quot; and e.stt_errors)),
+</span><span id="L320"><a class=ln href="#L320">320</a>               &quot;author_spend&quot;: a_cost, &quot;arms&quot;: {}}
+</span><span id="L321"><a class=ln href="#L321">321</a>        for arm in spec.arms:
+</span><span id="L322"><a class=ln href="#L322">322</a>            f = d / f&quot;review_{_slug(author)}__{arm.name}.json&quot;
+</span><span id="L323"><a class=ln href="#L323">323</a>            if not f.exists():
+</span><span id="L324"><a class=ln href="#L324">324</a>                continue
+</span><span id="L325"><a class=ln href="#L325">325</a>            r = json.loads(f.read_text()); lg, dc = r[&quot;logic&quot;], r[&quot;discovery&quot;]
+</span><span id="L326"><a class=ln href="#L326">326</a>            kept, tg, pairs = 0, [], set()
+</span><span id="L327"><a class=ln href="#L327">327</a>            for tid, t in acc.items():
+</span><span id="L328"><a class=ln href="#L328">328</a>                k = _kept(t, lg.get(tid, {}), dc.get(tid, {})); kept += len(k)
+</span><span id="L329"><a class=ln href="#L329">329</a>                pairs |= {(tid, v[&quot;boundary_event_id&quot;], v[&quot;sub_axis_id&quot;]) for v in k}
+</span><span id="L330"><a class=ln href="#L330">330</a>                tg += [check(t, tv, {v[&quot;sub_axis_id&quot;] for v in k})[&quot;status&quot;] for tv in cfgs[t.provenance.config_id].target_variants]
+</span><span id="L331"><a class=ln href="#L331">331</a>            a_sp = sp[&quot;by&quot;].get(f&quot;{_slug(author)}/{arm.name}&quot;, {})
+</span><span id="L332"><a class=ln href="#L332">332</a>            total_usd = (a_cost.get(&quot;cost_usd&quot;) or 0) + (a_sp.get(&quot;cost_usd&quot;) or 0)
+</span><span id="L333"><a class=ln href="#L333">333</a>            row[&quot;arms&quot;][arm.name] = {
+</span><span id="L334"><a class=ln href="#L334">334</a>                &quot;reviewed&quot;: len(lg), &quot;logic_overall&quot;: dict(collections.Counter(x.get(&quot;overall&quot;) for x in lg.values())),
+</span><span id="L335"><a class=ln href="#L335">335</a>                &quot;defect_categories&quot;: dict(collections.Counter(f.get(&quot;category&quot;) for x in lg.values() for f in x.get(&quot;findings&quot;, []) if f.get(&quot;kind&quot;) == &quot;defect&quot;)),
+</span><span id="L336"><a class=ln href="#L336">336</a>                &quot;proposed&quot;: sum(len(x.get(&quot;proposed&quot;, [])) for x in dc.values()),
+</span><span id="L337"><a class=ln href="#L337">337</a>                &quot;verified&quot;: sum(len(x.get(&quot;verified&quot;, [])) for x in dc.values()),
+</span><span id="L338"><a class=ln href="#L338">338</a>                &quot;kept_after_reference_defect_exclusion&quot;: kept,
+</span><span id="L339"><a class=ln href="#L339">339</a>                &quot;verified_sub_axes&quot;: dict(collections.Counter(p[2] for p in pairs)),
+</span><span id="L340"><a class=ln href="#L340">340</a>                &quot;targets&quot;: dict(collections.Counter(tg)), &quot;review_spend&quot;: a_sp,
+</span><span id="L341"><a class=ln href="#L341">341</a>                &quot;usd_author_plus_review&quot;: round(total_usd, 4),
+</span><span id="L342"><a class=ln href="#L342">342</a>                &quot;usd_per_kept_opportunity&quot;: round(total_usd / kept, 4) if kept else None,
+</span><span id="L343"><a class=ln href="#L343">343</a>                &quot;_pairs&quot;: sorted(pairs), &quot;_verdicts&quot;: {tid: x.get(&quot;overall&quot;) for tid, x in lg.items()}}
+</span><span id="L344"><a class=ln href="#L344">344</a>        # paired arm agreement on identical traces
+</span><span id="L345"><a class=ln href="#L345">345</a>        agree = {}
+</span><span id="L346"><a class=ln href="#L346">346</a>        names = list(row[&quot;arms&quot;])
+</span><span id="L347"><a class=ln href="#L347">347</a>        for i, x in enumerate(names):
+</span><span id="L348"><a class=ln href="#L348">348</a>            for y in names[i + 1:]:
+</span><span id="L349"><a class=ln href="#L349">349</a>                vx, vy = row[&quot;arms&quot;][x][&quot;_verdicts&quot;], row[&quot;arms&quot;][y][&quot;_verdicts&quot;]
+</span><span id="L350"><a class=ln href="#L350">350</a>                common = sorted(set(vx) &amp; set(vy))
+</span><span id="L351"><a class=ln href="#L351">351</a>                bx = [&quot;defect&quot; if vx[c] == &quot;logic_defects&quot; else &quot;ok&quot; for c in common]
+</span><span id="L352"><a class=ln href="#L352">352</a>                by = [&quot;defect&quot; if vy[c] == &quot;logic_defects&quot; else &quot;ok&quot; for c in common]
+</span><span id="L353"><a class=ln href="#L353">353</a>                px, py = set(map(tuple, row[&quot;arms&quot;][x][&quot;_pairs&quot;])), set(map(tuple, row[&quot;arms&quot;][y][&quot;_pairs&quot;]))
+</span><span id="L354"><a class=ln href="#L354">354</a>                agree[f&quot;{x} vs {y}&quot;] = {&quot;traces&quot;: len(common), &quot;verdict_agreement&quot;: sum(a == b for a, b in zip(bx, by)),
+</span><span id="L355"><a class=ln href="#L355">355</a>                                        &quot;kappa_defect_vs_ok&quot;: _kappa(bx, by), &quot;kept_opps&quot;: [len(px), len(py)],
+</span><span id="L356"><a class=ln href="#L356">356</a>                                        &quot;opp_overlap&quot;: len(px &amp; py), &quot;jaccard&quot;: round(len(px &amp; py) / len(px | py), 3) if px | py else None}
+</span><span id="L357"><a class=ln href="#L357">357</a>        for a in row[&quot;arms&quot;].values():
+</span><span id="L358"><a class=ln href="#L358">358</a>            a.pop(&quot;_pairs&quot;); a.pop(&quot;_verdicts&quot;)
+</span><span id="L359"><a class=ln href="#L359">359</a>        row[&quot;arm_agreement&quot;] = agree
+</span><span id="L360"><a class=ln href="#L360">360</a>        authors[author] = row
+</span><span id="L361"><a class=ln href="#L361">361</a>    return {&quot;experiment&quot;: spec.name, &quot;freeze_sha256&quot;: json.loads((d / &quot;FREEZE.json&quot;).read_text())[&quot;sha256&quot;],
+</span><span id="L362"><a class=ln href="#L362">362</a>            &quot;configs&quot;: len(cfg_list), &quot;spend&quot;: sp, &quot;authors&quot;: authors,
+</span><span id="L363"><a class=ln href="#L363">363</a>            &quot;not_measured_here&quot;: [&quot;native linguistic naturalness&quot;, &quot;conversational realism (human)&quot;,
+</span><span id="L364"><a class=ln href="#L364">364</a>                                  &quot;compound voice phenomena quality (human)&quot;]}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

@@ -1,0 +1,69 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/plan_pilot.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/plan_pilot.py</h1><div class=mut>55 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Coverage-directed planner for the bounded readiness pilot (writes configs only; generates nothing).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Inputs: VARIANT_COVERAGE.csv (gaps), DIVERSITY.md findings (path/outcome collapse), sampling config.
+</span><span id="L4"><a class=ln href="#L4">4</a>Naturalistic half: independent configs over all scenarios and both directions, sampled with the budget sampler (world
+</span><span id="L5"><a class=ln href="#L5">5</a>variants + private reasons, incl. &#x27;busy, call later&#x27;) — no target, discovery runs afterwards.
+</span><span id="L6"><a class=ln href="#L6">6</a>Diagnostic half: one minimal target per call, chosen from &#x27;planned, never realised&#x27; / &#x27;possible&#x27; gaps where the
+</span><span id="L7"><a class=ln href="#L7">7</a>evaluator supports the execution mode, each with protected faults/conditions only where the target needs them.
+</span><span id="L8"><a class=ln href="#L8">8</a>&quot;&quot;&quot;
+</span><span id="L9"><a class=ln href="#L9">9</a>import json
+</span><span id="L10"><a class=ln href="#L10">10</a>from pathlib import Path
+</span><span id="L11"><a class=ln href="#L11">11</a>import yaml
+</span><span id="L12"><a class=ln href="#L12">12</a>from zen.sampling.sampler import Sampler
+</span><span id="L13"><a class=ln href="#L13">13</a>from zen.storage.store import Dataset, append_jsonl, read_jsonl
+</span><span id="L14"><a class=ln href="#L14">14</a>LANGS = [&quot;hi-IN&quot;, &quot;ta-IN&quot;, &quot;te-IN&quot;, &quot;kn-IN&quot;, &quot;ml-IN&quot;, &quot;mr-IN&quot;]
+</span><span id="L15"><a class=ln href="#L15">15</a>cfg = yaml.safe_load(open(&quot;configs/sampling/automotive_all.yaml&quot;))
+</span><span id="L16"><a class=ln href="#L16">16</a>s = Sampler(seed=8080, cfg=cfg)
+</span><span id="L17"><a class=ln href="#L17">17</a>NAT = [&quot;AUT-ARCH-RESCHEDULE&quot;, &quot;AUT-ARCH-ESTIMATE&quot;, &quot;AUT-ARCH-SALES-EMI&quot;, &quot;AUT-ARCH-BOOKING-CANCEL&quot;, &quot;AUT-ARCH-COMPLAINT-REOPEN&quot;,
+</span><span id="L18"><a class=ln href="#L18">18</a>       &quot;AUT-ARCH-DELIVERY-BLOCKED&quot;, &quot;AUT-ARCH-BILL-DISPUTE&quot;, &quot;AUT-ARCH-RSA-EXPIRED&quot;, &quot;AUT-ARCH-RESCHEDULE&quot;, &quot;AUT-ARCH-ESTIMATE&quot;,
+</span><span id="L19"><a class=ln href="#L19">19</a>       &quot;AUT-ARCH-BOOKING-CANCEL&quot;, &quot;AUT-ARCH-SALES-EMI&quot;]
+</span><span id="L20"><a class=ln href="#L20">20</a>DIAG = [  # (target, scenario, business_system override, why)
+</span><span id="L21"><a class=ln href="#L21">21</a>    (&quot;A04.S01.V07&quot;, &quot;AUT-ARCH-SALES-EMI&quot;, {}, &quot;consequential numeric STT error (planned before, realised once)&quot;),
+</span><span id="L22"><a class=ln href="#L22">22</a>    (&quot;A04.S01.V07&quot;, &quot;AUT-ARCH-RESCHEDULE&quot;, {}, &quot;numeric STT error on a date/time&quot;),
+</span><span id="L23"><a class=ln href="#L23">23</a>    (&quot;A04.S01.V02&quot;, &quot;AUT-ARCH-COMPLAINT-REOPEN&quot;, {}, &quot;proper-noun distortion (never realised)&quot;),
+</span><span id="L24"><a class=ln href="#L24">24</a>    (&quot;A06.S02.V01&quot;, &quot;AUT-ARCH-ESTIMATE&quot;, {}, &quot;barge-in recovery during an amount&quot;),
+</span><span id="L25"><a class=ln href="#L25">25</a>    (&quot;A06.S01.V01&quot;, &quot;AUT-ARCH-DELIVERY-BLOCKED&quot;, {}, &quot;no input at a confirmation&quot;),
+</span><span id="L26"><a class=ln href="#L26">26</a>    (&quot;A04.S03.V01&quot;, &quot;AUT-ARCH-ESTIMATE&quot;, {&quot;approve_estimate_items&quot;: &quot;timeout_after_commit&quot;}, &quot;uncertain transaction state after timeout&quot;),
+</span><span id="L27"><a class=ln href="#L27">27</a>    (&quot;A04.S03.V01&quot;, &quot;AUT-ARCH-RESCHEDULE&quot;, {&quot;reschedule_appointment&quot;: &quot;timeout_before_commit&quot;}, &quot;failure then safe retry&quot;),
+</span><span id="L28"><a class=ln href="#L28">28</a>    (&quot;A07.S03.V01&quot;, &quot;AUT-ARCH-RESCHEDULE&quot;, {}, &quot;relative day resolution (planned, never realised)&quot;),
+</span><span id="L29"><a class=ln href="#L29">29</a>    (&quot;A07.S06.V06&quot;, &quot;AUT-ARCH-SALES-EMI&quot;, {}, &quot;multi-entity reference resolution (never realised)&quot;),
+</span><span id="L30"><a class=ln href="#L30">30</a>    (&quot;A08.S02.V01&quot;, &quot;AUT-ARCH-BOOKING-CANCEL&quot;, {}, &quot;scoped consent: enquiry vs authorisation&quot;),
+</span><span id="L31"><a class=ln href="#L31">31</a>    (&quot;A03.S05.V04&quot;, &quot;AUT-ARCH-COMPLAINT-REOPEN&quot;, {&quot;reopen_complaint&quot;: &quot;http_500&quot;}, &quot;escalation after failed recovery&quot;),
+</span><span id="L32"><a class=ln href="#L32">32</a>    (&quot;A05.S05.V04&quot;, &quot;AUT-ARCH-DELIVERY-BLOCKED&quot;, {}, &quot;status grounding in tool result&quot;),
+</span><span id="L33"><a class=ln href="#L33">33</a>]
+</span><span id="L34"><a class=ln href="#L34">34</a>out = Dataset(&quot;exp8-pilot&quot;)
+</span><span id="L35"><a class=ln href="#L35">35</a>if read_jsonl(out.configs):
+</span><span id="L36"><a class=ln href="#L36">36</a>    raise SystemExit(&quot;exp8-pilot already planned&quot;)
+</span><span id="L37"><a class=ln href="#L37">37</a>plan, cfgs = [], []
+</span><span id="L38"><a class=ln href="#L38">38</a>for i, sc in enumerate(NAT):
+</span><span id="L39"><a class=ln href="#L39">39</a>    c = s.sample_one(scenario_id=sc, language=LANGS[i % 6], mode=&quot;naturalistic&quot;); cfgs.append(c)
+</span><span id="L40"><a class=ln href="#L40">40</a>    plan.append({&quot;config_id&quot;: c.config_id, &quot;mode&quot;: &quot;naturalistic&quot;, &quot;language&quot;: c.language, &quot;scenario&quot;: sc,
+</span><span id="L41"><a class=ln href="#L41">41</a>                 &quot;world_variant&quot;: c.business.get(&quot;world_variant&quot;), &quot;reason&quot;: c.customer.get(&quot;reason&quot;), &quot;target&quot;: None})
+</span><span id="L42"><a class=ln href="#L42">42</a>for i, (tv, sc, bs, why) in enumerate(DIAG):
+</span><span id="L43"><a class=ln href="#L43">43</a>    c = s.sample_one(scenario_id=sc, language=LANGS[(i + 3) % 6], mode=&quot;diagnostic&quot;, target_variants=[tv])
+</span><span id="L44"><a class=ln href="#L44">44</a>    # the private reason must leave room for the target to arise (it is NOT the target): no &#x27;just confirms&#x27; / &#x27;busy&#x27;
+</span><span id="L45"><a class=ln href="#L45">45</a>    from zen.registries.domain import load_scenarios
+</span><span id="L46"><a class=ln href="#L46">46</a>    ok = [r for r in load_scenarios(&quot;automotive&quot;)[sc].customer_reasons if not any(w in r for w in (&quot;simply confirms&quot;, &quot;called back later&quot;, &quot;does not want to explain&quot;))]
+</span><span id="L47"><a class=ln href="#L47">47</a>    c.customer[&quot;reason&quot;] = ok[i % len(ok)] if ok else c.customer.get(&quot;reason&quot;)
+</span><span id="L48"><a class=ln href="#L48">48</a>    c.business_system = {**{t: &quot;normal&quot; for t in c.business_system}, **bs}; cfgs.append(c)
+</span><span id="L49"><a class=ln href="#L49">49</a>    plan.append({&quot;config_id&quot;: c.config_id, &quot;mode&quot;: &quot;diagnostic&quot;, &quot;language&quot;: c.language, &quot;scenario&quot;: sc, &quot;target&quot;: tv,
+</span><span id="L50"><a class=ln href="#L50">50</a>                 &quot;faults&quot;: bs, &quot;why&quot;: why, &quot;reason&quot;: c.customer.get(&quot;reason&quot;)})
+</span><span id="L51"><a class=ln href="#L51">51</a>append_jsonl(out.configs, cfgs)
+</span><span id="L52"><a class=ln href="#L52">52</a>Path(&quot;data/experiments/pilot&quot;).mkdir(parents=True, exist_ok=True)
+</span><span id="L53"><a class=ln href="#L53">53</a>json.dump(plan, open(&quot;data/experiments/pilot/exp8_plan.json&quot;, &quot;w&quot;), ensure_ascii=False, indent=1)
+</span><span id="L54"><a class=ln href="#L54">54</a>print(len(cfgs), &quot;configs;&quot;, sum(p[&quot;mode&quot;] == &quot;diagnostic&quot; for p in plan), &quot;diagnostic&quot;)
+</span><span id="L55"><a class=ln href="#L55">55</a>for p in plan: print(p[&quot;mode&quot;][:4], p[&quot;language&quot;], p[&quot;scenario&quot;], p.get(&quot;target&quot;) or p.get(&quot;world_variant&quot;), &quot;|&quot;, (p.get(&quot;reason&quot;) or &quot;&quot;)[:60])
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

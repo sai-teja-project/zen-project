@@ -1,0 +1,111 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/screen_preflight.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/screen_preflight.py</h1><div class=mut>97 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Screening preflight (owner 2026-12-02; no spend, no model call). Records run-level fingerprints BEFORE any generation and refuses on a defect:
+</span><span id="L2"><a class=ln href="#L2">2</a>clean committed tree; engine-generated openings pass the opening gate in both languages; caller-view sync for every planned plan; per-setting model-config
+</span><span id="L3"><a class=ln href="#L3">3</a>hashes; prompt/rule/registry hashes. Writes &lt;out&gt;/PREFLIGHT.json (read by the monitor). Does not change generation.
+</span><span id="L4"><a class=ln href="#L4">4</a>Usage: screen_preflight.py --out DIR [--phase 1] [--settings a,b] [--allow-dirty]&quot;&quot;&quot;
+</span><span id="L5"><a class=ln href="#L5">5</a>from __future__ import annotations
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>import argparse
+</span><span id="L8"><a class=ln href="#L8">8</a>import hashlib
+</span><span id="L9"><a class=ln href="#L9">9</a>import json
+</span><span id="L10"><a class=ln href="#L10">10</a>import os
+</span><span id="L11"><a class=ln href="#L11">11</a>import subprocess
+</span><span id="L12"><a class=ln href="#L12">12</a>import sys
+</span><span id="L13"><a class=ln href="#L13">13</a>from pathlib import Path
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;)); sys.path.insert(0, str(REPO / &quot;scripts&quot;))
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>def h(o) -&gt; str: return hashlib.sha256((o if isinstance(o, str) else json.dumps(o, sort_keys=True, ensure_ascii=False, default=str)).encode()).hexdigest()[:16]
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>def tree() -&gt; dict:
+</span><span id="L22"><a class=ln href="#L22">22</a>    run = lambda *a: subprocess.run([&quot;git&quot;, *a], cwd=REPO, capture_output=True, text=True).stdout.strip()      # noqa: E731
+</span><span id="L23"><a class=ln href="#L23">23</a>    return {&quot;commit&quot;: run(&quot;rev-parse&quot;, &quot;HEAD&quot;), &quot;branch&quot;: run(&quot;rev-parse&quot;, &quot;--abbrev-ref&quot;, &quot;HEAD&quot;), &quot;dirty_files&quot;: [l for l in run(&quot;status&quot;, &quot;--porcelain&quot;).splitlines() if l.strip()]}
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>def tracked_hash(prefixes) -&gt; str:
+</span><span id="L27"><a class=ln href="#L27">27</a>    files = subprocess.run([&quot;git&quot;, &quot;ls-files&quot;, &quot;-z&quot;, *prefixes], cwd=REPO, capture_output=True, text=True).stdout.split(&quot;\0&quot;)
+</span><span id="L28"><a class=ln href="#L28">28</a>    d = hashlib.sha256()
+</span><span id="L29"><a class=ln href="#L29">29</a>    for f in sorted(x for x in files if x):
+</span><span id="L30"><a class=ln href="#L30">30</a>        p = REPO / f
+</span><span id="L31"><a class=ln href="#L31">31</a>        if p.is_file() and not p.is_symlink(): d.update(f.encode()); d.update(p.read_bytes())
+</span><span id="L32"><a class=ln href="#L32">32</a>    return d.hexdigest()[:16]
+</span><span id="L33"><a class=ln href="#L33">33</a>
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>def opening_preflight() -&gt; list[dict]:
+</span><span id="L36"><a class=ln href="#L36">36</a>    &quot;&quot;&quot;every pickup line the engine can produce, as the opening gate sees it: outbound = pickup then agent greeting; inbound = agent greeting first.&quot;&quot;&quot;
+</span><span id="L37"><a class=ln href="#L37">37</a>    from zen.engine import v3 as V3
+</span><span id="L38"><a class=ln href="#L38">38</a>    from zen.simulation.opening import order_issues
+</span><span id="L39"><a class=ln href="#L39">39</a>    out = []
+</span><span id="L40"><a class=ln href="#L40">40</a>    for lang, lines in V3.PICKUP.items():
+</span><span id="L41"><a class=ln href="#L41">41</a>        for line in lines:
+</span><span id="L42"><a class=ln href="#L42">42</a>            ev = [{&quot;type&quot;: &quot;customer_speech&quot;, &quot;id&quot;: &quot;E1&quot;, &quot;reference_text&quot;: line}, {&quot;type&quot;: &quot;stt_final&quot;, &quot;text&quot;: line}, {&quot;type&quot;: &quot;agent_generated&quot;, &quot;id&quot;: &quot;E2&quot;, &quot;raw_text&quot;: &quot;namaste&quot;}]
+</span><span id="L43"><a class=ln href="#L43">43</a>            out.append({&quot;language&quot;: lang, &quot;line&quot;: line, &quot;direction&quot;: &quot;outbound&quot;, &quot;issues&quot;: order_issues(ev, &quot;outbound&quot;)})
+</span><span id="L44"><a class=ln href="#L44">44</a>    return out
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>def caller_sync_preflight(plans: list[dict]) -&gt; list[dict]:
+</span><span id="L48"><a class=ln href="#L48">48</a>    from zen.engine import caller_sync as CS, v3 as V3
+</span><span id="L49"><a class=ln href="#L49">49</a>    import v2_run as R
+</span><span id="L50"><a class=ln href="#L50">50</a>    res = []
+</span><span id="L51"><a class=ln href="#L51">51</a>    for p in plans:
+</span><span id="L52"><a class=ln href="#L52">52</a>        sit = R.feasible_situation(p)
+</span><span id="L53"><a class=ln href="#L53">53</a>        if sit is None: res.append({&quot;plan&quot;: p[&quot;plan_id&quot;], &quot;error&quot;: &quot;no feasible situation&quot;}); continue
+</span><span id="L54"><a class=ln href="#L54">54</a>        world, vmap = V3.prepare_world(p, sit); cview = CS.synced_view(sit, world, vmap)
+</span><span id="L55"><a class=ln href="#L55">55</a>        res.append({&quot;plan&quot;: p[&quot;plan_id&quot;], &quot;mismatches&quot;: CS.mismatches(cview, world.initial_state, sit, orig=world._orig_state)})
+</span><span id="L56"><a class=ln href="#L56">56</a>    return res
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>def main() -&gt; None:
+</span><span id="L60"><a class=ln href="#L60">60</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;--out&quot;, required=True); ap.add_argument(&quot;--phase&quot;, type=int, default=1); ap.add_argument(&quot;--settings&quot;); ap.add_argument(&quot;--allow-dirty&quot;, action=&quot;store_true&quot;)
+</span><span id="L61"><a class=ln href="#L61">61</a>    ap.add_argument(&quot;--plans-file&quot;); ap.add_argument(&quot;--plan-range&quot;); a = ap.parse_args()
+</span><span id="L62"><a class=ln href="#L62">62</a>    import screen_stage1 as S
+</span><span id="L63"><a class=ln href="#L63">63</a>    from zen.engine import adjudicator as AJ, audit_gate as AG, caller_guard as CG, gate_suite as GS, turn_budget as TB, v3 as V3
+</span><span id="L64"><a class=ln href="#L64">64</a>    import yaml
+</span><span id="L65"><a class=ln href="#L65">65</a>    only = a.settings.split(&quot;,&quot;) if a.settings else None; rng = tuple(int(x) for x in a.plan_range.split(&quot;:&quot;)) if a.plan_range else None; pf = Path(a.plans_file).expanduser() if a.plans_file else S.PLAN_SOURCE
+</span><span id="L66"><a class=ln href="#L66">66</a>    jobs = S.jobs_for(a.phase, only, pf, rng); t = tree()
+</span><span id="L67"><a class=ln href="#L67">67</a>    prof = yaml.safe_load((REPO / &quot;configs/providers/profiles.yaml&quot;).read_text())[&quot;profiles&quot;]; prof.update(yaml.safe_load((REPO / &quot;configs/providers/screening.yaml&quot;).read_text())[&quot;profiles&quot;])
+</span><span id="L68"><a class=ln href="#L68">68</a>    strip = lambda d: {k: v for k, v in d.items() if k not in (&quot;project&quot;, &quot;base_url&quot;, &quot;base_url_env&quot;, &quot;api_key_env&quot;)}      # noqa: E731
+</span><span id="L69"><a class=ln href="#L69">69</a>    per_setting = {}
+</span><span id="L70"><a class=ln href="#L70">70</a>    for j in jobs:
+</span><span id="L71"><a class=ln href="#L71">71</a>        roles = j[&quot;roles&quot;]; per_setting[j[&quot;setting&quot;]] = {&quot;profile&quot;: j.get(&quot;profile&quot;), &quot;roles&quot;: roles, &quot;role_config_hash&quot;: {r: h(strip(prof[p])) for r, p in roles.items()}, &quot;factor&quot;: j[&quot;factor&quot;]}
+</span><span id="L72"><a class=ln href="#L72">72</a>    base = per_setting.get(&quot;baseline&quot;, {}).get(&quot;role_config_hash&quot;, {}); iso = {}
+</span><span id="L73"><a class=ln href="#L73">73</a>    for s, v in per_setting.items():
+</span><span id="L74"><a class=ln href="#L74">74</a>        iso[s] = sorted(r for r in v[&quot;role_config_hash&quot;] if base and v[&quot;role_config_hash&quot;].get(r) != base.get(r))
+</span><span id="L75"><a class=ln href="#L75">75</a>    plans = json.loads(pf.read_text()); wanted = set(S.PHASE_PLANS[a.phase]) if a.phase in S.PHASE_PLANS else {j[&quot;plan&quot;][&quot;plan_id&quot;] for j in jobs}; src_plans = [p for p in (plans if isinstance(plans, list) else plans.get(&quot;plans&quot;, [])) if p.get(&quot;plan_id&quot;) in wanted]
+</span><span id="L76"><a class=ln href="#L76">76</a>    problems = []
+</span><span id="L77"><a class=ln href="#L77">77</a>    if t[&quot;dirty_files&quot;] and not a.allow_dirty: problems.append(f&quot;tree has {len(t[&#x27;dirty_files&#x27;])} uncommitted file(s)&quot;)
+</span><span id="L78"><a class=ln href="#L78">78</a>    op = opening_preflight(); bad = [o for o in op if o[&quot;issues&quot;]]
+</span><span id="L79"><a class=ln href="#L79">79</a>    if bad: problems.append(f&quot;{len(bad)} engine pickup line(s) fail the opening gate: &quot; + &quot;; &quot;.join(f&quot;{o[&#x27;language&#x27;]} {o[&#x27;line&#x27;]!r}&quot; for o in bad))
+</span><span id="L80"><a class=ln href="#L80">80</a>    try: cs = caller_sync_preflight([dict(p, plan_id=p[&quot;plan_id&quot;]) for p in src_plans]); badc = [c for c in cs if c.get(&quot;mismatches&quot;) or c.get(&quot;error&quot;)]
+</span><span id="L81"><a class=ln href="#L81">81</a>    except Exception as e:  # noqa: BLE001
+</span><span id="L82"><a class=ln href="#L82">82</a>        cs = [{&quot;error&quot;: f&quot;{type(e).__name__}: {str(e)[:160]}&quot;}]; badc = cs
+</span><span id="L83"><a class=ln href="#L83">83</a>    if badc: problems.append(&quot;caller-view sync preflight: &quot; + json.dumps(badc)[:300])
+</span><span id="L84"><a class=ln href="#L84">84</a>    for s, rs in iso.items():
+</span><span id="L85"><a class=ln href="#L85">85</a>        want = {&quot;-&quot;: [], &quot;caller&quot;: [&quot;caller&quot;], &quot;agent&quot;: [&quot;agent&quot;], &quot;combo&quot;: [&quot;agent&quot;, &quot;audit&quot;, &quot;caller&quot;], &quot;prompt&quot;: []}.get(per_setting[s][&quot;factor&quot;], None)
+</span><span id="L86"><a class=ln href="#L86">86</a>        if s != &quot;baseline&quot; and want is not None and sorted(rs) != sorted(want): problems.append(f&quot;setting {s} changes roles {rs}, expected {want}&quot;)
+</span><span id="L87"><a class=ln href="#L87">87</a>    rec = {&quot;version&quot;: &quot;screen-preflight/1&quot;, &quot;tree&quot;: t, &quot;registries_sha&quot;: {&quot;domain_automotive&quot;: tracked_hash([&quot;registries/domains/automotive&quot;]), &quot;evaluation&quot;: tracked_hash([&quot;registries/evaluation&quot;]), &quot;linguistic_aggregates&quot;: tracked_hash([&quot;registries/linguistic/production_aggregates&quot;])},
+</span><span id="L88"><a class=ln href="#L88">88</a>           &quot;gate_suite_version&quot;: GS.version(), &quot;gate_versions&quot;: {&quot;adjudicator&quot;: AJ.VERSION, &quot;audit_gate&quot;: getattr(AG, &quot;VERSION&quot;, None), &quot;caller_guard&quot;: CG.VERSION, &quot;turn_budget&quot;: TB.VERSION, &quot;v3&quot;: getattr(V3, &quot;VERSION&quot;, None)},
+</span><span id="L89"><a class=ln href="#L89">89</a>           &quot;prompt_hashes&quot;: {&quot;CALLER_SYS&quot;: h(V3.CALLER_SYS), &quot;AGENT_NOTES&quot;: h(V3.AGENT_NOTES), &quot;audit_SYSTEM&quot;: h(AG.SYSTEM), &quot;adjudicator_SYSTEM&quot;: h(AJ.SYSTEM), &quot;pickup_lines&quot;: h(V3.PICKUP)},
+</span><span id="L90"><a class=ln href="#L90">90</a>           &quot;settings&quot;: per_setting, &quot;roles_changed_vs_baseline&quot;: iso, &quot;opening_preflight&quot;: op, &quot;caller_view_sync&quot;: cs, &quot;problems&quot;: problems, &quot;ok&quot;: not problems, &quot;plans&quot;: [p[&quot;plan_id&quot;] for p in src_plans]}
+</span><span id="L91"><a class=ln href="#L91">91</a>    out = Path(a.out).expanduser(); out.mkdir(parents=True, exist_ok=True); (out / &quot;PREFLIGHT.json&quot;).write_text(json.dumps(rec, indent=1, ensure_ascii=False))
+</span><span id="L92"><a class=ln href="#L92">92</a>    print(json.dumps({&quot;ok&quot;: rec[&quot;ok&quot;], &quot;problems&quot;: problems, &quot;commit&quot;: t[&quot;commit&quot;][:8], &quot;dirty&quot;: len(t[&quot;dirty_files&quot;]), &quot;openings_checked&quot;: len(op), &quot;plans_synced&quot;: len(cs)}, ensure_ascii=False))
+</span><span id="L93"><a class=ln href="#L93">93</a>    sys.exit(0 if rec[&quot;ok&quot;] else 2)
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L97"><a class=ln href="#L97">97</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

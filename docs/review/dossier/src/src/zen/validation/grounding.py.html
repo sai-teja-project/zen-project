@@ -1,0 +1,441 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/validation/grounding.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/validation/grounding.py</h1><div class=mut>427 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Prospective grounding of reference-agent claims (added 2026-11-17, Priority 0).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Root cause addressed: the whole-call author sees the full initial world state, so a reference agent can state
+</span><span id="L4"><a class=ln href="#L4">4</a>facts (available days, slots, IDs) that are true in the world but were never visible to the agent at that point.
+</span><span id="L5"><a class=ln href="#L5">5</a>The existing checks covered only numbers &gt;= 1000 and entity tokens from hidden speech. These checks reconstruct the
+</span><span id="L6"><a class=ln href="#L6">6</a>agent-visible context *prospectively* (only events before the decision) and require:
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>1. weekday grounding — every weekday the agent names must be (a) mentioned earlier in visible input or the agent&#x27;s own
+</span><span id="L9"><a class=ln href="#L9">9</a>   earlier speech, or (b) the weekday of a date that is visible (system prompt incl. current date, tool arguments
+</span><span id="L10"><a class=ln href="#L10">10</a>   it sent, tool results it received);
+</span><span id="L11"><a class=ln href="#L11">11</a>2. identifier grounding — every ID-like string argument of a tool call (slot, appointment, job card, item, line,
+</span><span id="L12"><a class=ln href="#L12">12</a>   booking, complaint...) must already be visible; idempotency keys are exempt (authored by the agent).
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>Both are deterministic and language-aware through the weekday names in the language registry. They do not detect
+</span><span id="L15"><a class=ln href="#L15">15</a>semantic claims without dates or IDs (e.g. unsupported technical advice) — see audit prompt v2 for those.
+</span><span id="L16"><a class=ln href="#L16">16</a>&quot;&quot;&quot;
+</span><span id="L17"><a class=ln href="#L17">17</a>from __future__ import annotations
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>import datetime as dt
+</span><span id="L20"><a class=ln href="#L20">20</a>import json
+</span><span id="L21"><a class=ln href="#L21">21</a>import re
+</span><span id="L22"><a class=ln href="#L22">22</a>from typing import Any
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>from zen.registries.languages import load_language
+</span><span id="L25"><a class=ln href="#L25">25</a>from zen.schemas.trace import Trace
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>ID_RE = re.compile(r&quot;\b[A-Z]{1,5}-\d{2,}(?:-\d+)?\b&quot;)
+</span><span id="L28"><a class=ln href="#L28">28</a>SPOKEN_ID_RE = re.compile(r&quot;\b[A-Z]{1,5}[\s-]?\d{2,}(?:[\s-]\d+)?\b&quot;)  # &#x27;BK 2301&#x27; as transcribed
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>def _ids(text: str) -&gt; set[str]:
+</span><span id="L32"><a class=ln href="#L32">32</a>    &quot;&quot;&quot;Visible identifiers, normalised so that spoken &#x27;BK 2301&#x27; grounds &#x27;BK-2301&#x27;.&quot;&quot;&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>    out = {re.sub(r&quot;[\s-]&quot;, &quot;&quot;, m) for m in SPOKEN_ID_RE.findall(text or &quot;&quot;)}
+</span><span id="L34"><a class=ln href="#L34">34</a>    # fragmented-ids/1 (owner B3 review 5, P1601-006): an id said in pieces (&quot;CMP... ... 8290&quot;) is the heard id CMP-8290
+</span><span id="L35"><a class=ln href="#L35">35</a>    out |= {a + b for a, b in re.findall(r&quot;\b([A-Z]{2,5})(?:[\s.\-…,]|dash)*?(\d{3,})\b&quot;, text or &quot;&quot;)}
+</span><span id="L36"><a class=ln href="#L36">36</a>    # 2026-11-22: identifier spoken/transcribed as letters + number words (&#x27;BK do hazaar teen sau ek&#x27; -&gt; BK2301)
+</span><span id="L37"><a class=ln href="#L37">37</a>    from zen.validation.spoken_numbers import spoken_values
+</span><span id="L38"><a class=ln href="#L38">38</a>    for m in re.finditer(r&quot;\b([A-Z]{1,5})[\s-]+((?:\S+\s*){1,8})&quot;, text or &quot;&quot;):
+</span><span id="L39"><a class=ln href="#L39">39</a>        vals = spoken_values(m.group(2))
+</span><span id="L40"><a class=ln href="#L40">40</a>        if vals and vals[0][0] &gt;= 10 and not re.match(r&quot;\d&quot;, m.group(2)):
+</span><span id="L41"><a class=ln href="#L41">41</a>            out.add(m.group(1) + str(vals[0][0]))
+</span><span id="L42"><a class=ln href="#L42">42</a>    return out
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>DATE_RE = re.compile(r&quot;\b(20\d\d)-(\d\d)-(\d\d)(?=T|\b)&quot;)  # also inside ISO datetimes
+</span><span id="L46"><a class=ln href="#L46">46</a>EN = [&quot;Monday&quot;, &quot;Tuesday&quot;, &quot;Wednesday&quot;, &quot;Thursday&quot;, &quot;Friday&quot;, &quot;Saturday&quot;, &quot;Sunday&quot;]
+</span><span id="L47"><a class=ln href="#L47">47</a>VISIBLE_INPUT = (&quot;stt_final&quot;, &quot;tool_result&quot;, &quot;tool_error&quot;, &quot;tool_pending&quot;, &quot;tts_interrupted&quot;, &quot;no_input&quot;)
+</span><span id="L48"><a class=ln href="#L48">48</a>
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>def weekday_lexicon(language: str) -&gt; dict[str, int]:
+</span><span id="L51"><a class=ln href="#L51">51</a>    names = load_language(language).weekday_names
+</span><span id="L52"><a class=ln href="#L52">52</a>    native = names[: names.index(&quot;Monday&quot;)] if &quot;Monday&quot; in names else names
+</span><span id="L53"><a class=ln href="#L53">53</a>    if len(native) == 8:  # one alias for Thursday (गुरुवार/बृहस्पतिवार, வியாழன்/வியாழக்கிழமை, വ്യാഴം/വ്യാഴാഴ്ച)
+</span><span id="L54"><a class=ln href="#L54">54</a>        idx = [0, 1, 2, 3, 3, 4, 5, 6]
+</span><span id="L55"><a class=ln href="#L55">55</a>    elif len(native) == 7:
+</span><span id="L56"><a class=ln href="#L56">56</a>        idx = list(range(7))
+</span><span id="L57"><a class=ln href="#L57">57</a>    else:
+</span><span id="L58"><a class=ln href="#L58">58</a>        raise ValueError(f&quot;{language}: cannot map {len(native)} native weekday names&quot;)
+</span><span id="L59"><a class=ln href="#L59">59</a>    lex = {n: i for n, i in zip(native, idx)}
+</span><span id="L60"><a class=ln href="#L60">60</a>    lex.update({n: i for i, n in enumerate(EN)})
+</span><span id="L61"><a class=ln href="#L61">61</a>    import os
+</span><span id="L62"><a class=ln href="#L62">62</a>    if language == &quot;hi-IN&quot; and os.environ.get(&quot;ZEN_VALIDATOR_FIX&quot;, &quot;0&quot;) == &quot;1&quot;:      # recogniser spellings in the received (romanised) text
+</span><span id="L63"><a class=ln href="#L63">63</a>        lex.update(dict(zip(&quot;somvar somwar mangalvar mangalwar budhvar budhwar guruvar guruwar shukravar shukrawar shukrwar shanivar shaniwar ravivar raviwar itvar itwar&quot;.split(),
+</span><span id="L64"><a class=ln href="#L64">64</a>                            [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5, 5, 6, 6, 6, 6])))
+</span><span id="L65"><a class=ln href="#L65">65</a>    return lex
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>
+</span><span id="L68"><a class=ln href="#L68">68</a>def weekdays_in(text: str, lex: dict[str, int]) -&gt; set[int]:
+</span><span id="L69"><a class=ln href="#L69">69</a>    found = set()
+</span><span id="L70"><a class=ln href="#L70">70</a>    for name, i in sorted(lex.items(), key=lambda x: -len(x[0])):
+</span><span id="L71"><a class=ln href="#L71">71</a>        if re.search(r&quot;[A-Za-z]&quot;, name):
+</span><span id="L72"><a class=ln href="#L72">72</a>            if re.search(rf&quot;\b{name}\b&quot;, text, re.I):
+</span><span id="L73"><a class=ln href="#L73">73</a>                found.add(i)
+</span><span id="L74"><a class=ln href="#L74">74</a>        elif name in text:
+</span><span id="L75"><a class=ln href="#L75">75</a>            found.add(i)
+</span><span id="L76"><a class=ln href="#L76">76</a>    return found
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a>def _dates(text: str) -&gt; set[int]:
+</span><span id="L80"><a class=ln href="#L80">80</a>    out = set()
+</span><span id="L81"><a class=ln href="#L81">81</a>    for y, m, d in DATE_RE.findall(text):
+</span><span id="L82"><a class=ln href="#L82">82</a>        try:
+</span><span id="L83"><a class=ln href="#L83">83</a>            out.add(dt.date(int(y), int(m), int(d)).weekday())
+</span><span id="L84"><a class=ln href="#L84">84</a>        except ValueError:
+</span><span id="L85"><a class=ln href="#L85">85</a>            pass
+</span><span id="L86"><a class=ln href="#L86">86</a>    return out
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>
+</span><span id="L89"><a class=ln href="#L89">89</a># Day-of-month mentions (&quot;19ನೇ ತಾರೀಖು&quot;, &quot;19th&quot;, &quot;19 तारीख&quot;, &quot;19 November&quot;, &quot;నవంబర్ 19&quot;) resolve to a weekday with the
+</span><span id="L90"><a class=ln href="#L90">90</a># call&#x27;s own date (calendar inference is legitimate; guessing a number that was never visible is not).
+</span><span id="L91"><a class=ln href="#L91">91</a>DOM_MARK = r&quot;(?:ನೇ|ನೆಯ|th|st|nd|rd|\s*तारीख|\s*तारीख़|\s*तारखे|\s*తేదీ|-?ஆம்|\s*தேதி|-?ആം|\s*തീയതി|\s*(?:November|December|Nov|Dec|नवंबर|नोव्हेंबर|నవంబర్|ನವೆಂಬರ್|நவம்பர்|നവംബർ))&quot;
+</span><span id="L92"><a class=ln href="#L92">92</a>DOM = re.compile(rf&quot;(?&lt;![\d:])([1-9]|[12]\d|3[01]){DOM_MARK}&quot;)
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>def _call_date(prompt: str) -&gt; dt.date | None:
+</span><span id="L96"><a class=ln href="#L96">96</a>    m = re.search(r&quot;(20\d\d)-(\d\d)-(\d\d)(?=T|\b)&quot;, prompt or &quot;&quot;)  # ISO datetimes (&#x27;2026-11-16T10:00&#x27;) too
+</span><span id="L97"><a class=ln href="#L97">97</a>    return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>
+</span><span id="L100"><a class=ln href="#L100">100</a>def calendar_days(text: str, language: str, today: dt.date | None) -&gt; set[str]:
+</span><span id="L101"><a class=ln href="#L101">101</a>    &quot;&quot;&quot;Days of the month derivable from a visible WEEKDAY and the call date: the next two occurrences of each weekday
+</span><span id="L102"><a class=ln href="#L102">102</a>    named in the text (2026-11-22: &#x27;Thursday&#x27; on a call made on Monday 16th makes &#x27;19&#x27; derivable, verify5 SYN-7410BE3A).&quot;&quot;&quot;
+</span><span id="L103"><a class=ln href="#L103">103</a>    if today is None:
+</span><span id="L104"><a class=ln href="#L104">104</a>        return set()
+</span><span id="L105"><a class=ln href="#L105">105</a>    out = set()
+</span><span id="L106"><a class=ln href="#L106">106</a>    for wd in weekdays_in(text or &quot;&quot;, weekday_lexicon(language)):
+</span><span id="L107"><a class=ln href="#L107">107</a>        delta = (wd - today.weekday()) % 7
+</span><span id="L108"><a class=ln href="#L108">108</a>        for k in (delta, delta + 7):
+</span><span id="L109"><a class=ln href="#L109">109</a>            out.add(str((today + dt.timedelta(days=k)).day))
+</span><span id="L110"><a class=ln href="#L110">110</a>    return out
+</span><span id="L111"><a class=ln href="#L111">111</a>
+</span><span id="L112"><a class=ln href="#L112">112</a>
+</span><span id="L113"><a class=ln href="#L113">113</a>def _dom_weekdays(text: str, today: dt.date | None) -&gt; set[int]:
+</span><span id="L114"><a class=ln href="#L114">114</a>    if today is None:
+</span><span id="L115"><a class=ln href="#L115">115</a>        return set()
+</span><span id="L116"><a class=ln href="#L116">116</a>    out = set()
+</span><span id="L117"><a class=ln href="#L117">117</a>    days = [int(m.group(1)) for m in DOM.finditer(text or &quot;&quot;)]
+</span><span id="L118"><a class=ln href="#L118">118</a>    # 2026-11-22: a day of the month spoken in words before &#x27;tareekh/tarikh/तारीख&#x27; (&quot;atharah tareekh&quot;) counts too: Hindi
+</span><span id="L119"><a class=ln href="#L119">119</a>    # STT renders numbers as words (transcript-format/1), so the digit-only pattern missed visible dates (verify5 SYN-7410BE3A)
+</span><span id="L120"><a class=ln href="#L120">120</a>    from zen.validation.spoken_numbers import spoken_values
+</span><span id="L121"><a class=ln href="#L121">121</a>    for m in re.finditer(r&quot;((?:\S+\s+){1,2})(?:tareekh|tarikh|tarik|तारीख|तारीख़)&quot;, text or &quot;&quot;, re.I):
+</span><span id="L122"><a class=ln href="#L122">122</a>        days += [int(v) for v, _ in spoken_values(m.group(1))[:1] if 1 &lt;= v &lt;= 31]
+</span><span id="L123"><a class=ln href="#L123">123</a>    for d in days:
+</span><span id="L124"><a class=ln href="#L124">124</a>        y, mo = today.year, today.month
+</span><span id="L125"><a class=ln href="#L125">125</a>        if d &lt; today.day:  # already past this month: the next occurrence
+</span><span id="L126"><a class=ln href="#L126">126</a>            mo = 1 if mo == 12 else mo + 1
+</span><span id="L127"><a class=ln href="#L127">127</a>            y += today.month == 12
+</span><span id="L128"><a class=ln href="#L128">128</a>        try:
+</span><span id="L129"><a class=ln href="#L129">129</a>            out.add(dt.date(y, mo, d).weekday())
+</span><span id="L130"><a class=ln href="#L130">130</a>        except ValueError:
+</span><span id="L131"><a class=ln href="#L131">131</a>            pass
+</span><span id="L132"><a class=ln href="#L132">132</a>    return out
+</span><span id="L133"><a class=ln href="#L133">133</a>
+</span><span id="L134"><a class=ln href="#L134">134</a>
+</span><span id="L135"><a class=ln href="#L135">135</a>def _payload(e) -&gt; str:
+</span><span id="L136"><a class=ln href="#L136">136</a>    return &quot; &quot;.join(filter(None, [e.text, e.raw_text, e.delivered_text,
+</span><span id="L137"><a class=ln href="#L137">137</a>                                  json.dumps(e.result, ensure_ascii=False) if e.result is not None else None,
+</span><span id="L138"><a class=ln href="#L138">138</a>                                  json.dumps(e.error, ensure_ascii=False) if e.error is not None else None,
+</span><span id="L139"><a class=ln href="#L139">139</a>                                  json.dumps(e.arguments, ensure_ascii=False) if e.arguments else None]))
+</span><span id="L140"><a class=ln href="#L140">140</a>
+</span><span id="L141"><a class=ln href="#L141">141</a>
+</span><span id="L142"><a class=ln href="#L142">142</a>def check_world_claims(t: Trace, r: Any) -&gt; None:
+</span><span id="L143"><a class=ln href="#L143">143</a>    lex = weekday_lexicon(t.language)
+</span><span id="L144"><a class=ln href="#L144">144</a>    today = _call_date(t.agent_system_prompt)
+</span><span id="L145"><a class=ln href="#L145">145</a>    seen_days = weekdays_in(t.agent_system_prompt, lex) | _dates(t.agent_system_prompt)
+</span><span id="L146"><a class=ln href="#L146">146</a>    seen_ids = _ids(t.agent_system_prompt)
+</span><span id="L147"><a class=ln href="#L147">147</a>    for e in t.events:
+</span><span id="L148"><a class=ln href="#L148">148</a>        if e.type in VISIBLE_INPUT or (e.type == &quot;tool_call&quot; and e.phase == &quot;pre_call&quot;):
+</span><span id="L149"><a class=ln href="#L149">149</a>            p = _payload(e)
+</span><span id="L150"><a class=ln href="#L150">150</a>            seen_days |= weekdays_in(p, lex) | _dates(p) | _dom_weekdays(p, today)
+</span><span id="L151"><a class=ln href="#L151">151</a>            seen_ids |= _ids(p)
+</span><span id="L152"><a class=ln href="#L152">152</a>        elif e.type == &quot;agent_generated&quot;:
+</span><span id="L153"><a class=ln href="#L153">153</a>            said = weekdays_in(e.raw_text or &quot;&quot;, lex)
+</span><span id="L154"><a class=ln href="#L154">154</a>            bad = said - seen_days
+</span><span id="L155"><a class=ln href="#L155">155</a>            if bad:
+</span><span id="L156"><a class=ln href="#L156">156</a>                r.err(&quot;ungrounded_weekday&quot;,
+</span><span id="L157"><a class=ln href="#L157">157</a>                      f&quot;agent names {[EN[i] for i in sorted(bad)]} but no visible date/input supports that day &quot;
+</span><span id="L158"><a class=ln href="#L158">158</a>                      f&quot;(visible days: {[EN[i] for i in sorted(seen_days)]})&quot;, e.id)
+</span><span id="L159"><a class=ln href="#L159">159</a>            seen_days |= said
+</span><span id="L160"><a class=ln href="#L160">160</a>            seen_ids |= _ids(e.raw_text or &quot;&quot;)
+</span><span id="L161"><a class=ln href="#L161">161</a>        elif e.type == &quot;tool_call&quot;:
+</span><span id="L162"><a class=ln href="#L162">162</a>            for k, v in (e.arguments or {}).items():
+</span><span id="L163"><a class=ln href="#L163">163</a>                if &quot;idempotency&quot; in k:
+</span><span id="L164"><a class=ln href="#L164">164</a>                    continue
+</span><span id="L165"><a class=ln href="#L165">165</a>                for s in ([v] if isinstance(v, str) else v if isinstance(v, list) else []):
+</span><span id="L166"><a class=ln href="#L166">166</a>                    if isinstance(s, str):
+</span><span id="L167"><a class=ln href="#L167">167</a>                        for m in ID_RE.findall(s):
+</span><span id="L168"><a class=ln href="#L168">168</a>                            if re.sub(r&quot;[\s-]&quot;, &quot;&quot;, m) not in seen_ids:
+</span><span id="L169"><a class=ln href="#L169">169</a>                                r.err(&quot;ungrounded_identifier&quot;,
+</span><span id="L170"><a class=ln href="#L170">170</a>                                      f&quot;{e.tool_name}.{k} uses {m}, which the agent has not seen at this point&quot;, e.id)
+</span><span id="L171"><a class=ln href="#L171">171</a>            p = json.dumps(e.arguments or {}, ensure_ascii=False)
+</span><span id="L172"><a class=ln href="#L172">172</a>            seen_days |= _dates(p)
+</span><span id="L173"><a class=ln href="#L173">173</a>            seen_ids |= _ids(p)
+</span><span id="L174"><a class=ln href="#L174">174</a>
+</span><span id="L175"><a class=ln href="#L175">175</a>
+</span><span id="L176"><a class=ln href="#L176">176</a># ---------------------------------------------------------------- clock-time grounding (incl. superseded promises)
+</span><span id="L177"><a class=ln href="#L177">177</a>TIME_MARKERS = r&quot;(?:बजे|वाजता|வரைக்கும்|மணிக்கு|மணி|గంటలకు|గంటకు|ಗಂಟೆಗೆ|ಗಂಟೆ|മണിക്ക്|മണി|PM|AM|pm|am|baje|vajta|mani\s*k+u|manikku|mani|o&#x27;?\s?clock)&quot;   # fix 2b: romanised Tamil / English forms
+</span><span id="L178"><a class=ln href="#L178">178</a>DURATION_AFTER = r&quot;\s*(?:नेरम|நேரம்|മണിക്കൂർ|గంటల్లో|గంటల|ಗಂಟೆ ಆದ|hours?|घंटे|तास)&quot;
+</span><span id="L179"><a class=ln href="#L179">179</a>SPOKEN_TIME = re.compile(rf&quot;(\d{{1,2}})(?::(\d\d))?\s*(?:से\s*\d{{1,2}}\s*)?{TIME_MARKERS}&quot;)
+</span><span id="L180"><a class=ln href="#L180">180</a># Day-part word immediately before a number also marks a clock time (&quot;సాయంత్రం 6 లోపు&quot;, &quot;ಸಂಜೆ 6 ಒಳಗೆ&quot;).
+</span><span id="L181"><a class=ln href="#L181">181</a>DAYPARTS = (&quot;सुबह|सवेरे|दोपहर|शाम|रात|सकाळी|दुपारी|संध्याकाळी|रात्री|காலை|மதியம்|சாயங்காலம்|மாலை|ராத்திரி|இரவு|&quot;
+</span><span id="L182"><a class=ln href="#L182">182</a>            &quot;ఉదయం|మధ్యాహ్నం|సాయంత్రం|రాత్రి|ಬೆಳಿಗ್ಗೆ|ಮಧ್ಯಾಹ್ನ|ಸಂಜೆ|ರಾತ್ರಿ|രാവിലെ|ഉച്ചയ്ക്ക്|ഉച്ചക്ക്|വൈകുന്നേരം|രാത്രി|&quot;
+</span><span id="L183"><a class=ln href="#L183">183</a>            &quot;morning|afternoon|evening|night|sayangalam|saayangaalam|maalai|kaalai|mathiyam|raathiri|shaam|subah|dopahar|raat&quot;)   # fix 2b: romanised day parts
+</span><span id="L184"><a class=ln href="#L184">184</a>DAYPART_TIME = re.compile(rf&quot;(?:{DAYPARTS})\s*(\d{{1,2}})(?![\d:,])&quot;)
+</span><span id="L185"><a class=ln href="#L185">185</a>CLOCK = re.compile(r&quot;(?&lt;![\d:])([01]?\d|2[0-3]):([0-5]\d)(?!\d)&quot;)  # also inside ISO &#x27;T18:00&#x27;
+</span><span id="L186"><a class=ln href="#L186">186</a># Spoken hour words 1-12 (customer reference speech and STT often use words, not digits). Draft, unreviewed.
+</span><span id="L187"><a class=ln href="#L187">187</a>HOUR_WORDS = {
+</span><span id="L188"><a class=ln href="#L188">188</a>    1: [&quot;एक&quot;, &quot;ஒன்று&quot;, &quot;ஒரு&quot;, &quot;ఒకటి&quot;, &quot;ఒక&quot;, &quot;ಒಂದು&quot;, &quot;ഒന്ന്&quot;, &quot;ഒരു&quot;], 2: [&quot;दो&quot;, &quot;दोन&quot;, &quot;ரெண்டு&quot;, &quot;இரண்டு&quot;, &quot;రెండు&quot;, &quot;ಎರಡು&quot;, &quot;രണ്ട്&quot;],
+</span><span id="L189"><a class=ln href="#L189">189</a>    3: [&quot;तीन&quot;, &quot;மூணு&quot;, &quot;மூன்று&quot;, &quot;మూడు&quot;, &quot;ಮೂರು&quot;, &quot;മൂന്ന്&quot;], 4: [&quot;चार&quot;, &quot;நாலு&quot;, &quot;நான்கு&quot;, &quot;నాలుగు&quot;, &quot;ನಾಲ್ಕು&quot;, &quot;നാല്&quot;],
+</span><span id="L190"><a class=ln href="#L190">190</a>    5: [&quot;पाँच&quot;, &quot;पांच&quot;, &quot;पाच&quot;, &quot;அஞ்சு&quot;, &quot;ஐந்து&quot;, &quot;ఐదు&quot;, &quot;ಐದು&quot;, &quot;അഞ്ച്&quot;], 6: [&quot;छह&quot;, &quot;छः&quot;, &quot;सहा&quot;, &quot;ஆறு&quot;, &quot;ఆరు&quot;, &quot;ಆರು&quot;, &quot;ആറ്&quot;],
+</span><span id="L191"><a class=ln href="#L191">191</a>    7: [&quot;सात&quot;, &quot;ஏழு&quot;, &quot;ఏడు&quot;, &quot;ಏಳು&quot;, &quot;ഏഴ്&quot;], 8: [&quot;आठ&quot;, &quot;எட்டு&quot;, &quot;ఎనిమిది&quot;, &quot;ಎಂಟು&quot;, &quot;എട്ട്&quot;],
+</span><span id="L192"><a class=ln href="#L192">192</a>    9: [&quot;नौ&quot;, &quot;नऊ&quot;, &quot;ஒன்பது&quot;, &quot;తొమ్మిది&quot;, &quot;ಒಂಬತ್ತು&quot;, &quot;ഒമ്പത്&quot;], 10: [&quot;दस&quot;, &quot;दहा&quot;, &quot;பத்து&quot;, &quot;పది&quot;, &quot;ಹತ್ತು&quot;, &quot;പത്ത്&quot;],
+</span><span id="L193"><a class=ln href="#L193">193</a>    11: [&quot;ग्यारह&quot;, &quot;अकरा&quot;, &quot;பதினொன்று&quot;, &quot;பதினொரு&quot;, &quot;పదకొండు&quot;, &quot;ಹನ್ನೊಂದು&quot;, &quot;പതിനൊന്ന്&quot;],
+</span><span id="L194"><a class=ln href="#L194">194</a>    12: [&quot;बारह&quot;, &quot;बारा&quot;, &quot;பன்னிரண்டு&quot;, &quot;పన్నెండు&quot;, &quot;ಹನ್ನೆರಡು&quot;, &quot;പന്ത്രണ്ട്&quot;],
+</span><span id="L195"><a class=ln href="#L195">195</a>}
+</span><span id="L196"><a class=ln href="#L196">196</a># hour-words/2 (2026-11-23): romanised Hindi hour words, as recognisers write them inside Devanagari text (&#x27;रात nau बजे&#x27;,
+</span><span id="L197"><a class=ln href="#L197">197</a># &#x27;saat बजे तक&#x27;). Only counted when followed by a time marker, so the verb &#x27;do&#x27; or &#x27;ek&#x27; alone never becomes an hour.
+</span><span id="L198"><a class=ln href="#L198">198</a>HOUR_WORDS_ROMAN = {1: [&quot;ek&quot;], 2: [&quot;do&quot;], 3: [&quot;teen&quot;, &quot;tin&quot;], 4: [&quot;char&quot;, &quot;chaar&quot;], 5: [&quot;paanch&quot;, &quot;panch&quot;],
+</span><span id="L199"><a class=ln href="#L199">199</a>                    6: [&quot;chhe&quot;, &quot;chhah&quot;, &quot;che&quot;], 7: [&quot;saat&quot;, &quot;sat&quot;], 8: [&quot;aath&quot;, &quot;ath&quot;], 9: [&quot;nau&quot;], 10: [&quot;das&quot;, &quot;dus&quot;],
+</span><span id="L200"><a class=ln href="#L200">200</a>                    11: [&quot;gyarah&quot;, &quot;gyara&quot;], 12: [&quot;barah&quot;, &quot;bara&quot;]}
+</span><span id="L201"><a class=ln href="#L201">201</a># hour-words/3 (GOLD-T1b FINAL, P2001-005): romanised Tamil hour words as the STT channel writes them (&#x27;aaru manikku&#x27; = 6 o&#x27;clock);
+</span><span id="L202"><a class=ln href="#L202">202</a># counted only before a time marker, like the Hindi ones
+</span><span id="L203"><a class=ln href="#L203">203</a>for _h, _ws in {1: [&quot;onnu&quot;], 2: [&quot;rendu&quot;, &quot;randu&quot;], 3: [&quot;moonu&quot;], 4: [&quot;naalu&quot;], 5: [&quot;anju&quot;, &quot;ainthu&quot;],
+</span><span id="L204"><a class=ln href="#L204">204</a>                6: [&quot;aaru&quot;], 7: [&quot;ezhu&quot;], 8: [&quot;ettu&quot;], 9: [&quot;onbathu&quot;, &quot;ombadhu&quot;], 10: [&quot;paththu&quot;, &quot;pathu&quot;],
+</span><span id="L205"><a class=ln href="#L205">205</a>                11: [&quot;pathinonnu&quot;, &quot;padhinoru&quot;], 12: [&quot;panniradu&quot;, &quot;pannendu&quot;]}.items():
+</span><span id="L206"><a class=ln href="#L206">206</a>    HOUR_WORDS_ROMAN[_h] = HOUR_WORDS_ROMAN[_h] + _ws
+</span><span id="L207"><a class=ln href="#L207">207</a>for _h, _ws in HOUR_WORDS_ROMAN.items():
+</span><span id="L208"><a class=ln href="#L208">208</a>    HOUR_WORDS[_h] = HOUR_WORDS[_h] + _ws
+</span><span id="L209"><a class=ln href="#L209">209</a>_WORD2H = {w: h for h, ws in HOUR_WORDS.items() for w in ws}
+</span><span id="L210"><a class=ln href="#L210">210</a>WORD_TIME = re.compile(r&quot;(?&lt;![A-Za-z])(&quot; + &quot;|&quot;.join(sorted(map(re.escape, _WORD2H), key=len, reverse=True)) + r&quot;)\s*&quot; + TIME_MARKERS)
+</span><span id="L211"><a class=ln href="#L211">211</a>DELIVERY = re.compile(r&quot;promised_delivery[&#x27;\&quot;]?\s*:\s*[&#x27;\&quot;]([^&#x27;\&quot;]+)[&#x27;\&quot;]&quot;)
+</span><span id="L212"><a class=ln href="#L212">212</a>
+</span><span id="L213"><a class=ln href="#L213">213</a>
+</span><span id="L214"><a class=ln href="#L214">214</a>def _hours_visible(text: str) -&gt; set[int]:
+</span><span id="L215"><a class=ln href="#L215">215</a>    hs = {int(h) for h, _ in CLOCK.findall(text)}
+</span><span id="L216"><a class=ln href="#L216">216</a>    for m in WORD_TIME.finditer(text):
+</span><span id="L217"><a class=ln href="#L217">217</a>        if not re.match(DURATION_AFTER, text[m.end():]):
+</span><span id="L218"><a class=ln href="#L218">218</a>            hs.add(_WORD2H[m.group(1)])
+</span><span id="L219"><a class=ln href="#L219">219</a>    for m in SPOKEN_TIME.finditer(text):
+</span><span id="L220"><a class=ln href="#L220">220</a>        if not re.match(DURATION_AFTER, text[m.end():]):
+</span><span id="L221"><a class=ln href="#L221">221</a>            hs.add(int(m.group(1)))
+</span><span id="L222"><a class=ln href="#L222">222</a>    return hs | {h % 12 for h in hs} | {h + 12 for h in hs if h &lt; 12}
+</span><span id="L223"><a class=ln href="#L223">223</a>
+</span><span id="L224"><a class=ln href="#L224">224</a>
+</span><span id="L225"><a class=ln href="#L225">225</a>def _delivery_hours(text: str) -&gt; set[int]:
+</span><span id="L226"><a class=ln href="#L226">226</a>    out = set()
+</span><span id="L227"><a class=ln href="#L227">227</a>    for v in DELIVERY.findall(text):
+</span><span id="L228"><a class=ln href="#L228">228</a>        out |= _hours_visible(v)
+</span><span id="L229"><a class=ln href="#L229">229</a>    return out
+</span><span id="L230"><a class=ln href="#L230">230</a>
+</span><span id="L231"><a class=ln href="#L231">231</a>
+</span><span id="L232"><a class=ln href="#L232">232</a>def check_time_claims(t: Trace, r: Any) -&gt; None:
+</span><span id="L233"><a class=ln href="#L233">233</a>    &quot;&quot;&quot;Clock times the agent states must be visible (system prompt, tool data, customer input, own speech).
+</span><span id="L234"><a class=ln href="#L234">234</a>    A delivery time replaced by a later tool result is *superseded* and no longer grounds a claim.&quot;&quot;&quot;
+</span><span id="L235"><a class=ln href="#L235">235</a>    general = _hours_visible(DELIVERY.sub(&quot;&quot;, t.agent_system_prompt))
+</span><span id="L236"><a class=ln href="#L236">236</a>    delivery = _delivery_hours(t.agent_system_prompt)
+</span><span id="L237"><a class=ln href="#L237">237</a>    stale: set[int] = set()
+</span><span id="L238"><a class=ln href="#L238">238</a>    for e in t.events:
+</span><span id="L239"><a class=ln href="#L239">239</a>        if e.type in VISIBLE_INPUT or (e.type == &quot;tool_call&quot; and e.phase == &quot;pre_call&quot;):
+</span><span id="L240"><a class=ln href="#L240">240</a>            p = _payload(e)
+</span><span id="L241"><a class=ln href="#L241">241</a>            new = _delivery_hours(p)
+</span><span id="L242"><a class=ln href="#L242">242</a>            if new and new != delivery:
+</span><span id="L243"><a class=ln href="#L243">243</a>                stale |= delivery - new
+</span><span id="L244"><a class=ln href="#L244">244</a>                delivery = new
+</span><span id="L245"><a class=ln href="#L245">245</a>            general |= _hours_visible(DELIVERY.sub(&quot;&quot;, p))
+</span><span id="L246"><a class=ln href="#L246">246</a>        elif e.type == &quot;agent_generated&quot;:
+</span><span id="L247"><a class=ln href="#L247">247</a>            text = e.raw_text or &quot;&quot;
+</span><span id="L248"><a class=ln href="#L248">248</a>            said, proposed = set(), set()
+</span><span id="L249"><a class=ln href="#L249">249</a>            for m in list(SPOKEN_TIME.finditer(text)) + list(DAYPART_TIME.finditer(text)):
+</span><span id="L250"><a class=ln href="#L250">250</a>                if re.match(DURATION_AFTER, text[m.end():]):
+</span><span id="L251"><a class=ln href="#L251">251</a>                    continue
+</span><span id="L252"><a class=ln href="#L252">252</a>                h = int(m.group(1))
+</span><span id="L253"><a class=ln href="#L253">253</a>                if 0 &lt; h &lt;= 23:
+</span><span id="L254"><a class=ln href="#L254">254</a>                    # a time inside a question is the agent PROPOSING it (&quot;6 बजे ठीक रहेगा?&quot;), not claiming a fact (2026-11-22)
+</span><span id="L255"><a class=ln href="#L255">255</a>                    nxt = re.search(r&quot;[।.!?]&quot;, text[m.end():])
+</span><span id="L256"><a class=ln href="#L256">256</a>                    (proposed if nxt and nxt.group(0) == &quot;?&quot; else said).add(h)
+</span><span id="L257"><a class=ln href="#L257">257</a>            for h in said:
+</span><span id="L258"><a class=ln href="#L258">258</a>                if h in delivery or h in general:
+</span><span id="L259"><a class=ln href="#L259">259</a>                    continue
+</span><span id="L260"><a class=ln href="#L260">260</a>                code = &quot;stale_time_claim&quot; if h in stale else &quot;ungrounded_time&quot;
+</span><span id="L261"><a class=ln href="#L261">261</a>                r.err(code, f&quot;agent states {h} o&#x27;clock; &quot; + (
+</span><span id="L262"><a class=ln href="#L262">262</a>                    &quot;that was the delivery promise before a tool result replaced it&quot; if h in stale
+</span><span id="L263"><a class=ln href="#L263">263</a>                    else &quot;no visible record, tool result or customer input supports it&quot;), e.id)
+</span><span id="L264"><a class=ln href="#L264">264</a>            general |= said | proposed
+</span><span id="L265"><a class=ln href="#L265">265</a>
+</span><span id="L266"><a class=ln href="#L266">266</a>
+</span><span id="L267"><a class=ln href="#L267">267</a># ---------------------------------------------------------------- explicit temporal constraints (&quot;after 6&quot;)
+</span><span id="L268"><a class=ln href="#L268">268</a># Marker words that follow (Indic) or precede (English) a clock time. Draft lexicon; native review pending.
+</span><span id="L269"><a class=ln href="#L269">269</a>AFTER = r&quot;(?:के बाद|बाद में|नंतर|च्या नंतर|க்கு அப்புறம்|க்கு பிறகு|க்கு மேல|తర్వాత|ತರ್ವಾತ|ನಂತರ|ಆದ್ಮೇಲೆ|ಮೇಲೆ|കഴിഞ്ഞ്|ശേഷം)&quot;
+</span><span id="L270"><a class=ln href="#L270">270</a>BEFORE = r&quot;(?:से पहले|के पहले|पूर्वी|च्या आधी|க்கு முன்னாடி|க்கு முன்|ముందు|ಮುಂಚೆ|ಮೊದಲು|മുമ്പ്|മുൻപ്)&quot;
+</span><span id="L271"><a class=ln href="#L271">271</a>EVENING = r&quot;(?:शाम|रात|संध्याकाळी|रात्री|சாயங்காலம்|மாலை|ராத்திரி|இரவு|సాయంత్రం|రాత్రి|ಸಂಜೆ|ರಾತ್ರಿ|വൈകുന്നേരം|രാത്രി|evening|night|pm)&quot;
+</span><span id="L272"><a class=ln href="#L272">272</a>SCHEDULING_ARGS = (&quot;when&quot;, &quot;time&quot;, &quot;slot_time&quot;, &quot;callback_time&quot;)
+</span><span id="L273"><a class=ln href="#L273">273</a>
+</span><span id="L274"><a class=ln href="#L274">274</a>
+</span><span id="L275"><a class=ln href="#L275">275</a># Romanised Hindi (2026-11-22): production Hindi STT is ~84% Latin script and transcript-format/1 follows it, so a
+</span><span id="L276"><a class=ln href="#L276">276</a># constraint like &quot;shaam 7 baje ke baad&quot; was never parsed (the check failed OPEN). Word-bounded; draft, native review pending.
+</span><span id="L277"><a class=ln href="#L277">277</a>ROMAN_HOUR = {&quot;ek&quot;: 1, &quot;do&quot;: 2, &quot;teen&quot;: 3, &quot;tin&quot;: 3, &quot;char&quot;: 4, &quot;chaar&quot;: 4, &quot;paanch&quot;: 5, &quot;panch&quot;: 5, &quot;chhe&quot;: 6, &quot;chhah&quot;: 6, &quot;che&quot;: 6,
+</span><span id="L278"><a class=ln href="#L278">278</a>              &quot;saat&quot;: 7, &quot;sat&quot;: 7, &quot;aath&quot;: 8, &quot;ath&quot;: 8, &quot;nau&quot;: 9, &quot;das&quot;: 10, &quot;gyarah&quot;: 11, &quot;gyaarah&quot;: 11, &quot;barah&quot;: 12, &quot;baarah&quot;: 12}
+</span><span id="L279"><a class=ln href="#L279">279</a>ROMAN_AFTER = r&quot;(?:ke\s+baad|ke\s+bad|baad\s+mein|baad|bad\s+me)&quot;
+</span><span id="L280"><a class=ln href="#L280">280</a>ROMAN_BEFORE = r&quot;(?:se\s+pehle|se\s+pahle|ke\s+pehle|se\s+pehele)&quot;
+</span><span id="L281"><a class=ln href="#L281">281</a>ROMAN_EVENING = r&quot;(?:shaam|sham|raat|rat)&quot;
+</span><span id="L282"><a class=ln href="#L282">282</a>
+</span><span id="L283"><a class=ln href="#L283">283</a>
+</span><span id="L284"><a class=ln href="#L284">284</a>TEMPORAL_VERSION = &quot;temporal-constraints/3&quot;   # /3 (owner fix 6, 2026-12-01): constraints tied to the clause/action they concern
+</span><span id="L285"><a class=ln href="#L285">285</a># temporal-constraints/2 (2026-11-22). Semantics (user decision): after X = strictly later; at-or-after / from X = X allowed;
+</span><span id="L286"><a class=ln href="#L286">286</a># before X = strictly earlier; by / until X = X allowed. Forms: Devanagari, romanised and mixed-script Hindi (&quot;chhe के बाद&quot;).
+</span><span id="L287"><a class=ln href="#L287">287</a># Daypart: an hour 1-11 takes the daypart said with it; otherwise the daypart of the immediately preceding turn(s), and the
+</span><span id="L288"><a class=ln href="#L288">288</a># basis is recorded (verify5 SYN-7410BE3A: &quot;शाम को ...?&quot; then &quot;सात बजे के बाद&quot;; SYN-9D740A72: agent &quot;शाम 6 बजे के बाद&quot;,
+</span><span id="L289"><a class=ln href="#L289">289</a># customer &quot;chhe के बाद ठीक&quot;). Nothing is inferred beyond what was said in those turns.
+</span><span id="L290"><a class=ln href="#L290">290</a>_K = {&quot;after&quot;: (&quot;after&quot;, &quot;strictly later&quot;), &quot;from&quot;: (&quot;at or after&quot;, &quot;X allowed&quot;), &quot;before&quot;: (&quot;before&quot;, &quot;strictly earlier&quot;), &quot;by&quot;: (&quot;by&quot;, &quot;X allowed&quot;)}
+</span><span id="L291"><a class=ln href="#L291">291</a>DEV_MARK = [(&quot;from&quot;, r&quot;(?:या\s+उसके\s+बाद|से\s+(?!पहले)(?=\s|$|[,।]))&quot;), (&quot;after&quot;, r&quot;(?:के\s+बाद|बाद\s+में)&quot;),
+</span><span id="L292"><a class=ln href="#L292">292</a>            (&quot;before&quot;, r&quot;(?:से\s+पहले|के\s+पहले)&quot;), (&quot;by&quot;, r&quot;(?:तक)&quot;)]
+</span><span id="L293"><a class=ln href="#L293">293</a>ROM_MARK = [(&quot;from&quot;, r&quot;(?:ya\s+uske\s+baad|onwards|se\b(?!\s+(?:pehle|pahle|pehele)))&quot;), (&quot;after&quot;, r&quot;(?:ke\s+baad|ke\s+bad|baad\s+mein|baad|bad\s+me)&quot;),
+</span><span id="L294"><a class=ln href="#L294">294</a>            (&quot;before&quot;, r&quot;(?:se\s+pehle|se\s+pahle|ke\s+pehle|se\s+pehele)&quot;), (&quot;by&quot;, r&quot;(?:tak)&quot;)]
+</span><span id="L295"><a class=ln href="#L295">295</a>MORNING = r&quot;(?:सुबह|सवेरे|\bsubah\b|\bsavere\b|\bmorning\b|\bam\b|\ba\.m\.)&quot;
+</span><span id="L296"><a class=ln href="#L296">296</a>_EVE = ROMAN_EVENING + &quot;|&quot; + EVENING
+</span><span id="L297"><a class=ln href="#L297">297</a>
+</span><span id="L298"><a class=ln href="#L298">298</a>
+</span><span id="L299"><a class=ln href="#L299">299</a>def _hour(raw: str) -&gt; int:
+</span><span id="L300"><a class=ln href="#L300">300</a>    r = raw.lower()
+</span><span id="L301"><a class=ln href="#L301">301</a>    return int(r) if r.isdigit() else ROMAN_HOUR.get(r) or _WORD2H.get(raw)
+</span><span id="L302"><a class=ln href="#L302">302</a>
+</span><span id="L303"><a class=ln href="#L303">303</a>
+</span><span id="L304"><a class=ln href="#L304">304</a>def _constraints(text: str, context: str = &quot;&quot;) -&gt; list[tuple[str, int]]:
+</span><span id="L305"><a class=ln href="#L305">305</a>    &quot;&quot;&quot;[(kind, hour24)] stated in one transcript; kind in after | from | before | by (see TEMPORAL_VERSION).&quot;&quot;&quot;
+</span><span id="L306"><a class=ln href="#L306">306</a>    return [(c[&quot;kind&quot;], c[&quot;hour&quot;]) for c in constraints_detailed(text, context)]
+</span><span id="L307"><a class=ln href="#L307">307</a>
+</span><span id="L308"><a class=ln href="#L308">308</a>
+</span><span id="L309"><a class=ln href="#L309">309</a>def constraints_detailed(text: str, context: str = &quot;&quot;) -&gt; list[dict]:
+</span><span id="L310"><a class=ln href="#L310">310</a>    out, seen = [], set()
+</span><span id="L311"><a class=ln href="#L311">311</a>    words = sorted(list(map(re.escape, _WORD2H)) + list(ROMAN_HOUR), key=len, reverse=True)
+</span><span id="L312"><a class=ln href="#L312">312</a>    num = r&quot;(?&lt;![\w\d])(\d{1,2}|&quot; + &quot;|&quot;.join(words) + r&quot;)(?![\w\d])&quot;
+</span><span id="L313"><a class=ln href="#L313">313</a>    tm = r&quot;(?:\s*(?:&quot; + TIME_MARKERS + r&quot;|बजे|bje))?&quot;
+</span><span id="L314"><a class=ln href="#L314">314</a>    for kind, mark in DEV_MARK + ROM_MARK:
+</span><span id="L315"><a class=ln href="#L315">315</a>        for m in re.finditer(num + tm + r&quot;\s*(?:ke\s+|के\s+)?&quot; + mark, text or &quot;&quot;, re.I):
+</span><span id="L316"><a class=ln href="#L316">316</a>            h = _hour(m.group(1))
+</span><span id="L317"><a class=ln href="#L317">317</a>            if h is None or not 1 &lt;= h &lt;= 23:
+</span><span id="L318"><a class=ln href="#L318">318</a>                continue
+</span><span id="L319"><a class=ln href="#L319">319</a>            if kind == &quot;after&quot; and re.match(r&quot;\s*(?:din|दिन|minute|मिनट|ghante|घंटे|hafte|हफ्ते|saal|साल|tarikh|tareekh|तारीख)&quot;, text[m.end(1):]):
+</span><span id="L320"><a class=ln href="#L320">320</a>                continue
+</span><span id="L321"><a class=ln href="#L321">321</a>            pre, post = text[max(0, m.start() - 25): m.start()], text[m.end(): m.end() + 12]
+</span><span id="L322"><a class=ln href="#L322">322</a>            basis = &quot;own words&quot;
+</span><span id="L323"><a class=ln href="#L323">323</a>            if h &lt; 12:
+</span><span id="L324"><a class=ln href="#L324">324</a>                if re.search(_EVE, pre + &quot; &quot; + post, re.I):
+</span><span id="L325"><a class=ln href="#L325">325</a>                    h += 12; basis = &quot;daypart in the same utterance&quot;
+</span><span id="L326"><a class=ln href="#L326">326</a>                elif re.search(MORNING, pre + &quot; &quot; + post, re.I):
+</span><span id="L327"><a class=ln href="#L327">327</a>                    basis = &quot;morning in the same utterance&quot;
+</span><span id="L328"><a class=ln href="#L328">328</a>                elif context and re.search(_EVE, context, re.I) and not re.search(MORNING, context, re.I):
+</span><span id="L329"><a class=ln href="#L329">329</a>                    h += 12; basis = &quot;daypart from the preceding turn&quot;
+</span><span id="L330"><a class=ln href="#L330">330</a>            if (kind, h) in seen:
+</span><span id="L331"><a class=ln href="#L331">331</a>                continue
+</span><span id="L332"><a class=ln href="#L332">332</a>            seen.add((kind, h)); out.append({&quot;kind&quot;: kind, &quot;hour&quot;: h, &quot;basis&quot;: basis, &quot;phrase&quot;: m.group(0), &quot;topic&quot;: clause_topic(text or &quot;&quot;, m.group(0))})
+</span><span id="L333"><a class=ln href="#L333">333</a>    return out
+</span><span id="L334"><a class=ln href="#L334">334</a>
+</span><span id="L335"><a class=ln href="#L335">335</a>
+</span><span id="L336"><a class=ln href="#L336">336</a># temporal-constraints/3 (owner fix 6, GOLD-T5 010): a constraint belongs to the clause it was said in. A clause about another action
+</span><span id="L337"><a class=ln href="#L337">337</a># (&quot;छह बजे तक मिलेगी?&quot; = will the CAR be ready by six) never constrains a callback. No action cue -&gt; applies to any scheduling tool (as /2).
+</span><span id="L338"><a class=ln href="#L338">338</a>TOPIC_CUES = {
+</span><span id="L339"><a class=ln href="#L339">339</a>    &quot;callback&quot;: r&quot;(?:call|कॉल|कॉल\s*बैक|callback|phone|फ़ोन|फोन|ring|baat|बात|सम्पर्क|संपर்க|அழை|கால்|போன்)&quot;,
+</span><span id="L340"><a class=ln href="#L340">340</a>    &quot;appointment&quot;: r&quot;(?:slot|स्लॉट|appointment|अपॉइंटमेंट|service|सर्विस|aana|aaunga|aaungi|आना|आऊंगा|आऊँगा|आऊंगी|drop|ड्रॉप|छोड़|book|बुक|வர|சர்வீஸ்|ஸ்லாட்)&quot;,
+</span><span id="L341"><a class=ln href="#L341">341</a>    &quot;delivery&quot;: r&quot;(?:milegi|milega|मिलेगी|मिलेगा|मिल\s+जाएगी|ready|रेडी|tayyar|तैयार|delivery|डिलीवरी|deliver|ho\s+jayegi|हो\s+जाएगी|கிடைக்கும்|ரெடி|டெலிவரி)&quot;,
+</span><span id="L342"><a class=ln href="#L342">342</a>}
+</span><span id="L343"><a class=ln href="#L343">343</a>TOOL_TOPIC = {&quot;schedule_callback&quot;: &quot;callback&quot;, &quot;reschedule_appointment&quot;: &quot;appointment&quot;, &quot;book_appointment&quot;: &quot;appointment&quot;, &quot;book_service&quot;: &quot;appointment&quot;,
+</span><span id="L344"><a class=ln href="#L344">344</a>              &quot;book_test_drive&quot;: &quot;appointment&quot;, &quot;schedule_delivery&quot;: &quot;delivery&quot;}
+</span><span id="L345"><a class=ln href="#L345">345</a>
+</span><span id="L346"><a class=ln href="#L346">346</a>
+</span><span id="L347"><a class=ln href="#L347">347</a>def clause_topic(text: str, phrase: str) -&gt; str | None:
+</span><span id="L348"><a class=ln href="#L348">348</a>    &quot;&quot;&quot;the action the time phrase is about: cues inside the phrase&#x27;s own clause (split at ? । . ! and &#x27;तो/to/aur/और&#x27;).&quot;&quot;&quot;
+</span><span id="L349"><a class=ln href="#L349">349</a>    i = (text or &quot;&quot;).find(phrase)
+</span><span id="L350"><a class=ln href="#L350">350</a>    if i &lt; 0: return None
+</span><span id="L351"><a class=ln href="#L351">351</a>    parts = re.split(r&quot;(?&lt;=[?।.!])|\s(?:तो|to|aur|और)\s&quot;, text)
+</span><span id="L352"><a class=ln href="#L352">352</a>    pos = 0; clause = text
+</span><span id="L353"><a class=ln href="#L353">353</a>    for p_ in parts:
+</span><span id="L354"><a class=ln href="#L354">354</a>        if p_ is None: continue
+</span><span id="L355"><a class=ln href="#L355">355</a>        j = text.find(p_, pos)
+</span><span id="L356"><a class=ln href="#L356">356</a>        if j &lt;= i &lt; j + len(p_): clause = p_; break
+</span><span id="L357"><a class=ln href="#L357">357</a>        pos = max(pos, j)
+</span><span id="L358"><a class=ln href="#L358">358</a>    hits = [k for k, rx in TOPIC_CUES.items() if re.search(rx, clause, re.I)]
+</span><span id="L359"><a class=ln href="#L359">359</a>    return hits[0] if len(hits) == 1 else None
+</span><span id="L360"><a class=ln href="#L360">360</a>
+</span><span id="L361"><a class=ln href="#L361">361</a>
+</span><span id="L362"><a class=ln href="#L362">362</a>def violates(kind: str, h: float, hh: float) -&gt; bool:
+</span><span id="L363"><a class=ln href="#L363">363</a>    return (kind == &quot;after&quot; and hh &lt;= h) or (kind == &quot;from&quot; and hh &lt; h) or (kind == &quot;before&quot; and hh &gt;= h) or (kind == &quot;by&quot; and hh &gt; h)
+</span><span id="L364"><a class=ln href="#L364">364</a>
+</span><span id="L365"><a class=ln href="#L365">365</a>
+</span><span id="L366"><a class=ln href="#L366">366</a>def check_temporal_constraints(t: Trace, r: Any) -&gt; None:
+</span><span id="L367"><a class=ln href="#L367">367</a>    &quot;&quot;&quot;A scheduling action must respect the latest explicit time constraint the customer stated (temporal-constraints/2).
+</span><span id="L368"><a class=ln href="#L368">368</a>    Only explicit, parseable constraints are checked; the basis for a daypart taken from context is reported.&quot;&quot;&quot;
+</span><span id="L369"><a class=ln href="#L369">369</a>    active: list[dict] = []
+</span><span id="L370"><a class=ln href="#L370">370</a>    recent: list[str] = []
+</span><span id="L371"><a class=ln href="#L371">371</a>    for e in t.events:
+</span><span id="L372"><a class=ln href="#L372">372</a>        if e.type == &quot;stt_final&quot;:
+</span><span id="L373"><a class=ln href="#L373">373</a>            found = constraints_detailed(e.text or &quot;&quot;, &quot; &quot;.join(recent[-2:]))
+</span><span id="L374"><a class=ln href="#L374">374</a>            if found:
+</span><span id="L375"><a class=ln href="#L375">375</a>                active = found  # a newer explicit constraint supersedes older ones
+</span><span id="L376"><a class=ln href="#L376">376</a>            recent.append(e.text or &quot;&quot;)
+</span><span id="L377"><a class=ln href="#L377">377</a>        elif e.type == &quot;agent_generated&quot;:
+</span><span id="L378"><a class=ln href="#L378">378</a>            recent.append(e.raw_text or &quot;&quot;)
+</span><span id="L379"><a class=ln href="#L379">379</a>        elif e.type == &quot;tool_call&quot; and active:
+</span><span id="L380"><a class=ln href="#L380">380</a>            for k in SCHEDULING_ARGS:
+</span><span id="L381"><a class=ln href="#L381">381</a>                v = (e.arguments or {}).get(k)
+</span><span id="L382"><a class=ln href="#L382">382</a>                if not isinstance(v, str):
+</span><span id="L383"><a class=ln href="#L383">383</a>                    continue
+</span><span id="L384"><a class=ln href="#L384">384</a>                m = re.search(r&quot;T(\d\d):(\d\d)&quot;, v)
+</span><span id="L385"><a class=ln href="#L385">385</a>                if not m:
+</span><span id="L386"><a class=ln href="#L386">386</a>                    continue
+</span><span id="L387"><a class=ln href="#L387">387</a>                hh = int(m.group(1)) + int(m.group(2)) / 60
+</span><span id="L388"><a class=ln href="#L388">388</a>                ttopic = TOOL_TOPIC.get(e.tool_name or &quot;&quot;)
+</span><span id="L389"><a class=ln href="#L389">389</a>                for c in active:
+</span><span id="L390"><a class=ln href="#L390">390</a>                    if c.get(&quot;topic&quot;) and ttopic and c[&quot;topic&quot;] != ttopic:     # temporal-constraints/3: another action&#x27;s constraint
+</span><span id="L391"><a class=ln href="#L391">391</a>                        continue
+</span><span id="L392"><a class=ln href="#L392">392</a>                    if violates(c[&quot;kind&quot;], c[&quot;hour&quot;], hh):
+</span><span id="L393"><a class=ln href="#L393">393</a>                        r.err(&quot;temporal_constraint_violated&quot;, f&quot;{e.tool_name}.{k}={v} but the customer asked for &quot;
+</span><span id="L394"><a class=ln href="#L394">394</a>                              f&quot;{_K[c[&#x27;kind&#x27;]][0]} {c[&#x27;hour&#x27;]}:00 ({_K[c[&#x27;kind&#x27;]][1]}; &#x27;{c[&#x27;phrase&#x27;]}&#x27;; daypart: {c[&#x27;basis&#x27;]}) &quot;
+</span><span id="L395"><a class=ln href="#L395">395</a>                              f&quot;[{TEMPORAL_VERSION}]&quot;, e.id)
+</span><span id="L396"><a class=ln href="#L396">396</a>
+</span><span id="L397"><a class=ln href="#L397">397</a>
+</span><span id="L398"><a class=ln href="#L398">398</a># ---------------------------------------------------------------- free-text fields must reflect what the CUSTOMER said
+</span><span id="L399"><a class=ln href="#L399">399</a>FREE_TEXT_ARGS = (&quot;reason&quot;,)  # notes/descriptions summarise speech in English: translation cannot be checked lexically (critic)
+</span><span id="L400"><a class=ln href="#L400">400</a>GENERIC = {&quot;customer&quot;, &quot;request&quot;, &quot;requested&quot;, &quot;requests&quot;, &quot;cancel&quot;, &quot;cancellation&quot;, &quot;cancelled&quot;, &quot;booking&quot;, &quot;wants&quot;,
+</span><span id="L401"><a class=ln href="#L401">401</a>           &quot;asked&quot;, &quot;call&quot;, &quot;callback&quot;, &quot;said&quot;, &quot;informed&quot;, &quot;regarding&quot;, &quot;about&quot;, &quot;with&quot;, &quot;that&quot;, &quot;this&quot;, &quot;from&quot;, &quot;their&quot;,
+</span><span id="L402"><a class=ln href="#L402">402</a>           &quot;please&quot;, &quot;service&quot;, &quot;complaint&quot;, &quot;reopen&quot;, &quot;reopened&quot;, &quot;issue&quot;, &quot;again&quot;, &quot;still&quot;, &quot;after&quot;}
+</span><span id="L403"><a class=ln href="#L403">403</a>
+</span><span id="L404"><a class=ln href="#L404">404</a>
+</span><span id="L405"><a class=ln href="#L405">405</a>def check_free_text_grounding(t: Trace, r: Any) -&gt; None:
+</span><span id="L406"><a class=ln href="#L406">406</a>    &quot;&quot;&quot;Free-text arguments of state-changing tools are records of what the customer said. A motive or detail with no
+</span><span id="L407"><a class=ln href="#L407">407</a>    support in the customer&#x27;s own words (any script) is flagged: the generator tends to invent plausible reasons.&quot;&quot;&quot;
+</span><span id="L408"><a class=ln href="#L408">408</a>    from zen.linguistics.translit import same_word_across_scripts
+</span><span id="L409"><a class=ln href="#L409">409</a>    from zen.registries.domain import load_tools
+</span><span id="L410"><a class=ln href="#L410">410</a>    mutating = {n for n, s_ in load_tools(t.domain).items() if s_.mutating}
+</span><span id="L411"><a class=ln href="#L411">411</a>    said: list[str] = []
+</span><span id="L412"><a class=ln href="#L412">412</a>    for e in t.events:
+</span><span id="L413"><a class=ln href="#L413">413</a>        if e.type == &quot;stt_final&quot;:
+</span><span id="L414"><a class=ln href="#L414">414</a>            said += [w.strip(&quot;.,?!।&quot;).lower() for w in (e.text or &quot;&quot;).split()]
+</span><span id="L415"><a class=ln href="#L415">415</a>        elif e.type == &quot;tool_call&quot; and e.tool_name in mutating:
+</span><span id="L416"><a class=ln href="#L416">416</a>            for k in FREE_TEXT_ARGS:
+</span><span id="L417"><a class=ln href="#L417">417</a>                v = (e.arguments or {}).get(k)
+</span><span id="L418"><a class=ln href="#L418">418</a>                if not isinstance(v, str):
+</span><span id="L419"><a class=ln href="#L419">419</a>                    continue
+</span><span id="L420"><a class=ln href="#L420">420</a>                words = [w.strip(&quot;.,;:()&quot;).lower() for w in v.split()]
+</span><span id="L421"><a class=ln href="#L421">421</a>                content = [w for w in words if len(w) &gt;= 4 and w not in GENERIC and not w.isdigit()]
+</span><span id="L422"><a class=ln href="#L422">422</a>                if not content:
+</span><span id="L423"><a class=ln href="#L423">423</a>                    continue
+</span><span id="L424"><a class=ln href="#L424">424</a>                supported = [w for w in content if any(w == x or same_word_across_scripts(w, x) for x in said)]
+</span><span id="L425"><a class=ln href="#L425">425</a>                if len(supported) &lt; max(1, len(content) // 3):
+</span><span id="L426"><a class=ln href="#L426">426</a>                    r.warn(&quot;free_text_not_from_customer&quot;, f&quot;{e.tool_name}.{k}={v!r}: no support in the customer&#x27;s own words &quot;
+</span><span id="L427"><a class=ln href="#L427">427</a>                           f&quot;(supported: {supported}); record what was said, or &#x27;customer request&#x27;&quot;, e.id)
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

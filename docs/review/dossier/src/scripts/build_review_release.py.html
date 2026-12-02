@@ -1,0 +1,117 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/build_review_release.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/build_review_release.py</h1><div class=mut>103 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Build an internal development-review release (trace page data + ChatGPT bundle) from canonical data.
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>  python scripts/build_review_release.py &lt;release_name&gt; &lt;out_dir&gt; &lt;dataset&gt;[:label] ...
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>Every trace carries explicit status tags; none is presented as a validated benchmark item:
+</span><span id="L6"><a class=ln href="#L6">6</a>  passed_deterministic_checks | rejected | replay_inconsistency | critic_findings:&lt;n&gt; | awaiting_native_review
+</span><span id="L7"><a class=ln href="#L7">7</a>&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>from __future__ import annotations
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>import json
+</span><span id="L11"><a class=ln href="#L11">11</a>import re
+</span><span id="L12"><a class=ln href="#L12">12</a>import sys
+</span><span id="L13"><a class=ln href="#L13">13</a>import zipfile
+</span><span id="L14"><a class=ln href="#L14">14</a>from pathlib import Path
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>from zen.checkpoints.interface import render
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.export.review import checkpoint_markdown, trace_markdown
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.generation.world import build_world
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.paths import DATA
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.schemas.checkpoint import Checkpoint
+</span><span id="L21"><a class=ln href="#L21">21</a>from zen.schemas.config import ScenarioConfig
+</span><span id="L22"><a class=ln href="#L22">22</a>from zen.schemas.trace import Trace
+</span><span id="L23"><a class=ln href="#L23">23</a>from zen.storage.store import Dataset, read_jsonl
+</span><span id="L24"><a class=ln href="#L24">24</a>from zen.validation.validators import observe_complexity, validate_trace
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>KEEP = (&quot;id&quot;, &quot;type&quot;, &quot;reference_text&quot;, &quot;text&quot;, &quot;raw_text&quot;, &quot;segment&quot;, &quot;stt_errors&quot;, &quot;tool_name&quot;, &quot;arguments&quot;, &quot;result&quot;, &quot;error&quot;,
+</span><span id="L27"><a class=ln href="#L27">27</a>        &quot;phase&quot;, &quot;duration_ms&quot;, &quot;delivered_text&quot;, &quot;undelivered_text&quot;, &quot;annotations&quot;, &quot;source_event_id&quot;, &quot;overlaps_with&quot;)
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>def collect(dataset: str, label: str):
+</span><span id="L31"><a class=ln href="#L31">31</a>    ds = Dataset(dataset)
+</span><span id="L32"><a class=ln href="#L32">32</a>    cfgs = {c[&quot;config_id&quot;]: ScenarioConfig.model_validate(c) for c in read_jsonl(ds.configs)}
+</span><span id="L33"><a class=ln href="#L33">33</a>    crit_f = DATA / &quot;datasets&quot; / dataset / &quot;critic_reports.jsonl&quot;
+</span><span id="L34"><a class=ln href="#L34">34</a>    crit = {json.loads(l)[&quot;trace_id&quot;]: json.loads(l) for l in crit_f.read_text().splitlines() if l.strip()} if crit_f.exists() else {}
+</span><span id="L35"><a class=ln href="#L35">35</a>    cps = read_jsonl(ds.checkpoints, Checkpoint) if ds.checkpoints.exists() else []
+</span><span id="L36"><a class=ln href="#L36">36</a>    for t in read_jsonl(ds.raw, Trace):
+</span><span id="L37"><a class=ln href="#L37">37</a>        cfg = cfgs[t.provenance.config_id]
+</span><span id="L38"><a class=ln href="#L38">38</a>        w = build_world(cfg)
+</span><span id="L39"><a class=ln href="#L39">39</a>        r = validate_trace(t, w)
+</span><span id="L40"><a class=ln href="#L40">40</a>        c = crit.get(t.trace_id, {})
+</span><span id="L41"><a class=ln href="#L41">41</a>        tags = [&quot;passed_deterministic_checks&quot; if r.accepted else &quot;rejected&quot;]
+</span><span id="L42"><a class=ln href="#L42">42</a>        if any(x.code in (&quot;consequential_field_added_by_replay&quot;, &quot;observation_mismatch&quot;) for x in r.warnings + r.errors):
+</span><span id="L43"><a class=ln href="#L43">43</a>            tags.append(&quot;replay_inconsistency&quot;)
+</span><span id="L44"><a class=ln href="#L44">44</a>        if c.get(&quot;findings&quot;):
+</span><span id="L45"><a class=ln href="#L45">45</a>            tags.append(f&quot;critic_findings:{len(c[&#x27;findings&#x27;])}&quot;)
+</span><span id="L46"><a class=ln href="#L46">46</a>        tags.append(&quot;awaiting_native_review&quot;)
+</span><span id="L47"><a class=ln href="#L47">47</a>        toks = [x for e in t.events if e.type == &quot;stt_final&quot; for x in (e.text or &quot;&quot;).split()]
+</span><span id="L48"><a class=ln href="#L48">48</a>        yield {
+</span><span id="L49"><a class=ln href="#L49">49</a>            &quot;arm&quot;: label, &quot;dataset&quot;: dataset, &quot;trace_id&quot;: t.trace_id, &quot;mode&quot;: t.mode, &quot;lang&quot;: t.language,
+</span><span id="L50"><a class=ln href="#L50">50</a>            &quot;scenario&quot;: t.scenario_id.replace(&quot;AUT-ARCH-&quot;, &quot;&quot;).replace(&quot;-&quot;, &quot; &quot;).title(), &quot;terminal&quot;: t.terminal_state,
+</span><span id="L51"><a class=ln href="#L51">51</a>            &quot;turns&quot;: observe_complexity(t)[&quot;customer_turns&quot;], &quot;observed&quot;: observe_complexity(t),
+</span><span id="L52"><a class=ln href="#L52">52</a>            &quot;latin&quot;: f&quot;{sum(1 for x in toks if re.search(r&#x27;[A-Za-z]&#x27;, x) and not re.search(r&#x27;[0-9]&#x27;, x))}/{len(toks)}&quot;,
+</span><span id="L53"><a class=ln href="#L53">53</a>            &quot;accepted&quot;: r.accepted, &quot;tags&quot;: tags, &quot;codes&quot;: sorted({e.code for e in r.errors}),
+</span><span id="L54"><a class=ln href="#L54">54</a>            &quot;errors&quot;: [{&quot;code&quot;: e.code, &quot;event_id&quot;: e.event_id, &quot;message&quot;: e.message[:300]} for e in r.errors],
+</span><span id="L55"><a class=ln href="#L55">55</a>            &quot;warnings&quot;: [{&quot;code&quot;: e.code, &quot;event_id&quot;: e.event_id, &quot;message&quot;: e.message[:300]} for e in r.warnings
+</span><span id="L56"><a class=ln href="#L56">56</a>                         if e.code not in (&quot;variant_name_resolved&quot;,)],
+</span><span id="L57"><a class=ln href="#L57">57</a>            &quot;critic&quot;: c, &quot;customer&quot;: {k: cfg.customer.get(k) for k in (&quot;initial_emotion&quot;, &quot;misconception&quot;, &quot;needs_to_consult&quot;, &quot;time_pressure&quot;)},
+</span><span id="L58"><a class=ln href="#L58">58</a>            &quot;environment&quot;: cfg.environment, &quot;faults&quot;: cfg.business_system, &quot;config&quot;: cfg.model_dump(mode=&quot;json&quot;),
+</span><span id="L59"><a class=ln href="#L59">59</a>            &quot;events&quot;: [{k: v for k, v in e.model_dump(mode=&quot;json&quot;).items() if k in KEEP and v not in (None, [], {})} for e in t.events],
+</span><span id="L60"><a class=ln href="#L60">60</a>            &quot;final_state&quot;: r.replay_final_state,
+</span><span id="L61"><a class=ln href="#L61">61</a>            &quot;projection&quot;: [m.model_dump(exclude_defaults=True) for m in render(t.events)],
+</span><span id="L62"><a class=ln href="#L62">62</a>            &quot;checkpoints&quot;: [cp for cp in cps if cp.parent_trace_id == t.trace_id],
+</span><span id="L63"><a class=ln href="#L63">63</a>            &quot;_trace&quot;: t, &quot;_report&quot;: r,
+</span><span id="L64"><a class=ln href="#L64">64</a>        }
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>
+</span><span id="L67"><a class=ln href="#L67">67</a>def main(name: str, out: str, specs: list[str]) -&gt; None:
+</span><span id="L68"><a class=ln href="#L68">68</a>    out_p = Path(out)
+</span><span id="L69"><a class=ln href="#L69">69</a>    out_p.mkdir(parents=True, exist_ok=True)
+</span><span id="L70"><a class=ln href="#L70">70</a>    rows = [x for s in specs for x in collect(*(s.split(&quot;:&quot;) + [s])[:2])]
+</span><span id="L71"><a class=ln href="#L71">71</a>    page = [{k: v for k, v in x.items() if not k.startswith(&quot;_&quot;) and k not in (&quot;config&quot;, &quot;projection&quot;, &quot;checkpoints&quot;)}
+</span><span id="L72"><a class=ln href="#L72">72</a>            | {&quot;n_checkpoints&quot;: len(x[&quot;checkpoints&quot;])} for x in rows]
+</span><span id="L73"><a class=ln href="#L73">73</a>    (out_p / &quot;page_data.json&quot;).write_text(json.dumps(page, ensure_ascii=False))
+</span><span id="L74"><a class=ln href="#L74">74</a>    b = out_p / f&quot;{name}_chatgpt_bundle&quot;
+</span><span id="L75"><a class=ln href="#L75">75</a>    b.mkdir(exist_ok=True)
+</span><span id="L76"><a class=ln href="#L76">76</a>    md, jl, proj, cpm = [], [], [], []
+</span><span id="L77"><a class=ln href="#L77">77</a>    for x in rows:
+</span><span id="L78"><a class=ln href="#L78">78</a>        st = &quot;, &quot;.join(x[&quot;tags&quot;])
+</span><span id="L79"><a class=ln href="#L79">79</a>        crit = x[&quot;critic&quot;]
+</span><span id="L80"><a class=ln href="#L80">80</a>        cmd = &quot;&quot;.join(f&quot;- critic {f[&#x27;severity&#x27;]} / {f[&#x27;category&#x27;]} at {&#x27;, &#x27;.join(f[&#x27;event_ids&#x27;])} ({f[&#x27;certainty&#x27;]}): {f[&#x27;explanation&#x27;]}\n&quot;
+</span><span id="L81"><a class=ln href="#L81">81</a>                      for f in crit.get(&quot;findings&quot;, []))
+</span><span id="L82"><a class=ln href="#L82">82</a>        md.append(f&quot;\n\n---\n\n## [{x[&#x27;arm&#x27;]}] {x[&#x27;trace_id&#x27;]} — {x[&#x27;lang&#x27;]} — {x[&#x27;scenario&#x27;]} — {x[&#x27;mode&#x27;]}\n\nStatus: **{st}**\n\n&quot;
+</span><span id="L83"><a class=ln href="#L83">83</a>                  + trace_markdown(x[&quot;_trace&quot;], x[&quot;_report&quot;].as_dict(), x[&quot;final_state&quot;])
+</span><span id="L84"><a class=ln href="#L84">84</a>                  + (f&quot;\n**Independent reviewer** (advisory, NOT calibrated): realism {crit.get(&#x27;realism&#x27;, {}).get(&#x27;score_1_to_5&#x27;, &#x27;-&#x27;)}\n&quot; + cmd if crit else &quot;&quot;))
+</span><span id="L85"><a class=ln href="#L85">85</a>        jl.append(json.dumps({k: v for k, v in x.items() if not k.startswith(&quot;_&quot;) and k != &quot;checkpoints&quot;}, ensure_ascii=False, default=str))
+</span><span id="L86"><a class=ln href="#L86">86</a>        proj.append(json.dumps({&quot;trace_id&quot;: x[&quot;trace_id&quot;], &quot;messages&quot;: x[&quot;projection&quot;]}, ensure_ascii=False))
+</span><span id="L87"><a class=ln href="#L87">87</a>        cpm += [checkpoint_markdown(c) for c in x[&quot;checkpoints&quot;]]
+</span><span id="L88"><a class=ln href="#L88">88</a>    head = [&quot;| set | trace | mode | lang | scenario | outcome | status |&quot;, &quot;|---|---|---|---|---|---|---|&quot;]
+</span><span id="L89"><a class=ln href="#L89">89</a>    head += [f&quot;| {x[&#x27;arm&#x27;]} | {x[&#x27;trace_id&#x27;]} | {x[&#x27;mode&#x27;]} | {x[&#x27;lang&#x27;]} | {x[&#x27;scenario&#x27;]} | {x[&#x27;terminal&#x27;]} | {&#x27;, &#x27;.join(x[&#x27;tags&#x27;])} |&quot; for x in rows]
+</span><span id="L90"><a class=ln href="#L90">90</a>    (b / &quot;traces.md&quot;).write_text(f&quot;# {name}: internal development-review release (NOT a benchmark release)\n\n&quot; + &quot;\n&quot;.join(head) + &quot;&quot;.join(md))
+</span><span id="L91"><a class=ln href="#L91">91</a>    (b / &quot;traces.jsonl&quot;).write_text(&quot;\n&quot;.join(jl) + &quot;\n&quot;)
+</span><span id="L92"><a class=ln href="#L92">92</a>    (b / &quot;agent_visible_projections.jsonl&quot;).write_text(&quot;\n&quot;.join(proj) + &quot;\n&quot;)
+</span><span id="L93"><a class=ln href="#L93">93</a>    (b / &quot;checkpoints.md&quot;).write_text(f&quot;# {name}: sub-axis test points (unaudited)\n\n&quot; + &quot;\n\n---\n\n&quot;.join(cpm))
+</span><span id="L94"><a class=ln href="#L94">94</a>    zp = out_p / f&quot;{name}_chatgpt_bundle.zip&quot;
+</span><span id="L95"><a class=ln href="#L95">95</a>    with zipfile.ZipFile(zp, &quot;w&quot;, zipfile.ZIP_DEFLATED) as z:
+</span><span id="L96"><a class=ln href="#L96">96</a>        for f in sorted(b.rglob(&quot;*&quot;)):
+</span><span id="L97"><a class=ln href="#L97">97</a>            z.write(f, f.relative_to(b.parent))
+</span><span id="L98"><a class=ln href="#L98">98</a>    print(json.dumps({&quot;traces&quot;: len(rows), &quot;bundle&quot;: str(zp),
+</span><span id="L99"><a class=ln href="#L99">99</a>                      &quot;status&quot;: {x[&quot;trace_id&quot;]: x[&quot;tags&quot;] for x in rows}}, indent=1))
+</span><span id="L100"><a class=ln href="#L100">100</a>
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L103"><a class=ln href="#L103">103</a>    main(sys.argv[1], sys.argv[2], sys.argv[3:])
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

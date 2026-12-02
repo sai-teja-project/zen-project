@@ -1,0 +1,70 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>docs/amendments/2026-11-30-amendment-8-gate-fixes.md · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>docs/amendments/2026-11-30-amendment-8-gate-fixes.md</h1><div class=mut>56 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a># Amendment 8 (2026-11-30, owner): seven gate fixes from the GOLD-T2 review
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>## Why
+</span><span id="L4"><a class=ln href="#L4">4</a>The GOLD-T2 owner review found seven gate defects (docs/GOLD_T2.md, &quot;Gate defects&quot;). The owner approved fixing them, with these
+</span><span id="L5"><a class=ln href="#L5">5</a>conditions:
+</span><span id="L6"><a class=ln href="#L6">6</a>- each fix gets a known-answer test from the stored GOLD-T2 traces;
+</span><span id="L7"><a class=ln href="#L7">7</a>- true positives must still be caught;
+</span><span id="L8"><a class=ln href="#L8">8</a>- `tests/gate_kats/LISTS.yaml` stays untouched.
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>No model calls were made for this amendment, and no stored trace or call record was changed.
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>## Changes
+</span><span id="L13"><a class=ln href="#L13">13</a>| # | Gate (version) | GOLD-T2 evidence | Change | True positive kept |
+</span><span id="L14"><a class=ln href="#L14">14</a>|---|---|---|---|---|
+</span><span id="L15"><a class=ln href="#L15">15</a>| 1 | tool_arg_unsupported, unit conversion (tool-args-dialogue/6 a) | 000 E33 `get_emi_quote.tenure_months = 84` | A numeric argument is accepted when it equals a value said with a unit, converted to the unit the argument key names. Supported conversions: years→months ×12, hours→minutes ×60, weeks→days ×7, years→weeks ×52. The value must be said, or be in the records, **before** the call. | 000 E33 **stays flagged**. 84 months was not said before the call: the caller&#x27;s &quot;7 years ... too long&quot; (E36) comes after it, as a rejection. The KAT checks that the converter accepts &quot;7 years&quot; → 84 and rejects 72, and that a non-month key is never converted. |
+</span><span id="L16"><a class=ln href="#L16">16</a>| 2 | tool_arg_unsupported, summary claims (tool-args-dialogue/6 b) | 007 E24 `transfer_to_human.summary`: &quot;Cover check completed&quot; | A completion word (completed, verified, checked, done, confirmed) is grounded when its clause describes a check or lookup and names a tool the agent called successfully earlier, here `check_rsa_coverage`. That is the agent&#x27;s own action, and the trace proves it. | The same summary is flagged before `check_rsa_coverage` returns. &quot;Refund completed&quot; (a case status) and a completion word without a check or lookup are still claims. |
+</span><span id="L17"><a class=ln href="#L17">17</a>| 3 | customer_heard_undelivered (heard-only/2) | 002 ₹13,65,000 | Values in the caller&#x27;s own view, the situation it was prompted with, count as known to the caller. v3 now stores `side.caller_view` and passes it to validation. A re-score uses the view recorded in the live recording (`caller_view_build`). | Without the view, or with another call&#x27;s view, 002 is still flagged. |
+</span><span id="L18"><a class=ln href="#L18">18</a>| 4 | stt_number_words (stt-number-words/2) | 001 &quot;एक minute&quot;, 002 &quot;3 लाख 27 हज़ार&quot; | The validator applies the channel&#x27;s own `keep_as_words` rule to the source customer speech. A turn the channel keeps in words is not an error. | When the rule says digits, the same stored turns are still flagged (KAT monkeypatches the rule). |
+</span><span id="L19"><a class=ln href="#L19">19</a>| 5 | promise E29, per turn (promise/6) | 010 agent turn 5: &quot;WhatsApp confirmation sent&quot; | A past-tense **report** of a completed send (&quot;भेज दी है&quot;, &quot;sent है&quot;, &quot;I have sent&quot;, and the ta/te/kn/ml/mr perfective forms) is fulfilled by a successful `send_document` / `send_quotation` earlier in the call. A future promise (&quot;bhej deti hoon&quot;) still needs a send in the same turn. | The same turn on the call prefix without the turn-4 send still fails. A new future promise after an earlier send still fails (test_gold_t1b_turn_gates, unchanged; the first draft of promise/6 broke it and was narrowed). The duplicate send of retry 2 is still a `tool_schema` failure. |
+</span><span id="L20"><a class=ln href="#L20">20</a>| 6 | result_fidelity (fidelity/2) | 000 agent turn 2: SX returned 404, SX(O) returned OK, and the agent said SX is unavailable | Claims are checked against **all** tool results of the turn. An &quot;unavailable / failed&quot; clause is true when it names an argument value of a call in the turn that failed, and no successful call of the turn shares that value. Stated unit values may match any result of the turn. | With only the OK result in the turn, the same text is still flagged. A clause naming SX(O), or naming only a value both calls share, is still flagged. |
+</span><span id="L21"><a class=ln href="#L21">21</a>| 7 | early_close (early-ending/2) | 006 agent turn 5, after TRF-0001 | `close_blocked` never blocks the turn after a successful `transfer_to_human` in the same turn; the deployer prompt says to end the call then. Pending beats are recorded as dropped (`side.dropped_beats`; `side.closed_after_handoff`). | Without the transfer result (a call with no result, or an error), the close is still blocked. |
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>Also changed:
+</span><span id="L24"><a class=ln href="#L24">24</a>- **prod-index/1.1:** tracked copies of model-generated calls under `tests/gate_kats/` no longer count as &quot;tracked repo text&quot;. Committing
+</span><span id="L25"><a class=ln href="#L25">25</a>  a fixture never removes a string from the production index.
+</span><span id="L26"><a class=ln href="#L26">26</a>- **gate-suite hash:** it now also covers `src/zen/engine/tool_integrity.py`, `v3_turn_gates.py` and `question_kinds.py`, which hold
+</span><span id="L27"><a class=ln href="#L27">27</a>  the per-turn and tool-integrity gates. Earlier hashes left them out. GOLD-T3&#x27;s manifest therefore records the amended gates, and its
+</span><span id="L28"><a class=ln href="#L28">28</a>  gate_suite_version is not comparable with GOLD-T2&#x27;s.
+</span><span id="L29"><a class=ln href="#L29">29</a>- **Not changed:**
+</span><span id="L30"><a class=ln href="#L30">30</a>  - `LISTS.yaml` and the must_reject / must_accept bank (all pass);
+</span><span id="L31"><a class=ln href="#L31">31</a>  - every other gate;
+</span><span id="L32"><a class=ln href="#L32">32</a>  - the STT channel;
+</span><span id="L33"><a class=ln href="#L33">33</a>  - the idiom case &quot;एक minute&quot;. The channel converts it to &quot;1 minute&quot; when its rule selects digits; that is channel behaviour,
+</span><span id="L34"><a class=ln href="#L34">34</a>    outside this amendment.
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>## Correction to the GOLD-T2 report (000)
+</span><span id="L37"><a class=ln href="#L37">37</a>The GOLD-T2 review classified 000 as a gate false positive. Its evidence was that the caller said &quot;7 years&quot; and 84 months is the same
+</span><span id="L38"><a class=ln href="#L38">38</a>value. **That was wrong.**
+</span><span id="L39"><a class=ln href="#L39">39</a>- The caller says &quot;No, 7 years too long for me. Only 5 years&quot; at E36, *after* the E33 call and the agent&#x27;s 84-month quote.
+</span><span id="L40"><a class=ln href="#L40">40</a>- At E31 the caller had asked for an EMI under ₹25,000. The agent chose an 84-month tenure itself.
+</span><span id="L41"><a class=ln href="#L41">41</a>- The gate was right: the argument was not said before the call.
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>000&#x27;s true source is **agent** (an unrequested tool argument). The unit-conversion fix stays, because a caller who says &quot;7 years&quot; before
+</span><span id="L44"><a class=ln href="#L44">44</a>the call must not fail the gate, but it does not change 000.
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>## Tests
+</span><span id="L47"><a class=ln href="#L47">47</a>- `tests/gate_kats/test_fp_t2.py`: 24 KATs.
+</span><span id="L48"><a class=ln href="#L48">48</a>- Fixtures in `tests/gate_kats/fp_t2/` are unedited copies of the GOLD-T2 call records (000, 001, 002, 003, 006, 007, 008, 010, 011),
+</span><span id="L49"><a class=ln href="#L49">49</a>  plus the recorded caller views and the per-attempt `trace_events_upto` from the live recording.
+</span><span id="L50"><a class=ln href="#L50">50</a>- A rejected attempt is re-evaluated on exactly the events the gate saw. On the pre-amendment code the reconstruction reproduces every
+</span><span id="L51"><a class=ln href="#L51">51</a>  stored failure.
+</span><span id="L52"><a class=ln href="#L52">52</a>- The spotless calls 003, 006, 008 and 011 stay clean.
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>## Re-score
+</span><span id="L55"><a class=ln href="#L55">55</a>`scripts/gold_t2_rescore.py` writes `~/zen_experiments/gold-t2/RESCORE_A8.json`. See docs/GOLD_T2.md, &quot;Re-score under amendment 8&quot;.
+</span><span id="L56"><a class=ln href="#L56">56</a>No new audits.
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

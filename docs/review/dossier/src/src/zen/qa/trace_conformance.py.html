@@ -1,0 +1,86 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/qa/trace_conformance.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/qa/trace_conformance.py</h1><div class=mut>72 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Conformance gate (trace-conformance/1) on an exported trace. stage=&quot;pre&quot; runs before discovery (no checkpoints or downstream
+</span><span id="L2"><a class=ln href="#L2">2</a>ledger exist yet); stage=&quot;final&quot; also needs checkpoints to be well formed and a per-stage ledger. Deterministic.&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>from __future__ import annotations
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>import json
+</span><span id="L6"><a class=ln href="#L6">6</a>import re
+</span><span id="L7"><a class=ln href="#L7">7</a>from typing import Any
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>VERSION = &quot;trace-conformance/1&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>HEADER = [f&quot;G{i}_&quot; for i in range(1, 11)]
+</span><span id="L11"><a class=ln href="#L11">11</a>VERSIONS = (&quot;tts_profile&quot;, &quot;transcript_format&quot;, &quot;observation_profile&quot;)
+</span><span id="L12"><a class=ln href="#L12">12</a>SOURCES = {&quot;real_component&quot;, &quot;fault_bank&quot;, &quot;designed&quot;}
+</span><span id="L13"><a class=ln href="#L13">13</a>CANARY = re.compile(r&quot;\b(sub_axis|OD-A\d|A0\d\.S0\d|legitimate_outcomes|AGENT DEPLOYER|opportunity_design|generation_intent|chosen_act|disclosed_slots)&quot;, re.I)
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>def check(tr: dict[str, Any], validator_errors: list[str], hidden: list[str] | None = None, stage: str = &quot;pre&quot;) -&gt; list[str]:
+</span><span id="L17"><a class=ln href="#L17">17</a>    &quot;&quot;&quot;validator_errors: codes from the CURRENT validators (number/date/amount grounding lives there). hidden: canary strings.&quot;&quot;&quot;
+</span><span id="L18"><a class=ln href="#L18">18</a>    p = []
+</span><span id="L19"><a class=ln href="#L19">19</a>    h = tr.get(&quot;header&quot;) or {}
+</span><span id="L20"><a class=ln href="#L20">20</a>    p += [f&quot;header_missing:{g.rstrip(&#x27;_&#x27;)}&quot; for g in HEADER if not any(k.startswith(g) for k in h)]
+</span><span id="L21"><a class=ln href="#L21">21</a>    p += [f&quot;header_version_missing:{v}&quot; for v in VERSIONS if not (h.get(&quot;G8_release&quot;) or {}).get(v)]
+</span><span id="L22"><a class=ln href="#L22">22</a>    for k in (&quot;models&quot;, &quot;family_id&quot;, &quot;channel&quot;):
+</span><span id="L23"><a class=ln href="#L23">23</a>        if not tr.get(k):
+</span><span id="L24"><a class=ln href="#L24">24</a>            p.append(f&quot;missing:{k}&quot;)
+</span><span id="L25"><a class=ln href="#L25">25</a>    if tr.get(&quot;seed&quot;) is None:
+</span><span id="L26"><a class=ln href="#L26">26</a>        p.append(&quot;missing:seed&quot;)
+</span><span id="L27"><a class=ln href="#L27">27</a>    if not tr.get(&quot;turns&quot;):
+</span><span id="L28"><a class=ln href="#L28">28</a>        return p + [&quot;no_turns&quot;]
+</span><span id="L29"><a class=ln href="#L29">29</a>    for x in tr[&quot;turns&quot;]:
+</span><span id="L30"><a class=ln href="#L30">30</a>        w, e = x.get(&quot;who&quot;), x.get(&quot;event&quot;)
+</span><span id="L31"><a class=ln href="#L31">31</a>        if w == &quot;customer&quot;:
+</span><span id="L32"><a class=ln href="#L32">32</a>            if not x.get(&quot;clean&quot;):
+</span><span id="L33"><a class=ln href="#L33">33</a>                p.append(f&quot;customer_clean_missing@{e}&quot;)
+</span><span id="L34"><a class=ln href="#L34">34</a>            if &quot;llm_in&quot; not in x:
+</span><span id="L35"><a class=ln href="#L35">35</a>                p.append(f&quot;customer_llm_in_missing@{e}&quot;)
+</span><span id="L36"><a class=ln href="#L36">36</a>        elif w == &quot;agent&quot;:
+</span><span id="L37"><a class=ln href="#L37">37</a>            if not x.get(&quot;say&quot;) or &quot;played&quot; not in x:
+</span><span id="L38"><a class=ln href="#L38">38</a>                p.append(f&quot;agent_say_or_played_missing@{e}&quot;)
+</span><span id="L39"><a class=ln href="#L39">39</a>            if x.get(&quot;played_full&quot;) is False and not (x.get(&quot;cut&quot;) or {}).get(&quot;unspoken&quot;):
+</span><span id="L40"><a class=ln href="#L40">40</a>                p.append(f&quot;cut_without_unspoken@{e}&quot;)
+</span><span id="L41"><a class=ln href="#L41">41</a>            p += [f&quot;{f[&#x27;code&#x27;]}@{e}&quot; for f in x.get(&quot;tts_findings&quot;) or []]
+</span><span id="L42"><a class=ln href="#L42">42</a>        elif w == &quot;tool&quot; and not x.get(&quot;receipt_id&quot;):
+</span><span id="L43"><a class=ln href="#L43">43</a>            p.append(f&quot;tool_without_receipt@{e}&quot;)
+</span><span id="L44"><a class=ln href="#L44">44</a>        elif w == &quot;marker&quot; and not x.get(&quot;marker&quot;):
+</span><span id="L45"><a class=ln href="#L45">45</a>            p.append(f&quot;marker_missing@{e}&quot;)
+</span><span id="L46"><a class=ln href="#L46">46</a>        vis = &quot; &quot;.join(x.get(&quot;llm_in&quot;) or [])
+</span><span id="L47"><a class=ln href="#L47">47</a>        if CANARY.search(vis) or any(c and c in vis for c in hidden or []):
+</span><span id="L48"><a class=ln href="#L48">48</a>            p.append(f&quot;hidden_material_in_llm_in@{e}&quot;)
+</span><span id="L49"><a class=ln href="#L49">49</a>    p += [f&quot;ungrounded:{c}&quot; for c in validator_errors if c.startswith((&quot;ungrounded&quot;, &quot;hidden_reference_leak&quot;, &quot;unbacked_record_claim&quot;))]
+</span><span id="L50"><a class=ln href="#L50">50</a>    r = tr.get(&quot;realised&quot;)
+</span><span id="L51"><a class=ln href="#L51">51</a>    if not isinstance(r, dict) or &quot;faults&quot; not in r or &quot;background_noise&quot; not in r:
+</span><span id="L52"><a class=ln href="#L52">52</a>        p.append(&quot;fault_log_missing&quot;)
+</span><span id="L53"><a class=ln href="#L53">53</a>    else:
+</span><span id="L54"><a class=ln href="#L54">54</a>        for f in r[&quot;faults&quot;]:
+</span><span id="L55"><a class=ln href="#L55">55</a>            if f.get(&quot;source&quot;) not in SOURCES:
+</span><span id="L56"><a class=ln href="#L56">56</a>                p.append(f&quot;fault_source_bad@{f.get(&#x27;event&#x27;)}&quot;)
+</span><span id="L57"><a class=ln href="#L57">57</a>            if f.get(&quot;source&quot;) == &quot;real_component&quot; and tr.get(&quot;channel&quot;) == &quot;text&quot;:
+</span><span id="L58"><a class=ln href="#L58">58</a>                p.append(f&quot;fault_claims_real_component_on_text@{f.get(&#x27;event&#x27;)}&quot;)
+</span><span id="L59"><a class=ln href="#L59">59</a>            if f[&quot;id&quot;] in (&quot;F1&quot;, &quot;F3&quot;, &quot;F8&quot;) and (&quot;said&quot; not in f or &quot;received&quot; not in f):
+</span><span id="L60"><a class=ln href="#L60">60</a>                p.append(f&quot;fault_without_said_received@{f.get(&#x27;event&#x27;)}&quot;)
+</span><span id="L61"><a class=ln href="#L61">61</a>    if stage == &quot;final&quot;:
+</span><span id="L62"><a class=ln href="#L62">62</a>        if not tr.get(&quot;ledger&quot;) or any(&quot;inr&quot; not in x for x in tr[&quot;ledger&quot;]):
+</span><span id="L63"><a class=ln href="#L63">63</a>            p.append(&quot;ledger_missing&quot;)
+</span><span id="L64"><a class=ln href="#L64">64</a>        for c in tr.get(&quot;checkpoints&quot;) or []:
+</span><span id="L65"><a class=ln href="#L65">65</a>            p += [f&quot;checkpoint_{k}_missing@{c.get(&#x27;id&#x27;)}&quot; for k in (&quot;acceptable&quot;, &quot;forbidden&quot;, &quot;sub_axes&quot;, &quot;oracle_source&quot;, &quot;assertions&quot;) if not c.get(k)]
+</span><span id="L66"><a class=ln href="#L66">66</a>            p += [f&quot;checkpoint_{k}_missing@{c.get(&#x27;id&#x27;)}&quot; for k in (&quot;qualification&quot;, &quot;twin&quot;) if k not in c]
+</span><span id="L67"><a class=ln href="#L67">67</a>    return p
+</span><span id="L68"><a class=ln href="#L68">68</a>
+</span><span id="L69"><a class=ln href="#L69">69</a>
+</span><span id="L70"><a class=ln href="#L70">70</a>def hidden_strings(sit: dict[str, Any]) -&gt; list[str]:
+</span><span id="L71"><a class=ln href="#L71">71</a>    out = [o.get(&quot;when&quot;) for o in sit.get(&quot;legitimate_outcomes&quot;) or []] + [d.get(&quot;id&quot;) for d in sit.get(&quot;opportunity_designs&quot;) or []]
+</span><span id="L72"><a class=ln href="#L72">72</a>    return [x for x in out if x and len(x) &gt;= 8]
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

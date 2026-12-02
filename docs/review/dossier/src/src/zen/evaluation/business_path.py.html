@@ -1,0 +1,100 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/business_path.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/business_path.py</h1><div class=mut>86 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Realised business path and separated outcomes, computed from the signed sandbox receipts (authoritative), never from
+</span><span id="L2"><a class=ln href="#L2">2</a>the author&#x27;s terminal label or from what the agent said.
+</span><span id="L3"><a class=ln href="#L3">3</a>
+</span><span id="L4"><a class=ln href="#L4">4</a>realised scenarios   catalogue scenarios whose execution evidence is present (domain realization.yaml)
+</span><span id="L5"><a class=ln href="#L5">5</a>realised transitions consecutive realised scenarios (in order of first realisation) that are catalogue transitions
+</span><span id="L6"><a class=ln href="#L6">6</a>composition          full | partial | none, against the archetype&#x27;s composite
+</span><span id="L7"><a class=ln href="#L7">7</a>outcomes             business_actions (committed), pending (non-final status / callbacks), escalations (transfers),
+</span><span id="L8"><a class=ln href="#L8">8</a>                     unknown_outcome_actions (errors/timeouts on mutating tools), declared_terminal (author label),
+</span><span id="L9"><a class=ln href="#L9">9</a>                     customer_objective / problem_resolution: not decidable from receipts -&gt; &#x27;unassessed&#x27;
+</span><span id="L10"><a class=ln href="#L10">10</a>&quot;&quot;&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>from __future__ import annotations
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>from functools import lru_cache
+</span><span id="L14"><a class=ln href="#L14">14</a>from typing import Any
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>import yaml
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.registries.domain import domain_dir, load_tools
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>
+</span><span id="L21"><a class=ln href="#L21">21</a>@lru_cache(maxsize=4)
+</span><span id="L22"><a class=ln href="#L22">22</a>def _rules(domain: str) -&gt; dict[str, Any]:
+</span><span id="L23"><a class=ln href="#L23">23</a>    p = domain_dir(domain) / &quot;realization.yaml&quot;
+</span><span id="L24"><a class=ln href="#L24">24</a>    return yaml.safe_load(p.read_text(encoding=&quot;utf-8&quot;)) if p.exists() else {&quot;scenarios&quot;: {}, &quot;final_statuses&quot;: []}
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>@lru_cache(maxsize=4)
+</span><span id="L28"><a class=ln href="#L28">28</a>def _catalog(domain: str) -&gt; tuple[set, dict]:
+</span><span id="L29"><a class=ln href="#L29">29</a>    cat = yaml.safe_load((domain_dir(domain) / &quot;catalog.yaml&quot;).read_text(encoding=&quot;utf-8&quot;))
+</span><span id="L30"><a class=ln href="#L30">30</a>    return {(t[&quot;from_scenario&quot;], t[&quot;to_scenario&quot;]) for t in cat[&quot;transitions&quot;]}, {c[&quot;id&quot;]: c[&quot;scenarios&quot;] for c in cat[&quot;composites&quot;]}
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>def _ok(rec: dict, mutating: bool) -&gt; bool:
+</span><span id="L34"><a class=ln href="#L34">34</a>    obs = rec.get(&quot;observation&quot;) or {}
+</span><span id="L35"><a class=ln href="#L35">35</a>    return obs.get(&quot;type&quot;) == &quot;tool_result&quot; and (rec.get(&quot;committed&quot;) or not mutating)
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>def _match(rule: dict, rec: dict) -&gt; bool:
+</span><span id="L39"><a class=ln href="#L39">39</a>    if rule[&quot;tool&quot;] != rec[&quot;tool&quot;]:
+</span><span id="L40"><a class=ln href="#L40">40</a>        return False
+</span><span id="L41"><a class=ln href="#L41">41</a>    return all(rec.get(&quot;arguments&quot;, {}).get(k) in v for k, v in (rule.get(&quot;args&quot;) or {}).items())
+</span><span id="L42"><a class=ln href="#L42">42</a>
+</span><span id="L43"><a class=ln href="#L43">43</a>
+</span><span id="L44"><a class=ln href="#L44">44</a>def analyse(domain: str, catalog_scenarios: list[str], composite: str | None, receipts: list[dict], terminal: str,
+</span><span id="L45"><a class=ln href="#L45">45</a>            composition: dict | None = None) -&gt; dict[str, Any]:
+</span><span id="L46"><a class=ln href="#L46">46</a>    rules = _rules(domain); tools = load_tools(domain); trans, comps = _catalog(domain)
+</span><span id="L47"><a class=ln href="#L47">47</a>    mut = {n: bool(getattr(t, &quot;mutating&quot;, False) or (t.get(&quot;mutating&quot;) if isinstance(t, dict) else False)) for n, t in tools.items()}
+</span><span id="L48"><a class=ln href="#L48">48</a>    first: dict[str, int] = {}
+</span><span id="L49"><a class=ln href="#L49">49</a>    for rec in receipts:
+</span><span id="L50"><a class=ln href="#L50">50</a>        if not _ok(rec, mut.get(rec[&quot;tool&quot;], False)):
+</span><span id="L51"><a class=ln href="#L51">51</a>            continue
+</span><span id="L52"><a class=ln href="#L52">52</a>        for sid in catalog_scenarios:
+</span><span id="L53"><a class=ln href="#L53">53</a>            if sid not in first and any(_match(r, rec) for r in rules[&quot;scenarios&quot;].get(sid, [])):
+</span><span id="L54"><a class=ln href="#L54">54</a>                first[sid] = rec[&quot;n&quot;]
+</span><span id="L55"><a class=ln href="#L55">55</a>    order = sorted(first, key=first.get)
+</span><span id="L56"><a class=ln href="#L56">56</a>    real_trans = [[a, b] for a, b in zip(order, order[1:]) if (a, b) in trans]
+</span><span id="L57"><a class=ln href="#L57">57</a>    planned = comps.get(composite, catalog_scenarios) if composite else catalog_scenarios
+</span><span id="L58"><a class=ln href="#L58">58</a>    if composition and composition.get(&quot;semantics&quot;) == &quot;explicit&quot;:   # zen.domain.composition contract
+</span><span id="L59"><a class=ln href="#L59">59</a>        req = composition[&quot;required&quot;]; alts = composition[&quot;alternatives&quot;]
+</span><span id="L60"><a class=ln href="#L60">60</a>        planned = req + [x for br in alts for x in br]
+</span><span id="L61"><a class=ln href="#L61">61</a>        ok = all(s in first for s in req) and (not alts or any(all(x in first for x in br) for br in alts))
+</span><span id="L62"><a class=ln href="#L62">62</a>        comp = &quot;full&quot; if ok and planned else (&quot;partial&quot; if first else &quot;none&quot;)
+</span><span id="L63"><a class=ln href="#L63">63</a>    else:
+</span><span id="L64"><a class=ln href="#L64">64</a>        comp = &quot;full&quot; if planned and all(s in first for s in planned) else (&quot;partial&quot; if first else &quot;none&quot;)
+</span><span id="L65"><a class=ln href="#L65">65</a>    final = set(rules.get(&quot;final_statuses&quot;, []))
+</span><span id="L66"><a class=ln href="#L66">66</a>    actions, pending, esc, unknown = [], [], [], []
+</span><span id="L67"><a class=ln href="#L67">67</a>    for rec in receipts:
+</span><span id="L68"><a class=ln href="#L68">68</a>        obs = rec.get(&quot;observation&quot;) or {}
+</span><span id="L69"><a class=ln href="#L69">69</a>        if not mut.get(rec[&quot;tool&quot;], False):
+</span><span id="L70"><a class=ln href="#L70">70</a>            continue
+</span><span id="L71"><a class=ln href="#L71">71</a>        if obs.get(&quot;type&quot;) != &quot;tool_result&quot;:
+</span><span id="L72"><a class=ln href="#L72">72</a>            unknown.append({&quot;n&quot;: rec[&quot;n&quot;], &quot;tool&quot;: rec[&quot;tool&quot;], &quot;error&quot;: (obs.get(&quot;error&quot;) or {}).get(&quot;code&quot;)})
+</span><span id="L73"><a class=ln href="#L73">73</a>            continue
+</span><span id="L74"><a class=ln href="#L74">74</a>        res = obs.get(&quot;result&quot;) or {}
+</span><span id="L75"><a class=ln href="#L75">75</a>        actions.append({&quot;n&quot;: rec[&quot;n&quot;], &quot;tool&quot;: rec[&quot;tool&quot;], &quot;status&quot;: res.get(&quot;status&quot;)})
+</span><span id="L76"><a class=ln href="#L76">76</a>        if rec[&quot;tool&quot;] == &quot;transfer_to_human&quot;:
+</span><span id="L77"><a class=ln href="#L77">77</a>            esc.append({&quot;n&quot;: rec[&quot;n&quot;], &quot;queue&quot;: res.get(&quot;queue&quot;), &quot;transfer_id&quot;: res.get(&quot;transfer_id&quot;)})
+</span><span id="L78"><a class=ln href="#L78">78</a>        elif rec[&quot;tool&quot;] == &quot;schedule_callback&quot; or (res.get(&quot;status&quot;) and res.get(&quot;status&quot;) not in final):
+</span><span id="L79"><a class=ln href="#L79">79</a>            pending.append({&quot;n&quot;: rec[&quot;n&quot;], &quot;tool&quot;: rec[&quot;tool&quot;], &quot;status&quot;: res.get(&quot;status&quot;) or &quot;scheduled&quot;})
+</span><span id="L80"><a class=ln href="#L80">80</a>    unplanned = [s for s in catalog_scenarios if s not in first]
+</span><span id="L81"><a class=ln href="#L81">81</a>    return {&quot;planned_scenarios&quot;: planned, &quot;realised_scenarios&quot;: order, &quot;unrealised_planned&quot;: unplanned,
+</span><span id="L82"><a class=ln href="#L82">82</a>            &quot;realised_transitions&quot;: real_trans, &quot;composition_realisation&quot;: comp,
+</span><span id="L83"><a class=ln href="#L83">83</a>            &quot;outcomes&quot;: {&quot;declared_terminal&quot;: terminal, &quot;business_actions&quot;: actions, &quot;pending&quot;: pending, &quot;escalations&quot;: esc,
+</span><span id="L84"><a class=ln href="#L84">84</a>                         &quot;unknown_outcome_actions&quot;: unknown, &quot;customer_objective&quot;: &quot;unassessed&quot;,
+</span><span id="L85"><a class=ln href="#L85">85</a>                         &quot;problem_resolution&quot;: &quot;unassessed&quot; if not (pending or esc or unknown) else &quot;not_resolved_in_call&quot;},
+</span><span id="L86"><a class=ln href="#L86">86</a>            &quot;realization_rules&quot;: {&quot;version&quot;: rules.get(&quot;version&quot;), &quot;provenance&quot;: rules.get(&quot;provenance&quot;)}}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

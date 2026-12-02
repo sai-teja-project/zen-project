@@ -1,0 +1,51 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>docs/amendments/2026-12-02-amendment-23-screening-validity-and-source-fixes.md · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>docs/amendments/2026-12-02-amendment-23-screening-validity-and-source-fixes.md</h1><div class=mut>37 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a># Amendment 23 (2026-12-02): screening validity and fixes at the source (owner items 1-16 of 2026-12-02)
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Owner-approved changes; the screening branch is `screen/stage1`, not merged into `dev/api-engine`. All phase-1 screening results (20 calls, commit
+</span><span id="L4"><a class=ln href="#L4">4</a>7f5b60a + 19 uncommitted files) are **PROVISIONAL**.
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>## Validity
+</span><span id="L7"><a class=ln href="#L7">7</a>1. **Auditor gaps:** confirmed from the stored calls: the generation audit ran on exactly the 7 calls with no earlier gate failure and on none of the
+</span><span id="L8"><a class=ln href="#L8">8</a>   13 that had one, so it is not a model confound. For screening only, `ZEN_AUDIT_ALL=1` audits every completed call; the result of a gate-failed call
+</span><span id="L9"><a class=ln href="#L9">9</a>   is stored apart (`side.audit_screening`, `screening_only` in `audit_runs`) and never enters the verdict.
+</span><span id="L10"><a class=ln href="#L10">10</a>2. **Isolation:** `check_isolation` refuses a run whose non-tested roles (profiles and their stored configs: caller, agent, audit, planner, tightener,
+</span><span id="L11"><a class=ln href="#L11">11</a>   adjudicator) differ from the baseline&#x27;s, or whose one-factor setting changes other than one role. A labelled combo is the only exception.
+</span><span id="L12"><a class=ln href="#L12">12</a>3. **Committed tree:** a real run is refused on a dirty tree; HEAD, branch and dirty files are written to GRID.json and each call&#x27;s manifest.
+</span><span id="L13"><a class=ln href="#L13">13</a>4. Phase-1 results are marked PROVISIONAL in the bundle.
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>## Fixes at the source (each with KATs from the stored calls and before/after on them: scripts/screen_before_after.py)
+</span><span id="L16"><a class=ln href="#L16">16</a>- **turn-budget/1:** cap = ceil(ref2 p90 / 2) (hi 19, ta 16); beat turns (filler wait, planted silence and its answering turn, barge-in) do not count;
+</span><span id="L17"><a class=ln href="#L17">17</a>  at the cap a pending goal action gets up to 3 grace turns; the forced closing never tells the caller to call again for what they just asked.
+</span><span id="L18"><a class=ln href="#L18">18</a>  Stored: 1 of 20 screening calls hit the cap with the goal pending (hi-IN baseline); the new cap would bind on 0 of 20 screening and 0 of 12 GOLD-T5 calls.
+</span><span id="L19"><a class=ln href="#L19">19</a>- **caller guard:** a hang-up is premature only while a real beat is pending AND the goal is not done (`hangup_is_premature`). Stored: 20 of 20 early-end
+</span><span id="L20"><a class=ln href="#L20">20</a>  rejections were natural (goal done), 18 of them in caller-sonnet-low. `must_answer_first` (v2) is unchanged: it fired on 2 genuine requests for a booking id.
+</span><span id="L21"><a class=ln href="#L21">21</a>- **tightener** at LOW thinking (stored, at HIGH: 22,440 reasoning tokens and 28.9 s per request in screening; 16,874 and 40.3 s in GOLD-T5).
+</span><span id="L22"><a class=ln href="#L22">22</a>- **derived-date/1:** one rule module used by the deterministic gate, the adjudicator prompt (version adjudicate/2) and the audit prompt (audit-gate/8):
+</span><span id="L23"><a class=ln href="#L23">23</a>  a date derived from the call date plus a returned duration (days, or weeks x 7) is acceptable as an estimate or with a disclaimer, an error if promised as certain, stated flatly or
+</span><span id="L24"><a class=ln href="#L24">24</a>  with wrong arithmetic. **The adjudicator drift check must be re-run once for adjudicate/2** (the stored pass is for adjudicate/1).
+</span><span id="L25"><a class=ln href="#L25">25</a>  Stored: 3 flags on &quot;23&quot; before, 0 after.
+</span><span id="L26"><a class=ln href="#L26">26</a>- **measurement:** planted silences count in the silence rate (stored: 10 planted, 0 counted before, 10 after); the confusion-leak rule skips values on the
+</span><span id="L27"><a class=ln href="#L27">27</a>  agent&#x27;s own screen (stored: 1 gate before, 0 after).
+</span><span id="L28"><a class=ln href="#L28">28</a>- **tool contract:** `send_document` gains `cancellation_confirmation`; the claim matcher maps &quot;cancellation confirmation&quot; to it.
+</span><span id="L29"><a class=ln href="#L29">29</a>- **opening gate:** every engine pickup line passes its own gate (kept from the void fix).
+</span><span id="L30"><a class=ln href="#L30">30</a>- **realism-verdict/1:** per-call verdict against pre-registered tolerances (breach = outside the production band widened by one half-width; script failures
+</span><span id="L31"><a class=ln href="#L31">31</a>  count; REALISTIC 0 breaches, BORDERLINE 1-2, UNREALISTIC 3+ or 2+ core). Tolerances were fixed after the owner&#x27;s reading of phase 1 (disclosed). Planted
+</span><span id="L32"><a class=ln href="#L32">32</a>  silence is report-only (a designed plant). Caveat: a single call&#x27;s p90 word counts are noisy; the rates are the robust part. **A GOLD gate on this verdict is
+</span><span id="L33"><a class=ln href="#L33">33</a>  PROPOSED, not applied.**
+</span><span id="L34"><a class=ln href="#L34">34</a>- **auditor attribution:** `attribute()` classifies a finding as agent, caller or call from the item, the named turn&#x27;s speaker and how the call ended.
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>## Not changed
+</span><span id="L37"><a class=ln href="#L37">37</a>The 30% reviewer-rejection and 20% schema-failure alarms; any gate threshold; the combo setting (opt-in, not run, awaiting the owner).
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

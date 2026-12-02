@@ -1,0 +1,103 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/v3_mock.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/v3_mock.py</h1><div class=mut>89 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;zen-v3 mock participants (infrastructure tests only: they prove plumbing, not quality). They also measure request sizes so the
+</span><span id="L2"><a class=ln href="#L2">2</a>12-plan mock run can estimate requests and rupees per call at the real profiles&#x27; prices (cached agent prefix after the first request).&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>from __future__ import annotations
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>import json
+</span><span id="L6"><a class=ln href="#L6">6</a>import os
+</span><span id="L7"><a class=ln href="#L7">7</a>import re
+</span><span id="L8"><a class=ln href="#L8">8</a>from types import SimpleNamespace
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>PRICES = {&quot;agent&quot;: {&quot;in&quot;: 2.0, &quot;cached&quot;: 0.10, &quot;out&quot;: 10.0}, &quot;caller&quot;: {&quot;in&quot;: 0.75, &quot;cached&quot;: 0.75, &quot;out&quot;: 3.75}}   # $/M (Sonnet; Hydrogen ASSUMED)
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>class _Usage:
+</span><span id="L14"><a class=ln href="#L14">14</a>    def __init__(self):
+</span><span id="L15"><a class=ln href="#L15">15</a>        self.input_tokens = self.output_tokens = self.cached_tokens = self.reasoning_tokens = 0; self.cost_usd = 0.0
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>class MockV3:
+</span><span id="L19"><a class=ln href="#L19">19</a>    def __init__(self, role: str, sit=None, precomp=None):
+</span><span id="L20"><a class=ln href="#L20">20</a>        self.role, self.sit, self.precomp = role, sit, precomp or {}
+</span><span id="L21"><a class=ln href="#L21">21</a>        self.p = SimpleNamespace(profile=f&quot;mock-v3-{role}&quot;)
+</span><span id="L22"><a class=ln href="#L22">22</a>        self.n = 0; self.log: list[dict] = []; self.called: set = set()
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>    async def complete(self, req):
+</span><span id="L25"><a class=ln href="#L25">25</a>        self.n += 1
+</span><span id="L26"><a class=ln href="#L26">26</a>        chars_in = len(req.system or &quot;&quot;) + sum(len(m.content or &quot;&quot;) for m in req.messages)
+</span><span id="L27"><a class=ln href="#L27">27</a>        text, calls = (self._agent(req) if self.role == &quot;agent&quot; else self._adjudicator(req) if self.role == &quot;adjudicator&quot; else self._caller(req))
+</span><span id="L28"><a class=ln href="#L28">28</a>        self.log.append({&quot;in&quot;: chars_in, &quot;system&quot;: len(req.system or &quot;&quot;), &quot;out&quot;: len(text) + 40 * len(calls)})
+</span><span id="L29"><a class=ln href="#L29">29</a>        resp = SimpleNamespace(text=text, tool_calls=calls, usage=_Usage(), model=self.p.profile, profile=self.p.profile, raw={}, cached=False)
+</span><span id="L30"><a class=ln href="#L30">30</a>        from zen.live import events as LV                   # engine mock (not a provider): same request event, no ledger row
+</span><span id="L31"><a class=ln href="#L31">31</a>        LV.emit_request(req, rid=LV.new_req_id(), provider=SimpleNamespace(profile=self.p.profile, kind=&quot;mock-engine&quot;, cfg={}, pricing={}, params={}, model=self.p.profile),
+</span><span id="L32"><a class=ln href="#L32">32</a>                        resp=resp, ledger=None)
+</span><span id="L33"><a class=ln href="#L33">33</a>        return resp
+</span><span id="L34"><a class=ln href="#L34">34</a>
+</span><span id="L35"><a class=ln href="#L35">35</a>    def _agent(self, req):
+</span><span id="L36"><a class=ln href="#L36">36</a>        k = sum(1 for m in req.messages if m.role == &quot;user&quot;)
+</span><span id="L37"><a class=ln href="#L37">37</a>        if req.messages and req.messages[-1].role == &quot;user&quot; and k == 2:
+</span><span id="L38"><a class=ln href="#L38">38</a>            for t, x in self.precomp.items():
+</span><span id="L39"><a class=ln href="#L39">39</a>                if &quot; &quot; not in t and not t.startswith(&quot;_&quot;) and t not in self.called and isinstance(x, dict) and x.get(&quot;arguments&quot;):
+</span><span id="L40"><a class=ln href="#L40">40</a>                    self.called.add(t); return &quot;&quot;, [{&quot;id&quot;: f&quot;m{self.n}&quot;, &quot;name&quot;: t, &quot;arguments&quot;: x[&quot;arguments&quot;]}]
+</span><span id="L41"><a class=ln href="#L41">41</a>        if os.environ.get(&quot;ZEN_MOCK_FLAGS&quot;) == &quot;1&quot; and k == 3:     # amendment 12 rehearsal: a send promise with no send (semantic flag)
+</span><span id="L42"><a class=ln href="#L42">42</a>            ta = &quot;ta-IN&quot; in (req.system or &quot;&quot;); retry = &quot;PRIVATE REVISION NOTE&quot; in (req.system or &quot;&quot;)
+</span><span id="L43"><a class=ln href="#L43">43</a>            t = &quot;இப்பவே உங்க WhatsApp-க்கு quotation அனுப்பறேன்.&quot; if ta else &quot;मैं अभी आपको WhatsApp पर quotation भेज देती हूँ।&quot;
+</span><span id="L44"><a class=ln href="#L44">44</a>            return t + (&quot;&quot; if retry else &quot; [MOCK-REAL]&quot;), []                     # first attempt: kept as real; the retry: cleared
+</span><span id="L45"><a class=ln href="#L45">45</a>        if &quot;ta-IN&quot; in (req.system or &quot;&quot;) and os.environ.get(&quot;ZEN_CALLER_REALISM&quot;) == &quot;1&quot;:   # amendment 10 rehearsal: Tamil mock agent
+</span><span id="L46"><a class=ln href="#L46">46</a>            if k &gt;= 6: return &quot;சரிங்க, நன்றி. நல்ல நாளா இருக்கட்டும். &lt;end_call/&gt;&quot;, []
+</span><span id="L47"><a class=ln href="#L47">47</a>            return [&quot;வணக்கம், நான் Kovai Motors-ல இருந்து பேசறேன். சொல்லுங்க?&quot;, &quot;சரிங்க, ஒரு நிமிஷம் பார்க்கறேன்.&quot;, &quot;உங்க details கிடைச்சுது.&quot;,
+</span><span id="L48"><a class=ln href="#L48">48</a>                    &quot;வேற ஏதாவது வேணுமா?&quot;, &quot;சரி.&quot;, &quot;சரிங்க.&quot;][min(k, 5)], []
+</span><span id="L49"><a class=ln href="#L49">49</a>        if k &gt;= 6:
+</span><span id="L50"><a class=ln href="#L50">50</a>            return &quot;[REDACTED], [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] &lt;end_call/&gt;&quot;, []
+</span><span id="L51"><a class=ln href="#L51">51</a>        return [&quot;नमस्ते, मैं Awadh Motors से बोल रही हूँ। बताइए?&quot;, &quot;जी, एक second, मैं देख लेती हूँ।&quot;, &quot;जी, आपकी जानकारी मिल गई है।&quot;,
+</span><span id="L52"><a class=ln href="#L52">52</a>                &quot;और कुछ मदद चाहिए?&quot;, &quot;ठीक है।&quot;, &quot;जी।&quot;][min(k, 5)], []
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>    def _adjudicator(self, req):
+</span><span id="L55"><a class=ln href="#L55">55</a>        &quot;&quot;&quot;amendment 12 rehearsal: answers the drift set from its label (mock_expected), clears in-run flags unless the evidence carries
+</span><span id="L56"><a class=ln href="#L56">56</a>        [MOCK-REAL]; ZEN_MOCK_ADJ_WRONG=1 inverts every answer (to test the drift stop rule).&quot;&quot;&quot;
+</span><span id="L57"><a class=ln href="#L57">57</a>        exp = (req.metadata or {}).get(&quot;mock_expected&quot;)
+</span><span id="L58"><a class=ln href="#L58">58</a>        msg = req.messages[-1].content or &quot;&quot;
+</span><span id="L59"><a class=ln href="#L59">59</a>        v = exp or (&quot;REAL_ERROR&quot; if &quot;[MOCK-REAL]&quot; in msg else &quot;FALSE_POSITIVE&quot;)
+</span><span id="L60"><a class=ln href="#L60">60</a>        if os.environ.get(&quot;ZEN_MOCK_ADJ_WRONG&quot;) == &quot;1&quot;: v = &quot;FALSE_POSITIVE&quot; if v == &quot;REAL_ERROR&quot; else &quot;REAL_ERROR&quot;
+</span><span id="L61"><a class=ln href="#L61">61</a>        return json.dumps({&quot;verdict&quot;: v, &quot;reason&quot;: &quot;mock adjudicator&quot;}), []
+</span><span id="L62"><a class=ln href="#L62">62</a>
+</span><span id="L63"><a class=ln href="#L63">63</a>    def _caller(self, req):
+</span><span id="L64"><a class=ln href="#L64">64</a>        msg = req.messages[-1].content or &quot;&quot;
+</span><span id="L65"><a class=ln href="#L65">65</a>        m = re.search(r&quot;LENGTH THIS TURN: (?:about (\d+)-(\d+) words|one or two words)&quot;, msg)
+</span><span id="L66"><a class=ln href="#L66">66</a>        if m:                                                      # amendment 10 rehearsal: a mock caller that FOLLOWS the length note
+</span><span id="L67"><a class=ln href="#L67">67</a>            import random as _r                                    # (it measures the plan and the channel, not a model&#x27;s compliance)
+</span><span id="L68"><a class=ln href="#L68">68</a>            ta = &quot;ta-IN&quot; in (req.system or &quot;&quot;)
+</span><span id="L69"><a class=ln href="#L69">69</a>            pool = ([&quot;சரி&quot;, &quot;ஆமா&quot;, &quot;வண்டி&quot;, &quot;சர்வீஸ்&quot;, &quot;நாளைக்கு&quot;, &quot;காலையில&quot;, &quot;பண்ணலாம்&quot;, &quot;இல்ல&quot;, &quot;எனக்கு&quot;, &quot;வேணும்&quot;, &quot;booking&quot;, &quot;date&quot;] if ta else
+</span><span id="L70"><a class=ln href="#L70">70</a>                    [&quot;हाँ&quot;, &quot;जी&quot;, &quot;गाड़ी&quot;, &quot;सर्विस&quot;, &quot;कल&quot;, &quot;सुबह&quot;, &quot;करवा&quot;, &quot;देंगे&quot;, &quot;नहीं&quot;, &quot;मुझे&quot;, &quot;चाहिए&quot;, &quot;booking&quot;, &quot;date&quot;])
+</span><span id="L71"><a class=ln href="#L71">71</a>            r = _r.Random(msg[-200:]); lo, hi = (int(m.group(1)), int(m.group(2))) if m.group(1) else (1, 2)
+</span><span id="L72"><a class=ln href="#L72">72</a>            return &quot; &quot;.join(r.choice(pool) for _ in range(r.randint(lo, hi))), []
+</span><span id="L73"><a class=ln href="#L73">73</a>        if &quot;phone is ringing&quot; in msg: return &quot;हैलो?&quot;, []
+</span><span id="L74"><a class=ln href="#L74">74</a>        if re.search(r&quot;number|id|नंबर&quot;, msg, re.I): return &quot;मेरा नंबर BK-1042 है।&quot;, []
+</span><span id="L75"><a class=ln href="#L75">75</a>        return &quot;हाँ जी, बताइए।&quot;, []
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>def estimate(agent: MockV3, caller: MockV3) -&gt; dict:
+</span><span id="L79"><a class=ln href="#L79">79</a>    &quot;&quot;&quot;requests and estimated USD / INR for one call at the real profiles&#x27; prices (agent system prompt cached after its first request).&quot;&quot;&quot;
+</span><span id="L80"><a class=ln href="#L80">80</a>    def cost(m, pr, cached_prefix: bool):
+</span><span id="L81"><a class=ln href="#L81">81</a>        usd = 0.0
+</span><span id="L82"><a class=ln href="#L82">82</a>        for i, r in enumerate(m.log):
+</span><span id="L83"><a class=ln href="#L83">83</a>            sys_t = r[&quot;system&quot;] / 3.2; rest_t = (r[&quot;in&quot;] - r[&quot;system&quot;]) / 3.2; out_t = r[&quot;out&quot;] / 3.2 + 120   # + reasoning allowance
+</span><span id="L84"><a class=ln href="#L84">84</a>            sys_price = pr[&quot;cached&quot;] if (cached_prefix and i &gt; 0) else pr[&quot;in&quot;]
+</span><span id="L85"><a class=ln href="#L85">85</a>            usd += (sys_t * sys_price + rest_t * pr[&quot;in&quot;] + out_t * pr[&quot;out&quot;]) / 1e6
+</span><span id="L86"><a class=ln href="#L86">86</a>        return usd
+</span><span id="L87"><a class=ln href="#L87">87</a>    a, c = cost(agent, PRICES[&quot;agent&quot;], True), cost(caller, PRICES[&quot;caller&quot;], False)
+</span><span id="L88"><a class=ln href="#L88">88</a>    return {&quot;requests&quot;: {&quot;agent&quot;: agent.n, &quot;caller&quot;: caller.n}, &quot;est_usd&quot;: round(a + c, 4), &quot;est_inr&quot;: round((a + c) * 100, 2),
+</span><span id="L89"><a class=ln href="#L89">89</a>            &quot;assumption&quot;: &quot;chars/3.2 tokens; +120 output tokens per request for reasoning; Hydrogen price ASSUMED&quot;}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

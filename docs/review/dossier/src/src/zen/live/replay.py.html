@@ -1,0 +1,121 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/live/replay.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/live/replay.py</h1><div class=mut>107 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;live-view/1 replay: convert an existing run directory (calls/*.json + api_ledger.jsonl) into live/events.jsonl.
+</span><span id="L2"><a class=ln href="#L2">2</a>Read-only on the run&#x27;s stored files. Fields the old run never stored are written as &quot;not recorded&quot;.&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>from __future__ import annotations
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>import bisect
+</span><span id="L6"><a class=ln href="#L6">6</a>import glob
+</span><span id="L7"><a class=ln href="#L7">7</a>import json
+</span><span id="L8"><a class=ln href="#L8">8</a>from pathlib import Path
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>from zen.live.events import dehome, redact
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>NR = &quot;not recorded&quot;
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>def _ts(x) -&gt; float:
+</span><span id="L16"><a class=ln href="#L16">16</a>    if isinstance(x, (int, float)):
+</span><span id="L17"><a class=ln href="#L17">17</a>        return float(x)
+</span><span id="L18"><a class=ln href="#L18">18</a>    try:
+</span><span id="L19"><a class=ln href="#L19">19</a>        from datetime import datetime
+</span><span id="L20"><a class=ln href="#L20">20</a>        return datetime.fromisoformat(str(x).replace(&quot;Z&quot;, &quot;+00:00&quot;)).timestamp()
+</span><span id="L21"><a class=ln href="#L21">21</a>    except Exception:  # noqa: BLE001
+</span><span id="L22"><a class=ln href="#L22">22</a>        return 0.0
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>def convert(run: str | Path, out_name: str = &quot;events.jsonl&quot;) -&gt; Path:
+</span><span id="L26"><a class=ln href="#L26">26</a>    run = Path(run).expanduser(); rows: list[dict] = []
+</span><span id="L27"><a class=ln href="#L27">27</a>    calls = [json.load(open(f, encoding=&quot;utf-8&quot;)) for f in sorted(glob.glob(str(run / &quot;calls/*.json&quot;)))]
+</span><span id="L28"><a class=ln href="#L28">28</a>    rescore = {}
+</span><span id="L29"><a class=ln href="#L29">29</a>    for name in (&quot;RESCORE_C.json&quot;, &quot;RESCORE_FINAL.json&quot;):
+</span><span id="L30"><a class=ln href="#L30">30</a>        if (run / name).exists():
+</span><span id="L31"><a class=ln href="#L31">31</a>            rescore = {&quot;file&quot;: name, &quot;rows&quot;: json.loads((run / name).read_text())}; break
+</span><span id="L32"><a class=ln href="#L32">32</a>    led = [json.loads(l) for l in (run / &quot;api_ledger.jsonl&quot;).read_text().splitlines() if l.strip()] if (run / &quot;api_ledger.jsonl&quot;).exists() else []
+</span><span id="L33"><a class=ln href="#L33">33</a>    # cost attribution: refs carrying the plan id are exact; others (agent-*, storyline) by time window between calls
+</span><span id="L34"><a class=ln href="#L34">34</a>    starts = []
+</span><span id="L35"><a class=ln href="#L35">35</a>    for d in calls:
+</span><span id="L36"><a class=ln href="#L36">36</a>        pid = d[&quot;plan&quot;][&quot;plan_id&quot;]; t = [_ts(r.get(&quot;ts&quot;)) for r in led if str(r.get(&quot;ref&quot;) or &quot;&quot;).startswith(pid)]
+</span><span id="L37"><a class=ln href="#L37">37</a>        if t: starts.append((min(t) - 120, pid))
+</span><span id="L38"><a class=ln href="#L38">38</a>    starts.sort(); keys = [s for s, _ in starts]
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>    def owner(r):
+</span><span id="L41"><a class=ln href="#L41">41</a>        ref = str(r.get(&quot;ref&quot;) or &quot;&quot;)
+</span><span id="L42"><a class=ln href="#L42">42</a>        for d in calls:
+</span><span id="L43"><a class=ln href="#L43">43</a>            if d[&quot;plan&quot;][&quot;plan_id&quot;] in ref: return d[&quot;plan&quot;][&quot;plan_id&quot;], &quot;exact&quot;
+</span><span id="L44"><a class=ln href="#L44">44</a>        i = bisect.bisect_right(keys, _ts(r.get(&quot;ts&quot;))) - 1
+</span><span id="L45"><a class=ln href="#L45">45</a>        return (starts[i][1], &quot;by time window&quot;) if i &gt;= 0 else (None, &quot;unattributed&quot;)
+</span><span id="L46"><a class=ln href="#L46">46</a>
+</span><span id="L47"><a class=ln href="#L47">47</a>    def E(call, type_, role, payload, turn=None, ts=0.0, profile=None):
+</span><span id="L48"><a class=ln href="#L48">48</a>        red: list = []
+</span><span id="L49"><a class=ln href="#L49">49</a>        row = {&quot;ts&quot;: ts, &quot;seq&quot;: len(rows) + 1, &quot;call_id&quot;: call, &quot;turn&quot;: turn, &quot;role&quot;: role, &quot;profile&quot;: profile, &quot;type&quot;: type_,
+</span><span id="L50"><a class=ln href="#L50">50</a>               &quot;payload&quot;: redact(dehome(payload), &quot;payload&quot;, red), &quot;replay&quot;: True}
+</span><span id="L51"><a class=ln href="#L51">51</a>        if red: row[&quot;redactions&quot;] = red
+</span><span id="L52"><a class=ln href="#L52">52</a>        rows.append(row)
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>    for d in calls:
+</span><span id="L55"><a class=ln href="#L55">55</a>        pid = d[&quot;plan&quot;][&quot;plan_id&quot;]; side = d.get(&quot;side&quot;) or {}; tr = d.get(&quot;trace&quot;) or {}; gens = (d.get(&quot;meta&quot;) or {}).get(&quot;generators&quot;) or {}
+</span><span id="L56"><a class=ln href="#L56">56</a>        t0 = min([_ts(r.get(&quot;ts&quot;)) for r in led if owner(r)[0] == pid] or [0.0])
+</span><span id="L57"><a class=ln href="#L57">57</a>        E(pid, &quot;plan&quot;, &quot;planner&quot;, d[&quot;plan&quot;], ts=t0, profile=gens.get(&quot;planner&quot;))
+</span><span id="L58"><a class=ln href="#L58">58</a>        E(pid, &quot;situation&quot;, &quot;planner&quot;, NR, ts=t0)
+</span><span id="L59"><a class=ln href="#L59">59</a>        E(pid, &quot;storyline&quot;, &quot;planner&quot;, {&quot;storyline&quot;: side.get(&quot;storyline&quot;), &quot;beats&quot;: side.get(&quot;beats&quot;), &quot;stt_planted&quot;: side.get(&quot;stt_first&quot;)}, ts=t0)
+</span><span id="L60"><a class=ln href="#L60">60</a>        E(pid, &quot;sandbox_init&quot;, &quot;sandbox&quot;, tr.get(&quot;initial_state&quot;), ts=t0)
+</span><span id="L61"><a class=ln href="#L61">61</a>        conf = {c.get(&quot;turn&quot;) for c in side.get(&quot;code_confusions&quot;) or []}
+</span><span id="L62"><a class=ln href="#L62">62</a>        k = -1; cust = 0
+</span><span id="L63"><a class=ln href="#L63">63</a>        for e in tr.get(&quot;events&quot;) or []:
+</span><span id="L64"><a class=ln href="#L64">64</a>            ty = e.get(&quot;type&quot;)
+</span><span id="L65"><a class=ln href="#L65">65</a>            if ty == &quot;agent_generated&quot;:
+</span><span id="L66"><a class=ln href="#L66">66</a>                k += 1; E(pid, &quot;agent_said&quot;, &quot;agent&quot;, {&quot;text&quot;: e.get(&quot;raw_text&quot;), &quot;ended&quot;: None}, k, t0, gens.get(&quot;agent&quot;))
+</span><span id="L67"><a class=ln href="#L67">67</a>            elif ty == &quot;customer_speech&quot;:
+</span><span id="L68"><a class=ln href="#L68">68</a>                cust += 1; E(pid, &quot;caller_said&quot;, &quot;caller&quot;, {&quot;text&quot;: e.get(&quot;reference_text&quot;)}, cust, t0, gens.get(&quot;caller&quot;))
+</span><span id="L69"><a class=ln href="#L69">69</a>            elif ty == &quot;stt_final&quot;:
+</span><span id="L70"><a class=ln href="#L70">70</a>                E(pid, &quot;stt_heard&quot;, &quot;stt&quot;, {&quot;text&quot;: e.get(&quot;text&quot;), &quot;planted&quot;: cust in conf, &quot;stt_errors&quot;: e.get(&quot;stt_errors&quot;)}, cust, t0)
+</span><span id="L71"><a class=ln href="#L71">71</a>            elif ty == &quot;tool_call&quot;:
+</span><span id="L72"><a class=ln href="#L72">72</a>                E(pid, &quot;tool_call&quot;, &quot;agent&quot;, {&quot;id&quot;: e.get(&quot;tool_call_id&quot;), &quot;name&quot;: e.get(&quot;tool_name&quot;), &quot;arguments&quot;: e.get(&quot;arguments&quot;)}, k, t0)
+</span><span id="L73"><a class=ln href="#L73">73</a>            elif ty in (&quot;tool_result&quot;, &quot;tool_error&quot;):
+</span><span id="L74"><a class=ln href="#L74">74</a>                E(pid, ty, &quot;sandbox&quot;, {&quot;id&quot;: e.get(&quot;tool_call_id&quot;), &quot;name&quot;: e.get(&quot;tool_name&quot;), &quot;result&quot;: e.get(&quot;result&quot;), &quot;error&quot;: e.get(&quot;error&quot;)}, k, t0)
+</span><span id="L75"><a class=ln href="#L75">75</a>                if e.get(&quot;state_delta&quot;): E(pid, &quot;sandbox_diff&quot;, &quot;sandbox&quot;, {&quot;id&quot;: e.get(&quot;tool_call_id&quot;), &quot;name&quot;: e.get(&quot;tool_name&quot;), &quot;delta&quot;: e.get(&quot;state_delta&quot;)}, k, t0)
+</span><span id="L76"><a class=ln href="#L76">76</a>        for a in side.get(&quot;turn_attempts&quot;) or []:
+</span><span id="L77"><a class=ln href="#L77">77</a>            who = &quot;caller&quot; if a.get(&quot;role&quot;) == &quot;customer&quot; else &quot;agent&quot;
+</span><span id="L78"><a class=ln href="#L78">78</a>            if &quot;tightener&quot; in a:
+</span><span id="L79"><a class=ln href="#L79">79</a>                E(pid, &quot;tighten&quot;, &quot;tightener&quot;, {&quot;attempt_id&quot;: a.get(&quot;attempt_id&quot;), &quot;rewrite_id&quot;: a.get(&quot;rewrite_id&quot;), &quot;reason&quot;: a.get(&quot;reason&quot;), &quot;verdict&quot;: a.get(&quot;tightener&quot;), &quot;original&quot;: a.get(&quot;text&quot;), &quot;rewrite&quot;: a.get(&quot;rewrite&quot;)}, a.get(&quot;turn&quot;), t0)
+</span><span id="L80"><a class=ln href="#L80">80</a>            else:
+</span><span id="L81"><a class=ln href="#L81">81</a>                E(pid, &quot;gate_fail&quot;, &quot;gate&quot;, {&quot;who&quot;: who, &quot;attempt_id&quot;: a.get(&quot;attempt_id&quot;), &quot;attempt&quot;: a.get(&quot;attempt&quot;), &quot;gates&quot;: a.get(&quot;gates&quot;), &quot;text&quot;: a.get(&quot;text&quot;)}, a.get(&quot;turn&quot;), t0)
+</span><span id="L82"><a class=ln href="#L82">82</a>        E(pid, &quot;gate_pass&quot;, &quot;gate&quot;, NR, ts=t0)   # per-turn passes were not stored in old runs
+</span><span id="L83"><a class=ln href="#L83">83</a>        for a in side.get(&quot;caller_attempts&quot;) or []:
+</span><span id="L84"><a class=ln href="#L84">84</a>            E(pid, &quot;retry&quot;, &quot;gate&quot;, {&quot;who&quot;: &quot;caller&quot;, &quot;attempt_id&quot;: a.get(&quot;attempt_id&quot;), &quot;attempt&quot;: 2, &quot;reason&quot;: a.get(&quot;nudge&quot;), &quot;first&quot;: a.get(&quot;first&quot;)}, a.get(&quot;turn&quot;), t0)
+</span><span id="L85"><a class=ln href="#L85">85</a>        E(pid, &quot;gate_result&quot;, &quot;gate&quot;, {&quot;stored_gates&quot;: d.get(&quot;gates&quot;), &quot;keys&quot;: sorted(d.get(&quot;gates&quot;) or {})}, ts=t0)
+</span><span id="L86"><a class=ln href="#L86">86</a>        for a in side.get(&quot;audit_runs&quot;) or []:
+</span><span id="L87"><a class=ln href="#L87">87</a>            E(pid, &quot;audit&quot;, &quot;audit&quot;, {&quot;auditor&quot;: a.get(&quot;auditor&quot;), &quot;failures&quot;: a.get(&quot;failures&quot;), &quot;when&quot;: &quot;at generation&quot;}, ts=t0, profile=a.get(&quot;auditor&quot;))
+</span><span id="L88"><a class=ln href="#L88">88</a>        E(pid, &quot;verdict&quot;, &quot;gate&quot;, {&quot;status&quot;: &quot;rejected&quot; if d.get(&quot;gates&quot;) else &quot;spotless_candidate&quot;, &quot;gates&quot;: d.get(&quot;gates&quot;), &quot;when&quot;: &quot;as generated&quot;}, ts=t0)
+</span><span id="L89"><a class=ln href="#L89">89</a>        if rescore and pid in rescore[&quot;rows&quot;]:
+</span><span id="L90"><a class=ln href="#L90">90</a>            v = rescore[&quot;rows&quot;][pid]
+</span><span id="L91"><a class=ln href="#L91">91</a>            E(pid, &quot;verdict&quot;, &quot;gate&quot;, {&quot;status&quot;: v.get(&quot;status&quot;), &quot;first_gate&quot;: v.get(&quot;first_gate&quot;), &quot;reasons&quot;: v.get(&quot;reasons&quot;), &quot;when&quot;: rescore[&quot;file&quot;]}, ts=t0)
+</span><span id="L92"><a class=ln href="#L92">92</a>        E(pid, &quot;prompt&quot;, &quot;engine&quot;, NR, ts=t0)
+</span><span id="L93"><a class=ln href="#L93">93</a>    lines = [i + 1 for i, l in enumerate((run / &quot;api_ledger.jsonl&quot;).read_text().splitlines()) if l.strip()] if led else []
+</span><span id="L94"><a class=ln href="#L94">94</a>    for ln, r in zip(lines, led):
+</span><span id="L95"><a class=ln href="#L95">95</a>        pid, how = owner(r)
+</span><span id="L96"><a class=ln href="#L96">96</a>        E(pid, &quot;request&quot;, r.get(&quot;role&quot;) or r.get(&quot;stage&quot;), {
+</span><span id="L97"><a class=ln href="#L97">97</a>            &quot;req_id&quot;: f&quot;ledger:api_ledger.jsonl:{ln}&quot;, &quot;ledger&quot;: str(run / &quot;api_ledger.jsonl&quot;), &quot;attempt&quot;: r.get(&quot;attempt&quot;), &quot;request&quot;: NR,
+</span><span id="L98"><a class=ln href="#L98">98</a>            &quot;response&quot;: NR, &quot;ledger_row&quot;: r, &quot;attribution&quot;: how,
+</span><span id="L99"><a class=ln href="#L99">99</a>            &quot;usage&quot;: {k: r.get(k) for k in (&quot;input_tokens&quot;, &quot;output_tokens&quot;, &quot;cached_tokens&quot;, &quot;cache_write_tokens&quot;, &quot;reasoning_tokens&quot;, &quot;latency_ms&quot;, &quot;cost_usd&quot;)},
+</span><span id="L100"><a class=ln href="#L100">100</a>            &quot;cost&quot;: {&quot;usd&quot;: r.get(&quot;cost_usd&quot;), &quot;source&quot;: &quot;ledger row&quot;, &quot;assumed&quot;: str(r.get(&quot;profile&quot;) or &quot;&quot;).startswith(&quot;vertex&quot;) or bool(r.get(&quot;cost_unknown&quot;))},
+</span><span id="L101"><a class=ln href="#L101">101</a>            **({&quot;error&quot;: {&quot;message&quot;: r.get(&quot;error&quot;), &quot;status&quot;: r.get(&quot;status&quot;), &quot;traceback&quot;: NR}} if r.get(&quot;error&quot;) else {})},
+</span><span id="L102"><a class=ln href="#L102">102</a>          ts=_ts(r.get(&quot;ts&quot;)), profile=r.get(&quot;profile&quot;))
+</span><span id="L103"><a class=ln href="#L103">103</a>    o = run / &quot;live&quot; / out_name; o.parent.mkdir(parents=True, exist_ok=True)
+</span><span id="L104"><a class=ln href="#L104">104</a>    o.write_text(&quot;&quot;.join(json.dumps(x, ensure_ascii=False, default=str) + &quot;\n&quot; for x in rows), encoding=&quot;utf-8&quot;)
+</span><span id="L105"><a class=ln href="#L105">105</a>    from zen.live.complete import check
+</span><span id="L106"><a class=ln href="#L106">106</a>    check(run, write=True)
+</span><span id="L107"><a class=ln href="#L107">107</a>    return o
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

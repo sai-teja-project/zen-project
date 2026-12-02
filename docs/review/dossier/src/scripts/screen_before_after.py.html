@@ -1,0 +1,98 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/screen_before_after.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/screen_before_after.py</h1><div class=mut>84 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Before/after numbers for the screening fixes, computed on the STORED calls only (₹0, no generation). Where a fix changes what a model would say next, the
+</span><span id="L2"><a class=ln href="#L2">2</a>&#x27;after&#x27; column is what the NEW rule decides about the stored text, not a prediction of new calls. Usage: screen_before_after.py &lt;screen run&gt; &lt;gold-t5 run&gt; &lt;out.md&gt;&quot;&quot;&quot;
+</span><span id="L3"><a class=ln href="#L3">3</a>from __future__ import annotations
+</span><span id="L4"><a class=ln href="#L4">4</a>
+</span><span id="L5"><a class=ln href="#L5">5</a>import glob
+</span><span id="L6"><a class=ln href="#L6">6</a>import json
+</span><span id="L7"><a class=ln href="#L7">7</a>import sys
+</span><span id="L8"><a class=ln href="#L8">8</a>from pathlib import Path
+</span><span id="L9"><a class=ln href="#L9">9</a>
+</span><span id="L10"><a class=ln href="#L10">10</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;)); sys.path.insert(0, str(REPO / &quot;scripts&quot;))
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>
+</span><span id="L13"><a class=ln href="#L13">13</a>def calls(root: Path, pattern=&quot;jobs/*/calls/*.json&quot;):
+</span><span id="L14"><a class=ln href="#L14">14</a>    for f in sorted(glob.glob(str(root / pattern))):
+</span><span id="L15"><a class=ln href="#L15">15</a>        yield Path(f).parts[-3] if &quot;jobs&quot; in f else Path(f).stem, json.loads(Path(f).read_text())
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>def main(screen: Path, t5: Path, out: Path) -&gt; dict:
+</span><span id="L19"><a class=ln href="#L19">19</a>    from zen.engine import call_ending as CE, turn_budget as TB
+</span><span id="L20"><a class=ln href="#L20">20</a>    from zen.engine.caller_guard import must_answer_first
+</span><span id="L21"><a class=ln href="#L21">21</a>    from zen.engine.v3_turn_gates import unreturned_issues
+</span><span id="L22"><a class=ln href="#L22">22</a>    from zen.evaluation import ref2_metrics as M
+</span><span id="L23"><a class=ln href="#L23">23</a>    res: dict = {}
+</span><span id="L24"><a class=ln href="#L24">24</a>    # 10. turn cap
+</span><span id="L25"><a class=ln href="#L25">25</a>    rows = []
+</span><span id="L26"><a class=ln href="#L26">26</a>    for name, d in list(calls(screen)) + [(f&quot;gold-t5/{n}&quot;, c) for n, c in calls(t5, &quot;calls/*.json&quot;)]:
+</span><span id="L27"><a class=ln href="#L27">27</a>        lang = d[&quot;plan&quot;][&quot;language&quot;]; side = d[&quot;side&quot;]; en = CE.ending(d[&quot;trace&quot;], side); g = CE.goal_status(d[&quot;plan&quot;].get(&quot;archetype&quot;) or &quot;&quot;, d[&quot;trace&quot;][&quot;events&quot;])
+</span><span id="L28"><a class=ln href="#L28">28</a>        n = en[&quot;agent_turns&quot;] - (1 if (side.get(&quot;closing_turn&quot;) or {}).get(&quot;after&quot;) == &quot;turn_cap&quot; else 0); free = TB.free_turns(side.get(&quot;beats&quot;) or [])
+</span><span id="L29"><a class=ln href="#L29">29</a>        pending = en[&quot;cap_hit&quot;] and not (g[&quot;goal_done&quot;] or g[&quot;handoff&quot;]); cap = TB.agent_turn_cap(lang)
+</span><span id="L30"><a class=ln href="#L30">30</a>        rows.append({&quot;call&quot;: name, &quot;lang&quot;: lang, &quot;cap_hit_before&quot;: en[&quot;cap_hit&quot;], &quot;goal_pending_before&quot;: pending, &quot;agent_turns&quot;: n, &quot;free&quot;: free, &quot;cap_after&quot;: cap, &quot;binds_after&quot;: (n - free) &gt;= cap})
+</span><span id="L31"><a class=ln href="#L31">31</a>    scr = [r for r in rows if not r[&quot;call&quot;].startswith(&quot;gold-t5&quot;)]; gt = [r for r in rows if r[&quot;call&quot;].startswith(&quot;gold-t5&quot;)]
+</span><span id="L32"><a class=ln href="#L32">32</a>    res[&quot;turn_cap&quot;] = {&quot;screening_calls&quot;: len(scr), &quot;cap_hits_before&quot;: sum(r[&quot;cap_hit_before&quot;] for r in scr), &quot;goal_pending_at_cap_before&quot;: sum(r[&quot;goal_pending_before&quot;] for r in scr), &quot;cap_would_bind_after&quot;: sum(r[&quot;binds_after&quot;] for r in scr),
+</span><span id="L33"><a class=ln href="#L33">33</a>                       &quot;gold_t5_calls&quot;: len(gt), &quot;gold_t5_cap_hits_before&quot;: sum(r[&quot;cap_hit_before&quot;] for r in gt), &quot;gold_t5_goal_pending_before&quot;: sum(r[&quot;goal_pending_before&quot;] for r in gt), &quot;gold_t5_cap_would_bind_after&quot;: sum(r[&quot;binds_after&quot;] for r in gt)}
+</span><span id="L34"><a class=ln href="#L34">34</a>    # 11. caller guard
+</span><span id="L35"><a class=ln href="#L35">35</a>    c_ = {&quot;answer_first_before&quot;: 0, &quot;answer_first_after&quot;: 0, &quot;early_end_before&quot;: 0, &quot;early_end_natural&quot;: 0, &quot;per_turn_hangup_before&quot;: 0, &quot;per_turn_hangup_natural&quot;: 0}
+</span><span id="L36"><a class=ln href="#L36">36</a>    from zen.engine.v3 import GENERIC_BEATS
+</span><span id="L37"><a class=ln href="#L37">37</a>    for name, d in calls(screen):
+</span><span id="L38"><a class=ln href="#L38">38</a>        side, tr, plan = d[&quot;side&quot;], d[&quot;trace&quot;], d[&quot;plan&quot;]; sp = [e for e in tr[&quot;events&quot;] if e.get(&quot;type&quot;) in (&quot;agent_generated&quot;, &quot;customer_speech&quot;) and ((e.get(&quot;raw_text&quot;) or e.get(&quot;reference_text&quot;) or &quot;&quot;).strip())]
+</span><span id="L39"><a class=ln href="#L39">39</a>        cs = [i for i, e in enumerate(tr[&quot;events&quot;]) if e.get(&quot;type&quot;) == &quot;customer_speech&quot; and (e.get(&quot;reference_text&quot;) or &quot;&quot;).strip()]
+</span><span id="L40"><a class=ln href="#L40">40</a>        for a in side.get(&quot;caller_attempts&quot;) or []:
+</span><span id="L41"><a class=ln href="#L41">41</a>            n = a[&quot;turn&quot;]; ix = cs[n - 1] if 1 &lt;= n &lt;= len(cs) else None; kind = &quot;answer_first&quot; if a[&quot;nudge&quot;].startswith(&quot;Answer&quot;) else &quot;early_end&quot;
+</span><span id="L42"><a class=ln href="#L42">42</a>            if kind == &quot;answer_first&quot;:
+</span><span id="L43"><a class=ln href="#L43">43</a>                c_[&quot;answer_first_before&quot;] += 1
+</span><span id="L44"><a class=ln href="#L44">44</a>                prev = next((e for e in reversed(tr[&quot;events&quot;][:ix]) if e.get(&quot;type&quot;) == &quot;agent_generated&quot;), None) if ix else None
+</span><span id="L45"><a class=ln href="#L45">45</a>                c_[&quot;answer_first_after&quot;] += bool(prev and must_answer_first(prev.get(&quot;raw_text&quot;), a[&quot;first&quot;]))
+</span><span id="L46"><a class=ln href="#L46">46</a>            else:
+</span><span id="L47"><a class=ln href="#L47">47</a>                c_[&quot;early_end_before&quot;] += 1; gs = CE.goal_status(plan.get(&quot;archetype&quot;) or &quot;&quot;, tr[&quot;events&quot;][:ix] if ix else [])
+</span><span id="L48"><a class=ln href="#L48">48</a>                c_[&quot;early_end_natural&quot;] += bool(gs[&quot;goal_done&quot;] or gs[&quot;handoff&quot;])
+</span><span id="L49"><a class=ln href="#L49">49</a>        for t in side.get(&quot;turn_attempts&quot;) or []:
+</span><span id="L50"><a class=ln href="#L50">50</a>            if t.get(&quot;role&quot;) == &quot;customer&quot; and &quot;hangup_pending_beat&quot; in json.dumps(t.get(&quot;gates&quot;)):
+</span><span id="L51"><a class=ln href="#L51">51</a>                c_[&quot;per_turn_hangup_before&quot;] += 1; n = t[&quot;turn&quot;]; ix = cs[n - 1] if 1 &lt;= n &lt;= len(cs) else None
+</span><span id="L52"><a class=ln href="#L52">52</a>                gs = CE.goal_status(plan.get(&quot;archetype&quot;) or &quot;&quot;, tr[&quot;events&quot;][:ix] if ix else []); c_[&quot;per_turn_hangup_natural&quot;] += bool(gs[&quot;goal_done&quot;] or gs[&quot;handoff&quot;])
+</span><span id="L53"><a class=ln href="#L53">53</a>    res[&quot;caller_guard&quot;] = c_
+</span><span id="L54"><a class=ln href="#L54">54</a>    # 12. tightener
+</span><span id="L55"><a class=ln href="#L55">55</a>    tr_rows = [json.loads(l) for f in glob.glob(str(screen / &quot;jobs/*/api_ledger.jsonl&quot;)) for l in open(f) if &#x27;&quot;v3_tighten&quot;&#x27; in l]
+</span><span id="L56"><a class=ln href="#L56">56</a>    tr5 = [json.loads(l) for l in open(t5 / &quot;api_ledger.jsonl&quot;) if &#x27;&quot;v3_tighten&quot;&#x27; in l]
+</span><span id="L57"><a class=ln href="#L57">57</a>    stat = lambda rs: {&quot;requests&quot;: len(rs), &quot;reasoning_tokens&quot;: sum(r.get(&quot;reasoning_tokens&quot;) or 0 for r in rs), &quot;output_tokens&quot;: sum(r.get(&quot;output_tokens&quot;) or 0 for r in rs), &quot;usd&quot;: round(sum(r.get(&quot;cost_usd&quot;) or 0 for r in rs), 4),
+</span><span id="L58"><a class=ln href="#L58">58</a>                       &quot;latency_s_mean&quot;: round(sum(r.get(&quot;latency_ms&quot;) or 0 for r in rs) / 1000 / max(1, len(rs)), 1)}
+</span><span id="L59"><a class=ln href="#L59">59</a>    res[&quot;tightener&quot;] = {&quot;screening_before_high&quot;: stat(tr_rows), &quot;gold_t5_before_high&quot;: stat(tr5), &quot;after&quot;: &quot;configured LOW (profiles.yaml); the effect on tokens and time cannot be observed on stored data&quot;}
+</span><span id="L60"><a class=ln href="#L60">60</a>    # 6. derived dates
+</span><span id="L61"><a class=ln href="#L61">61</a>    flags_before = flags_after = 0
+</span><span id="L62"><a class=ln href="#L62">62</a>    for name, d in calls(screen):
+</span><span id="L63"><a class=ln href="#L63">63</a>        ev = d[&quot;trace&quot;][&quot;events&quot;]
+</span><span id="L64"><a class=ln href="#L64">64</a>        for i, e in enumerate(ev):
+</span><span id="L65"><a class=ln href="#L65">65</a>            if e.get(&quot;type&quot;) != &quot;agent_generated&quot;: continue
+</span><span id="L66"><a class=ln href="#L66">66</a>            got = unreturned_issues(ev[:i + 1], d[&quot;trace&quot;][&quot;initial_state&quot;], d[&quot;trace&quot;][&quot;agent_system_prompt&quot;])
+</span><span id="L67"><a class=ln href="#L67">67</a>            flags_after += sum(1 for x in got if &quot;states 23&quot; in x)
+</span><span id="L68"><a class=ln href="#L68">68</a>        flags_before += sum(1 for a in d[&quot;side&quot;].get(&quot;adjudications&quot;) or [] if &quot;states 23&quot; in str(a.get(&quot;message&quot;)))
+</span><span id="L69"><a class=ln href="#L69">69</a>    res[&quot;derived_date&quot;] = {&quot;flags_on_23_before&quot;: flags_before, &quot;flags_on_23_after&quot;: flags_after}
+</span><span id="L70"><a class=ln href="#L70">70</a>    # 9. silence, confusion leak
+</span><span id="L71"><a class=ln href="#L71">71</a>    sil_b = sil_a = 0; planted = 0
+</span><span id="L72"><a class=ln href="#L72">72</a>    for name, d in calls(screen):
+</span><span id="L73"><a class=ln href="#L73">73</a>        tr = d[&quot;trace&quot;]; planted += sum(1 for e in tr[&quot;events&quot;] if e.get(&quot;type&quot;) == &quot;no_input&quot;)
+</span><span id="L74"><a class=ln href="#L74">74</a>        turns_old = [(&quot;agent&quot; if e[&quot;type&quot;] == &quot;agent_generated&quot; else &quot;caller&quot;, e.get(&quot;raw_text&quot;) or e.get(&quot;text&quot;) or &quot;&quot;) for e in tr[&quot;events&quot;] if e[&quot;type&quot;] in (&quot;agent_generated&quot;, &quot;stt_final&quot;)]
+</span><span id="L75"><a class=ln href="#L75">75</a>        sil_b += M.features(turns_old)[&quot;silence&quot;]; sil_a += M.features(M.turns_from_trace(tr))[&quot;silence&quot;]
+</span><span id="L76"><a class=ln href="#L76">76</a>    from zen.engine.v2_gates import confusion_leaks
+</span><span id="L77"><a class=ln href="#L77">77</a>    leaks_b = sum(1 for n, d in calls(screen) if &quot;leaks&quot; in (d.get(&quot;gates&quot;) or {})); leaks_a = sum(1 for n, d in calls(screen) if confusion_leaks(d[&quot;trace&quot;], d[&quot;side&quot;]))
+</span><span id="L78"><a class=ln href="#L78">78</a>    res[&quot;measurement&quot;] = {&quot;planted_silences&quot;: planted, &quot;silences_counted_before&quot;: sil_b, &quot;silences_counted_after&quot;: sil_a, &quot;confusion_leak_gates_before&quot;: leaks_b, &quot;confusion_leaks_after&quot;: leaks_a}
+</span><span id="L79"><a class=ln href="#L79">79</a>    out.write_text(&quot;# Before / after on the stored calls\n\n&quot; + &quot;\n&quot;.join(f&quot;## {k}\n\n```json\n{json.dumps(v, indent=1, ensure_ascii=False)}\n```\n&quot; for k, v in res.items()))
+</span><span id="L80"><a class=ln href="#L80">80</a>    (out.with_suffix(&quot;.json&quot;)).write_text(json.dumps(res, indent=1)); return res
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>
+</span><span id="L83"><a class=ln href="#L83">83</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L84"><a class=ln href="#L84">84</a>    print(json.dumps(main(Path(sys.argv[1]).expanduser(), Path(sys.argv[2]).expanduser(), Path(sys.argv[3]).expanduser()), indent=1))
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

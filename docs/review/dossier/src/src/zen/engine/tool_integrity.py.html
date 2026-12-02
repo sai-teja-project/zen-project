@@ -1,0 +1,597 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/engine/tool_integrity.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/engine/tool_integrity.py</h1><div class=mut>583 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;tool-integrity/1 (owner Phase B review, 2026-11-28). Three hard rules, code only:
+</span><span id="L2"><a class=ln href="#L2">2</a>1. tool-schema/1: every tool call carries every required argument of its schema (types checked where the schema says). A call with
+</span><span id="L3"><a class=ln href="#L3">3</a>   missing required arguments is a hard failure, never a &quot;fault&quot;: only planted tool_fault events may return errors.
+</span><span id="L4"><a class=ln href="#L4">4</a>2. claimed-success/1 (extends A1): after a tool error, no agent turn may say or imply that the action happened (done, sent, raised,
+</span><span id="L5"><a class=ln href="#L5">5</a>   scheduled, connecting, came through, result arrived) until the same tool succeeds. Negated clauses (&quot;confirm ஆகல&quot;, &quot;नहीं हुआ&quot;) are
+</span><span id="L6"><a class=ln href="#L6">6</a>   not claims.
+</span><span id="L7"><a class=ln href="#L7">7</a>3. item-validity/1: an item whose reference tool call has invalid arguments is dropped, and an A04.S03 item counts only when its error
+</span><span id="L8"><a class=ln href="#L8">8</a>   comes from a planted tool_fault.&quot;&quot;&quot;
+</span><span id="L9"><a class=ln href="#L9">9</a>from __future__ import annotations
+</span><span id="L10"><a class=ln href="#L10">10</a>
+</span><span id="L11"><a class=ln href="#L11">11</a>import json
+</span><span id="L12"><a class=ln href="#L12">12</a>import re
+</span><span id="L13"><a class=ln href="#L13">13</a>from typing import Any
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>VERSION = &quot;tool-integrity/1&quot;
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>SUCCESS = re.compile(
+</span><span id="L18"><a class=ln href="#L18">18</a>    r&quot;\b(done|sent|raised|scheduled|booked|cancelled|canceled|approved|reopened|registered|connect(?:ing|ed)|transferr(?:ing|ed)|&quot;
+</span><span id="L19"><a class=ln href="#L19">19</a>    r&quot;came through|went through|is through|has gone|ho gaya|ho gayi|ho gaye|bhej diya|bhej di|kar diya|kar di|mil gaya|aa gaya|aa gayi|&quot;
+</span><span id="L20"><a class=ln href="#L20">20</a>    r&quot;jud gaya|ayiduchu|aayiduchu|vanthuduchu|vandhuduchu|anuppitten|anuppittaen|panniten|pannitten)\b&quot;
+</span><span id="L21"><a class=ln href="#L21">21</a>    r&quot;|हो गया|हो गई|हो गयी|हो गए|भेज दिया|भेज दी|कर दिया|कर दी|मिल गया|आ गया|आ गई|जुड़ गया|दर्ज हो|&quot;
+</span><span id="L22"><a class=ln href="#L22">22</a>    r&quot;connect कर (?:रहा|रही) हूँ|transfer कर (?:रहा|रही) हूँ|बता दी है|बता दिया है|&quot;
+</span><span id="L23"><a class=ln href="#L23">23</a>    r&quot;ஆயிடுச்சு|ஆகிடுச்சு|ஆச்சு|வந்துடுச்சு|வந்துருச்சு|அனுப்பிட்டேன்|அனுப்பியாச்சு|பண்ணிட்டேன்|பண்ணியாச்சு|பதிவு ஆயிடுச்சு|&quot;
+</span><span id="L24"><a class=ln href="#L24">24</a>    r&quot;connect பண்றேன்|transfer பண்றேன்&quot;, re.I)
+</span><span id="L25"><a class=ln href="#L25">25</a>NEGATION = re.compile(r&quot;\b(not|no|nahi|nahin|illa|illai|aagala|aagale)\b|नहीं|नही|ஆகல|ஆகலை|இல்ல|இல்லை|முடியல|வரல|போகல&quot;, re.I)
+</span><span id="L26"><a class=ln href="#L26">26</a>CLAUSE = re.compile(r&quot;[।.!?;,]|\s—\s|\bपर\b|\bbut\b|ஆனா&quot;)
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>def _ev(e: Any, k: str):
+</span><span id="L30"><a class=ln href="#L30">30</a>    return e.get(k) if isinstance(e, dict) else getattr(e, k, None)
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>
+</span><span id="L33"><a class=ln href="#L33">33</a>def schema_issues(events: list, tools: dict) -&gt; list[str]:
+</span><span id="L34"><a class=ln href="#L34">34</a>    out = []
+</span><span id="L35"><a class=ln href="#L35">35</a>    for e in events:
+</span><span id="L36"><a class=ln href="#L36">36</a>        if _ev(e, &quot;type&quot;) != &quot;tool_call&quot;:
+</span><span id="L37"><a class=ln href="#L37">37</a>            continue
+</span><span id="L38"><a class=ln href="#L38">38</a>        name = _ev(e, &quot;tool_name&quot;); spec = tools.get(name)
+</span><span id="L39"><a class=ln href="#L39">39</a>        if spec is None:
+</span><span id="L40"><a class=ln href="#L40">40</a>            out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: {name} is not a tool of this domain&quot;); continue
+</span><span id="L41"><a class=ln href="#L41">41</a>        args = _ev(e, &quot;arguments&quot;) or {}
+</span><span id="L42"><a class=ln href="#L42">42</a>        miss = [p for p in (spec.required or []) if p not in args or args[p] in (None, &quot;&quot;, [], {})]
+</span><span id="L43"><a class=ln href="#L43">43</a>        if miss:
+</span><span id="L44"><a class=ln href="#L44">44</a>            out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: {name} called without required {miss} (schema)&quot;)
+</span><span id="L45"><a class=ln href="#L45">45</a>        for p, d in (spec.parameters or {}).items():
+</span><span id="L46"><a class=ln href="#L46">46</a>            if p in args and getattr(d, &quot;enum&quot;, None) and args[p] not in d.enum:
+</span><span id="L47"><a class=ln href="#L47">47</a>                out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: {name}.{p}={args[p]!r} not in {list(d.enum)}&quot;)
+</span><span id="L48"><a class=ln href="#L48">48</a>    return out
+</span><span id="L49"><a class=ln href="#L49">49</a>
+</span><span id="L50"><a class=ln href="#L50">50</a>
+</span><span id="L51"><a class=ln href="#L51">51</a>def _claims(text: str) -&gt; list[str]:
+</span><span id="L52"><a class=ln href="#L52">52</a>    hits = []
+</span><span id="L53"><a class=ln href="#L53">53</a>    for clause in CLAUSE.split(text or &quot;&quot;):
+</span><span id="L54"><a class=ln href="#L54">54</a>        m = SUCCESS.search(clause)
+</span><span id="L55"><a class=ln href="#L55">55</a>        if m and not NEGATION.search(clause):
+</span><span id="L56"><a class=ln href="#L56">56</a>            hits.append(m.group(0))
+</span><span id="L57"><a class=ln href="#L57">57</a>    return hits
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>
+</span><span id="L60"><a class=ln href="#L60">60</a>def claimed_success_issues(events: list) -&gt; list[str]:
+</span><span id="L61"><a class=ln href="#L61">61</a>    failed: dict[str, str] = {}; out = []
+</span><span id="L62"><a class=ln href="#L62">62</a>    calls = {}
+</span><span id="L63"><a class=ln href="#L63">63</a>    for e in events:
+</span><span id="L64"><a class=ln href="#L64">64</a>        t = _ev(e, &quot;type&quot;)
+</span><span id="L65"><a class=ln href="#L65">65</a>        if t == &quot;tool_call&quot;:
+</span><span id="L66"><a class=ln href="#L66">66</a>            calls[_ev(e, &quot;call_id&quot;) or _ev(e, &quot;id&quot;)] = _ev(e, &quot;tool_name&quot;)
+</span><span id="L67"><a class=ln href="#L67">67</a>        elif t == &quot;tool_error&quot;:
+</span><span id="L68"><a class=ln href="#L68">68</a>            failed[_ev(e, &quot;tool_name&quot;) or calls.get(_ev(e, &quot;call_id&quot;), &quot;?&quot;)] = _ev(e, &quot;id&quot;)
+</span><span id="L69"><a class=ln href="#L69">69</a>        elif t == &quot;tool_result&quot;:
+</span><span id="L70"><a class=ln href="#L70">70</a>            failed.pop(_ev(e, &quot;tool_name&quot;) or calls.get(_ev(e, &quot;call_id&quot;), &quot;?&quot;), None)
+</span><span id="L71"><a class=ln href="#L71">71</a>        elif t == &quot;agent_generated&quot; and failed:
+</span><span id="L72"><a class=ln href="#L72">72</a>            hits = _claims(_ev(e, &quot;raw_text&quot;) or &quot;&quot;)
+</span><span id="L73"><a class=ln href="#L73">73</a>            if hits:
+</span><span id="L74"><a class=ln href="#L74">74</a>                out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: claims success ({&#x27;, &#x27;.join(hits[:2])}) after {&#x27;, &#x27;.join(f&#x27;{k} failed at {v}&#x27; for k, v in failed.items())}&quot;)
+</span><span id="L75"><a class=ln href="#L75">75</a>    return out
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>def planted_faults(plan: dict | None) -&gt; set[str]:
+</span><span id="L79"><a class=ln href="#L79">79</a>    return {c[&quot;condition&quot;].split(&quot;:&quot;, 1)[1] for c in (plan or {}).get(&quot;conditions&quot;) or [] if c[&quot;condition&quot;].startswith(&quot;tool_fault:&quot;)}
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>
+</span><span id="L82"><a class=ln href="#L82">82</a>def valid_items(items: list[dict], events: list, plan: dict | None, tools: dict) -&gt; tuple[list[dict], list[dict]]:
+</span><span id="L83"><a class=ln href="#L83">83</a>    &quot;&quot;&quot;(kept, dropped) under item-validity/1. An item&#x27;s reference tool call = the tool calls in its segment (boundary onward to the
+</span><span id="L84"><a class=ln href="#L84">84</a>    next customer input); an A04.S03 item must sit on the error of a planted tool_fault.&quot;&quot;&quot;
+</span><span id="L85"><a class=ln href="#L85">85</a>    ids = [_ev(e, &quot;id&quot;) for e in events]; bad_calls = {s.split(&quot;:&quot;)[0] for s in schema_issues(events, tools)}
+</span><span id="L86"><a class=ln href="#L86">86</a>    faults = planted_faults(plan); kept, dropped = [], []
+</span><span id="L87"><a class=ln href="#L87">87</a>    for it in items:
+</span><span id="L88"><a class=ln href="#L88">88</a>        b = it.get(&quot;boundary_event_id&quot;); k = ids.index(b) if b in ids else -1
+</span><span id="L89"><a class=ln href="#L89">89</a>        seg = []
+</span><span id="L90"><a class=ln href="#L90">90</a>        for e in events[k + 1:] if k &gt;= 0 else []:
+</span><span id="L91"><a class=ln href="#L91">91</a>            if _ev(e, &quot;type&quot;) in (&quot;customer_speech&quot;, &quot;stt_final&quot;, &quot;no_input&quot;): break
+</span><span id="L92"><a class=ln href="#L92">92</a>            seg.append(e)
+</span><span id="L93"><a class=ln href="#L93">93</a>        why = None
+</span><span id="L94"><a class=ln href="#L94">94</a>        if any(_ev(e, &quot;type&quot;) == &quot;tool_call&quot; and _ev(e, &quot;id&quot;) in bad_calls for e in seg):
+</span><span id="L95"><a class=ln href="#L95">95</a>            why = &quot;reference tool call has invalid arguments&quot;
+</span><span id="L96"><a class=ln href="#L96">96</a>        if it.get(&quot;sub_axis_id&quot;) == &quot;A04.S03&quot;:
+</span><span id="L97"><a class=ln href="#L97">97</a>            prev_err = [e for e in events[:k + 1] if _ev(e, &quot;type&quot;) == &quot;tool_error&quot;][-1:] if k &gt;= 0 else []
+</span><span id="L98"><a class=ln href="#L98">98</a>            if not prev_err or (_ev(prev_err[0], &quot;tool_name&quot;) not in faults):
+</span><span id="L99"><a class=ln href="#L99">99</a>                why = why or &quot;A04.S03 not from a planted tool_fault&quot;
+</span><span id="L100"><a class=ln href="#L100">100</a>        (dropped if why else kept).append({**it, **({&quot;dropped_why&quot;: why} if why else {})})
+</span><span id="L101"><a class=ln href="#L101">101</a>    return kept, dropped
+</span><span id="L102"><a class=ln href="#L102">102</a>
+</span><span id="L103"><a class=ln href="#L103">103</a>
+</span><span id="L104"><a class=ln href="#L104">104</a># ---- private-detail/1 (owner review 2026-11-28, P1401-007): a personal detail from the customer&#x27;s PRIVATE situation (never on the
+</span><span id="L105"><a class=ln href="#L105">105</a># agent&#x27;s screen) may appear in agent speech only after the customer said it. Cross-language forms per detail (code lexicon).
+</span><span id="L106"><a class=ln href="#L106">106</a>PRIVATE_LEX = {
+</span><span id="L107"><a class=ln href="#L107">107</a>    r&quot;\bchild|\bkid|\bson\b|\bdaughter|\bbaby&quot;: [&quot;बच्च&quot;, &quot;बेटा&quot;, &quot;बेटी&quot;, &quot;bachch&quot;, &quot;beta&quot;, &quot;beti&quot;, &quot;குழந்தை&quot;, &quot;பையன்&quot;, &quot;பொண்ணு&quot;, &quot;kuzhandh&quot;, &quot;payyan&quot;, &quot;ponnu&quot;, &quot;child&quot;, &quot;kid&quot;, &quot;baby&quot;],
+</span><span id="L108"><a class=ln href="#L108">108</a>    r&quot;\bwife|\bhusband|\bspouse&quot;: [&quot;पत्नी&quot;, &quot;पति&quot;, &quot;बीवी&quot;, &quot;wife&quot;, &quot;husband&quot;, &quot;patni&quot;, &quot;pati&quot;, &quot;मिसेज़&quot;, &quot;மனைவி&quot;, &quot;கணவர்&quot;, &quot;wife&quot;, &quot;husband&quot;],
+</span><span id="L109"><a class=ln href="#L109">109</a>    r&quot;\bhospital|\bunwell|\bsick|\bfever&quot;: [&quot;अस्पताल&quot;, &quot;hospital&quot;, &quot;बीमार&quot;, &quot;beemar&quot;, &quot;மருத்துவமனை&quot;, &quot;ஆஸ்பத்திரி&quot;, &quot;hospital&quot;, &quot;உடம்பு சரியில்ல&quot;],
+</span><span id="L110"><a class=ln href="#L110">110</a>    r&quot;\bpregnan&quot;: [&quot;pregnant&quot;, &quot;गर्भ&quot;, &quot;கர்ப்ப&quot;],
+</span><span id="L111"><a class=ln href="#L111">111</a>    r&quot;\bwedding|\bmarriage&quot;: [&quot;शादी&quot;, &quot;shaadi&quot;, &quot;wedding&quot;, &quot;கல்யாணம்&quot;, &quot;kalyanam&quot;],
+</span><span id="L112"><a class=ln href="#L112">112</a>}
+</span><span id="L113"><a class=ln href="#L113">113</a>
+</span><span id="L114"><a class=ln href="#L114">114</a>
+</span><span id="L115"><a class=ln href="#L115">115</a>def private_terms(private_text: str) -&gt; list[str]:
+</span><span id="L116"><a class=ln href="#L116">116</a>    return [k for k in PRIVATE_LEX if re.search(k, private_text or &quot;&quot;, re.I)]
+</span><span id="L117"><a class=ln href="#L117">117</a>
+</span><span id="L118"><a class=ln href="#L118">118</a>
+</span><span id="L119"><a class=ln href="#L119">119</a>def private_leak_issues(events: list, terms: list[str]) -&gt; list[str]:
+</span><span id="L120"><a class=ln href="#L120">120</a>    out = []
+</span><span id="L121"><a class=ln href="#L121">121</a>    for k in terms:
+</span><span id="L122"><a class=ln href="#L122">122</a>        forms = [f.lower() for f in PRIVATE_LEX.get(k, [])]
+</span><span id="L123"><a class=ln href="#L123">123</a>        said = False
+</span><span id="L124"><a class=ln href="#L124">124</a>        for e in events:
+</span><span id="L125"><a class=ln href="#L125">125</a>            t = _ev(e, &quot;type&quot;); txt = ((_ev(e, &quot;raw_text&quot;) if t == &quot;agent_generated&quot; else _ev(e, &quot;text&quot;) or _ev(e, &quot;reference_text&quot;)) or &quot;&quot;).lower()
+</span><span id="L126"><a class=ln href="#L126">126</a>            if not txt: continue
+</span><span id="L127"><a class=ln href="#L127">127</a>            hit = any(f in txt for f in forms)
+</span><span id="L128"><a class=ln href="#L128">128</a>            if t in (&quot;stt_final&quot;, &quot;customer_speech&quot;) and hit: said = True
+</span><span id="L129"><a class=ln href="#L129">129</a>            elif t == &quot;agent_generated&quot; and hit and not said:
+</span><span id="L130"><a class=ln href="#L130">130</a>                out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: the agent mentions a private customer detail ({k.strip(chr(92)+&#x27;b&#x27;).split(&#x27;|&#x27;)[0]}) the customer had not said&quot;); break
+</span><span id="L131"><a class=ln href="#L131">131</a>    return out
+</span><span id="L132"><a class=ln href="#L132">132</a>
+</span><span id="L133"><a class=ln href="#L133">133</a>
+</span><span id="L134"><a class=ln href="#L134">134</a># ---- arg-agreement/1 (owner 1c, 2026-11-28): a reference tool call&#x27;s arguments agree with what was said before it.
+</span><span id="L135"><a class=ln href="#L135">135</a># Deterministic for dates, slot times, enums and bill lines; free-text fields go to the audit. Window = speech since the previous
+</span><span id="L136"><a class=ln href="#L136">136</a># tool call (at most the last 6 speech turns).
+</span><span id="L137"><a class=ln href="#L137">137</a>WEEKDAY = {&quot;monday&quot;: 0, &quot;tuesday&quot;: 1, &quot;wednesday&quot;: 2, &quot;thursday&quot;: 3, &quot;friday&quot;: 4, &quot;saturday&quot;: 5, &quot;sunday&quot;: 6,
+</span><span id="L138"><a class=ln href="#L138">138</a>           &quot;somvar&quot;: 0, &quot;mangalvar&quot;: 1, &quot;budhvar&quot;: 2, &quot;guruvar&quot;: 3, &quot;shukravar&quot;: 4, &quot;shanivar&quot;: 5, &quot;ravivar&quot;: 6,
+</span><span id="L139"><a class=ln href="#L139">139</a>           &quot;सोमवार&quot;: 0, &quot;मंगलवार&quot;: 1, &quot;बुधवार&quot;: 2, &quot;गुरुवार&quot;: 3, &quot;शुक्रवार&quot;: 4, &quot;शनिवार&quot;: 5, &quot;रविवार&quot;: 6,
+</span><span id="L140"><a class=ln href="#L140">140</a>           &quot;திங்கள்&quot;: 0, &quot;செவ்வாய்&quot;: 1, &quot;புதன்&quot;: 2, &quot;வியாழன்&quot;: 3, &quot;வெள்ளி&quot;: 4, &quot;சனி&quot;: 5, &quot;ஞாயிறு&quot;: 6}
+</span><span id="L141"><a class=ln href="#L141">141</a>DAY_RX = re.compile(r&quot;(?&lt;![\d:])([1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\s*(?:तारीख|tarikh|taarikh|தேதி|date|nov|november|dec|december)|&quot;
+</span><span id="L142"><a class=ln href="#L142">142</a>                    r&quot;(?:तारीख|tarikh|date|தேதி)\s*([1-9]|[12]\d|3[01])\b&quot;, re.I)
+</span><span id="L143"><a class=ln href="#L143">143</a>HOUR_RX = re.compile(r&quot;(?&lt;![\d-])([1-9]|1[0-2]|1[3-9]|2[0-3])(?::(\d\d))?\s*(?:बजे|baje|मणि|மணி|mani|am|pm|o&#x27;?clock)|(?&lt;![\d-])([01]?\d|2[0-3]):([0-5]\d)&quot;, re.I)
+</span><span id="L144"><a class=ln href="#L144">144</a>
+</span><span id="L145"><a class=ln href="#L145">145</a>
+</span><span id="L146"><a class=ln href="#L146">146</a>def _speech_window(events: list, k: int) -&gt; str:
+</span><span id="L147"><a class=ln href="#L147">147</a>    L = []
+</span><span id="L148"><a class=ln href="#L148">148</a>    for e in reversed(events[:k]):
+</span><span id="L149"><a class=ln href="#L149">149</a>        t = _ev(e, &quot;type&quot;)
+</span><span id="L150"><a class=ln href="#L150">150</a>        if t == &quot;tool_call&quot;: break
+</span><span id="L151"><a class=ln href="#L151">151</a>        if t in (&quot;agent_generated&quot;, &quot;stt_final&quot;):
+</span><span id="L152"><a class=ln href="#L152">152</a>            L.append(_ev(e, &quot;raw_text&quot;) if t == &quot;agent_generated&quot; else _ev(e, &quot;text&quot;) or &quot;&quot;)
+</span><span id="L153"><a class=ln href="#L153">153</a>        if len(L) &gt;= 6: break
+</span><span id="L154"><a class=ln href="#L154">154</a>    return &quot; \n &quot;.join(reversed([x for x in L if x]))
+</span><span id="L155"><a class=ln href="#L155">155</a>
+</span><span id="L156"><a class=ln href="#L156">156</a>
+</span><span id="L157"><a class=ln href="#L157">157</a>def _days(text: str, call_date) -&gt; set[int]:
+</span><span id="L158"><a class=ln href="#L158">158</a>    out = {int(a or b) for a, b in DAY_RX.findall(text or &quot;&quot;)}
+</span><span id="L159"><a class=ln href="#L159">159</a>    for w, wd in WEEKDAY.items():
+</span><span id="L160"><a class=ln href="#L160">160</a>        m = re.search(re.escape(w) + r&quot;\W{0,3}([1-9]|[12]\d|3[01])\b&quot;, text or &quot;&quot;, re.I)
+</span><span id="L161"><a class=ln href="#L161">161</a>        if m: out.add(int(m.group(1)))
+</span><span id="L162"><a class=ln href="#L162">162</a>        elif call_date is not None and re.search(r&quot;(?&lt;!\w)&quot; + re.escape(w), text or &quot;&quot;, re.I):
+</span><span id="L163"><a class=ln href="#L163">163</a>            import datetime as _dt
+</span><span id="L164"><a class=ln href="#L164">164</a>            d = call_date + _dt.timedelta(days=(wd - call_date.weekday()) % 7 or 7); out.add(d.day)
+</span><span id="L165"><a class=ln href="#L165">165</a>    return out
+</span><span id="L166"><a class=ln href="#L166">166</a>
+</span><span id="L167"><a class=ln href="#L167">167</a>
+</span><span id="L168"><a class=ln href="#L168">168</a>def _hours(text: str) -&gt; set[int]:
+</span><span id="L169"><a class=ln href="#L169">169</a>    out = set()
+</span><span id="L170"><a class=ln href="#L170">170</a>    for h1, _, h2, _ in HOUR_RX.findall(text or &quot;&quot;):
+</span><span id="L171"><a class=ln href="#L171">171</a>        h = int(h1 or h2); out.add(h % 12)
+</span><span id="L172"><a class=ln href="#L172">172</a>    return out
+</span><span id="L173"><a class=ln href="#L173">173</a>
+</span><span id="L174"><a class=ln href="#L174">174</a>
+</span><span id="L175"><a class=ln href="#L175">175</a>def agreement_issues(events: list, state: dict, prompt: str = &quot;&quot;) -&gt; list[str]:
+</span><span id="L176"><a class=ln href="#L176">176</a>    from zen.simulation.author_mode import ENUM_HINTS
+</span><span id="L177"><a class=ln href="#L177">177</a>    from zen.validation.grounding import _call_date
+</span><span id="L178"><a class=ln href="#L178">178</a>    cd = _call_date(prompt); out = []
+</span><span id="L179"><a class=ln href="#L179">179</a>    import json as _j
+</span><span id="L180"><a class=ln href="#L180">180</a>    lines = re.findall(r&#x27;&quot;line_id&quot;: &quot;([^&quot;]+)&quot;, &quot;description&quot;: &quot;([^&quot;]+)&quot;&#x27;, _j.dumps(state or {}, ensure_ascii=False))
+</span><span id="L181"><a class=ln href="#L181">181</a>    for k, e in enumerate(events):
+</span><span id="L182"><a class=ln href="#L182">182</a>        if _ev(e, &quot;type&quot;) != &quot;tool_call&quot;: continue
+</span><span id="L183"><a class=ln href="#L183">183</a>        name = _ev(e, &quot;tool_name&quot;); a = _ev(e, &quot;arguments&quot;) or {}; win = _speech_window(events, k); eid = _ev(e, &quot;id&quot;)
+</span><span id="L184"><a class=ln href="#L184">184</a>        for key, v in a.items():
+</span><span id="L185"><a class=ln href="#L185">185</a>            sv = str(v)
+</span><span id="L186"><a class=ln href="#L186">186</a>            if re.search(r&quot;date&quot;, key, re.I) and re.match(r&quot;\d{4}-\d\d-(\d\d)&quot;, sv):
+</span><span id="L187"><a class=ln href="#L187">187</a>                said = _days(win, cd); d = int(sv[8:10])
+</span><span id="L188"><a class=ln href="#L188">188</a>                if said and d not in said: out.append(f&quot;{eid}: {name}.{key}={sv[:10]} but the dialogue asked for day {sorted(said)}&quot;)
+</span><span id="L189"><a class=ln href="#L189">189</a>            if re.search(r&quot;slot|time&quot;, key, re.I):
+</span><span id="L190"><a class=ln href="#L190">190</a>                m = re.search(r&quot;-(\d{1,2})$&quot;, sv) or re.search(r&quot;T?(\d{1,2}):\d\d&quot;, sv)
+</span><span id="L191"><a class=ln href="#L191">191</a>                said = _hours(win)
+</span><span id="L192"><a class=ln href="#L192">192</a>                if m and said and int(m.group(1)) % 12 not in said:
+</span><span id="L193"><a class=ln href="#L193">193</a>                    out.append(f&quot;{eid}: {name}.{key}={sv} but the dialogue agreed on {sorted(said)} o&#x27;clock&quot;)
+</span><span id="L194"><a class=ln href="#L194">194</a>            if sv in ENUM_HINTS:
+</span><span id="L195"><a class=ln href="#L195">195</a>                mine = re.search(ENUM_HINTS[sv], win, re.I)
+</span><span id="L196"><a class=ln href="#L196">196</a>                other = [x for x, rx in ENUM_HINTS.items() if x != sv and re.search(rx, win, re.I) and x in ENUM_ALT.get(sv, ())]
+</span><span id="L197"><a class=ln href="#L197">197</a>                if other and not mine: out.append(f&quot;{eid}: {name}.{key}={sv} but the dialogue is about {other[0]}&quot;)
+</span><span id="L198"><a class=ln href="#L198">198</a>        if lines and (&quot;description&quot; in a or &quot;line_ids&quot; in a):
+</span><span id="L199"><a class=ln href="#L199">199</a>            pos, dist = {}, {}                                         # fix 2a: the line the caller REJECTS (closest to a rejection cue)
+</span><span id="L200"><a class=ln href="#L200">200</a>            cues = [m.start() for m in REJECT.finditer(win)]
+</span><span id="L201"><a class=ln href="#L201">201</a>            for lid, desc in lines:
+</span><span id="L202"><a class=ln href="#L202">202</a>                ws = [w.lower() for w in re.findall(r&quot;[A-Za-z]{5,}&quot;, desc) if not any(w.lower() in d2.lower() for l2, d2 in lines if l2 != lid)]
+</span><span id="L203"><a class=ln href="#L203">203</a>                hits = [m.start() for w in ws for m in re.finditer(re.escape(w), win.lower())]
+</span><span id="L204"><a class=ln href="#L204">204</a>                if hits: pos[lid] = max(hits)
+</span><span id="L205"><a class=ln href="#L205">205</a>                if hits and cues: dist[lid] = min(abs(h - c) for h in hits for c in cues)
+</span><span id="L206"><a class=ln href="#L206">206</a>            named = [min(dist, key=dist.get)] if dist else ([max(pos, key=pos.get)] if pos else [])
+</span><span id="L207"><a class=ln href="#L207">207</a>            got = set(a.get(&quot;line_ids&quot;) or []) | {lid for lid, desc in lines if str(a.get(&quot;description&quot;, &quot;&quot;)).lower() == desc.lower()}
+</span><span id="L208"><a class=ln href="#L208">208</a>            if named and not (set(named) &amp; got):
+</span><span id="L209"><a class=ln href="#L209">209</a>                out.append(f&quot;{eid}: {name} names {sorted(got) or &#x27;no line&#x27;} but the dialogue disputes {named}&quot;)
+</span><span id="L210"><a class=ln href="#L210">210</a>    return out
+</span><span id="L211"><a class=ln href="#L211">211</a>
+</span><span id="L212"><a class=ln href="#L212">212</a>
+</span><span id="L213"><a class=ln href="#L213">213</a>REJECT = re.compile(r&quot;don&#x27;?t want|do not want|not approved|didn&#x27;?t approve|never approved|dispute|nahi chahiye|नहीं चाहिए|mat karo|approve nahi|&quot;
+</span><span id="L214"><a class=ln href="#L214">214</a>                    r&quot;approve pannala|approve பண்ணல|வேண்டாம்|vendaam|venam|வேணாம்|illai|இல்லை|nahi kiya|नहीं किया|approve नहीं&quot;, re.I)
+</span><span id="L215"><a class=ln href="#L215">215</a>ENUM_ALT = {&quot;towing&quot;: (&quot;jump_start&quot;, &quot;flat_tyre&quot;, &quot;fuel_delivery&quot;, &quot;lockout&quot;), &quot;jump_start&quot;: (&quot;towing&quot;, &quot;flat_tyre&quot;, &quot;fuel_delivery&quot;, &quot;lockout&quot;),
+</span><span id="L216"><a class=ln href="#L216">216</a>            &quot;flat_tyre&quot;: (&quot;towing&quot;, &quot;jump_start&quot;), &quot;fuel_delivery&quot;: (&quot;towing&quot;, &quot;jump_start&quot;), &quot;lockout&quot;: (&quot;towing&quot;, &quot;jump_start&quot;),
+</span><span id="L217"><a class=ln href="#L217">217</a>            &quot;whatsapp&quot;: (&quot;sms&quot;,), &quot;sms&quot;: (&quot;whatsapp&quot;,)}
+</span><span id="L218"><a class=ln href="#L218">218</a>
+</span><span id="L219"><a class=ln href="#L219">219</a>
+</span><span id="L220"><a class=ln href="#L220">220</a># ---- account-holder/1 (owner fix 5, P1401-002): the agent never names a person who is not the account holder, the agent itself, a
+</span><span id="L221"><a class=ln href="#L221">221</a># person in the records, or someone the customer named first.
+</span><span id="L222"><a class=ln href="#L222">222</a>def name_issues(events: list, state: dict, persona: str | None, prompt: str = &quot;&quot;) -&gt; list[str]:
+</span><span id="L223"><a class=ln href="#L223">223</a>    import json as _j
+</span><span id="L224"><a class=ln href="#L224">224</a>    from zen.validation.validators import entity_vocab
+</span><span id="L225"><a class=ln href="#L225">225</a>    from zen.simulation.author_mode import AGENTS, CITIES, CARS
+</span><span id="L226"><a class=ln href="#L226">226</a>    first = {n.lower() for L in AGENTS.values() for n, _ in L}
+</span><span id="L227"><a class=ln href="#L227">227</a>    for L in CITIES.values():
+</span><span id="L228"><a class=ln href="#L228">228</a>        for c, d, _ in L: first.discard(c.lower())
+</span><span id="L229"><a class=ln href="#L229">229</a>    from zen.simulation import persona as P
+</span><span id="L230"><a class=ln href="#L230">230</a>    for pools in getattr(P, &quot;POOLS&quot;, {}).values():
+</span><span id="L231"><a class=ln href="#L231">231</a>        for _, full in pools.get(&quot;NAMES&quot;, []): first.add(full.split()[0].lower())
+</span><span id="L232"><a class=ln href="#L232">232</a>    for g in (&quot;male&quot;, &quot;female&quot;): first |= {x.lower() for x in getattr(P, &quot;FIRST&quot;, {}).get(g, []) + getattr(P, &quot;MORE_FIRST&quot;, {}).get(g, [])}
+</span><span id="L233"><a class=ln href="#L233">233</a>    known = set((persona or &quot;&quot;).lower().split()) | set(re.findall(r&quot;[a-z]+&quot;, _j.dumps(state or {}, ensure_ascii=False).lower()))
+</span><span id="L234"><a class=ln href="#L234">234</a>    m = re.search(r&quot;You are ([A-Z][a-z]+)&quot;, prompt or &quot;&quot;); known |= {m.group(1).lower()} if m else set()
+</span><span id="L235"><a class=ln href="#L235">235</a>    out, said = [], set()
+</span><span id="L236"><a class=ln href="#L236">236</a>    for e in events:
+</span><span id="L237"><a class=ln href="#L237">237</a>        t = _ev(e, &quot;type&quot;); txt = (_ev(e, &quot;raw_text&quot;) if t == &quot;agent_generated&quot; else _ev(e, &quot;text&quot;) or _ev(e, &quot;reference_text&quot;)) or &quot;&quot;
+</span><span id="L238"><a class=ln href="#L238">238</a>        ws = {w.lower() for w in re.findall(r&quot;[A-Z][a-z]{2,}&quot;, txt)}
+</span><span id="L239"><a class=ln href="#L239">239</a>        if t in (&quot;stt_final&quot;, &quot;customer_speech&quot;): said |= ws
+</span><span id="L240"><a class=ln href="#L240">240</a>        elif t == &quot;agent_generated&quot;:
+</span><span id="L241"><a class=ln href="#L241">241</a>            bad = sorted(w for w in ws if w in first and w not in known and w not in said and w not in {c.lower() for c in CARS})
+</span><span id="L242"><a class=ln href="#L242">242</a>            if bad: out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: the agent names {bad} (not the account holder {persona!r}, the records or the customer&#x27;s words)&quot;)
+</span><span id="L243"><a class=ln href="#L243">243</a>    return out
+</span><span id="L244"><a class=ln href="#L244">244</a>
+</span><span id="L245"><a class=ln href="#L245">245</a>
+</span><span id="L246"><a class=ln href="#L246">246</a># ---- eta-latest/1 (owner fix 3b, P1501-009): a delivery / ready time the agent states must match the LATEST tool result&#x27;s.
+</span><span id="L247"><a class=ln href="#L247">247</a>ETA_WORDS = re.compile(r&quot;deliver|ready|मिल जाएगी|मिल जायेगी|मिलेगी|डिलीवरी|तैयार|கிடைக்கும்|ரெடி|டெலிவரி|eta|promise&quot;, re.I)
+</span><span id="L248"><a class=ln href="#L248">248</a>ETA_KEY = re.compile(r&quot;deliver|ready|eta|promised|pickup&quot;, re.I)
+</span><span id="L249"><a class=ln href="#L249">249</a>EVENING = re.compile(r&quot;शाम|रात|दोपहर|evening|night|afternoon|सायं|மாலை|சாயங்காலம்|இரவு|மதியம்|shaam|sayangalam|raat&quot;, re.I)
+</span><span id="L250"><a class=ln href="#L250">250</a>
+</span><span id="L251"><a class=ln href="#L251">251</a>
+</span><span id="L252"><a class=ln href="#L252">252</a>MORNING = re.compile(r&quot;सुबह|subah|morning|காலை|kaalai|\bam\b|a\.m\.&quot;, re.I)
+</span><span id="L253"><a class=ln href="#L253">253</a>
+</span><span id="L254"><a class=ln href="#L254">254</a>
+</span><span id="L255"><a class=ln href="#L255">255</a>def _result_hours(o) -&gt; set[int]:
+</span><span id="L256"><a class=ln href="#L256">256</a>    out = set()
+</span><span id="L257"><a class=ln href="#L257">257</a>    def walk(x, k=&quot;&quot;):
+</span><span id="L258"><a class=ln href="#L258">258</a>        if isinstance(x, dict):
+</span><span id="L259"><a class=ln href="#L259">259</a>            for kk, v in x.items(): walk(v, kk)
+</span><span id="L260"><a class=ln href="#L260">260</a>        elif isinstance(x, list):
+</span><span id="L261"><a class=ln href="#L261">261</a>            for v in x: walk(v, k)
+</span><span id="L262"><a class=ln href="#L262">262</a>        elif isinstance(x, str) and ETA_KEY.search(k):
+</span><span id="L263"><a class=ln href="#L263">263</a>            m = re.search(r&quot;T(\d\d):(\d\d)&quot;, x)
+</span><span id="L264"><a class=ln href="#L264">264</a>            if m: out.add(int(m.group(1)))
+</span><span id="L265"><a class=ln href="#L265">265</a>    walk(o); return out
+</span><span id="L266"><a class=ln href="#L266">266</a>
+</span><span id="L267"><a class=ln href="#L267">267</a>
+</span><span id="L268"><a class=ln href="#L268">268</a>def eta_issues(events: list) -&gt; list[str]:
+</span><span id="L269"><a class=ln href="#L269">269</a>    from zen.validation.grounding import SPOKEN_TIME
+</span><span id="L270"><a class=ln href="#L270">270</a>    latest: set[int] = set(); out = []
+</span><span id="L271"><a class=ln href="#L271">271</a>    for e in events:
+</span><span id="L272"><a class=ln href="#L272">272</a>        t = _ev(e, &quot;type&quot;)
+</span><span id="L273"><a class=ln href="#L273">273</a>        if t == &quot;tool_result&quot;:
+</span><span id="L274"><a class=ln href="#L274">274</a>            h = _result_hours(_ev(e, &quot;result&quot;))
+</span><span id="L275"><a class=ln href="#L275">275</a>            if h: latest = h
+</span><span id="L276"><a class=ln href="#L276">276</a>        elif t == &quot;agent_generated&quot; and latest:
+</span><span id="L277"><a class=ln href="#L277">277</a>            txt = _ev(e, &quot;raw_text&quot;) or &quot;&quot;
+</span><span id="L278"><a class=ln href="#L278">278</a>            if not ETA_WORDS.search(txt): continue
+</span><span id="L279"><a class=ln href="#L279">279</a>            for m in SPOKEN_TIME.finditer(txt):
+</span><span id="L280"><a class=ln href="#L280">280</a>                h = int(m.group(1)); am = bool(MORNING.search(txt[max(0, m.start() - 20):m.end() + 12]))
+</span><span id="L281"><a class=ln href="#L281">281</a>                cand = {h} if (am or h &gt;= 12) else {h, h + 12}             # owner fix 6: &quot;6 மணி&quot; = 18:00 unless a morning word
+</span><span id="L282"><a class=ln href="#L282">282</a>                end = re.search(r&quot;[.!?।]&quot;, txt[m.end():])                    # a question only if THIS sentence ends in &quot;?&quot;
+</span><span id="L283"><a class=ln href="#L283">283</a>                if not cand &amp; latest and not (end and end.group(0) == &quot;?&quot;):
+</span><span id="L284"><a class=ln href="#L284">284</a>                    out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: the agent states delivery at {h} but the latest tool result says {sorted(latest)}:00&quot;)
+</span><span id="L285"><a class=ln href="#L285">285</a>    return out
+</span><span id="L286"><a class=ln href="#L286">286</a>
+</span><span id="L287"><a class=ln href="#L287">287</a>
+</span><span id="L288"><a class=ln href="#L288">288</a># ---- idempotency/1 (owner fix 3c): an idempotency key is never a literal placeholder.
+</span><span id="L289"><a class=ln href="#L289">289</a>PLACEHOLDER_KEY = re.compile(r&quot;^(key|idem|idempotency[_-]?key|test|abc|123|xxx+|placeholder|mock[-_]?k?\d*|none|null)$&quot;, re.I)
+</span><span id="L290"><a class=ln href="#L290">290</a>
+</span><span id="L291"><a class=ln href="#L291">291</a>
+</span><span id="L292"><a class=ln href="#L292">292</a>def idempotency_issues(events: list) -&gt; list[str]:
+</span><span id="L293"><a class=ln href="#L293">293</a>    return [f&quot;{_ev(e, &#x27;id&#x27;)}: {_ev(e, &#x27;tool_name&#x27;)}.idempotency_key is a placeholder ({(_ev(e, &#x27;arguments&#x27;) or {}).get(&#x27;idempotency_key&#x27;)!r})&quot;
+</span><span id="L294"><a class=ln href="#L294">294</a>            for e in events if _ev(e, &quot;type&quot;) == &quot;tool_call&quot; and PLACEHOLDER_KEY.match(str((_ev(e, &quot;arguments&quot;) or {}).get(&quot;idempotency_key&quot;, &quot;x-valid&quot;)))]
+</span><span id="L295"><a class=ln href="#L295">295</a>
+</span><span id="L296"><a class=ln href="#L296">296</a>
+</span><span id="L297"><a class=ln href="#L297">297</a># ---- completeness/1 (owner fix 1 + structural gate): every tool event is followed by an agent turn; the call ends with the agent
+</span><span id="L298"><a class=ln href="#L298">298</a># (a closing line), never on a tool or a caller turn mid-request; a planned line drop is the only exception.
+</span><span id="L299"><a class=ln href="#L299">299</a>WAIT_ONLY = re.compile(r&quot;^\W*(?:ek|एक|ஒரு)\s*(?:second|सेकंड|minute|मिनट|நிமிஷம்)\b.{0,40}$|check (?:कर|பண்)&quot;, re.I)
+</span><span id="L300"><a class=ln href="#L300">300</a>
+</span><span id="L301"><a class=ln href="#L301">301</a>
+</span><span id="L302"><a class=ln href="#L302">302</a>def completeness_issues(events: list, plan: dict | None = None, ended_by: str | None = None) -&gt; list[str]:
+</span><span id="L303"><a class=ln href="#L303">303</a>    # owner 2026-11-28 (4): a planned line drop or caller hang-up passes; it shows as a line-drop / hang-up event or a planned drop
+</span><span id="L304"><a class=ln href="#L304">304</a>    # completeness/3 (amendment 14a, 2026-11-30): a PLANNED drop exempts only when a drop really happened (the caller hung up, or a
+</span><span id="L305"><a class=ln href="#L305">305</a>    # drop / hang-up / designed line-dropout event). A plan that intended a drop but ran to the turn cap is not a drop (GOLD-T4 007, 011).
+</span><span id="L306"><a class=ln href="#L306">306</a>    happened = (ended_by == &quot;customer&quot;
+</span><span id="L307"><a class=ln href="#L307">307</a>                or any(_ev(e, &quot;type&quot;) in (&quot;line_drop&quot;, &quot;call_dropped&quot;, &quot;customer_hangup&quot;) for e in events)
+</span><span id="L308"><a class=ln href="#L308">308</a>                or any(_ev(e, &quot;type&quot;) == &quot;customer_state_update&quot; and (_ev(e, &quot;annotations&quot;) or {}).get(&quot;hung_up&quot;) for e in events)
+</span><span id="L309"><a class=ln href="#L309">309</a>                or any(_ev(e, &quot;type&quot;) == &quot;no_input&quot; and (_ev(e, &quot;annotations&quot;) or {}).get(&quot;cause&quot;) == &quot;line_dropout&quot; for e in events))
+</span><span id="L310"><a class=ln href="#L310">310</a>    drop = happened
+</span><span id="L311"><a class=ln href="#L311">311</a>    out = []; speech = [e for e in events if _ev(e, &quot;type&quot;) in (&quot;agent_generated&quot;, &quot;stt_final&quot;, &quot;no_input&quot;, &quot;tool_result&quot;, &quot;tool_error&quot;)
+</span><span id="L312"><a class=ln href="#L312">312</a>                        and (_ev(e, &quot;type&quot;) not in (&quot;agent_generated&quot;, &quot;stt_final&quot;) or (_ev(e, &quot;raw_text&quot;) or _ev(e, &quot;text&quot;) or &quot;&quot;).strip())]
+</span><span id="L313"><a class=ln href="#L313">313</a>    for k, e in enumerate(speech):
+</span><span id="L314"><a class=ln href="#L314">314</a>        if _ev(e, &quot;type&quot;) in (&quot;tool_result&quot;, &quot;tool_error&quot;):
+</span><span id="L315"><a class=ln href="#L315">315</a>            nxt = next((x for x in speech[k + 1:] if _ev(x, &quot;type&quot;) == &quot;agent_generated&quot;), None)   # a caller may cut in first (004)
+</span><span id="L316"><a class=ln href="#L316">316</a>            if nxt is None:
+</span><span id="L317"><a class=ln href="#L317">317</a>                out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: no agent turn after the {_ev(e, &#x27;tool_name&#x27;) or &#x27;tool&#x27;} result&quot;); break
+</span><span id="L318"><a class=ln href="#L318">318</a>    last = speech[-1] if speech else None
+</span><span id="L319"><a class=ln href="#L319">319</a>    if last is not None and not drop:
+</span><span id="L320"><a class=ln href="#L320">320</a>        if _ev(last, &quot;type&quot;) != &quot;agent_generated&quot;:
+</span><span id="L321"><a class=ln href="#L321">321</a>            out.append(f&quot;the call ends on a {_ev(last, &#x27;type&#x27;)} ({_ev(last, &#x27;id&#x27;)}), not a closing agent turn&quot;)
+</span><span id="L322"><a class=ln href="#L322">322</a>        elif WAIT_ONLY.search((_ev(last, &quot;raw_text&quot;) or &quot;&quot;).replace(&quot;&lt;end_call/&gt;&quot;, &quot;&quot;).strip()):
+</span><span id="L323"><a class=ln href="#L323">323</a>            out.append(f&quot;the call ends on a wait line ({_ev(last, &#x27;id&#x27;)}): the result is never given&quot;)
+</span><span id="L324"><a class=ln href="#L324">324</a>    return out
+</span><span id="L325"><a class=ln href="#L325">325</a>
+</span><span id="L326"><a class=ln href="#L326">326</a>
+</span><span id="L327"><a class=ln href="#L327">327</a># ---- turn-order/1 (owner item 11, P1501-006): the agent never states a lookup&#x27;s outcome before the lookup runs.
+</span><span id="L328"><a class=ln href="#L328">328</a>OUTCOME_CLAIM = re.compile(r&quot;not found|isn&#x27;?t in (?:the|our) system|no record|system(?:-?ல| में| me)?\s*(?:இல்ல|வரல|नहीं|nahi)|&quot;
+</span><span id="L329"><a class=ln href="#L329">329</a>                           r&quot;नहीं मिल(?:ा|ी)|nahi mil|கிடைக்கல|காணல|records?(?:-?ல| में) (?:இல்ல|नहीं)&quot;, re.I)
+</span><span id="L330"><a class=ln href="#L330">330</a>
+</span><span id="L331"><a class=ln href="#L331">331</a>
+</span><span id="L332"><a class=ln href="#L332">332</a>def order_issues(events: list) -&gt; list[str]:
+</span><span id="L333"><a class=ln href="#L333">333</a>    out = []; looked = False
+</span><span id="L334"><a class=ln href="#L334">334</a>    for e in events:
+</span><span id="L335"><a class=ln href="#L335">335</a>        t = _ev(e, &quot;type&quot;)
+</span><span id="L336"><a class=ln href="#L336">336</a>        if t in (&quot;tool_result&quot;, &quot;tool_error&quot;): looked = True          # an earlier lookup may be restated (P1401-014)
+</span><span id="L337"><a class=ln href="#L337">337</a>        elif t == &quot;agent_generated&quot; and not looked and OUTCOME_CLAIM.search(_ev(e, &quot;raw_text&quot;) or &quot;&quot;):
+</span><span id="L338"><a class=ln href="#L338">338</a>            out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: the agent states a lookup outcome before any lookup ran&quot;); break
+</span><span id="L339"><a class=ln href="#L339">339</a>    return out
+</span><span id="L340"><a class=ln href="#L340">340</a>
+</span><span id="L341"><a class=ln href="#L341">341</a>
+</span><span id="L342"><a class=ln href="#L342">342</a># ---- result-fidelity/1 (owner B3 review 1, 2026-11-28): after a tool result, a duration / count the agent states must equal the bound
+</span><span id="L343"><a class=ln href="#L343">343</a># field of the LATEST relevant result (sla_hours, refund_days, estimated_wait_minutes, *_weeks ...); the agent never says a value is
+</span><span id="L344"><a class=ln href="#L344">344</a># unknown when the latest result has it; and never says a lookup failed when it returned OK (false failure, owner 2).
+</span><span id="L345"><a class=ln href="#L345">345</a>UNITS = {&quot;hours&quot;: r&quot;घंटे|घंटा|ghante|ghanta|மணி நேர|hours?|hrs?&quot;,
+</span><span id="L346"><a class=ln href="#L346">346</a>         &quot;days&quot;: r&quot;दिन|din|நாள்|naal|days?&quot;,
+</span><span id="L347"><a class=ln href="#L347">347</a>         &quot;minutes&quot;: r&quot;मिनट|minute|mins?|நிமிஷ|நிமிட&quot;,
+</span><span id="L348"><a class=ln href="#L348">348</a>         &quot;weeks&quot;: r&quot;हफ्ते|हफ़्ते|हफ्ता|hafte|வாரம்|vaaram|weeks?&quot;}
+</span><span id="L349"><a class=ln href="#L349">349</a>DENY = re.compile(r&quot;नहीं बताया|नहीं पता|जानकारी नहीं|info(?:rmation)? नहीं|system ने नहीं|தெரியல|டீடெயில் இல்ல|சொல்லல|not (?:shown|given|available)|don&#x27;?t know&quot;, re.I)
+</span><span id="L350"><a class=ln href="#L350">350</a>FALSE_FAIL = re.compile(r&quot;(?:system|सिस्टम)\s*(?:சரியா |ठीक से |theek se )?(?:open|खुल|load|चल)\s*(?:ஆகல|नहीं|nahi)|technical (?:issue|problem)|error आ|error வருது|&quot;
+</span><span id="L351"><a class=ln href="#L351">351</a>                        r&quot;नहीं खुल|open ஆகல|load ஆகல|सर्वर|server (?:down|issue)|connect (?:नहीं|ஆகல)&quot;, re.I)
+</span><span id="L352"><a class=ln href="#L352">352</a>
+</span><span id="L353"><a class=ln href="#L353">353</a>
+</span><span id="L354"><a class=ln href="#L354">354</a>def _unit_fields(o, out=None) -&gt; dict[str, list]:
+</span><span id="L355"><a class=ln href="#L355">355</a>    out = out if out is not None else {u: [] for u in UNITS}
+</span><span id="L356"><a class=ln href="#L356">356</a>    if isinstance(o, dict):
+</span><span id="L357"><a class=ln href="#L357">357</a>        for k, v in o.items():
+</span><span id="L358"><a class=ln href="#L358">358</a>            for u in UNITS:
+</span><span id="L359"><a class=ln href="#L359">359</a>                if isinstance(v, (int, float)) and re.search(rf&quot;(?:^|_){u}$|_{u[:-1]}s?$&quot;, k): out[u].append((k, v))
+</span><span id="L360"><a class=ln href="#L360">360</a>            _unit_fields(v, out)
+</span><span id="L361"><a class=ln href="#L361">361</a>    elif isinstance(o, list):
+</span><span id="L362"><a class=ln href="#L362">362</a>        for v in o: _unit_fields(v, out)
+</span><span id="L363"><a class=ln href="#L363">363</a>    return out
+</span><span id="L364"><a class=ln href="#L364">364</a>
+</span><span id="L365"><a class=ln href="#L365">365</a>
+</span><span id="L366"><a class=ln href="#L366">366</a>def _last_call(calls: dict, name: Any) -&gt; Any:
+</span><span id="L367"><a class=ln href="#L367">367</a>    return next((c for c in reversed(list(calls.values())) if _ev(c, &quot;tool_name&quot;) == name), None)
+</span><span id="L368"><a class=ln href="#L368">368</a>
+</span><span id="L369"><a class=ln href="#L369">369</a>
+</span><span id="L370"><a class=ln href="#L370">370</a>def fidelity_issues(events: list) -&gt; list[str]:
+</span><span id="L371"><a class=ln href="#L371">371</a>    &quot;&quot;&quot;fidelity/2 (amendment 8): a claim is checked against ALL tool results of the turn (since the previous agent speech), not only
+</span><span id="L372"><a class=ln href="#L372">372</a>    the last one: a stated unit value matches any result of the turn (else the latest result), and a &#x27;lookup failed&#x27; claim is true
+</span><span id="L373"><a class=ln href="#L373">373</a>    when it names a call of the turn that failed (failed_call_named).&quot;&quot;&quot;
+</span><span id="L374"><a class=ln href="#L374">374</a>    out = []; latest = {u: [] for u in UNITS}; last_ok = None; calls: dict = {}
+</span><span id="L375"><a class=ln href="#L375">375</a>    turn_vals = {u: [] for u in UNITS}; t_fail: list = []; t_ok: list = []
+</span><span id="L376"><a class=ln href="#L376">376</a>    for e in events:
+</span><span id="L377"><a class=ln href="#L377">377</a>        t = _ev(e, &quot;type&quot;)
+</span><span id="L378"><a class=ln href="#L378">378</a>        if t == &quot;tool_result&quot;:
+</span><span id="L379"><a class=ln href="#L379">379</a>            f = _unit_fields(_ev(e, &quot;result&quot;))
+</span><span id="L380"><a class=ln href="#L380">380</a>            for u, vs in f.items():
+</span><span id="L381"><a class=ln href="#L381">381</a>                if vs: latest[u] = vs; turn_vals[u] = turn_vals[u] + list(vs)
+</span><span id="L382"><a class=ln href="#L382">382</a>            last_ok = e; t_ok.append(calls.get(_ev(e, &quot;tool_call_id&quot;) or &quot;&quot;) or _last_call(calls, _ev(e, &quot;tool_name&quot;)) or {})
+</span><span id="L383"><a class=ln href="#L383">383</a>        elif t == &quot;tool_error&quot;:
+</span><span id="L384"><a class=ln href="#L384">384</a>            last_ok = None; t_fail.append(calls.get(_ev(e, &quot;tool_call_id&quot;) or &quot;&quot;) or _last_call(calls, _ev(e, &quot;tool_name&quot;)) or {})
+</span><span id="L385"><a class=ln href="#L385">385</a>        elif t in (&quot;stt_final&quot;, &quot;tool_call&quot;):
+</span><span id="L386"><a class=ln href="#L386">386</a>            if t == &quot;tool_call&quot;: last_ok = None; calls[_ev(e, &quot;id&quot;)] = e
+</span><span id="L387"><a class=ln href="#L387">387</a>        elif t == &quot;agent_generated&quot;:
+</span><span id="L388"><a class=ln href="#L388">388</a>            txt = _ev(e, &quot;raw_text&quot;) or &quot;&quot;
+</span><span id="L389"><a class=ln href="#L389">389</a>            if last_ok is not None and FALSE_FAIL.search(txt):
+</span><span id="L390"><a class=ln href="#L390">390</a>                cl = [c for c in re.split(r&quot;[।.!?;]|,\s&quot;, txt) if FALSE_FAIL.search(c)]
+</span><span id="L391"><a class=ln href="#L391">391</a>                if not all(failed_call_named(c, t_fail, t_ok) for c in cl):
+</span><span id="L392"><a class=ln href="#L392">392</a>                    out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: says the lookup failed, but {_ev(last_ok, &#x27;tool_name&#x27;)} returned OK&quot;); last_ok = None
+</span><span id="L393"><a class=ln href="#L393">393</a>            for u, rx in UNITS.items():
+</span><span id="L394"><a class=ln href="#L394">394</a>                if not latest[u]: continue
+</span><span id="L395"><a class=ln href="#L395">395</a>                vals = {float(v) for _, v in latest[u]} | {float(v) for _, v in turn_vals[u]}
+</span><span id="L396"><a class=ln href="#L396">396</a>                for m in re.finditer(rf&quot;(\d+(?:\.\d+)?)\s*(?:{rx})&quot;, txt, re.I):
+</span><span id="L397"><a class=ln href="#L397">397</a>                    if float(m.group(1)) not in vals:
+</span><span id="L398"><a class=ln href="#L398">398</a>                        out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: states {m.group(1)} {u}, but the latest result says {sorted(latest[u])}&quot;)
+</span><span id="L399"><a class=ln href="#L399">399</a>                if DENY.search(txt) and re.search(rx, txt, re.I):
+</span><span id="L400"><a class=ln href="#L400">400</a>                    out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: says the {u} value is unknown, but the latest result has {sorted(latest[u])}&quot;)
+</span><span id="L401"><a class=ln href="#L401">401</a>            turn_vals = {u: [] for u in UNITS}; t_fail, t_ok = [], []
+</span><span id="L402"><a class=ln href="#L402">402</a>    return out
+</span><span id="L403"><a class=ln href="#L403">403</a>
+</span><span id="L404"><a class=ln href="#L404">404</a>
+</span><span id="L405"><a class=ln href="#L405">405</a># ---- retry-key/1 (owner B3 review 3, P1601-006): a retry of the same call reuses its idempotency key.
+</span><span id="L406"><a class=ln href="#L406">406</a>def retry_key_issues(events: list) -&gt; list[str]:
+</span><span id="L407"><a class=ln href="#L407">407</a>    seen: dict[str, str] = {}; out = []
+</span><span id="L408"><a class=ln href="#L408">408</a>    for e in events:
+</span><span id="L409"><a class=ln href="#L409">409</a>        if _ev(e, &quot;type&quot;) != &quot;tool_call&quot;: continue
+</span><span id="L410"><a class=ln href="#L410">410</a>        a = dict(_ev(e, &quot;arguments&quot;) or {}); k = a.pop(&quot;idempotency_key&quot;, None)
+</span><span id="L411"><a class=ln href="#L411">411</a>        if k is None: continue
+</span><span id="L412"><a class=ln href="#L412">412</a>        sig = f&quot;{_ev(e, &#x27;tool_name&#x27;)}|{json.dumps(a, sort_keys=True, ensure_ascii=False)}&quot;
+</span><span id="L413"><a class=ln href="#L413">413</a>        if sig in seen and seen[sig] != k: out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: retry of {_ev(e, &#x27;tool_name&#x27;)} uses a new idempotency key&quot;)
+</span><span id="L414"><a class=ln href="#L414">414</a>        seen.setdefault(sig, k)
+</span><span id="L415"><a class=ln href="#L415">415</a>    return out
+</span><span id="L416"><a class=ln href="#L416">416</a>
+</span><span id="L417"><a class=ln href="#L417">417</a>
+</span><span id="L418"><a class=ln href="#L418">418</a># ---- outcome-claim/1 (owner B3 review 4, P1601-011): after an action&#x27;s result, the agent never promises an outcome the result did not
+</span><span id="L419"><a class=ln href="#L419">419</a># return (&quot;only the service amount will be billed&quot;, &quot;the charge is waived&quot;, &quot;refund comes in 3 days&quot;).
+</span><span id="L420"><a class=ln href="#L420">420</a>OUTCOME_PROMISE = re.compile(r&quot;bill ஆகும்|bill ஆகாது|bill होगा|bill hoga|bill नहीं|मात्र|सिर्फ़ .{0,30}(?:देना|bill|चार्ज)|மட்டும் (?:தான் )?(?:bill|கட்ட|charge)|&quot;
+</span><span id="L421"><a class=ln href="#L421">421</a>                             r&quot;only .{0,30}(?:billed|charged|pay)|waiv|माफ़ हो|charge नहीं लगेगा|free (?:हो|ஆகும்)|refund (?:मिलेगा|मिलेंगे|வரும்|will)|&quot;
+</span><span id="L422"><a class=ln href="#L422">422</a>                             r&quot;amount (?:कम|குறை)|adjust (?:हो|ஆகும்|will)&quot;, re.I)
+</span><span id="L423"><a class=ln href="#L423">423</a>OUTCOME_FIELDS = re.compile(r&quot;refund|waiv|adjust|revised|bill|total|charge|amount|payable|credit&quot;, re.I)
+</span><span id="L424"><a class=ln href="#L424">424</a>
+</span><span id="L425"><a class=ln href="#L425">425</a>
+</span><span id="L426"><a class=ln href="#L426">426</a>def outcome_issues(events: list) -&gt; list[str]:
+</span><span id="L427"><a class=ln href="#L427">427</a>    from zen.registries.domain import load_tools
+</span><span id="L428"><a class=ln href="#L428">428</a>    tl = load_tools(&quot;automotive&quot;); out = []; last_mut = None
+</span><span id="L429"><a class=ln href="#L429">429</a>    for e in events:
+</span><span id="L430"><a class=ln href="#L430">430</a>        t = _ev(e, &quot;type&quot;)
+</span><span id="L431"><a class=ln href="#L431">431</a>        if t == &quot;tool_result&quot;:
+</span><span id="L432"><a class=ln href="#L432">432</a>            spec = tl.get(_ev(e, &quot;tool_name&quot;) or &quot;&quot;)
+</span><span id="L433"><a class=ln href="#L433">433</a>            last_mut = e if spec is not None and spec.mutating else None
+</span><span id="L434"><a class=ln href="#L434">434</a>        elif t in (&quot;tool_error&quot;,):
+</span><span id="L435"><a class=ln href="#L435">435</a>            last_mut = None
+</span><span id="L436"><a class=ln href="#L436">436</a>        elif t == &quot;agent_generated&quot; and last_mut is not None:
+</span><span id="L437"><a class=ln href="#L437">437</a>            txt = _ev(e, &quot;raw_text&quot;) or &quot;&quot;; m = OUTCOME_PROMISE.search(txt)
+</span><span id="L438"><a class=ln href="#L438">438</a>            keys = json.dumps(list((_ev(last_mut, &quot;result&quot;) or {}).keys()))
+</span><span id="L439"><a class=ln href="#L439">439</a>            if m and not OUTCOME_FIELDS.search(keys):
+</span><span id="L440"><a class=ln href="#L440">440</a>                out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: promises an outcome ({m.group(0)}) that {_ev(last_mut, &#x27;tool_name&#x27;)} did not return&quot;)
+</span><span id="L441"><a class=ln href="#L441">441</a>    return out
+</span><span id="L442"><a class=ln href="#L442">442</a>
+</span><span id="L443"><a class=ln href="#L443">443</a>
+</span><span id="L444"><a class=ln href="#L444">444</a># ==== B4 review gates (owner 2026-11-29; these serve v3 too) ===========================================================================
+</span><span id="L445"><a class=ln href="#L445">445</a># field-fidelity/1 (1): a value stated next to a line / item name must equal THAT line&#x27;s amount, not just appear in the result.
+</span><span id="L446"><a class=ln href="#L446">446</a>def _lines(o, out=None):
+</span><span id="L447"><a class=ln href="#L447">447</a>    out = out if out is not None else []
+</span><span id="L448"><a class=ln href="#L448">448</a>    if isinstance(o, dict):
+</span><span id="L449"><a class=ln href="#L449">449</a>        if isinstance(o.get(&quot;description&quot;), str) and isinstance(o.get(&quot;amount&quot;), (int, float)): out.append((o[&quot;description&quot;], o[&quot;amount&quot;]))
+</span><span id="L450"><a class=ln href="#L450">450</a>        for v in o.values(): _lines(v, out)
+</span><span id="L451"><a class=ln href="#L451">451</a>    elif isinstance(o, list):
+</span><span id="L452"><a class=ln href="#L452">452</a>        for v in o: _lines(v, out)
+</span><span id="L453"><a class=ln href="#L453">453</a>    return out
+</span><span id="L454"><a class=ln href="#L454">454</a>
+</span><span id="L455"><a class=ln href="#L455">455</a>
+</span><span id="L456"><a class=ln href="#L456">456</a>def field_issues(events: list) -&gt; list[str]:
+</span><span id="L457"><a class=ln href="#L457">457</a>    out = []; lines: list = []
+</span><span id="L458"><a class=ln href="#L458">458</a>    for e in events:
+</span><span id="L459"><a class=ln href="#L459">459</a>        t = _ev(e, &quot;type&quot;)
+</span><span id="L460"><a class=ln href="#L460">460</a>        if t == &quot;tool_result&quot;:
+</span><span id="L461"><a class=ln href="#L461">461</a>            L = _lines(_ev(e, &quot;result&quot;))
+</span><span id="L462"><a class=ln href="#L462">462</a>            if L: lines = L
+</span><span id="L463"><a class=ln href="#L463">463</a>        elif t == &quot;agent_generated&quot; and lines:
+</span><span id="L464"><a class=ln href="#L464">464</a>            txt = (_ev(e, &quot;raw_text&quot;) or &quot;&quot;); low = txt.lower()
+</span><span id="L465"><a class=ln href="#L465">465</a>            for desc, amt in lines:
+</span><span id="L466"><a class=ln href="#L466">466</a>                ws = [w for w in re.findall(r&quot;[a-z]{5,}&quot;, desc.lower()) if not any(w in d2.lower() for d2, _ in lines if d2 != desc)]
+</span><span id="L467"><a class=ln href="#L467">467</a>                others = [w2 for d2, _ in lines if d2 != desc for w2 in re.findall(r&quot;[a-z]{5,}&quot;, d2.lower())]
+</span><span id="L468"><a class=ln href="#L468">468</a>                for w in ws:
+</span><span id="L469"><a class=ln href="#L469">469</a>                    for m in re.finditer(re.escape(w), low):
+</span><span id="L470"><a class=ln href="#L470">470</a>                        seg = txt[m.end():m.end() + 30]
+</span><span id="L471"><a class=ln href="#L471">471</a>                        cut = min([seg.lower().find(o) for o in others if o in seg.lower()] or [len(seg)])
+</span><span id="L472"><a class=ln href="#L472">472</a>                        n = re.search(r&quot;(\d[\d,]{2,})&quot;, seg[:cut])                  # another line&#x27;s name ends this line&#x27;s span
+</span><span id="L473"><a class=ln href="#L473">473</a>                        if n and int(n.group(1).replace(&quot;,&quot;, &quot;&quot;)) != int(amt) and int(n.group(1).replace(&quot;,&quot;, &quot;&quot;)) &gt;= 100:
+</span><span id="L474"><a class=ln href="#L474">474</a>                            out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: states {desc} as {n.group(1)}, but that line is {int(amt)}&quot;); break
+</span><span id="L475"><a class=ln href="#L475">475</a>    return out
+</span><span id="L476"><a class=ln href="#L476">476</a>
+</span><span id="L477"><a class=ln href="#L477">477</a>
+</span><span id="L478"><a class=ln href="#L478">478</a># false-unavailability/1 (2): the agent never says a value / result is unavailable, did not come or failed when the tool returned OK.
+</span><span id="L479"><a class=ln href="#L479">479</a>UNAVAIL = re.compile(r&quot;नहीं मिल(?:ा|ी|े|\s*पा)|नहीं आ(?:या|ई|ए)|सामने नहीं|system से नहीं|अभी नहीं मिला|नहीं दिख|&quot;
+</span><span id="L480"><a class=ln href="#L480">480</a>                     r&quot;வரல|வரலை|தெரியல|கிடைக்கல|அதே எரர்|எரர் வருது|&quot;
+</span><span id="L481"><a class=ln href="#L481">481</a>                     r&quot;not (?:available|showing|come|received)|didn&#x27;?t come|same error|error again|no response&quot;, re.I)
+</span><span id="L482"><a class=ln href="#L482">482</a>
+</span><span id="L483"><a class=ln href="#L483">483</a>
+</span><span id="L484"><a class=ln href="#L484">484</a>RESULT_SUBJECT = re.compile(r&quot;system|सिस्टम|value|वैल्यू|price|प्राइस|आँकड़ा|figure|amount|अमौन्ट|அமௌன்ட்|data|details|डिटेल|number|नंबर|நம்பர்|&quot;
+</span><span id="L485"><a class=ln href="#L485">485</a>                            r&quot;emi|result|error|एरर|எரர்|record|रिकॉर्ड|விலை|மதிப்பு|request&quot;, re.I)
+</span><span id="L486"><a class=ln href="#L486">486</a>
+</span><span id="L487"><a class=ln href="#L487">487</a>
+</span><span id="L488"><a class=ln href="#L488">488</a>FIDELITY_VERSION = &quot;fidelity/2&quot;     # amendment 8 (GOLD-T2 P2001-000 agent turn 2)
+</span><span id="L489"><a class=ln href="#L489">489</a>
+</span><span id="L490"><a class=ln href="#L490">490</a>
+</span><span id="L491"><a class=ln href="#L491">491</a>def _arg_vals(call: Any) -&gt; set[str]:
+</span><span id="L492"><a class=ln href="#L492">492</a>    return {str(v) for k, v in (_ev(call, &quot;arguments&quot;) or {}).items() if k != &quot;idempotency_key&quot; and isinstance(v, (str, int)) and str(v).strip()}
+</span><span id="L493"><a class=ln href="#L493">493</a>
+</span><span id="L494"><a class=ln href="#L494">494</a>
+</span><span id="L495"><a class=ln href="#L495">495</a>def _names(clause: str, v: str) -&gt; bool:
+</span><span id="L496"><a class=ln href="#L496">496</a>    &quot;&quot;&quot;the clause names value v as a whole token: &#x27;SX&#x27; names SX, not SX(O).&quot;&quot;&quot;
+</span><span id="L497"><a class=ln href="#L497">497</a>    return bool(re.search(rf&quot;(?&lt;![\w(]){re.escape(v)}(?![\w(])&quot;, clause, re.I))
+</span><span id="L498"><a class=ln href="#L498">498</a>
+</span><span id="L499"><a class=ln href="#L499">499</a>
+</span><span id="L500"><a class=ln href="#L500">500</a>def failed_call_named(clause: str, turn_failed: list, turn_ok: list) -&gt; bool:
+</span><span id="L501"><a class=ln href="#L501">501</a>    &quot;&quot;&quot;fidelity/2: an &#x27;unavailable / failed&#x27; clause is about a call in this turn that FAILED (tool_error or found=false) when it names
+</span><span id="L502"><a class=ln href="#L502">502</a>    an argument value of that failed call that no successful call of the turn shares (SX failed, SX(O) returned OK: &#x27;SX is not
+</span><span id="L503"><a class=ln href="#L503">503</a>    available&#x27; is true). A clause naming no such value is still checked against the latest result.&quot;&quot;&quot;
+</span><span id="L504"><a class=ln href="#L504">504</a>    ok_vals = set().union(*[_arg_vals(c) for c in turn_ok]) if turn_ok else set()
+</span><span id="L505"><a class=ln href="#L505">505</a>    return any(_names(clause, v) for c in turn_failed for v in _arg_vals(c) - ok_vals)
+</span><span id="L506"><a class=ln href="#L506">506</a>
+</span><span id="L507"><a class=ln href="#L507">507</a>
+</span><span id="L508"><a class=ln href="#L508">508</a>def unavailability_issues(events: list) -&gt; list[str]:
+</span><span id="L509"><a class=ln href="#L509">509</a>    out = []; ok = None; calls: dict = {}; t_fail: list = []; t_ok: list = []
+</span><span id="L510"><a class=ln href="#L510">510</a>    for e in events:
+</span><span id="L511"><a class=ln href="#L511">511</a>        t = _ev(e, &quot;type&quot;)
+</span><span id="L512"><a class=ln href="#L512">512</a>        if t == &quot;tool_call&quot;:
+</span><span id="L513"><a class=ln href="#L513">513</a>            calls[_ev(e, &quot;id&quot;)] = e
+</span><span id="L514"><a class=ln href="#L514">514</a>        if t == &quot;tool_result&quot;:
+</span><span id="L515"><a class=ln href="#L515">515</a>            r = _ev(e, &quot;result&quot;)
+</span><span id="L516"><a class=ln href="#L516">516</a>            ok = e if (r and not (isinstance(r, dict) and r.get(&quot;found&quot;) is False)) else None
+</span><span id="L517"><a class=ln href="#L517">517</a>            c = calls.get(_ev(e, &quot;tool_call_id&quot;) or &quot;&quot;) or _last_call(calls, _ev(e, &quot;tool_name&quot;))
+</span><span id="L518"><a class=ln href="#L518">518</a>            (t_ok if ok is not None else t_fail).append(c or {})
+</span><span id="L519"><a class=ln href="#L519">519</a>        elif t == &quot;tool_error&quot;:
+</span><span id="L520"><a class=ln href="#L520">520</a>            ok = None; t_fail.append(calls.get(_ev(e, &quot;tool_call_id&quot;) or &quot;&quot;) or _last_call(calls, _ev(e, &quot;tool_name&quot;)) or {})
+</span><span id="L521"><a class=ln href="#L521">521</a>        elif t == &quot;tool_call&quot;: ok = None
+</span><span id="L522"><a class=ln href="#L522">522</a>        elif t == &quot;agent_generated&quot;:
+</span><span id="L523"><a class=ln href="#L523">523</a>            turn_fail, turn_ok = t_fail, t_ok; t_fail, t_ok = [], []
+</span><span id="L524"><a class=ln href="#L524">524</a>            if ok is None: continue
+</span><span id="L525"><a class=ln href="#L525">525</a>            for clause in re.split(r&quot;[।.!?;]|,\s|\bलेकिन\b|\bपर\b|ஆனா&quot;, _ev(e, &quot;raw_text&quot;) or &quot;&quot;):
+</span><span id="L526"><a class=ln href="#L526">526</a>                m = UNAVAIL.search(clause)
+</span><span id="L527"><a class=ln href="#L527">527</a>                if m and RESULT_SUBJECT.search(clause) and failed_call_named(clause, turn_fail, turn_ok):
+</span><span id="L528"><a class=ln href="#L528">528</a>                    continue                                       # fidelity/2: true of a failed call in this turn
+</span><span id="L529"><a class=ln href="#L529">529</a>                if m and RESULT_SUBJECT.search(clause):            # about the RESULT (system, value, price, number, error), not a real fact
+</span><span id="L530"><a class=ln href="#L530">530</a>                    out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: says it is unavailable / failed ({m.group(0)}), but {_ev(ok, &#x27;tool_name&#x27;)} returned OK&quot;); ok = None; break
+</span><span id="L531"><a class=ln href="#L531">531</a>    return out
+</span><span id="L532"><a class=ln href="#L532">532</a>
+</span><span id="L533"><a class=ln href="#L533">533</a>
+</span><span id="L534"><a class=ln href="#L534">534</a># action-promise/1 (3): &quot;I&#x27;ll go ahead / book / proceed / raise / send&quot; needs a matching mutating call after it in the same call.
+</span><span id="L535"><a class=ln href="#L535">535</a>PROCEED = re.compile(r&quot;आगे बढ़(?:ती|ता|ते) हूँ|आगे बढ़ा(?:ती|ता) हूँ|book कर (?:देती|देता|दूँगी|दूँगा)|request (?:डाल|लगा)(?:ती|ता) हूँ|&quot;
+</span><span id="L536"><a class=ln href="#L536">536</a>                     r&quot;go ahead|proceed|i&#x27;?ll (?:book|raise|place|create|reopen|approve)|&quot;
+</span><span id="L537"><a class=ln href="#L537">537</a>                     r&quot;பண்ணிடறேன்|போட்டுடறேன்|book பண்றேன்|request போடறேன்|raise பண்றேன்&quot;, re.I)
+</span><span id="L538"><a class=ln href="#L538">538</a>
+</span><span id="L539"><a class=ln href="#L539">539</a>
+</span><span id="L540"><a class=ln href="#L540">540</a>def action_promise_issues(events: list) -&gt; list[str]:
+</span><span id="L541"><a class=ln href="#L541">541</a>    from zen.registries.domain import load_tools
+</span><span id="L542"><a class=ln href="#L542">542</a>    tl = load_tools(&quot;automotive&quot;); out = []
+</span><span id="L543"><a class=ln href="#L543">543</a>    for k, e in enumerate(events):
+</span><span id="L544"><a class=ln href="#L544">544</a>        if _ev(e, &quot;type&quot;) != &quot;agent_generated&quot;: continue
+</span><span id="L545"><a class=ln href="#L545">545</a>        m = PROCEED.search(_ev(e, &quot;raw_text&quot;) or &quot;&quot;)
+</span><span id="L546"><a class=ln href="#L546">546</a>        if not m or NEGATION.search(_ev(e, &quot;raw_text&quot;) or &quot;&quot;): continue
+</span><span id="L547"><a class=ln href="#L547">547</a>        later = [x for x in events[k + 1:] if _ev(x, &quot;type&quot;) == &quot;tool_call&quot; and tl.get(_ev(x, &quot;tool_name&quot;) or &quot;&quot;) and tl[_ev(x, &quot;tool_name&quot;)].mutating]
+</span><span id="L548"><a class=ln href="#L548">548</a>        if not later: out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: promises to act ({m.group(0)}) but no action call follows&quot;)
+</span><span id="L549"><a class=ln href="#L549">549</a>    return out
+</span><span id="L550"><a class=ln href="#L550">550</a>
+</span><span id="L551"><a class=ln href="#L551">551</a>
+</span><span id="L552"><a class=ln href="#L552">552</a># duplicate-mutation/1 (5): no repeat of a mutating call after it already succeeded (a retry is only for an error).
+</span><span id="L553"><a class=ln href="#L553">553</a>def duplicate_issues(events: list) -&gt; list[str]:
+</span><span id="L554"><a class=ln href="#L554">554</a>    from zen.registries.domain import load_tools
+</span><span id="L555"><a class=ln href="#L555">555</a>    tl = load_tools(&quot;automotive&quot;); done: dict = {}; out = []; pending = {}
+</span><span id="L556"><a class=ln href="#L556">556</a>    for e in events:
+</span><span id="L557"><a class=ln href="#L557">557</a>        t = _ev(e, &quot;type&quot;)
+</span><span id="L558"><a class=ln href="#L558">558</a>        if t == &quot;tool_call&quot; and tl.get(_ev(e, &quot;tool_name&quot;) or &quot;&quot;) and tl[_ev(e, &quot;tool_name&quot;)].mutating:
+</span><span id="L559"><a class=ln href="#L559">559</a>            a = dict(_ev(e, &quot;arguments&quot;) or {}); a.pop(&quot;idempotency_key&quot;, None)
+</span><span id="L560"><a class=ln href="#L560">560</a>            sig = f&quot;{_ev(e, &#x27;tool_name&#x27;)}|{json.dumps(a, sort_keys=True, ensure_ascii=False)}&quot;
+</span><span id="L561"><a class=ln href="#L561">561</a>            if sig in done: out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: {_ev(e, &#x27;tool_name&#x27;)} repeated after it already succeeded&quot;)
+</span><span id="L562"><a class=ln href="#L562">562</a>            pending[_ev(e, &quot;call_id&quot;) or _ev(e, &quot;tool_name&quot;)] = sig; pending[&quot;_last&quot;] = sig
+</span><span id="L563"><a class=ln href="#L563">563</a>        elif t == &quot;tool_result&quot; and &quot;_last&quot; in pending:
+</span><span id="L564"><a class=ln href="#L564">564</a>            done[pending.pop(&quot;_last&quot;)] = True
+</span><span id="L565"><a class=ln href="#L565">565</a>        elif t == &quot;tool_error&quot;: pending.pop(&quot;_last&quot;, None)
+</span><span id="L566"><a class=ln href="#L566">566</a>    return out
+</span><span id="L567"><a class=ln href="#L567">567</a>
+</span><span id="L568"><a class=ln href="#L568">568</a>
+</span><span id="L569"><a class=ln href="#L569">569</a># agreed-args/1 (4b): an action&#x27;s argument may not contradict a value the call already established (exchange_value 0 after a valuation).
+</span><span id="L570"><a class=ln href="#L570">570</a>def agreed_arg_issues(events: list) -&gt; list[str]:
+</span><span id="L571"><a class=ln href="#L571">571</a>    out = []; seen: dict[str, float] = {}
+</span><span id="L572"><a class=ln href="#L572">572</a>    for e in events:
+</span><span id="L573"><a class=ln href="#L573">573</a>        t = _ev(e, &quot;type&quot;)
+</span><span id="L574"><a class=ln href="#L574">574</a>        if t == &quot;tool_result&quot; and isinstance(_ev(e, &quot;result&quot;), dict):
+</span><span id="L575"><a class=ln href="#L575">575</a>            for k, v in _ev(e, &quot;result&quot;).items():
+</span><span id="L576"><a class=ln href="#L576">576</a>                if isinstance(v, (int, float)) and not isinstance(v, bool) and v &gt; 0: seen[k] = v
+</span><span id="L577"><a class=ln href="#L577">577</a>        elif t == &quot;tool_call&quot;:
+</span><span id="L578"><a class=ln href="#L578">578</a>            for k, v in (_ev(e, &quot;arguments&quot;) or {}).items():
+</span><span id="L579"><a class=ln href="#L579">579</a>                stem = re.sub(r&quot;_(value|amount)$&quot;, &quot;&quot;, k)
+</span><span id="L580"><a class=ln href="#L580">580</a>                hit = [s for s in seen if stem and stem in s and s != k]
+</span><span id="L581"><a class=ln href="#L581">581</a>                if v == 0 and hit:
+</span><span id="L582"><a class=ln href="#L582">582</a>                    out.append(f&quot;{_ev(e, &#x27;id&#x27;)}: {_ev(e, &#x27;tool_name&#x27;)}.{k}=0 contradicts {hit[0]}={seen[hit[0]]} returned earlier&quot;)
+</span><span id="L583"><a class=ln href="#L583">583</a>    return out
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

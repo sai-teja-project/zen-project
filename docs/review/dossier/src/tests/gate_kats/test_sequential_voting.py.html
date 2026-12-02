@@ -1,0 +1,48 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>tests/gate_kats/test_sequential_voting.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../index.html">Index</a><a href="../../../1_pipeline.html">1 Pipeline</a><a href="../../../2_prompts.html">2 Prompts</a><a href="../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../4_registries.html">4 Data and registries</a><a href="../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>tests/gate_kats/test_sequential_voting.py</h1><div class=mut>34 lines · commit 515eebfb0829 · <a href="../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;owner 2026-12-02: sequential majority voting keeps the exact 2-of-3 verdict semantics (incl. UNPARSEABLE) and skips a third vote only when it cannot matter.&quot;&quot;&quot;
+</span><span id="L2"><a class=ln href="#L2">2</a>import asyncio, itertools, json
+</span><span id="L3"><a class=ln href="#L3">3</a>import pytest
+</span><span id="L4"><a class=ln href="#L4">4</a>from zen.engine import adjudicator as AJ
+</span><span id="L5"><a class=ln href="#L5">5</a>
+</span><span id="L6"><a class=ln href="#L6">6</a>R, F, U = &quot;REAL_ERROR&quot;, &quot;FALSE_POSITIVE&quot;, &quot;UNPARSEABLE&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>class FakeClient:
+</span><span id="L10"><a class=ln href="#L10">10</a>    def __init__(self, verdicts): self.v = verdicts; self.calls = []
+</span><span id="L11"><a class=ln href="#L11">11</a>    async def complete(self, req):
+</span><span id="L12"><a class=ln href="#L12">12</a>        ref = req.metadata[&quot;ref&quot;]; i = int(ref.rsplit(&quot;-v&quot;, 1)[1]); self.calls.append(i)
+</span><span id="L13"><a class=ln href="#L13">13</a>        class Rsp: pass
+</span><span id="L14"><a class=ln href="#L14">14</a>        r = Rsp(); r.text = &quot;not json&quot; if self.v[i] == U else json.dumps({&quot;verdict&quot;: self.v[i], &quot;reason&quot;: &quot;x&quot;}); return r
+</span><span id="L15"><a class=ln href="#L15">15</a>
+</span><span id="L16"><a class=ln href="#L16">16</a>
+</span><span id="L17"><a class=ln href="#L17">17</a>def run(vs, seq): c = FakeClient(vs); out = asyncio.run(AJ.adjudicate(c, &quot;evidence&quot;, &quot;t&quot;, sequential=seq)); return out, c.calls
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>
+</span><span id="L20"><a class=ln href="#L20">20</a>@pytest.mark.parametrize(&quot;vs&quot;, list(itertools.product((R, F, U), repeat=3)))
+</span><span id="L21"><a class=ln href="#L21">21</a>def test_every_vote_pattern_gives_the_same_majority_and_decision(vs):
+</span><span id="L22"><a class=ln href="#L22">22</a>    full, _ = run(vs, False); seq, calls = run(vs, True)
+</span><span id="L23"><a class=ln href="#L23">23</a>    assert seq[&quot;majority&quot;] == full[&quot;majority&quot;] and seq[&quot;decision&quot;] == full[&quot;decision&quot;]
+</span><span id="L24"><a class=ln href="#L24">24</a>    skippable = vs[0] == vs[1] and vs[0] in (R, F)
+</span><span id="L25"><a class=ln href="#L25">25</a>    assert (2 in calls) is (not skippable) and seq.get(&quot;skipped_votes&quot;, 0) == (1 if skippable else 0)
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>
+</span><span id="L28"><a class=ln href="#L28">28</a>def test_default_is_unchanged_three_parallel_votes():
+</span><span id="L29"><a class=ln href="#L29">29</a>    out, calls = run((R, R, R), False); assert sorted(calls) == [0, 1, 2] and &quot;skipped_votes&quot; not in out and len(out[&quot;votes&quot;]) == 3
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>
+</span><span id="L32"><a class=ln href="#L32">32</a>def test_unparseable_among_first_two_always_runs_the_third():
+</span><span id="L33"><a class=ln href="#L33">33</a>    for vs in ((U, U, R), (R, U, R), (U, F, F)):
+</span><span id="L34"><a class=ln href="#L34">34</a>        _, calls = run(vs, True); assert 2 in calls
+</span></div></div><script>const BASE="../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

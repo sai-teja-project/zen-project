@@ -1,0 +1,117 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/cross_language_universals.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/cross_language_universals.py</h1><div class=mut>103 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Cross-language conversational properties of GOOD production calls (universals/1, 2026-11-22).
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>Input: the good-call set (quality gate + blind grade; private). For each language group, language-independent features are
+</span><span id="L4"><a class=ln href="#L4">4</a>measured agent-balanced (every agent weighted equally). A feature is called UNIVERSAL when its value is stable across the
+</span><span id="L5"><a class=ln href="#L5">5</a>language groups with enough support (coefficient of variation across languages &lt;= 0.25, all groups within +-35% of the
+</span><span id="L6"><a class=ln href="#L6">6</a>pooled value); otherwise LANGUAGE-SPECIFIC. Universals become shared realism targets for every language; language-specific
+</span><span id="L7"><a class=ln href="#L7">7</a>features need a per-language target.
+</span><span id="L8"><a class=ln href="#L8">8</a>Features use only punctuation, word counts, digits and script (no language lexicons), so they are comparable.
+</span><span id="L9"><a class=ln href="#L9">9</a>Output: registries/linguistic/cross_language_universals_v1.json (aggregates only).
+</span><span id="L10"><a class=ln href="#L10">10</a>Usage: python scripts/cross_language_universals.py&quot;&quot;&quot;
+</span><span id="L11"><a class=ln href="#L11">11</a>import collections, json, re, statistics as st
+</span><span id="L12"><a class=ln href="#L12">12</a>from pathlib import Path
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>P = Path.home() / &quot;zen_private_prod/good_calls/good_calls.jsonl&quot;
+</span><span id="L15"><a class=ln href="#L15">15</a>REPO = Path(__file__).resolve().parents[1]
+</span><span id="L16"><a class=ln href="#L16">16</a>NATIVE = re.compile(r&quot;[ऀ-ൿ]&quot;); LATIN = re.compile(r&quot;[A-Za-z]&quot;)
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>def feats(c):
+</span><span id="L20"><a class=ln href="#L20">20</a>    t = c[&quot;turns&quot;]; u = [x for r, x in t if r == &quot;customer&quot;]; a = [x for r, x in t if r == &quot;agent&quot;]
+</span><span id="L21"><a class=ln href="#L21">21</a>    f = {}
+</span><span id="L22"><a class=ln href="#L22">22</a>    w = lambda x: len(x.split())
+</span><span id="L23"><a class=ln href="#L23">23</a>    f[&quot;cust_median_words&quot;] = st.median(map(w, u)); f[&quot;agent_median_words&quot;] = st.median(map(w, a))
+</span><span id="L24"><a class=ln href="#L24">24</a>    f[&quot;cust_share_le3&quot;] = sum(w(x) &lt;= 3 for x in u) / len(u)
+</span><span id="L25"><a class=ln href="#L25">25</a>    f[&quot;cust_share_ge15&quot;] = sum(w(x) &gt;= 15 for x in u) / len(u)
+</span><span id="L26"><a class=ln href="#L26">26</a>    f[&quot;agent_share_ge30&quot;] = sum(w(x) &gt;= 30 for x in a) / len(a)
+</span><span id="L27"><a class=ln href="#L27">27</a>    f[&quot;agent_turn_ends_with_question&quot;] = sum(x.rstrip().endswith(&quot;?&quot;) for x in a) / len(a)
+</span><span id="L28"><a class=ln href="#L28">28</a>    f[&quot;agent_multi_question&quot;] = sum(x.count(&quot;?&quot;) &gt; 1 for x in a) / len(a)
+</span><span id="L29"><a class=ln href="#L29">29</a>    f[&quot;agent_numbers_per_turn&quot;] = sum(len(re.findall(r&quot;\d+&quot;, x)) for x in a) / len(a)
+</span><span id="L30"><a class=ln href="#L30">30</a>    f[&quot;cust_asks_question&quot;] = sum(&quot;?&quot; in x for x in u) / len(u)
+</span><span id="L31"><a class=ln href="#L31">31</a>    f[&quot;cust_digit_turns&quot;] = sum(bool(re.search(r&quot;\d&quot;, x)) for x in u) / len(u)
+</span><span id="L32"><a class=ln href="#L32">32</a>    f[&quot;customer_turns_per_call&quot;] = len(u)
+</span><span id="L33"><a class=ln href="#L33">33</a>    f[&quot;agent_to_customer_word_ratio&quot;] = st.median(map(w, a)) / max(1, st.median(map(w, u)))
+</span><span id="L34"><a class=ln href="#L34">34</a>    after_q, after_s = [], []
+</span><span id="L35"><a class=ln href="#L35">35</a>    for i in range(1, len(t)):
+</span><span id="L36"><a class=ln href="#L36">36</a>        if t[i][0] == &quot;customer&quot; and t[i - 1][0] == &quot;agent&quot;:
+</span><span id="L37"><a class=ln href="#L37">37</a>            (after_q if &quot;?&quot; in t[i - 1][1] else after_s).append(w(t[i][1]))
+</span><span id="L38"><a class=ln href="#L38">38</a>    if after_q: f[&quot;cust_words_after_agent_question&quot;] = st.median(after_q)
+</span><span id="L39"><a class=ln href="#L39">39</a>    if after_s: f[&quot;cust_words_after_agent_statement&quot;] = st.median(after_s)
+</span><span id="L40"><a class=ln href="#L40">40</a>    adapt = []
+</span><span id="L41"><a class=ln href="#L41">41</a>    for i in range(1, len(t)):
+</span><span id="L42"><a class=ln href="#L42">42</a>        if t[i][0] == &quot;agent&quot; and t[i - 1][0] == &quot;customer&quot;:
+</span><span id="L43"><a class=ln href="#L43">43</a>            adapt.append((w(t[i - 1][1]) &lt;= 3, w(t[i][1])))
+</span><span id="L44"><a class=ln href="#L44">44</a>    s_ = [y for x, y in adapt if x]; l_ = [y for x, y in adapt if not x]
+</span><span id="L45"><a class=ln href="#L45">45</a>    if s_ and l_: f[&quot;agent_words_after_short_vs_long_customer&quot;] = st.median(s_) / max(1, st.median(l_))
+</span><span id="L46"><a class=ln href="#L46">46</a>    f[&quot;cust_first_turn_words&quot;] = w(u[0])
+</span><span id="L47"><a class=ln href="#L47">47</a>    f[&quot;call_ends_with_customer&quot;] = float(t[-1][0] == &quot;customer&quot;)
+</span><span id="L48"><a class=ln href="#L48">48</a>    nat = [x for x in u if NATIVE.search(x)]
+</span><span id="L49"><a class=ln href="#L49">49</a>    if nat:
+</span><span id="L50"><a class=ln href="#L50">50</a>        f[&quot;cust_codemix_latin_in_native&quot;] = st.median([len(LATIN.findall(x)) / max(1, len(LATIN.findall(x)) + len(NATIVE.findall(x))) for x in nat])
+</span><span id="L51"><a class=ln href="#L51">51</a>    f[&quot;cust_latin_script_turns&quot;] = sum(len(LATIN.findall(x)) &gt; len(NATIVE.findall(x)) for x in u) / len(u)
+</span><span id="L52"><a class=ln href="#L52">52</a>    return f
+</span><span id="L53"><a class=ln href="#L53">53</a>
+</span><span id="L54"><a class=ln href="#L54">54</a>
+</span><span id="L55"><a class=ln href="#L55">55</a>calls = [json.loads(l) for l in P.read_text().splitlines() if l.strip()]
+</span><span id="L56"><a class=ln href="#L56">56</a>groups = collections.defaultdict(list)
+</span><span id="L57"><a class=ln href="#L57">57</a>for c in calls:
+</span><span id="L58"><a class=ln href="#L58">58</a>    if sum(r == &quot;customer&quot; for r, _ in c[&quot;turns&quot;]) &gt;= 3 and any(r == &quot;agent&quot; for r, _ in c[&quot;turns&quot;]):
+</span><span id="L59"><a class=ln href="#L59">59</a>        groups[c[&quot;language&quot;]].append(c)
+</span><span id="L60"><a class=ln href="#L60">60</a>
+</span><span id="L61"><a class=ln href="#L61">61</a>
+</span><span id="L62"><a class=ln href="#L62">62</a>def balanced(cs):
+</span><span id="L63"><a class=ln href="#L63">63</a>    by = collections.defaultdict(list)
+</span><span id="L64"><a class=ln href="#L64">64</a>    for c in cs:
+</span><span id="L65"><a class=ln href="#L65">65</a>        by[c[&quot;agent_id&quot;]].append(feats(c))
+</span><span id="L66"><a class=ln href="#L66">66</a>    keys = sorted({k for v in by.values() for f in v for k in f})
+</span><span id="L67"><a class=ln href="#L67">67</a>    out = {}
+</span><span id="L68"><a class=ln href="#L68">68</a>    for k in keys:
+</span><span id="L69"><a class=ln href="#L69">69</a>        per = [st.mean([f[k] for f in v if k in f]) for v in by.values() if any(k in f for f in v)]
+</span><span id="L70"><a class=ln href="#L70">70</a>        if per:
+</span><span id="L71"><a class=ln href="#L71">71</a>            out[k] = round(st.median(per), 3)
+</span><span id="L72"><a class=ln href="#L72">72</a>    return out, len(by)
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>res = {&quot;version&quot;: &quot;cross-language-universals/1&quot;, &quot;built&quot;: &quot;2026-11-22&quot;, &quot;source&quot;: &quot;good-call reference (realism-reference/good-calls-1)&quot;,
+</span><span id="L76"><a class=ln href="#L76">76</a>       &quot;groups&quot;: {}, &quot;universal&quot;: {}, &quot;language_specific&quot;: {}}
+</span><span id="L77"><a class=ln href="#L77">77</a>pooled, _ = balanced([c for v in groups.values() for c in v])
+</span><span id="L78"><a class=ln href="#L78">78</a>for L, cs in sorted(groups.items()):
+</span><span id="L79"><a class=ln href="#L79">79</a>    b, n_agents = balanced(cs)
+</span><span id="L80"><a class=ln href="#L80">80</a>    res[&quot;groups&quot;][L] = {&quot;calls&quot;: len(cs), &quot;agents&quot;: n_agents, &quot;features&quot;: b}
+</span><span id="L81"><a class=ln href="#L81">81</a>ok = [L for L, g in res[&quot;groups&quot;].items() if g[&quot;calls&quot;] &gt;= 15 and g[&quot;agents&quot;] &gt;= 4]
+</span><span id="L82"><a class=ln href="#L82">82</a>res[&quot;groups_used_for_universality&quot;] = ok
+</span><span id="L83"><a class=ln href="#L83">83</a>for k, pv in pooled.items():
+</span><span id="L84"><a class=ln href="#L84">84</a>    vals = [res[&quot;groups&quot;][L][&quot;features&quot;].get(k) for L in ok if res[&quot;groups&quot;][L][&quot;features&quot;].get(k) is not None]
+</span><span id="L85"><a class=ln href="#L85">85</a>    if len(vals) &lt; 3:
+</span><span id="L86"><a class=ln href="#L86">86</a>        continue
+</span><span id="L87"><a class=ln href="#L87">87</a>    m = st.mean(vals); cv = (st.pstdev(vals) / m) if m else 0
+</span><span id="L88"><a class=ln href="#L88">88</a>    within = all(abs(v - pv) &lt;= 0.35 * abs(pv) + 1e-9 for v in vals) if pv else all(abs(v) &lt; 0.02 for v in vals)
+</span><span id="L89"><a class=ln href="#L89">89</a>    row = {&quot;pooled&quot;: pv, &quot;by_language&quot;: {L: res[&quot;groups&quot;][L][&quot;features&quot;].get(k) for L in ok}, &quot;cv&quot;: round(cv, 3)}
+</span><span id="L90"><a class=ln href="#L90">90</a>    (res[&quot;universal&quot;] if (cv &lt;= 0.25 and within) or (pv == 0 and within) else res[&quot;language_specific&quot;])[k] = row
+</span><span id="L91"><a class=ln href="#L91">91</a>ARTIFACTS = {&quot;cust_asks_question&quot;: &quot;customer STT text carries no &#x27;?&#x27; in any language: customer questions are not measurable by punctuation&quot;,
+</span><span id="L92"><a class=ln href="#L92">92</a>             &quot;cust_first_turn_words&quot;: &quot;first &#x27;user&#x27; message is often a system/context injection, not the customer&#x27;s speech&quot;,
+</span><span id="L93"><a class=ln href="#L93">93</a>             &quot;call_ends_with_customer&quot;: &quot;chat_history ends with the agent&#x27;s closing in every logged call (logging convention, not behaviour)&quot;}
+</span><span id="L94"><a class=ln href="#L94">94</a>for k in ARTIFACTS:
+</span><span id="L95"><a class=ln href="#L95">95</a>    res[&quot;universal&quot;].pop(k, None); res[&quot;language_specific&quot;].pop(k, None)
+</span><span id="L96"><a class=ln href="#L96">96</a>res[&quot;measurement_artifacts&quot;] = ARTIFACTS
+</span><span id="L97"><a class=ln href="#L97">97</a>res[&quot;limitations&quot;] = [&quot;good calls selected by deterministic gate + one model&#x27;s grade&quot;, &quot;non-automotive domains&quot;, &quot;STT text&quot;,
+</span><span id="L98"><a class=ln href="#L98">98</a>                      &quot;hi_or_mr mixes Hindi and Latin-script calls; ml excluded when support is too small&quot;,
+</span><span id="L99"><a class=ln href="#L99">99</a>                      &quot;features are surface measures; pragmatic acts are measured separately (act annotation)&quot;]
+</span><span id="L100"><a class=ln href="#L100">100</a>o = REPO / &quot;registries/linguistic/cross_language_universals_v1.json&quot;; o.write_text(json.dumps(res, indent=1, ensure_ascii=False))
+</span><span id="L101"><a class=ln href="#L101">101</a>print(&quot;groups&quot;, {L: (g[&quot;calls&quot;], g[&quot;agents&quot;]) for L, g in res[&quot;groups&quot;].items()}, &quot;used&quot;, ok)
+</span><span id="L102"><a class=ln href="#L102">102</a>print(&quot;UNIVERSAL&quot;); [print(&quot; &quot;, k, v[&quot;pooled&quot;], v[&quot;by_language&quot;], &quot;cv&quot;, v[&quot;cv&quot;]) for k, v in res[&quot;universal&quot;].items()]
+</span><span id="L103"><a class=ln href="#L103">103</a>print(&quot;LANGUAGE-SPECIFIC&quot;); [print(&quot; &quot;, k, v[&quot;pooled&quot;], v[&quot;by_language&quot;], &quot;cv&quot;, v[&quot;cv&quot;]) for k, v in res[&quot;language_specific&quot;].items()]
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

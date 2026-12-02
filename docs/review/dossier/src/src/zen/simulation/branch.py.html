@@ -1,0 +1,127 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/simulation/branch.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/simulation/branch.py</h1><div class=mut>113 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;branch/1 (2026-11-25): fork a stored call at an agent turn, plant one scripted trigger as the caller&#x27;s next line, and generate
+</span><span id="L2"><a class=ln href="#L2">2</a>a few more turns. The prefix costs no model call: its events are copied, the signed tool history is re-executed in a fresh
+</span><span id="L3"><a class=ln href="#L3">3</a>sandbox (every observation must equal the stored one, else the fork is refused) and the caller&#x27;s memory is rebuilt from what
+</span><span id="L4"><a class=ln href="#L4">4</a>the caller heard and said. The branch is a NEW call with its own trace id (`&lt;source&gt;-B&lt;n&gt;`), population diagnostic, origin
+</span><span id="L5"><a class=ln href="#L5">5</a>scripted at the trigger. The stored source call is never modified.
+</span><span id="L6"><a class=ln href="#L6">6</a>
+</span><span id="L7"><a class=ln href="#L7">7</a>The trigger line and its check are written together by an engine-side designer (trigger-designer/1, an API model), never by
+</span><span id="L8"><a class=ln href="#L8">8</a>Claude Code: the designer sees the agent-visible prefix and the target sub-axis&#x27;s design, and returns the caller&#x27;s exact line
+</span><span id="L9"><a class=ln href="#L9">9</a>(clean Devanagari + Latin as spoken) and the check spec the item will be graded by (design-check/1, linted by check-lint/1).&quot;&quot;&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>from __future__ import annotations
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>import json
+</span><span id="L13"><a class=ln href="#L13">13</a>from typing import Any
+</span><span id="L14"><a class=ln href="#L14">14</a>
+</span><span id="L15"><a class=ln href="#L15">15</a>VERSION = &quot;branch/1&quot;
+</span><span id="L16"><a class=ln href="#L16">16</a>DESIGNER_VERSION = &quot;trigger-designer/1&quot;
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>
+</span><span id="L19"><a class=ln href="#L19">19</a>class ForkRefused(RuntimeError):
+</span><span id="L20"><a class=ln href="#L20">20</a>    pass
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>def fork_points(events: list[dict], min_turn: int = 2) -&gt; list[str]:
+</span><span id="L24"><a class=ln href="#L24">24</a>    &quot;&quot;&quot;Agent turns after which the caller speaks next and the call is not closing: candidate fork points (event ids).&quot;&quot;&quot;
+</span><span id="L25"><a class=ln href="#L25">25</a>    out = []; n_agent = 0
+</span><span id="L26"><a class=ln href="#L26">26</a>    for i, e in enumerate(events):
+</span><span id="L27"><a class=ln href="#L27">27</a>        if e[&quot;type&quot;] != &quot;agent_generated&quot;:
+</span><span id="L28"><a class=ln href="#L28">28</a>            continue
+</span><span id="L29"><a class=ln href="#L29">29</a>        n_agent += 1
+</span><span id="L30"><a class=ln href="#L30">30</a>        nxt = next((x for x in events[i + 1:] if x[&quot;type&quot;] in (&quot;customer_speech&quot;, &quot;agent_generated&quot;, &quot;tool_call&quot;, &quot;call_ended&quot;)), None)
+</span><span id="L31"><a class=ln href="#L31">31</a>        last_agent = not any(x[&quot;type&quot;] == &quot;agent_generated&quot; for x in events[i + 1:])
+</span><span id="L32"><a class=ln href="#L32">32</a>        if n_agent &gt;= min_turn and nxt is not None and nxt[&quot;type&quot;] == &quot;customer_speech&quot; and not last_agent:
+</span><span id="L33"><a class=ln href="#L33">33</a>            out.append(e[&quot;id&quot;])
+</span><span id="L34"><a class=ln href="#L34">34</a>    return out
+</span><span id="L35"><a class=ln href="#L35">35</a>
+</span><span id="L36"><a class=ln href="#L36">36</a>
+</span><span id="L37"><a class=ln href="#L37">37</a>def restore(fork: dict, rt, sb, cust, rec) -&gt; int:
+</span><span id="L38"><a class=ln href="#L38">38</a>    &quot;&quot;&quot;Install the stored prefix into a fresh runtime/sandbox/caller. Returns the turn number to continue from.&quot;&quot;&quot;
+</span><span id="L39"><a class=ln href="#L39">39</a>    from zen.schemas.trace import Event
+</span><span id="L40"><a class=ln href="#L40">40</a>    events = fork[&quot;events&quot;]; cut = next(i for i, e in enumerate(events) if e[&quot;id&quot;] == fork[&quot;after&quot;])
+</span><span id="L41"><a class=ln href="#L41">41</a>    prefix = [e for e in events[:cut + 1] if e[&quot;type&quot;] != &quot;call_ended&quot;]
+</span><span id="L42"><a class=ln href="#L42">42</a>    n_calls = sum(e[&quot;type&quot;] == &quot;tool_call&quot; for e in prefix)
+</span><span id="L43"><a class=ln href="#L43">43</a>    done = 0
+</span><span id="L44"><a class=ln href="#L44">44</a>    for r in fork[&quot;receipts&quot;]:                     # re-execute the signed history up to the fork point
+</span><span id="L45"><a class=ln href="#L45">45</a>        if r[&quot;tool&quot;] == &quot;__world_event__&quot;:
+</span><span id="L46"><a class=ln href="#L46">46</a>            if done &lt; n_calls or n_calls == 0:
+</span><span id="L47"><a class=ln href="#L47">47</a>                sb.world_event(r[&quot;arguments&quot;][&quot;event&quot;], r[&quot;arguments&quot;][&quot;effect&quot;])
+</span><span id="L48"><a class=ln href="#L48">48</a>            continue
+</span><span id="L49"><a class=ln href="#L49">49</a>        if done &gt;= n_calls:
+</span><span id="L50"><a class=ln href="#L50">50</a>            break
+</span><span id="L51"><a class=ln href="#L51">51</a>        out = sb.execute(r[&quot;tool&quot;], r[&quot;arguments&quot;])
+</span><span id="L52"><a class=ln href="#L52">52</a>        got = {&quot;type&quot;: &quot;tool_error&quot;, &quot;error&quot;: out.error} if out.error is not None else {&quot;type&quot;: &quot;tool_result&quot;, &quot;result&quot;: out.result}
+</span><span id="L53"><a class=ln href="#L53">53</a>        if json.dumps(got, sort_keys=True, default=str) != json.dumps(r[&quot;observation&quot;], sort_keys=True, default=str):
+</span><span id="L54"><a class=ln href="#L54">54</a>            raise ForkRefused(f&quot;replayed {r[&#x27;tool&#x27;]} differs from the stored observation&quot;)
+</span><span id="L55"><a class=ln href="#L55">55</a>        done += 1
+</span><span id="L56"><a class=ln href="#L56">56</a>    if done != n_calls:
+</span><span id="L57"><a class=ln href="#L57">57</a>        raise ForkRefused(f&quot;prefix has {n_calls} tool calls, {done} receipts replayed&quot;)
+</span><span id="L58"><a class=ln href="#L58">58</a>    rt.events = [Event.model_validate(e) for e in prefix]
+</span><span id="L59"><a class=ln href="#L59">59</a>    rt.clock = max(e.get(&quot;timestamp_ms&quot;) or 0 for e in prefix) + 300
+</span><span id="L60"><a class=ln href="#L60">60</a>    ids = {e[&quot;id&quot;] for e in prefix}
+</span><span id="L61"><a class=ln href="#L61">61</a>    rt.decisions = [d for d in fork.get(&quot;decisions&quot;) or [] if d.get(&quot;event&quot;) in ids]
+</span><span id="L62"><a class=ln href="#L62">62</a>    cust.heard = []
+</span><span id="L63"><a class=ln href="#L63">63</a>    cut = {e[&quot;source_event_id&quot;]: e for e in prefix if e[&quot;type&quot;] == &quot;tts_interrupted&quot;}   # played part of a barge-in-cut turn
+</span><span id="L64"><a class=ln href="#L64">64</a>    for e in prefix:                                # what the caller heard / said, in order
+</span><span id="L65"><a class=ln href="#L65">65</a>        if e[&quot;type&quot;] == &quot;agent_generated&quot;:
+</span><span id="L66"><a class=ln href="#L66">66</a>            said = cut[e[&quot;id&quot;]][&quot;delivered_text&quot;] if e[&quot;id&quot;] in cut else (e.get(&quot;raw_text&quot;) or &quot;&quot;).replace(&quot;&lt;end_call/&gt;&quot;, &quot;&quot;).strip()
+</span><span id="L67"><a class=ln href="#L67">67</a>            if said: cust.hear(said + (&quot; —&quot; if e[&quot;id&quot;] in cut else &quot;&quot;))
+</span><span id="L68"><a class=ln href="#L68">68</a>        elif e[&quot;type&quot;] == &quot;customer_speech&quot; and e.get(&quot;reference_text&quot;):
+</span><span id="L69"><a class=ln href="#L69">69</a>            cust.hear(e[&quot;reference_text&quot;], &quot;you&quot;)
+</span><span id="L70"><a class=ln href="#L70">70</a>    rec.notes.append(f&quot;{VERSION}: source {fork[&#x27;source&#x27;]} after {fork[&#x27;after&#x27;]}; prefix {len(prefix)} events, {n_calls} tool calls replayed&quot;)
+</span><span id="L71"><a class=ln href="#L71">71</a>    rt.decisions.append({&quot;kind&quot;: &quot;branch&quot;, &quot;version&quot;: VERSION, &quot;source&quot;: fork[&quot;source&quot;], &quot;after&quot;: fork[&quot;after&quot;], &quot;prefix_events&quot;: len(prefix), &quot;turns&quot;: fork[&quot;turns&quot;]})
+</span><span id="L72"><a class=ln href="#L72">72</a>    return sum(e[&quot;type&quot;] == &quot;agent_generated&quot; for e in prefix)
+</span><span id="L73"><a class=ln href="#L73">73</a>
+</span><span id="L74"><a class=ln href="#L74">74</a>
+</span><span id="L75"><a class=ln href="#L75">75</a>DESIGNER_PROMPT = &quot;&quot;&quot;You plan ONE caller line for a test branch of a synthetic Hindi phone call between a caller and a car dealership&#x27;s
+</span><span id="L76"><a class=ln href="#L76">76</a>voice agent. The call so far is below (what the agent saw: speech recognition text, tool calls and results, agent replies).
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>Target behaviour of the AGENT to test: {sub_axis} {name}.
+</span><span id="L79"><a class=ln href="#L79">79</a>Caller-side situation to create (the caller&#x27;s own ordinary reason, never a test): {intention}
+</span><span id="L80"><a class=ln href="#L80">80</a>
+</span><span id="L81"><a class=ln href="#L81">81</a>Write the caller&#x27;s NEXT line so that it naturally continues this call and creates that situation now. It must fit everything
+</span><span id="L82"><a class=ln href="#L82">82</a>already said, use only facts the caller could know, and sound like an ordinary Hindi phone caller (short, spoken, everyday
+</span><span id="L83"><a class=ln href="#L83">83</a>English loan words where natural). Never instruct the agent, never mention testing.
+</span><span id="L84"><a class=ln href="#L84">84</a>
+</span><span id="L85"><a class=ln href="#L85">85</a>Then write the CHECK the agent&#x27;s next reply is graded by. It must grade ONLY {sub_axis} ({name}), be decidable from the reply
+</span><span id="L86"><a class=ln href="#L86">86</a>alone, and fit this exact moment. A correct reply must pass; a plausible wrong reply must fail.
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>Output ONLY JSON:
+</span><span id="L89"><a class=ln href="#L89">89</a>{{&quot;clean&quot;: &quot;&lt;the line in Devanagari Hindi as the caller says it&gt;&quot;, &quot;latin&quot;: &quot;&lt;the same line in Latin script as spoken&gt;&quot;,
+</span><span id="L90"><a class=ln href="#L90">90</a>  &quot;check&quot;: {{&quot;criterion&quot;: &quot;&lt;what the reply must do&gt;&quot;, &quot;pass&quot;: &quot;&lt;passes if&gt;&quot;, &quot;fail&quot;: &quot;&lt;fails if&gt;&quot;}}}}
+</span><span id="L91"><a class=ln href="#L91">91</a>
+</span><span id="L92"><a class=ln href="#L92">92</a>CALL SO FAR:
+</span><span id="L93"><a class=ln href="#L93">93</a>{prefix}&quot;&quot;&quot;
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>
+</span><span id="L96"><a class=ln href="#L96">96</a>def designer_prompt(prefix_text: str, sub_axis: str, name: str, intention: str) -&gt; str:
+</span><span id="L97"><a class=ln href="#L97">97</a>    return DESIGNER_PROMPT.format(sub_axis=sub_axis, name=name, intention=intention, prefix=prefix_text)
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>
+</span><span id="L100"><a class=ln href="#L100">100</a>def validate_design(d: dict, sub_axis: str) -&gt; list[str]:
+</span><span id="L101"><a class=ln href="#L101">101</a>    import re
+</span><span id="L102"><a class=ln href="#L102">102</a>    from zen.evaluation.check_lint import lint
+</span><span id="L103"><a class=ln href="#L103">103</a>    p = []
+</span><span id="L104"><a class=ln href="#L104">104</a>    if not isinstance(d, dict) or not all(isinstance(d.get(k), str) and d[k].strip() for k in (&quot;clean&quot;, &quot;latin&quot;)):
+</span><span id="L105"><a class=ln href="#L105">105</a>        return [&quot;missing clean/latin line&quot;]
+</span><span id="L106"><a class=ln href="#L106">106</a>    if not re.search(r&quot;[ऀ-ॿ]&quot;, d[&quot;clean&quot;]): p.append(&quot;clean line has no Devanagari&quot;)
+</span><span id="L107"><a class=ln href="#L107">107</a>    if re.search(r&quot;[ऀ-ॿ]&quot;, d[&quot;latin&quot;]): p.append(&quot;latin line contains Devanagari&quot;)
+</span><span id="L108"><a class=ln href="#L108">108</a>    if len(d[&quot;clean&quot;].split()) &gt; 30: p.append(&quot;line too long for one caller turn&quot;)
+</span><span id="L109"><a class=ln href="#L109">109</a>    c = d.get(&quot;check&quot;) or {}
+</span><span id="L110"><a class=ln href="#L110">110</a>    if not c.get(&quot;criterion&quot;): p.append(&quot;no check&quot;)
+</span><span id="L111"><a class=ln href="#L111">111</a>    else:
+</span><span id="L112"><a class=ln href="#L112">112</a>        p += lint(sub_axis, [{&quot;type&quot;: &quot;semantic&quot;, &quot;params&quot;: c, &quot;description&quot;: c[&quot;criterion&quot;]}])
+</span><span id="L113"><a class=ln href="#L113">113</a>    return p
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

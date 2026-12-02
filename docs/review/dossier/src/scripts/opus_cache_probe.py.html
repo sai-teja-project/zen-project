@@ -1,0 +1,109 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/opus_cache_probe.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/opus_cache_probe.py</h1><div class=mut>95 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Opus cache probe (owner approval 2026-12-02, hard cap $0.05). Same logical request (the first caller request of a stored synthetic GOLD-T5 call) is sent
+</span><span id="L2"><a class=ln href="#L2">2</a>  A1 and A2: engine-claude-opus-cached (Anthropic protocol, cache_control)  - first request writes, second should read;
+</span><span id="L3"><a class=ln href="#L3">3</a>  O1:        engine-claude-opus (OpenAI-compatible route, today&#x27;s baseline)  - control: no cache expected.
+</span><span id="L4"><a class=ln href="#L4">4</a>Offline checks first (no spend): prefix byte-stability across stored caller requests; serialization of both routes captured WITHOUT sending.
+</span><span id="L5"><a class=ln href="#L5">5</a>A cache hit is NOT proof of semantic equivalence between routes: this script only records protocol facts, usage and identity.
+</span><span id="L6"><a class=ln href="#L6">6</a>Usage: opus_cache_probe.py --out DIR [--offline-only]&quot;&quot;&quot;
+</span><span id="L7"><a class=ln href="#L7">7</a>from __future__ import annotations
+</span><span id="L8"><a class=ln href="#L8">8</a>
+</span><span id="L9"><a class=ln href="#L9">9</a>import argparse
+</span><span id="L10"><a class=ln href="#L10">10</a>import asyncio
+</span><span id="L11"><a class=ln href="#L11">11</a>import collections
+</span><span id="L12"><a class=ln href="#L12">12</a>import json
+</span><span id="L13"><a class=ln href="#L13">13</a>import os
+</span><span id="L14"><a class=ln href="#L14">14</a>import sys
+</span><span id="L15"><a class=ln href="#L15">15</a>import time
+</span><span id="L16"><a class=ln href="#L16">16</a>from pathlib import Path
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / &quot;src&quot;))
+</span><span id="L19"><a class=ln href="#L19">19</a>T5 = Path.home() / &quot;zen_experiments/gold-t5&quot;
+</span><span id="L20"><a class=ln href="#L20">20</a>CAP = 0.05
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>
+</span><span id="L23"><a class=ln href="#L23">23</a>def stored_caller_requests() -&gt; list[dict]:
+</span><span id="L24"><a class=ln href="#L24">24</a>    out = []
+</span><span id="L25"><a class=ln href="#L25">25</a>    for l in open(T5 / &quot;live/events.jsonl&quot;):
+</span><span id="L26"><a class=ln href="#L26">26</a>        e = json.loads(l)
+</span><span id="L27"><a class=ln href="#L27">27</a>        if e[&quot;type&quot;] == &quot;request&quot; and e[&quot;payload&quot;][&quot;request&quot;].get(&quot;stage&quot;) == &quot;v3_caller&quot;: out.append(e)
+</span><span id="L28"><a class=ln href="#L28">28</a>    return out
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>def prefix_stability(evs: list[dict]) -&gt; dict:
+</span><span id="L32"><a class=ln href="#L32">32</a>    by = collections.defaultdict(set); n = collections.Counter(); sysrepeat = 0
+</span><span id="L33"><a class=ln href="#L33">33</a>    for e in evs:
+</span><span id="L34"><a class=ln href="#L34">34</a>        rq = e[&quot;payload&quot;][&quot;request&quot;]; by[e[&quot;call_id&quot;]].add(rq.get(&quot;system_sha&quot;)); n[e[&quot;call_id&quot;]] += 1; sysrepeat += bool(rq.get(&quot;system_repeat&quot;))
+</span><span id="L35"><a class=ln href="#L35">35</a>    return {&quot;calls&quot;: len(by), &quot;caller_requests&quot;: len(evs), &quot;unique_system_sha_per_call&quot;: {k: len(v) for k, v in sorted(by.items())}, &quot;all_calls_have_one_system_sha&quot;: all(len(v) == 1 for v in by.values()),
+</span><span id="L36"><a class=ln href="#L36">36</a>            &quot;requests_marked_system_repeat&quot;: sysrepeat, &quot;cross_call_identical_system&quot;: len({s for v in by.values() for s in v}) == 1, &quot;note&quot;: &quot;the system block (template + synced view + style) is byte-identical within a call and differs across calls (per-call view)&quot;}
+</span><span id="L37"><a class=ln href="#L37">37</a>
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>async def capture_bodies(req_args: dict) -&gt; dict:
+</span><span id="L40"><a class=ln href="#L40">40</a>    &quot;&quot;&quot;build the real request bodies of both routes without sending anything.&quot;&quot;&quot;
+</span><span id="L41"><a class=ln href="#L41">41</a>    import zen.providers.adapters as AD
+</span><span id="L42"><a class=ln href="#L42">42</a>    from zen.providers.base import Client, LLMRequest, Message, make_provider
+</span><span id="L43"><a class=ln href="#L43">43</a>    cap = {}
+</span><span id="L44"><a class=ln href="#L44">44</a>    async def fake_post(url, headers, body, timeout=300):
+</span><span id="L45"><a class=ln href="#L45">45</a>        cap[&quot;url_path&quot;] = url.split(&quot;://&quot;, 1)[-1].split(&quot;/&quot;, 1)[-1]; cap[&quot;body&quot;] = json.loads(json.dumps(body)); cap[&quot;header_names&quot;] = sorted(k.lower() for k in headers)
+</span><span id="L46"><a class=ln href="#L46">46</a>        return {&quot;choices&quot;: [{&quot;message&quot;: {&quot;content&quot;: &quot;x&quot;}, &quot;finish_reason&quot;: &quot;stop&quot;}], &quot;content&quot;: [{&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: &quot;x&quot;}], &quot;usage&quot;: {&quot;prompt_tokens&quot;: 1, &quot;completion_tokens&quot;: 1, &quot;input_tokens&quot;: 1, &quot;output_tokens&quot;: 1}, &quot;model&quot;: &quot;x&quot;}
+</span><span id="L47"><a class=ln href="#L47">47</a>    orig = AD._post; AD._post = fake_post; res = {}
+</span><span id="L48"><a class=ln href="#L48">48</a>    os.environ.setdefault(&quot;LITELLM_BASE_URL&quot;, &quot;http://127.0.0.1:1&quot;); os.environ.setdefault(&quot;LITELLM_API_KEY&quot;, &quot;dummy&quot;)
+</span><span id="L49"><a class=ln href="#L49">49</a>    try:
+</span><span id="L50"><a class=ln href="#L50">50</a>        for prof in (&quot;engine-claude-opus&quot;, &quot;engine-claude-opus-cached&quot;):
+</span><span id="L51"><a class=ln href="#L51">51</a>            p = make_provider(prof); cap.clear(); p.cfg.pop(&quot;expect&quot;, None); cl = Client(p, ledger=None, cache_dir=None, concurrency=1, max_retries=0, dry_run=False)          # offline capture only: identity expectations dropped (no real response); Client.complete stays the only caller of Provider._call
+</span><span id="L52"><a class=ln href="#L52">52</a>            await cl.complete(LLMRequest(system=req_args[&quot;system&quot;], messages=[Message(role=&quot;user&quot;, content=req_args[&quot;user&quot;])], stage=&quot;v3_caller&quot;, max_tokens=req_args[&quot;max_tokens&quot;], metadata={&quot;ref&quot;: &quot;probe-offline&quot;}))
+</span><span id="L53"><a class=ln href="#L53">53</a>            b = cap[&quot;body&quot;]; sysv = b.get(&quot;system&quot;); sys_text = sysv if isinstance(sysv, str) else &quot;&quot;.join(x[&quot;text&quot;] for x in sysv) if sysv else (b[&quot;messages&quot;][0][&quot;content&quot;] if b[&quot;messages&quot;][0][&quot;role&quot;] == &quot;system&quot; else None)
+</span><span id="L54"><a class=ln href="#L54">54</a>            msgs = [m for m in b[&quot;messages&quot;] if m[&quot;role&quot;] != &quot;system&quot;]; u = msgs[0][&quot;content&quot;]; u_text = u if isinstance(u, str) else &quot;&quot;.join(x[&quot;text&quot;] for x in u)
+</span><span id="L55"><a class=ln href="#L55">55</a>            res[prof] = {&quot;provider_class&quot;: type(p).__name__, &quot;url_path&quot;: cap[&quot;url_path&quot;], &quot;body_keys&quot;: sorted(b), &quot;model&quot;: b[&quot;model&quot;], &quot;max_tokens&quot;: b[&quot;max_tokens&quot;], &quot;temperature_sent&quot;: &quot;temperature&quot; in b, &quot;thinking_or_reasoning_param_sent&quot;: any(k in b for k in (&quot;thinking&quot;, &quot;reasoning_effort&quot;, &quot;reasoning&quot;)),
+</span><span id="L56"><a class=ln href="#L56">56</a>                         &quot;stop_sequences_sent&quot;: &quot;stop&quot; in b or &quot;stop_sequences&quot; in b, &quot;system_location&quot;: &quot;top-level system blocks&quot; if &quot;system&quot; in b else &quot;first chat message (role system)&quot;, &quot;system_sha&quot;: __import__(&quot;hashlib&quot;).sha256((sys_text or &quot;&quot;).encode()).hexdigest()[:16], &quot;user_sha&quot;: __import__(&quot;hashlib&quot;).sha256(u_text.encode()).hexdigest()[:16],
+</span><span id="L57"><a class=ln href="#L57">57</a>                         &quot;cache_control_blocks&quot;: json.dumps(b).count(&quot;cache_control&quot;), &quot;tools_sent&quot;: &quot;tools&quot; in b, &quot;params_extra&quot;: {k: v for k, v in b.items() if k not in (&quot;model&quot;, &quot;messages&quot;, &quot;system&quot;, &quot;max_tokens&quot;)}}
+</span><span id="L58"><a class=ln href="#L58">58</a>    finally:
+</span><span id="L59"><a class=ln href="#L59">59</a>        AD._post = orig
+</span><span id="L60"><a class=ln href="#L60">60</a>    a, c = res[&quot;engine-claude-opus&quot;], res[&quot;engine-claude-opus-cached&quot;]
+</span><span id="L61"><a class=ln href="#L61">61</a>    res[&quot;comparison&quot;] = {&quot;same_model_alias&quot;: a[&quot;model&quot;] == c[&quot;model&quot;], &quot;same_system_text&quot;: a[&quot;system_sha&quot;] == c[&quot;system_sha&quot;], &quot;same_user_text&quot;: a[&quot;user_sha&quot;] == c[&quot;user_sha&quot;], &quot;same_max_tokens&quot;: a[&quot;max_tokens&quot;] == c[&quot;max_tokens&quot;], &quot;neither_sends_temperature&quot;: not a[&quot;temperature_sent&quot;] and not c[&quot;temperature_sent&quot;],
+</span><span id="L62"><a class=ln href="#L62">62</a>                         &quot;neither_sends_thinking_param&quot;: not a[&quot;thinking_or_reasoning_param_sent&quot;] and not c[&quot;thinking_or_reasoning_param_sent&quot;], &quot;differences&quot;: [&quot;protocol/URL path (chat completions vs messages)&quot;, &quot;system as chat message vs top-level block list&quot;, &quot;message content string vs list of text blocks&quot;, &quot;cache_control marker on the system block (cached route only)&quot;, &quot;proxy translates the OpenAI-format request to Anthropic format on the baseline route: that translation is NOT observable here&quot;]}
+</span><span id="L63"><a class=ln href="#L63">63</a>    return res
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>
+</span><span id="L66"><a class=ln href="#L66">66</a>async def paid(out: Path, req_args: dict) -&gt; dict:
+</span><span id="L67"><a class=ln href="#L67">67</a>    from zen.providers.base import LLMRequest, Message, make_client
+</span><span id="L68"><a class=ln href="#L68">68</a>    os.environ.update({&quot;ZEN_SPEND_CAP_USD&quot;: str(CAP), &quot;ZEN_BUDGET_LEDGER_DIRS&quot;: str(out)}); led = out / &quot;api_ledger.jsonl&quot;; res = []
+</span><span id="L69"><a class=ln href="#L69">69</a>    for ref, prof in ((&quot;probe-A1-cached-first&quot;, &quot;engine-claude-opus-cached&quot;), (&quot;probe-A2-cached-second&quot;, &quot;engine-claude-opus-cached&quot;), (&quot;probe-O1-openai-route-control&quot;, &quot;engine-claude-opus&quot;)):
+</span><span id="L70"><a class=ln href="#L70">70</a>        cl = make_client(prof, ledger_path=led, cache=False); t0 = time.time()
+</span><span id="L71"><a class=ln href="#L71">71</a>        r = await cl.complete(LLMRequest(system=req_args[&quot;system&quot;], messages=[Message(role=&quot;user&quot;, content=req_args[&quot;user&quot;])], stage=&quot;v3_caller&quot;, max_tokens=req_args[&quot;max_tokens&quot;], metadata={&quot;ref&quot;: ref}))
+</span><span id="L72"><a class=ln href="#L72">72</a>        raw = getattr(r, &quot;raw&quot;, None) or {}
+</span><span id="L73"><a class=ln href="#L73">73</a>        res.append({&quot;ref&quot;: ref, &quot;profile&quot;: prof, &quot;latency_s&quot;: round(time.time() - t0, 3), &quot;usage&quot;: {&quot;input_total&quot;: r.usage.input_tokens, &quot;cache_write&quot;: r.usage.cache_write_tokens, &quot;cache_read&quot;: r.usage.cached_tokens, &quot;output&quot;: r.usage.output_tokens, &quot;reasoning&quot;: r.usage.reasoning_tokens,
+</span><span id="L74"><a class=ln href="#L74">74</a>                    &quot;uncached_input&quot;: max(0, r.usage.input_tokens - r.usage.cached_tokens - r.usage.cache_write_tokens)}, &quot;provider_reported_usage_raw&quot;: raw.get(&quot;usage&quot;), &quot;response_model&quot;: r.model, &quot;finish&quot;: raw.get(&quot;stop_reason&quot;) or ((raw.get(&quot;choices&quot;) or [{}])[0].get(&quot;finish_reason&quot;)), &quot;text_chars&quot;: len(r.text or &quot;&quot;)})
+</span><span id="L75"><a class=ln href="#L75">75</a>    rows = [json.loads(l) for l in open(led) if l.strip()]
+</span><span id="L76"><a class=ln href="#L76">76</a>    for x, row in zip(res, rows): x[&quot;ledger&quot;] = {k: row.get(k) for k in (&quot;served_model&quot;, &quot;identity&quot;, &quot;input_tokens&quot;, &quot;cached_tokens&quot;, &quot;cache_write_tokens&quot;, &quot;output_tokens&quot;, &quot;cost_usd&quot;, &quot;latency_ms&quot;, &quot;model&quot;, &quot;profile&quot;)}
+</span><span id="L77"><a class=ln href="#L77">77</a>    return {&quot;calls&quot;: res, &quot;total_estimated_usd&quot;: round(sum(r.get(&quot;cost_usd&quot;) or 0 for r in rows), 6), &quot;cap_usd&quot;: CAP}
+</span><span id="L78"><a class=ln href="#L78">78</a>
+</span><span id="L79"><a class=ln href="#L79">79</a>
+</span><span id="L80"><a class=ln href="#L80">80</a>def main() -&gt; None:
+</span><span id="L81"><a class=ln href="#L81">81</a>    ap = argparse.ArgumentParser(); ap.add_argument(&quot;--out&quot;, required=True); ap.add_argument(&quot;--offline-only&quot;, action=&quot;store_true&quot;); a = ap.parse_args()
+</span><span id="L82"><a class=ln href="#L82">82</a>    out = Path(a.out).expanduser(); out.mkdir(parents=True, exist_ok=True); evs = stored_caller_requests()
+</span><span id="L83"><a class=ln href="#L83">83</a>    first = next(e for e in evs if e[&quot;call_id&quot;] == &quot;P2601-002&quot; and e[&quot;payload&quot;][&quot;request&quot;].get(&quot;system&quot;) and not e[&quot;payload&quot;][&quot;request&quot;][&quot;messages&quot;][0][&quot;content&quot;].startswith(&quot;[redacted&quot;))
+</span><span id="L84"><a class=ln href="#L84">84</a>    rq = first[&quot;payload&quot;][&quot;request&quot;]; req_args = {&quot;system&quot;: rq[&quot;system&quot;], &quot;user&quot;: rq[&quot;messages&quot;][0][&quot;content&quot;], &quot;max_tokens&quot;: 60, &quot;source_ref&quot;: (rq.get(&quot;metadata&quot;) or {}).get(&quot;ref&quot;)}
+</span><span id="L85"><a class=ln href="#L85">85</a>    rec = {&quot;probe&quot;: &quot;opus-cache-probe/1&quot;, &quot;source_request&quot;: req_args[&quot;source_ref&quot;], &quot;system_chars&quot;: len(req_args[&quot;system&quot;]), &quot;user_chars&quot;: len(req_args[&quot;user&quot;]), &quot;prefix_stability&quot;: prefix_stability(evs), &quot;serialization&quot;: asyncio.run(capture_bodies(req_args)),
+</span><span id="L86"><a class=ln href="#L86">86</a>           &quot;minimum_cacheable_prefix_tokens&quot;: {&quot;claimed_by_reference&quot;: 512, &quot;model&quot;: &quot;Claude Opus 5.5 (claude-api skill prompt-caching reference: &#x27;check the prompt caching docs before relying on their values&#x27;)&quot;, &quot;verified&quot;: &quot;only if A1 reports cache_write &gt; 0 (prefix is far above 512 tokens, so this does NOT test the minimum itself)&quot;}}
+</span><span id="L87"><a class=ln href="#L87">87</a>    ind = sum(1 for ch in req_args[&quot;system&quot;] + req_args[&quot;user&quot;] if &quot;ऀ&quot; &lt;= ch &lt;= &quot;෿&quot;); lat = len(req_args[&quot;system&quot;] + req_args[&quot;user&quot;]) - ind; est_tok = 0.3618 * lat + 1.0258 * ind
+</span><span id="L88"><a class=ln href="#L88">88</a>    est = est_tok * 5.0 / 1e6 * (1.25 + 0.1 + 1.0) + 3 * 60 * 25 / 1e6; rec[&quot;estimated_cost_usd_upper&quot;] = round(est, 4); rec[&quot;estimated_prefix_tokens&quot;] = round(est_tok)
+</span><span id="L89"><a class=ln href="#L89">89</a>    if est &gt; 0.045 and not a.offline_only: sys.exit(f&quot;estimated probe cost ${est:.4f} exceeds the safety margin under the $0.05 cap; shorten the prompt&quot;)
+</span><span id="L90"><a class=ln href="#L90">90</a>    if not a.offline_only: rec[&quot;paid&quot;] = asyncio.run(paid(out, req_args))
+</span><span id="L91"><a class=ln href="#L91">91</a>    (out / &quot;PROBE_RESULT.json&quot;).write_text(json.dumps(rec, indent=1, ensure_ascii=False)); print(json.dumps({&quot;offline&quot;: {&quot;prefix_one_sha_per_call&quot;: rec[&quot;prefix_stability&quot;][&quot;all_calls_have_one_system_sha&quot;], &quot;comparison&quot;: rec[&quot;serialization&quot;][&quot;comparison&quot;]}, &quot;estimated_cost_usd_upper&quot;: rec[&quot;estimated_cost_usd_upper&quot;], &quot;paid&quot;: rec.get(&quot;paid&quot;) and {&quot;total_usd&quot;: rec[&quot;paid&quot;][&quot;total_estimated_usd&quot;], &quot;usage&quot;: [c[&quot;usage&quot;] for c in rec[&quot;paid&quot;][&quot;calls&quot;]]}}, ensure_ascii=False, indent=1))
+</span><span id="L92"><a class=ln href="#L92">92</a>
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L95"><a class=ln href="#L95">95</a>    main()
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

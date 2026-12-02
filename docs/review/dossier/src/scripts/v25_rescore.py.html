@@ -1,0 +1,133 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>scripts/v25_rescore.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../index.html">Index</a><a href="../../1_pipeline.html">1 Pipeline</a><a href="../../2_prompts.html">2 Prompts</a><a href="../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../4_registries.html">4 Data and registries</a><a href="../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>scripts/v25_rescore.py</h1><div class=mut>119 lines · commit 515eebfb0829 · <a href="../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;v25_rescore (v2.5 A3, owner 2026-11-28): free re-score of stored runs on ONE frozen gate_suite_version, before vs after.
+</span><span id="L2"><a class=ln href="#L2">2</a>- baseline = current gates with the v2.5 changes switched OFF (tool-args-dialogue/1, no loanword normaliser);
+</span><span id="L3"><a class=ln href="#L3">3</a>- after    = the same gates with A4 (tool-args-dialogue/2) and A6 (loanword-normaliser/1) ON; A2 classifies budget-refused / truncated
+</span><span id="L4"><a class=ln href="#L4">4</a>             drafts as infra_error or not_run instead of call failures.
+</span><span id="L5"><a class=ln href="#L5">5</a>A5, A7, A9 and A11 change generation and are NOT measurable here (Phase B). No-spend mode: any provider call raises.
+</span><span id="L6"><a class=ln href="#L6">6</a>Clean first draft (estimate): the stored first-draft issues minus those the deterministic passes now remove (A6 replacements; an A2
+</span><span id="L7"><a class=ln href="#L7">7</a>issue the new validator passes). Usage: v25_rescore.py &lt;out.json&gt; &lt;run_dir&gt; [&lt;run_dir&gt; ...]&quot;&quot;&quot;
+</span><span id="L8"><a class=ln href="#L8">8</a>import os
+</span><span id="L9"><a class=ln href="#L9">9</a>os.environ[&quot;ZEN_NO_SPEND&quot;] = &quot;1&quot;
+</span><span id="L10"><a class=ln href="#L10">10</a>import collections, copy, json, re, sys
+</span><span id="L11"><a class=ln href="#L11">11</a>from pathlib import Path
+</span><span id="L12"><a class=ln href="#L12">12</a>from types import SimpleNamespace
+</span><span id="L13"><a class=ln href="#L13">13</a>
+</span><span id="L14"><a class=ln href="#L14">14</a>ARGS = sys.argv[1:]
+</span><span id="L15"><a class=ln href="#L15">15</a>sys.argv = [sys.argv[0], &quot;--profile&quot;, &quot;zen-v2-single&quot;]
+</span><span id="L16"><a class=ln href="#L16">16</a>sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import v2_run as R
+</span><span id="L17"><a class=ln href="#L17">17</a>from zen.engine.gate_suite import version as gsv, components
+</span><span id="L18"><a class=ln href="#L18">18</a>from zen.schemas.trace import Trace
+</span><span id="L19"><a class=ln href="#L19">19</a>from zen.simulation.loanword_normaliser import normalise_text
+</span><span id="L20"><a class=ln href="#L20">20</a>from zen.validation.validators import ValidationReport, check_tool_args_dialogue
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>GSV = gsv()
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>
+</span><span id="L25"><a class=ln href="#L25">25</a>def _a2_issues(trace: dict) -&gt; list:
+</span><span id="L26"><a class=ln href="#L26">26</a>    t = Trace.model_validate(trace); r = ValidationReport(trace_id=t.trace_id); check_tool_args_dialogue(t, r)
+</span><span id="L27"><a class=ln href="#L27">27</a>    return [{&quot;code&quot;: x.code, &quot;message&quot;: getattr(x, &quot;message&quot;, &quot;&quot;), &quot;event_id&quot;: getattr(x, &quot;event_id&quot;, None) or getattr(x, &quot;eid&quot;, None)}
+</span><span id="L28"><a class=ln href="#L28">28</a>            for x in r.errors if x.code == &quot;tool_arg_unsupported&quot;]
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>
+</span><span id="L31"><a class=ln href="#L31">31</a>def score(d: dict, v25: bool) -&gt; tuple[dict, dict]:
+</span><span id="L32"><a class=ln href="#L32">32</a>    d = copy.deepcopy(d); lang = d[&quot;plan&quot;][&quot;language&quot;]; log = []
+</span><span id="L33"><a class=ln href="#L33">33</a>    if v25:
+</span><span id="L34"><a class=ln href="#L34">34</a>        os.environ.pop(&quot;ZEN_TOOL_ARGS_V1&quot;, None)
+</span><span id="L35"><a class=ln href="#L35">35</a>        for e in d[&quot;trace&quot;][&quot;events&quot;]:                                  # A6 on agent turns only
+</span><span id="L36"><a class=ln href="#L36">36</a>            if e[&quot;type&quot;] == &quot;agent_generated&quot; and e.get(&quot;raw_text&quot;):
+</span><span id="L37"><a class=ln href="#L37">37</a>                e[&quot;raw_text&quot;], lg = normalise_text(e[&quot;raw_text&quot;], lang); log += lg
+</span><span id="L38"><a class=ln href="#L38">38</a>        for t in d[&quot;side&quot;].get(&quot;final_turns&quot;) or []:
+</span><span id="L39"><a class=ln href="#L39">39</a>            if t.get(&quot;speaker&quot;) == &quot;agent&quot; and t.get(&quot;text&quot;): t[&quot;text&quot;], _ = normalise_text(t[&quot;text&quot;], lang)
+</span><span id="L40"><a class=ln href="#L40">40</a>    else:
+</span><span id="L41"><a class=ln href="#L41">41</a>        os.environ[&quot;ZEN_TOOL_ARGS_V1&quot;] = &quot;1&quot;
+</span><span id="L42"><a class=ln href="#L42">42</a>    planted = {x[&quot;customer_turn&quot;] for x in d[&quot;side&quot;].get(&quot;planted_applied&quot;) or []}
+</span><span id="L43"><a class=ln href="#L43">43</a>    cturn = 0; src_turn = {}
+</span><span id="L44"><a class=ln href="#L44">44</a>    for e in d[&quot;trace&quot;][&quot;events&quot;]:
+</span><span id="L45"><a class=ln href="#L45">45</a>        if e[&quot;type&quot;] in (&quot;customer_speech&quot;, &quot;no_input&quot;): cturn += 1; src_turn[e[&quot;id&quot;]] = cturn
+</span><span id="L46"><a class=ln href="#L46">46</a>    for e in d[&quot;trace&quot;][&quot;events&quot;]:
+</span><span id="L47"><a class=ln href="#L47">47</a>        if e[&quot;type&quot;] == &quot;stt_final&quot; and e.get(&quot;stt_errors&quot;) and src_turn.get(e.get(&quot;source_event_id&quot;)) not in planted: e[&quot;stt_errors&quot;] = []
+</span><span id="L48"><a class=ln href="#L48">48</a>    v = d[&quot;validation&quot;]; v[&quot;errors&quot;] = [c for c in v.get(&quot;errors&quot;) or [] if c != &quot;tool_arg_unsupported&quot;]
+</span><span id="L49"><a class=ln href="#L49">49</a>    v[&quot;issues&quot;] = [x for x in v.get(&quot;issues&quot;) or [] if x.get(&quot;code&quot;) != &quot;tool_arg_unsupported&quot;]
+</span><span id="L50"><a class=ln href="#L50">50</a>    new = _a2_issues(d[&quot;trace&quot;])
+</span><span id="L51"><a class=ln href="#L51">51</a>    if new: v[&quot;errors&quot;].append(&quot;tool_arg_unsupported&quot;); v[&quot;issues&quot;] += new
+</span><span id="L52"><a class=ln href="#L52">52</a>    from zen.simulation.world_check import plate_issues
+</span><span id="L53"><a class=ln href="#L53">53</a>    region = plate_issues(d[&quot;trace&quot;][&quot;initial_state&quot;])
+</span><span id="L54"><a class=ln href="#L54">54</a>    rec = SimpleNamespace(trace=d[&quot;trace&quot;], validation=v, runtime_decisions=d.get(&quot;runtime_decisions&quot;) or d[&quot;side&quot;].get(&quot;runtime_decisions&quot;) or [],
+</span><span id="L55"><a class=ln href="#L55">55</a>                          ended_by=d[&quot;trace&quot;].get(&quot;ended_by&quot;) or d[&quot;side&quot;].get(&quot;ended_by&quot;),
+</span><span id="L56"><a class=ln href="#L56">56</a>                          replay={&quot;replay_verified&quot;: &quot;replay&quot; not in d[&quot;gates&quot;], &quot;problems&quot;: d[&quot;gates&quot;].get(&quot;replay&quot;) or []})
+</span><span id="L57"><a class=ln href="#L57">57</a>    g, *_ = R.all_gates(rec, d[&quot;side&quot;], d[&quot;plan&quot;])
+</span><span id="L58"><a class=ln href="#L58">58</a>    R.drop_unrealised(g, d[&quot;plan&quot;])
+</span><span id="L59"><a class=ln href="#L59">59</a>    if region: g[&quot;region&quot;] = region
+</span><span id="L60"><a class=ln href="#L60">60</a>    if d[&quot;side&quot;].get(&quot;audit_failures&quot;): g[&quot;audit&quot;] = [x for vv in d[&quot;side&quot;][&quot;audit_failures&quot;].values() for x in vv]
+</span><span id="L61"><a class=ln href="#L61">61</a>    os.environ.pop(&quot;ZEN_TOOL_ARGS_V1&quot;, None)
+</span><span id="L62"><a class=ln href="#L62">62</a>    return g, {&quot;replacements&quot;: len(log)}
+</span><span id="L63"><a class=ln href="#L63">63</a>
+</span><span id="L64"><a class=ln href="#L64">64</a>
+</span><span id="L65"><a class=ln href="#L65">65</a>def clean_first_draft(d: dict, v25: bool) -&gt; bool:
+</span><span id="L66"><a class=ln href="#L66">66</a>    fi = d[&quot;side&quot;].get(&quot;first_draft_issues&quot;) or {}
+</span><span id="L67"><a class=ln href="#L67">67</a>    left = []
+</span><span id="L68"><a class=ln href="#L68">68</a>    for k, msgs in fi.items():
+</span><span id="L69"><a class=ln href="#L69">69</a>        for m in msgs:
+</span><span id="L70"><a class=ln href="#L70">70</a>            if v25 and m.startswith(&quot;English words must be written in Latin script&quot;):
+</span><span id="L71"><a class=ln href="#L71">71</a>                words = re.findall(r&quot;(\S+) -&gt; &quot;, m.split(&quot;: &quot;, 1)[1])
+</span><span id="L72"><a class=ln href="#L72">72</a>                if all(normalise_text(w, d[&quot;plan&quot;][&quot;language&quot;])[1] for w in words): continue
+</span><span id="L73"><a class=ln href="#L73">73</a>            if v25 and m.startswith(&quot;tool_arg_unsupported&quot;) and not _a2_issues(d[&quot;trace&quot;]): continue
+</span><span id="L74"><a class=ln href="#L74">74</a>            left.append(m)
+</span><span id="L75"><a class=ln href="#L75">75</a>    return not left
+</span><span id="L76"><a class=ln href="#L76">76</a>
+</span><span id="L77"><a class=ln href="#L77">77</a>
+</span><span id="L78"><a class=ln href="#L78">78</a>def main(out, runs):
+</span><span id="L79"><a class=ln href="#L79">79</a>    res = {&quot;gate_suite_version&quot;: GSV, &quot;gate_suite_components&quot;: components(), &quot;runs&quot;: {}}
+</span><span id="L80"><a class=ln href="#L80">80</a>    for run in runs:
+</span><span id="L81"><a class=ln href="#L81">81</a>        run = Path(os.path.expanduser(run)); led = json.loads((run / &quot;ledger.json&quot;).read_text())
+</span><span id="L82"><a class=ln href="#L82">82</a>        rows = {}
+</span><span id="L83"><a class=ln href="#L83">83</a>        for f in sorted((run / &quot;calls&quot;).glob(&quot;*.json&quot;)):
+</span><span id="L84"><a class=ln href="#L84">84</a>            d = json.loads(f.read_text())
+</span><span id="L85"><a class=ln href="#L85">85</a>            gb, _ = score(d, False); ga, info = score(d, True)
+</span><span id="L86"><a class=ln href="#L86">86</a>            rows[d[&quot;plan&quot;][&quot;plan_id&quot;]] = {&quot;stratum&quot;: d[&quot;plan&quot;].get(&quot;mode&quot;), &quot;language&quot;: d[&quot;plan&quot;][&quot;language&quot;], &quot;stored&quot;: sorted(d[&quot;gates&quot;]),
+</span><span id="L87"><a class=ln href="#L87">87</a>                                          &quot;before&quot;: {k: [str(x)[:160] for x in v] for k, v in gb.items()},
+</span><span id="L88"><a class=ln href="#L88">88</a>                                          &quot;after&quot;: {k: [str(x)[:160] for x in v] for k, v in ga.items()},
+</span><span id="L89"><a class=ln href="#L89">89</a>                                          &quot;clean_first_draft_before&quot;: clean_first_draft(d, False), &quot;clean_first_draft_after&quot;: clean_first_draft(d, True),
+</span><span id="L90"><a class=ln href="#L90">90</a>                                          &quot;a6_replacements&quot;: info[&quot;replacements&quot;], &quot;audited&quot;: bool(d[&quot;side&quot;].get(&quot;audit_runs&quot;))}
+</span><span id="L91"><a class=ln href="#L91">91</a>        for x in led.get(&quot;rejected&quot;) or []:                         # A2: never generated (budget refusal) -&gt; not_run, not a call failure
+</span><span id="L92"><a class=ln href="#L92">92</a>            if x.get(&quot;plan_id&quot;) not in rows:
+</span><span id="L93"><a class=ln href="#L93">93</a>                why = &quot; &quot;.join(map(str, x.get(&quot;reasons&quot;) or x.get(&quot;detail&quot;) or []))
+</span><span id="L94"><a class=ln href="#L94">94</a>                rows[x[&quot;plan_id&quot;]] = {&quot;stratum&quot;: None, &quot;stored&quot;: [x.get(&quot;gate&quot;)], &quot;before&quot;: {&quot;realisation&quot;: [why[:120]]},
+</span><span id="L95"><a class=ln href="#L95">95</a>                                      &quot;after&quot;: {}, &quot;not_run&quot;: &quot;budget&quot; if &quot;BudgetExhausted&quot; in why else &quot;infra_error&quot;,
+</span><span id="L96"><a class=ln href="#L96">96</a>                                      &quot;clean_first_draft_before&quot;: False, &quot;clean_first_draft_after&quot;: None}
+</span><span id="L97"><a class=ln href="#L97">97</a>        res[&quot;runs&quot;][run.name] = rows
+</span><span id="L98"><a class=ln href="#L98">98</a>    Path(out).write_text(json.dumps(res, ensure_ascii=False, indent=1))
+</span><span id="L99"><a class=ln href="#L99">99</a>    table(res)
+</span><span id="L100"><a class=ln href="#L100">100</a>
+</span><span id="L101"><a class=ln href="#L101">101</a>
+</span><span id="L102"><a class=ln href="#L102">102</a>def table(res):
+</span><span id="L103"><a class=ln href="#L103">103</a>    for run, rows in res[&quot;runs&quot;].items():
+</span><span id="L104"><a class=ln href="#L104">104</a>        gen = {k: v for k, v in rows.items() if not v.get(&quot;not_run&quot;)}
+</span><span id="L105"><a class=ln href="#L105">105</a>        print(f&quot;\n== {run}: {len(gen)} generated calls, {len(rows) - len(gen)} not run (budget/infra) | gate suite {res[&#x27;gate_suite_version&#x27;]}&quot;)
+</span><span id="L106"><a class=ln href="#L106">106</a>        for st in (&quot;diagnostic&quot;, &quot;naturalistic&quot;, &quot;all&quot;):
+</span><span id="L107"><a class=ln href="#L107">107</a>            sub = {k: v for k, v in gen.items() if st == &quot;all&quot; or v[&quot;stratum&quot;] == st}
+</span><span id="L108"><a class=ln href="#L108">108</a>            if not sub: continue
+</span><span id="L109"><a class=ln href="#L109">109</a>            acc_b = sum(1 for v in sub.values() if not v[&quot;before&quot;]); acc_a = sum(1 for v in sub.values() if not v[&quot;after&quot;])
+</span><span id="L110"><a class=ln href="#L110">110</a>            cfd_b = sum(v[&quot;clean_first_draft_before&quot;] for v in sub.values()); cfd_a = sum(v[&quot;clean_first_draft_after&quot;] for v in sub.values())
+</span><span id="L111"><a class=ln href="#L111">111</a>            gb = collections.Counter(g for v in sub.values() for g in v[&quot;before&quot;]); ga = collections.Counter(g for v in sub.values() for g in v[&quot;after&quot;])
+</span><span id="L112"><a class=ln href="#L112">112</a>            aud = sum(1 for v in sub.values() if not v[&quot;after&quot;] and v.get(&quot;audited&quot;))
+</span><span id="L113"><a class=ln href="#L113">113</a>            print(f&quot;  [{st}] n={len(sub)} accepted {acc_b}-&gt;{acc_a} (audited {aud}, never audited {acc_a - aud}) | clean first draft (est.) {cfd_b}-&gt;{cfd_a}&quot;)
+</span><span id="L114"><a class=ln href="#L114">114</a>            for g in sorted(set(gb) | set(ga)):
+</span><span id="L115"><a class=ln href="#L115">115</a>                print(f&quot;      {g:24s} {gb.get(g, 0):3d} -&gt; {ga.get(g, 0):3d}&quot;)
+</span><span id="L116"><a class=ln href="#L116">116</a>
+</span><span id="L117"><a class=ln href="#L117">117</a>
+</span><span id="L118"><a class=ln href="#L118">118</a>if __name__ == &quot;__main__&quot;:
+</span><span id="L119"><a class=ln href="#L119">119</a>    main(ARGS[0], ARGS[1:])
+</span></div></div><script>const BASE="../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>

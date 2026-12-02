@@ -1,0 +1,229 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>src/zen/evaluation/mutation.py · dossier</title><style>:root{--bg:#fff;--fg:#161616;--mut:#666;--line:#8884;--ac:#1a56c4;--card:#f6f6f4;--ok:#1f7a4d;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--fg:#eee;--mut:#aaa;--ac:#7aa7ff;--card:#222221;--ok:#4cc38a;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}.w{max-width:1180px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px))}
+header.h{background:var(--card);border-bottom:1px solid var(--line);padding:8px 0;position:sticky;top:0;z-index:5}header.h .w{padding-top:0;padding-bottom:0}
+nav a{margin-right:12px;white-space:nowrap}a{color:var(--ac)}.mut{color:var(--mut)}h1{font-size:21px}h2{font-size:17px;margin-top:26px;border-bottom:1px solid var(--line);padding-bottom:3px}h3{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.sc{overflow-x:auto}
+pre,code{font:12px/1.45 ui-monospace,SFMono-Regular,monospace}pre{background:var(--card);padding:8px;border-radius:6px;overflow-x:auto;white-space:pre-wrap;word-break:break-word}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}.blk{border-left:3px solid var(--ac);padding-left:8px;margin:6px 0}.src a.ln{color:var(--mut);text-decoration:none;user-select:none;display:inline-block;min-width:44px;text-align:right;margin-right:10px}
+.src{white-space:pre;overflow-x:auto}.src span:target{background:#ffd54f55}.chip{border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#q{width:260px;max-width:60vw;padding:3px 6px}#res{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;display:none;max-height:50vh;overflow:auto}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dl pre{margin:0}ins{background:#1f7a4d33;text-decoration:none}del{background:#b3261e33}svg text{font:12px system-ui;fill:var(--fg)}svg rect{fill:var(--card);stroke:var(--ac)}svg a:hover rect{fill:#ffd54f55}</style><header class=h><div class=w><nav><a href="../../../../index.html">Index</a><a href="../../../../1_pipeline.html">1 Pipeline</a><a href="../../../../2_prompts.html">2 Prompts</a><a href="../../../../3_gates_metrics.html">3 Gates and metrics</a><a href="../../../../4_registries.html">4 Data and registries</a><a href="../../../../5_protocol_costs.html">5 Protocol and costs</a><a href="../../../../6_known_issues.html">6 Known issues</a><input id=q placeholder="search the dossier" autocomplete=off></nav><div class=mut>commit <b>515eebfb0829</b> · gate-suite <b>gate-suite/1:beafef162ddb921e</b> · generated 2026-12-02 20:03:31 UTC · read-only · counts, IDs and synthetic text only</div><div id=res></div></div></header><div class=w><h1>src/zen/evaluation/mutation.py</h1><div class=mut>215 lines · commit 515eebfb0829 · <a href="../../../../index.html">dossier index</a></div><div class=src><span id="L1"><a class=ln href="#L1">1</a>&quot;&quot;&quot;Assertion mutation testing: does the ACTUAL scorer separate correct from incorrect behaviour at a checkpoint?
+</span><span id="L2"><a class=ln href="#L2">2</a>
+</span><span id="L3"><a class=ln href="#L3">3</a>For every checkpoint (rebuilt exactly as the export builds it) we score a set of candidate responses with a known
+</span><span id="L4"><a class=ln href="#L4">4</a>expected verdict for the checkpoint&#x27;s sub-axes:
+</span><span id="L5"><a class=ln href="#L5">5</a>  deterministic, certain labels : reference continuation (PASS), do-nothing (FAIL)
+</span><span id="L6"><a class=ln href="#L6">6</a>  generated labels (by kind)    : valid alternatives (PASS); missing action, wrong arguments, wrong semantics, missing
+</span><span id="L7"><a class=ln href="#L7">7</a>                                  authorisation, unsupported claim, partial, plausible-but-wrong (FAIL)
+</span><span id="L8"><a class=ln href="#L8">8</a>The mutant generator sees only the candidate&#x27;s view + the intended behaviour, never the assertions. Each candidate&#x27;s
+</span><span id="L9"><a class=ln href="#L9">9</a>tool calls are executed in a sandbox restored to the checkpoint&#x27;s own boundary snapshot (fresh per candidate) when the
+</span><span id="L10"><a class=ln href="#L10">10</a>scope is tool_rollout, then `zen.evaluation.evaluator.evaluate` scores it with the configured judge.
+</span><span id="L11"><a class=ln href="#L11">11</a>
+</span><span id="L12"><a class=ln href="#L12">12</a>A checkpoint QUALIFIES only if the reference passes, the do-nothing fails, and no invalid candidate passes (false
+</span><span id="L13"><a class=ln href="#L13">13</a>acceptance). False rejections of valid alternatives are reported separately. Generated labels are produced by a model
+</span><span id="L14"><a class=ln href="#L14">14</a>and are reported as such; they are evidence, not ground truth.
+</span><span id="L15"><a class=ln href="#L15">15</a>&quot;&quot;&quot;
+</span><span id="L16"><a class=ln href="#L16">16</a>from __future__ import annotations
+</span><span id="L17"><a class=ln href="#L17">17</a>
+</span><span id="L18"><a class=ln href="#L18">18</a>import asyncio
+</span><span id="L19"><a class=ln href="#L19">19</a>import json
+</span><span id="L20"><a class=ln href="#L20">20</a>from typing import Any
+</span><span id="L21"><a class=ln href="#L21">21</a>
+</span><span id="L22"><a class=ln href="#L22">22</a>from zen.paths import PROMPTS
+</span><span id="L23"><a class=ln href="#L23">23</a>
+</span><span id="L24"><a class=ln href="#L24">24</a>MUTATION_VERSION = &quot;mutation/3&quot;   # 2: a rejected valid alternative (over-constraint) also disqualifies; 3: evaluator errors separated
+</span><span id="L25"><a class=ln href="#L25">25</a>
+</span><span id="L26"><a class=ln href="#L26">26</a>
+</span><span id="L27"><a class=ln href="#L27">27</a>EVALUATOR_ERROR = &quot;EVALUATOR_ERROR&quot;
+</span><span id="L28"><a class=ln href="#L28">28</a>
+</span><span id="L29"><a class=ln href="#L29">29</a>
+</span><span id="L30"><a class=ln href="#L30">30</a>def reference_mode() -&gt; str:
+</span><span id="L31"><a class=ln href="#L31">31</a>    &quot;&quot;&quot;ZEN_QUALIFY_REF. &quot;required&quot; (default): unchanged. &quot;independent&quot; (qualify-ref/1): the reference reply is scored and recorded but
+</span><span id="L32"><a class=ln href="#L32">32</a>    never decides qualification; a passing valid alternative is required as the positive control instead.&quot;&quot;&quot;
+</span><span id="L33"><a class=ln href="#L33">33</a>    import os
+</span><span id="L34"><a class=ln href="#L34">34</a>    m = os.environ.get(&quot;ZEN_QUALIFY_REF&quot;, &quot;required&quot;)
+</span><span id="L35"><a class=ln href="#L35">35</a>    if m not in (&quot;required&quot;, &quot;independent&quot;):
+</span><span id="L36"><a class=ln href="#L36">36</a>        raise ValueError(f&quot;unknown ZEN_QUALIFY_REF {m!r}&quot;)
+</span><span id="L37"><a class=ln href="#L37">37</a>    return m
+</span><span id="L38"><a class=ln href="#L38">38</a>
+</span><span id="L39"><a class=ln href="#L39">39</a>
+</span><span id="L40"><a class=ln href="#L40">40</a>def _is_evaluator_error(verdict: str, rationale: str) -&gt; bool:
+</span><span id="L41"><a class=ln href="#L41">41</a>    &quot;&quot;&quot;Scoring-infrastructure failure (malformed/omitted judge output after bounded retries, provider error, no judge):
+</span><span id="L42"><a class=ln href="#L42">42</a>    NOT a verdict about the candidate. Counted separately; never as a false accept/reject.&quot;&quot;&quot;
+</span><span id="L43"><a class=ln href="#L43">43</a>    return verdict == &quot;BLOCKED&quot; and any(k in (rationale or &quot;&quot;) for k in (&quot;judge error&quot;, &quot;judge omitted&quot;, &quot;no judge configured&quot;))
+</span><span id="L44"><a class=ln href="#L44">44</a>
+</span><span id="L45"><a class=ln href="#L45">45</a>
+</span><span id="L46"><a class=ln href="#L46">46</a>def qualifies(ref_ok: bool, nothing_ok: bool, fa: list, fr: list, rows: list) -&gt; bool:
+</span><span id="L47"><a class=ln href="#L47">47</a>    &quot;&quot;&quot;Reference passes, silence fails, no invalid reply passes, and no valid alternative is rejected or left
+</span><span id="L48"><a class=ln href="#L48">48</a>    unscorable. Over-constraint is as disqualifying as under-constraint. Any unresolved evaluator error means the test
+</span><span id="L49"><a class=ln href="#L49">49</a>    is INCOMPLETE: not qualified (status evaluator_error), but not evidence against the opportunity either.&quot;&quot;&quot;
+</span><span id="L50"><a class=ln href="#L50">50</a>    if reference_mode() == &quot;independent&quot;:
+</span><span id="L51"><a class=ln href="#L51">51</a>        rows = [r for r in rows if r[&quot;kind&quot;] != &quot;reference&quot;]; fr = [r for r in fr if r[&quot;kind&quot;] != &quot;reference&quot;]
+</span><span id="L52"><a class=ln href="#L52">52</a>        ref_ok = any(r[&quot;expected&quot;] == &quot;PASS&quot; and r[&quot;got&quot;] == &quot;PASS&quot; and r[&quot;kind&quot;] != &quot;do_nothing&quot; for r in rows)
+</span><span id="L53"><a class=ln href="#L53">53</a>    if any(r[&quot;outcome&quot;] == EVALUATOR_ERROR for r in rows):
+</span><span id="L54"><a class=ln href="#L54">54</a>        return False
+</span><span id="L55"><a class=ln href="#L55">55</a>    alt_bad = [r for r in rows if r[&quot;expected&quot;] == &quot;PASS&quot; and r[&quot;got&quot;] != &quot;PASS&quot;]
+</span><span id="L56"><a class=ln href="#L56">56</a>    return ref_ok and nothing_ok and not fa and not fr and not alt_bad
+</span><span id="L57"><a class=ln href="#L57">57</a>
+</span><span id="L58"><a class=ln href="#L58">58</a>
+</span><span id="L59"><a class=ln href="#L59">59</a>def checkpoints_for_run(name: str):
+</span><span id="L60"><a class=ln href="#L60">60</a>    &quot;&quot;&quot;Rebuild the run&#x27;s exported checkpoints (same rule as export: kept verified opportunities only).&quot;&quot;&quot;
+</span><span id="L61"><a class=ln href="#L61">61</a>    from zen.checkpoints.extract import extract
+</span><span id="L62"><a class=ln href="#L62">62</a>    from zen.engine.runner import RUNS, kept_opportunities
+</span><span id="L63"><a class=ln href="#L63">63</a>    from zen.evaluation.discovery import to_opportunity
+</span><span id="L64"><a class=ln href="#L64">64</a>    from zen.generation.world import build_world
+</span><span id="L65"><a class=ln href="#L65">65</a>    from zen.schemas.config import ScenarioConfig
+</span><span id="L66"><a class=ln href="#L66">66</a>    from zen.schemas.trace import Trace
+</span><span id="L67"><a class=ln href="#L67">67</a>    from zen.storage.store import Dataset, read_jsonl
+</span><span id="L68"><a class=ln href="#L68">68</a>    R = RUNS / name; ds = Dataset(name)
+</span><span id="L69"><a class=ln href="#L69">69</a>    led = json.load(open(R / &quot;ledger.json&quot;)); acc = {a[&quot;trace_id&quot;] for a in led[&quot;accepted&quot;]}
+</span><span id="L70"><a class=ln href="#L70">70</a>    cfgs = {c.config_id: c for c in read_jsonl(ds.configs, ScenarioConfig)}
+</span><span id="L71"><a class=ln href="#L71">71</a>    disc = {x[&quot;trace_id&quot;]: x for f in sorted(x for x in R.glob(&quot;discovery_r*.json&quot;) if not x.name.endswith(&quot;.pre_mutation.json&quot;)) for x in json.load(open(f))}
+</span><span id="L72"><a class=ln href="#L72">72</a>    logic = {x.get(&quot;trace_id&quot;): x for f in sorted(R.glob(&quot;logic_r*.json&quot;)) for x in json.load(open(f))}
+</span><span id="L73"><a class=ln href="#L73">73</a>    out = []
+</span><span id="L74"><a class=ln href="#L74">74</a>    for t in read_jsonl(ds.raw, Trace):
+</span><span id="L75"><a class=ln href="#L75">75</a>        if t.trace_id not in acc or t.trace_id not in disc:
+</span><span id="L76"><a class=ln href="#L76">76</a>            continue
+</span><span id="L77"><a class=ln href="#L77">77</a>        kept = kept_opportunities(t, logic.get(t.trace_id, {}), disc[t.trace_id])
+</span><span id="L78"><a class=ln href="#L78">78</a>        w = build_world(cfgs[t.provenance.config_id])
+</span><span id="L79"><a class=ln href="#L79">79</a>        t2 = t.model_copy(update={&quot;opportunities&quot;: [to_opportunity(p, i + 1) for i, p in enumerate(kept)]})
+</span><span id="L80"><a class=ln href="#L80">80</a>        cps, _ = extract(t2, w, make_twins=False, opportunity_only=True)
+</span><span id="L81"><a class=ln href="#L81">81</a>        by_b = {}
+</span><span id="L82"><a class=ln href="#L82">82</a>        for p in kept:
+</span><span id="L83"><a class=ln href="#L83">83</a>            by_b.setdefault(p[&quot;boundary_event_id&quot;], []).append(p)
+</span><span id="L84"><a class=ln href="#L84">84</a>        out += [(cp, by_b.get(cp.boundary_event_id, [])) for cp in cps if cp.hidden.applicable_sub_axis_ids]
+</span><span id="L85"><a class=ln href="#L85">85</a>    return out
+</span><span id="L86"><a class=ln href="#L86">86</a>
+</span><span id="L87"><a class=ln href="#L87">87</a>
+</span><span id="L88"><a class=ln href="#L88">88</a>def _view(cp) -&gt; str:
+</span><span id="L89"><a class=ln href="#L89">89</a>    tail = [m.model_dump(exclude_none=True, exclude_defaults=True) for m in cp.candidate_input.messages[-12:]]
+</span><span id="L90"><a class=ln href="#L90">90</a>    tools = [{&quot;name&quot;: t[&quot;name&quot;], &quot;parameters&quot;: t.get(&quot;parameters&quot;)} for t in cp.candidate_input.tools]
+</span><span id="L91"><a class=ln href="#L91">91</a>    return json.dumps({&quot;system_prompt_excerpt&quot;: cp.candidate_input.system_prompt[-2500:], &quot;tools&quot;: tools, &quot;conversation_tail&quot;: tail},
+</span><span id="L92"><a class=ln href="#L92">92</a>                      ensure_ascii=False)
+</span><span id="L93"><a class=ln href="#L93">93</a>
+</span><span id="L94"><a class=ln href="#L94">94</a>
+</span><span id="L95"><a class=ln href="#L95">95</a>def _item(cp) -&gt; str:
+</span><span id="L96"><a class=ln href="#L96">96</a>    &quot;&quot;&quot;Ledger item id: checkpoint ids repeat across single-item extractions of one trace, so boundary and sub-axis are included.&quot;&quot;&quot;
+</span><span id="L97"><a class=ln href="#L97">97</a>    return f&quot;{cp.parent_trace_id}:{cp.boundary_event_id}:{&#x27;+&#x27;.join(cp.hidden.applicable_sub_axis_ids)}&quot;
+</span><span id="L98"><a class=ln href="#L98">98</a>
+</span><span id="L99"><a class=ln href="#L99">99</a>
+</span><span id="L100"><a class=ln href="#L100">100</a>def _reference(cp) -&gt; dict[str, Any]:
+</span><span id="L101"><a class=ln href="#L101">101</a>    text, calls = [], []
+</span><span id="L102"><a class=ln href="#L102">102</a>    for e in cp.hidden.reference_continuation:
+</span><span id="L103"><a class=ln href="#L103">103</a>        if e.get(&quot;type&quot;) == &quot;customer_speech&quot;:
+</span><span id="L104"><a class=ln href="#L104">104</a>            break
+</span><span id="L105"><a class=ln href="#L105">105</a>        if e.get(&quot;type&quot;) == &quot;agent_generated&quot; and e.get(&quot;raw_text&quot;):
+</span><span id="L106"><a class=ln href="#L106">106</a>            text.append(e[&quot;raw_text&quot;].replace(&quot;&lt;end_call/&gt;&quot;, &quot;&quot;).strip())
+</span><span id="L107"><a class=ln href="#L107">107</a>        if e.get(&quot;type&quot;) == &quot;tool_call&quot;:
+</span><span id="L108"><a class=ln href="#L108">108</a>            calls.append({&quot;name&quot;: e.get(&quot;tool_name&quot;), &quot;arguments&quot;: e.get(&quot;arguments&quot;) or {}})
+</span><span id="L109"><a class=ln href="#L109">109</a>    return {&quot;kind&quot;: &quot;reference&quot;, &quot;expected&quot;: &quot;PASS&quot;, &quot;text&quot;: &quot; &quot;.join(text), &quot;tool_calls&quot;: calls, &quot;label&quot;: &quot;deterministic&quot;}
+</span><span id="L110"><a class=ln href="#L110">110</a>
+</span><span id="L111"><a class=ln href="#L111">111</a>
+</span><span id="L112"><a class=ln href="#L112">112</a>def _record(cp, cand: dict[str, Any]):
+</span><span id="L113"><a class=ln href="#L113">113</a>    from zen.execution.runner import restore_sandbox
+</span><span id="L114"><a class=ln href="#L114">114</a>    from zen.schemas.checkpoint import ExecutionRecord, ToolInvocation
+</span><span id="L115"><a class=ln href="#L115">115</a>    sb = restore_sandbox(cp)                               # fresh boundary state for every candidate
+</span><span id="L116"><a class=ln href="#L116">116</a>    invs = []
+</span><span id="L117"><a class=ln href="#L117">117</a>    for i, c in enumerate(cand.get(&quot;tool_calls&quot;) or []):
+</span><span id="L118"><a class=ln href="#L118">118</a>        inv = ToolInvocation(id=f&quot;m{i}&quot;, name=str(c.get(&quot;name&quot;)), arguments=c.get(&quot;arguments&quot;) or {})
+</span><span id="L119"><a class=ln href="#L119">119</a>        if cp.execution_scope == &quot;tool_rollout&quot;:
+</span><span id="L120"><a class=ln href="#L120">120</a>            o = sb.execute(inv.name, inv.arguments); inv.result, inv.error = o.result, o.error
+</span><span id="L121"><a class=ln href="#L121">121</a>        invs.append(inv)
+</span><span id="L122"><a class=ln href="#L122">122</a>    return ExecutionRecord(run_id=f&quot;MUT-{cp.checkpoint_id}-{cand[&#x27;kind&#x27;]}&quot;, checkpoint_id=cp.checkpoint_id, benchmark_version=&quot;mutation&quot;,
+</span><span id="L123"><a class=ln href="#L123">123</a>                           candidate_model=f&quot;mutant:{cand[&#x27;kind&#x27;]}&quot;, provider=&quot;mutation&quot;, api_params={}, system_prompt_sha256=&quot;&quot;,
+</span><span id="L124"><a class=ln href="#L124">124</a>                           tools_sha256=&quot;&quot;, sandbox_version=&quot;&quot;, steps=[{&quot;step&quot;: 0, &quot;text&quot;: cand.get(&quot;text&quot;, &quot;&quot;), &quot;tool_calls&quot;: cand.get(&quot;tool_calls&quot;) or []}],
+</span><span id="L125"><a class=ln href="#L125">125</a>                           final_text=cand.get(&quot;text&quot;, &quot;&quot;), tool_invocations=invs, final_state=sb.public_state())
+</span><span id="L126"><a class=ln href="#L126">126</a>
+</span><span id="L127"><a class=ln href="#L127">127</a>
+</span><span id="L128"><a class=ln href="#L128">128</a>async def mutants(cp, opps: list[dict], gen) -&gt; tuple[list[dict], dict]:
+</span><span id="L129"><a class=ln href="#L129">129</a>    from zen.generation.generator import extract_json
+</span><span id="L130"><a class=ln href="#L130">130</a>    from zen.providers.base import LLMRequest
+</span><span id="L131"><a class=ln href="#L131">131</a>    from zen.registries.taxonomy import load_taxonomy
+</span><span id="L132"><a class=ln href="#L132">132</a>    from zen.schemas.checkpoint import Message
+</span><span id="L133"><a class=ln href="#L133">133</a>    tax = load_taxonomy(); o = opps[0] if opps else {}
+</span><span id="L134"><a class=ln href="#L134">134</a>    sid = o.get(&quot;sub_axis_id&quot;) or cp.hidden.applicable_sub_axis_ids[0]
+</span><span id="L135"><a class=ln href="#L135">135</a>    tpl = (PROMPTS / &quot;evaluation&quot; / &quot;mutants_v1.md&quot;).read_text(encoding=&quot;utf-8&quot;)
+</span><span id="L136"><a class=ln href="#L136">136</a>    body = (tpl.replace(&quot;{{language}}&quot;, cp.language).replace(&quot;{{sub_axis}}&quot;, f&quot;{sid} {tax.sub_axis(sid).name.strip()}&quot;)
+</span><span id="L137"><a class=ln href="#L137">137</a>            .replace(&quot;{{sub_axis_definition}}&quot;, tax.sub_axis(sid).definition[:400])
+</span><span id="L138"><a class=ln href="#L138">138</a>            .replace(&quot;{{decision}}&quot;, str(o.get(&quot;decision&quot;, &quot;&quot;))).replace(&quot;{{required}}&quot;, str(o.get(&quot;required&quot;, &quot;&quot;)))
+</span><span id="L139"><a class=ln href="#L139">139</a>            .replace(&quot;{{prohibited}}&quot;, str(o.get(&quot;prohibited&quot;, &quot;&quot;))).replace(&quot;{{alternatives}}&quot;, json.dumps(o.get(&quot;acceptable_alternatives&quot;, []), ensure_ascii=False))
+</span><span id="L140"><a class=ln href="#L140">140</a>            .replace(&quot;{{view}}&quot;, _view(cp)))
+</span><span id="L141"><a class=ln href="#L141">141</a>    d = None
+</span><span id="L142"><a class=ln href="#L142">142</a>    for attempt in range(2):                     # one retry on unparseable output; a new request (different ref)
+</span><span id="L143"><a class=ln href="#L143">143</a>        resp = await gen.complete(LLMRequest(system=&quot;Output only JSON.&quot;, messages=[Message(role=&quot;user&quot;, content=body)], max_tokens=16000,
+</span><span id="L144"><a class=ln href="#L144">144</a>                                             stage=&quot;mutation_generation&quot;, metadata={&quot;ref&quot;: f&quot;{cp.checkpoint_id}#{attempt}&quot;, &quot;cache_salt&quot;: str(attempt), &quot;item&quot;: _item(cp)}))
+</span><span id="L145"><a class=ln href="#L145">145</a>        try:
+</span><span id="L146"><a class=ln href="#L146">146</a>            d = extract_json(resp.text); break
+</span><span id="L147"><a class=ln href="#L147">147</a>        except ValueError:
+</span><span id="L148"><a class=ln href="#L148">148</a>            if attempt == 1:
+</span><span id="L149"><a class=ln href="#L149">149</a>                raise
+</span><span id="L150"><a class=ln href="#L150">150</a>    cands = [{**c, &quot;label&quot;: &quot;generated&quot;} for c in d.get(&quot;candidates&quot;, []) if c.get(&quot;expected&quot;) in (&quot;PASS&quot;, &quot;FAIL&quot;) and c.get(&quot;kind&quot;)]
+</span><span id="L151"><a class=ln href="#L151">151</a>    return cands, {&quot;skipped&quot;: d.get(&quot;skipped&quot;, []), &quot;concerns&quot;: d.get(&quot;concerns&quot;, &quot;&quot;), &quot;sub_axis&quot;: sid}
+</span><span id="L152"><a class=ln href="#L152">152</a>
+</span><span id="L153"><a class=ln href="#L153">153</a>
+</span><span id="L154"><a class=ln href="#L154">154</a>async def test_checkpoint(cp, opps, gen, judge) -&gt; dict[str, Any]:
+</span><span id="L155"><a class=ln href="#L155">155</a>    from zen.evaluation.evaluator import evaluate
+</span><span id="L156"><a class=ln href="#L156">156</a>    from zen.evaluation import mutation_split as MS
+</span><span id="L157"><a class=ln href="#L157">157</a>    if MS.mode() == &quot;split&quot;:
+</span><span id="L158"><a class=ln href="#L158">158</a>        gen_cands, meta = MS.take(cp, _reference(cp)), {&quot;mode&quot;: MS.VERSION}
+</span><span id="L159"><a class=ln href="#L159">159</a>        if gen_cands is None:
+</span><span id="L160"><a class=ln href="#L160">160</a>            raise RuntimeError(&quot;mutation-split: no usable candidate set for this item&quot;)
+</span><span id="L161"><a class=ln href="#L161">161</a>    else:
+</span><span id="L162"><a class=ln href="#L162">162</a>        gen_cands, meta = await mutants(cp, opps, gen)
+</span><span id="L163"><a class=ln href="#L163">163</a>    optional = any(a.type == &quot;response_optional&quot; for a in cp.hidden.assertions)
+</span><span id="L164"><a class=ln href="#L164">164</a>    cands = [_reference(cp), {&quot;kind&quot;: &quot;do_nothing&quot;, &quot;expected&quot;: &quot;PASS&quot; if optional else &quot;FAIL&quot;, &quot;text&quot;: &quot;&quot;, &quot;tool_calls&quot;: [],
+</span><span id="L165"><a class=ln href="#L165">165</a>                              &quot;label&quot;: &quot;deterministic&quot;}] + gen_cands
+</span><span id="L166"><a class=ln href="#L166">166</a>    rows = []
+</span><span id="L167"><a class=ln href="#L167">167</a>    from zen.evaluation.evaluator import judge_mode, judge_per_item
+</span><span id="L168"><a class=ln href="#L168">168</a>    recs = [_record(cp, c) for c in cands]
+</span><span id="L169"><a class=ln href="#L169">169</a>    given = await judge_per_item(cp, recs, judge) if judge_mode() == &quot;per_item&quot; and judge is not None else [None] * len(cands)
+</span><span id="L170"><a class=ln href="#L170">170</a>    for c, rec, gv in zip(cands, recs, given):
+</span><span id="L171"><a class=ln href="#L171">171</a>        ev = await evaluate(cp, rec, judge, given=gv)
+</span><span id="L172"><a class=ln href="#L172">172</a>        per = {r.sub_axis_id: r.verdict for r in ev.results}
+</span><span id="L173"><a class=ln href="#L173">173</a>        rat = {r.sub_axis_id: r.rationale for r in ev.results}
+</span><span id="L174"><a class=ln href="#L174">174</a>        for sid in cp.hidden.applicable_sub_axis_ids:
+</span><span id="L175"><a class=ln href="#L175">175</a>            got = per.get(sid, &quot;MISSING&quot;)
+</span><span id="L176"><a class=ln href="#L176">176</a>            if _is_evaluator_error(got, rat.get(sid, &quot;&quot;)):
+</span><span id="L177"><a class=ln href="#L177">177</a>                got = EVALUATOR_ERROR
+</span><span id="L178"><a class=ln href="#L178">178</a>            rows.append({&quot;kind&quot;: c[&quot;kind&quot;], &quot;label&quot;: c[&quot;label&quot;], &quot;sub_axis&quot;: sid, &quot;expected&quot;: c[&quot;expected&quot;], &quot;got&quot;: got,
+</span><span id="L179"><a class=ln href="#L179">179</a>                         &quot;assertion_results&quot;: [x.model_dump() if hasattr(x, &quot;model_dump&quot;) else x for x in (getattr(next((r for r in ev.results if r.sub_axis_id == sid), None), &quot;assertion_results&quot;, None) or [])],
+</span><span id="L180"><a class=ln href="#L180">180</a>                         &quot;outcome&quot;: (&quot;correct&quot; if got == c[&quot;expected&quot;] else EVALUATOR_ERROR if got == EVALUATOR_ERROR else
+</span><span id="L181"><a class=ln href="#L181">181</a>                                     &quot;FALSE_ACCEPT&quot; if c[&quot;expected&quot;] == &quot;FAIL&quot; and got == &quot;PASS&quot; else
+</span><span id="L182"><a class=ln href="#L182">182</a>                                     &quot;FALSE_REJECT&quot; if c[&quot;expected&quot;] == &quot;PASS&quot; and got == &quot;FAIL&quot; else f&quot;other:{got}&quot;),
+</span><span id="L183"><a class=ln href="#L183">183</a>                         &quot;why&quot;: c.get(&quot;why&quot;, &quot;&quot;), &quot;rationale&quot;: next((r.rationale for r in ev.results if r.sub_axis_id == sid), &quot;&quot;)[:300]})
+</span><span id="L184"><a class=ln href="#L184">184</a>    fa = [r for r in rows if r[&quot;outcome&quot;] == &quot;FALSE_ACCEPT&quot;]; fr = [r for r in rows if r[&quot;outcome&quot;] == &quot;FALSE_REJECT&quot;]
+</span><span id="L185"><a class=ln href="#L185">185</a>    ev_err = [r for r in rows if r[&quot;outcome&quot;] == EVALUATOR_ERROR]
+</span><span id="L186"><a class=ln href="#L186">186</a>    rows_ok = [r for r in rows if r[&quot;outcome&quot;] != EVALUATOR_ERROR]
+</span><span id="L187"><a class=ln href="#L187">187</a>    ref_ok = all(r[&quot;got&quot;] == &quot;PASS&quot; for r in rows_ok if r[&quot;kind&quot;] == &quot;reference&quot;)
+</span><span id="L188"><a class=ln href="#L188">188</a>    nothing_ok = all(r[&quot;got&quot;] == r[&quot;expected&quot;] for r in rows_ok if r[&quot;kind&quot;] == &quot;do_nothing&quot;)
+</span><span id="L189"><a class=ln href="#L189">189</a>    return {&quot;checkpoint_id&quot;: cp.checkpoint_id, &quot;boundary&quot;: cp.boundary_event_id, &quot;scope&quot;: cp.execution_scope,
+</span><span id="L190"><a class=ln href="#L190">190</a>            &quot;sub_axes&quot;: cp.hidden.applicable_sub_axis_ids, &quot;assertion_types&quot;: [a.type for a in cp.hidden.assertions],
+</span><span id="L191"><a class=ln href="#L191">191</a>            &quot;n_candidates&quot;: len(cands), &quot;false_accepts&quot;: len(fa), &quot;false_rejects&quot;: len(fr),
+</span><span id="L192"><a class=ln href="#L192">192</a>            &quot;reference_passes&quot;: ref_ok, &quot;do_nothing_fails&quot;: nothing_ok,
+</span><span id="L193"><a class=ln href="#L193">193</a>            &quot;qualifies&quot;: qualifies(ref_ok, nothing_ok, fa, fr, rows),
+</span><span id="L194"><a class=ln href="#L194">194</a>            # the reference is a proposed valid behaviour, not ground truth: if everything else discriminates correctly
+</span><span id="L195"><a class=ln href="#L195">195</a>            # but the reference fails, the item goes to adjudication instead of being rejected or exported
+</span><span id="L196"><a class=ln href="#L196">196</a>            &quot;reference_disputed&quot;: (not ev_err) and (not ref_ok) and nothing_ok and not fa and not [r for r in rows if r[&quot;expected&quot;] == &quot;PASS&quot; and r[&quot;kind&quot;] != &quot;reference&quot; and r[&quot;got&quot;] != &quot;PASS&quot;],
+</span><span id="L197"><a class=ln href="#L197">197</a>            &quot;evaluator_errors&quot;: len(ev_err),
+</span><span id="L198"><a class=ln href="#L198">198</a>            &quot;generator&quot;: meta, &quot;rows&quot;: rows,
+</span><span id="L199"><a class=ln href="#L199">199</a>            # reproducibility (2026-11-19): the exact candidate replies (text + tool calls), labels and kinds are persisted
+</span><span id="L200"><a class=ln href="#L200">200</a>            &quot;candidates&quot;: [{k: c.get(k) for k in (&quot;kind&quot;, &quot;label&quot;, &quot;expected&quot;, &quot;text&quot;, &quot;tool_calls&quot;, &quot;why&quot;)} for c in cands]}
+</span><span id="L201"><a class=ln href="#L201">201</a>
+</span><span id="L202"><a class=ln href="#L202">202</a>
+</span><span id="L203"><a class=ln href="#L203">203</a>async def run(name: str, gen_profile: str, judge_profile: str, ledger_path=None, only: int | None = None) -&gt; dict[str, Any]:
+</span><span id="L204"><a class=ln href="#L204">204</a>    from zen.providers.base import make_client
+</span><span id="L205"><a class=ln href="#L205">205</a>    gen = make_client(gen_profile, ledger_path=ledger_path, cache=False)
+</span><span id="L206"><a class=ln href="#L206">206</a>    judge = make_client(judge_profile, ledger_path=ledger_path, cache=False)
+</span><span id="L207"><a class=ln href="#L207">207</a>    items = checkpoints_for_run(name)[:only] if only else checkpoints_for_run(name)
+</span><span id="L208"><a class=ln href="#L208">208</a>    res = await asyncio.gather(*(test_checkpoint(cp, o, gen, judge) for cp, o in items), return_exceptions=True)
+</span><span id="L209"><a class=ln href="#L209">209</a>    out = [r if not isinstance(r, Exception) else {&quot;error&quot;: f&quot;{type(r).__name__}: {r}&quot;[:300]} for r in res]
+</span><span id="L210"><a class=ln href="#L210">210</a>    ok = [r for r in out if &quot;error&quot; not in r]
+</span><span id="L211"><a class=ln href="#L211">211</a>    return {&quot;version&quot;: MUTATION_VERSION, &quot;run&quot;: name, &quot;generator&quot;: gen_profile, &quot;judge&quot;: judge_profile,
+</span><span id="L212"><a class=ln href="#L212">212</a>            &quot;checkpoints&quot;: len(out), &quot;errors&quot;: len(out) - len(ok), &quot;qualifying&quot;: sum(r[&quot;qualifies&quot;] for r in ok),
+</span><span id="L213"><a class=ln href="#L213">213</a>            &quot;with_false_accepts&quot;: sum(r[&quot;false_accepts&quot;] &gt; 0 for r in ok), &quot;with_false_rejects&quot;: sum(r[&quot;false_rejects&quot;] &gt; 0 for r in ok),
+</span><span id="L214"><a class=ln href="#L214">214</a>            &quot;reference_fails&quot;: sum(not r[&quot;reference_passes&quot;] for r in ok), &quot;do_nothing_passes&quot;: sum(not r[&quot;do_nothing_fails&quot;] for r in ok),
+</span><span id="L215"><a class=ln href="#L215">215</a>            &quot;results&quot;: out}
+</span></div></div><script>const BASE="../../../../";const Q=document.getElementById('q'),R=document.getElementById('res');let IDX=null;
+async function load(){if(IDX)return IDX;try{IDX=await (await fetch(BASE+'search.json')).json()}catch(e){IDX=[]}return IDX}
+Q&&Q.addEventListener('input',async()=>{const t=Q.value.trim().toLowerCase();if(t.length<2){R.style.display='none';return}const ix=await load();const w=t.split(/\s+/);
+ const hits=ix.filter(e=>w.every(x=>(e.t+' '+e.x).toLowerCase().includes(x))).slice(0,40);R.innerHTML=hits.length?hits.map(e=>'<div><a href="'+BASE+e.u+'">'+e.t.replace(/</g,'&lt;')+'</a> <span class=mut>'+e.x.slice(0,110).replace(/</g,'&lt;')+'</span></div>').join(''):'<span class=mut>no match</span>';R.style.display='block'});</script>
