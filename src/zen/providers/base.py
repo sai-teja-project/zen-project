@@ -183,6 +183,9 @@ class Ledger:
         return out
 
 
+from zen.live import events as _LV  # noqa: E402  live-view/1 choke point
+
+
 class Client:
     """Wraps a provider with disk cache, retry/backoff, concurrency limit and ledger."""
 
@@ -206,8 +209,24 @@ class Client:
             d = json.loads(cp.read_text(encoding="utf-8"))
             resp = LLMResponse(text=d["text"], tool_calls=d["tool_calls"], usage=Usage(), model=d["model"],
                                profile=self.p.profile, raw={}, cached=True)
-            self._log(req, resp, key)
+            self._log(req, resp, key, rid=_LV.new_req_id())
             return resp
+        if self.p.kind not in ("mock", "handoff"):            # privacy-guard/1 (incident #4 fix): nothing production-derived leaves
+            from zen.privacy.prod_index import check_request, note_request
+            hits = check_request(req)
+            if not hits and _LV.enabled():
+                noted = note_request(req)
+                if noted:
+                    _LV.emit("privacy_note", "engine", {"stage": req.stage, "ref": (req.metadata or {}).get("ref"), "hits": noted,
+                                                        "scope": "model-written call content (privacy-guard/2: logged, not blocked)"}, profile=self.p.profile)
+            if hits:
+                rid = _LV.new_req_id()
+                _LV.emit("privacy_guard", "engine", {"req_id": rid, "decision": "refused", "stage": req.stage, "ref": (req.metadata or {}).get("ref"),
+                                                     "hits": hits}, profile=self.p.profile)
+                e = ProviderError(f"privacy guard: request contains {len(hits)} production-derived string(s) "
+                                  f"(> 5 words or < 5 production records); refused before sending", retryable=False)
+                self._log_error(req, key, e, 0, rid=rid, not_sent=True, privacy_guard=hits)
+                raise e
         if self.dry_run and self.p.kind != "mock":
             raise ProviderError(f"dry-run: refusing paid call to profile {self.p.profile}")
         if os.environ.get("ZEN_NO_SPEND") == "1" and self.p.kind not in ("mock", "handoff"):   # spend-guard/1 (owner, 2026-11-27)
@@ -216,9 +235,11 @@ class Client:
         last: Exception | None = None
         for attempt in range(self.max_retries + 1):
             async with self.sem:
+                rid = _LV.new_req_id(); _LV.req_id.set(rid)
                 worst = self.p.worst_case_cost(req)
                 if self.guard is not None and self.p.kind not in ("mock", "handoff") and not self.guard(worst):
-                    self._log_error(req, key, ProviderError("budget: request refused before sending"), attempt, worst_case_usd=worst)
+                    _LV.emit("governor", "engine", {"req_id": rid, "decision": "refused", "by": "budget guard", "worst_case_usd": worst}, profile=self.p.profile)
+                    self._log_error(req, key, ProviderError("budget: request refused before sending"), attempt, rid=rid, worst_case_usd=worst)
                     raise BudgetExhausted(f"budget: worst-case request cost ${worst:.4f} would exceed the remaining budget")
                 from zen.providers import governor
                 if governor.enabled() and self.p.kind not in ("mock", "handoff"):   # budget-fit/1 (v2.5 A2): shrink max_tokens to what
@@ -229,8 +250,13 @@ class Client:
                         req = _copy.copy(req); req.metadata = {**(req.metadata or {}), "max_tokens_clamped_from": req.max_tokens}
                         req.max_tokens = fit; worst = self.p.worst_case_cost(req)
                 resv = governor.Reservation(worst) if governor.enabled() and self.p.kind not in ("mock", "handoff") else None
-                if resv is not None and not resv.acquire():
-                    self._log_error(req, key, ProviderError("governor: request refused before sending"), attempt, refused_usd=worst, not_sent=True)
+                ok_ = resv.acquire() if resv is not None else None
+                if resv is not None:
+                    _LV.emit("governor", "engine", {"req_id": rid, "decision": "allowed" if ok_ else "refused", "worst_case_usd": worst,
+                                                    "spent_usd": governor.spent(), "cap_usd": os.environ.get("ZEN_SPEND_CAP_USD"),
+                                                    "max_tokens": req.max_tokens, "clamped_from": (req.metadata or {}).get("max_tokens_clamped_from")}, profile=self.p.profile)
+                if resv is not None and not ok_:
+                    self._log_error(req, key, ProviderError("governor: request refused before sending"), attempt, rid=rid, refused_usd=worst, not_sent=True)
                     raise BudgetExhausted(f"governor: ${governor.spent():.3f} spent; this request could pass the ${os.environ['ZEN_SPEND_CAP_USD']} cap")
                 t0 = time.perf_counter()
                 try:
@@ -243,18 +269,19 @@ class Client:
                         ident["sampling_omitted"] = {"temperature": req.temperature}
                     resp.raw["_identity"] = ident
                     if ident.get("verified_routing") is False:
-                        self._log(req, resp, key, attempt=attempt)
+                        self._log(req, resp, key, attempt=attempt, rid=rid)
+                        rid = _LV.new_req_id(); _LV.req_id.set(rid)   # the raise below is logged as its own error row
                         raise ProviderError(f"routing changed for {self.p.profile}: {ident['routing_mismatch']}", retryable=False)
                     resp.usage.latency_ms = round((time.perf_counter() - t0) * 1000, 1)
                     resp.usage.cost_usd = self.p.cost(resp.usage)
-                    self._log(req, resp, key, attempt=attempt)
+                    self._log(req, resp, key, attempt=attempt, rid=rid)
                     if cp:
                         cp.parent.mkdir(parents=True, exist_ok=True)
                         cp.write_text(json.dumps({"text": resp.text, "tool_calls": resp.tool_calls, "model": resp.model}, ensure_ascii=False))
                     return resp
                 except ProviderError as e:
                     last = e
-                    self._log_error(req, key, e, attempt, **({"worst_case_usd": worst} if resv is not None else {}))
+                    self._log_error(req, key, e, attempt, rid=rid, **({"worst_case_usd": worst} if resv is not None else {}))
                     if not e.retryable or attempt == self.max_retries:
                         raise
                     if getattr(e, "length_exhausted", False):    # retry-budget/1 (2026-11-26): reasoning used the whole budget
@@ -270,7 +297,9 @@ class Client:
             delay = min(delay * 2, 30)
         raise last  # type: ignore[misc]
 
-    def _log(self, req: LLMRequest, resp: LLMResponse, key: str, attempt: int = 0) -> None:
+    def _log(self, req: LLMRequest, resp: LLMResponse, key: str, attempt: int = 0, rid: str | None = None) -> None:
+        rid = rid or _LV.new_req_id(); live = _LV.enabled()
+        _LV.emit_request(req, rid=rid, provider=self.p, resp=resp, attempt=attempt, ledger=str(self.ledger.path) if self.ledger else None)
         if self.ledger:
             ident = (resp.raw or {}).get("_identity") or {}
             from zen.providers.costs import LEDGER_VERSION, inr_rate, role_of, served_model
@@ -285,9 +314,16 @@ class Client:
                                max_tokens=req.max_tokens, identity=ident or None,
                                finish=(resp.raw or {}).get("stop_reason") or (((resp.raw or {}).get("choices") or [{}])[0].get("finish_reason")),
                                latency_ms=resp.usage.latency_ms, cost_usd=resp.usage.cost_usd,
-                               usage_estimated=self.p.kind in ("mock", "handoff"), ref=req.metadata.get("ref"))
+                               usage_estimated=self.p.kind in ("mock", "handoff"), ref=req.metadata.get("ref"), **({"live_req_id": rid} if live else {}))
 
-    def _log_error(self, req: LLMRequest, key: str, e: ProviderError, attempt: int, **kw: Any) -> None:
+    def _log_error(self, req: LLMRequest, key: str, e: ProviderError, attempt: int, rid: str | None = None, **kw: Any) -> None:
+        import traceback as _tb
+        rid = rid or _LV.new_req_id()
+        if _LV.enabled():
+            tb = _tb.format_exc(); tb = None if tb.startswith("NoneType: None") else tb
+            _LV.emit_request(req, rid=rid, provider=self.p, error=e, attempt=attempt, ledger=str(self.ledger.path) if self.ledger else None,
+                             extra={"error_context": {k: v for k, v in kw.items()}}, tb=tb)
+            kw = {**kw, "live_req_id": rid}
         # A failed request may still be billed by the provider; no usage was returned, so cost is recorded as 0 with
         # cost_unknown=true. Reconcile against provider billing before claiming exact totals.
         if self.ledger:

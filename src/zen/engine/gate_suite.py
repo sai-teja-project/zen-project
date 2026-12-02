@@ -13,6 +13,8 @@ FILES = [
     "src/zen/simulation/realism_gate.py", "src/zen/simulation/author_mode.py", "src/zen/simulation/stt_channel.py",
     "src/zen/simulation/loanword_normaliser.py", "src/zen/simulation/derived_totals.py", "src/zen/simulation/world_check.py",
     "src/zen/evaluation/designed_items.py", "scripts/v2_run.py",
+    "src/zen/engine/tool_integrity.py", "src/zen/engine/v3_turn_gates.py", "src/zen/engine/question_kinds.py",   # amendment 8
+    "src/zen/engine/adjudicator.py", "tests/gate_kats/adjudication_drift/labels.json",                          # amendment 12
     "registries/linguistic/l2_loanword_map.yaml", "registries/linguistic/stopwords_and_consent.yaml",
     "registries/evaluation/v2_tiers.yaml", "registries/evaluation/check_templates.yaml", "registries/engine_profiles.yaml",
 ]

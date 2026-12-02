@@ -306,3 +306,282 @@ Owner authorisation of the Method C register verification (about $8; plan in
 - **Audit variance:** fresh Opus audits changed findings on 007, 008 and 011.
 - **Spend:** $6.22 in total ($10.00 cap), $1.24 per spotless call on count (c). Neon's price is ASSUMED.
 - **Status:** the GOLD line is closed; no new generation.
+
+## 2026-11-30 — PRIVACY INCIDENT #4 (rule-triggered; owner to classify): redaction check on the GOLD-T1b replay
+- **Trigger.** The owner's rule: stop if any redacted string of more than 5 words, or one appearing in fewer than 5 production calls,
+  reached an external model. Here 14 distinct strings were redacted, 29 times in all. 12 of them reached an external model, through
+  the agent system prompt and tool results. One of those is 9 words long, and all 14 appear in **0** production call records. The
+  rule is therefore met on its literal wording.
+- **Counts only (no text):**
+  - shapes: 10 sandbox timestamps (1 word), 2 plan identifiers (1 word; never sent to a model), 1 complaint issue (4 words),
+    1 job-card item description (9 words);
+  - sources: all 14 are sandbox records, tool results or plan fields; none came from the deployer prompt, colloquial guidance,
+    caller style, situation text or a call turn;
+  - where they matched: only `~/zen_private_prod/repo_local/tests/fixtures/integrity/*.json`, 14 synthetic `SYN-*` traces moved
+    there in incident #3;
+  - each string also occurs in 93–326 git-tracked repo files (synthetic datasets, configs/sampling, benchmark versions).
+- **Assessment (owner decides).** These are synthetic sandbox and template values that the redactor matched because copies sit in
+  private test fixtures. No production call contains them. It looks like a redactor false positive, not production text in prompts.
+- **Proposed fix:**
+  - (a) Count a string as production-sourced only if it appears in a production call record and in no git-tracked file.
+  - (b) Add a pre-send guard at the provider choke point: refuse and log any request containing a production string (more than
+    5 words, or fewer than 5 production calls).
+- **Held:** snapshot publication and CK-1 wait for owner approval.
+
+## 2026-11-30 — LIVE-VIEW v2 (diagnostic panels) and amendment 6 (tightener scope); no spend
+- **live-diagnostics/1:** `zen diagnose` builds a bundle of every panel's data per run, and the viewer has 21 tabs. Applied to
+  the GOLD-T1b replay; its "not recorded" panels are listed in docs/LIVE_VIEW.md.
+- **Amendment 6** (docs/amendments/2026-11-30-amendment-6-tightener.md):
+  - question-share tightening is off; the question rate is a batch metric only;
+  - length tightening never rewrites an identity, safety, consent or choice question;
+  - 10 of the 12 GOLD-T1b calls are tightener-affected;
+  - in 009 the promise_without_action finding sits on a rewritten turn that lost its consent / offer question (corrected under
+    commitments/2; the earlier offer→commitment reading was a commitments/1 misread);
+  - the counts are unchanged: (a) 1, (b) 3, (c) 5.
+- **call-id-refs/1:** agent requests carry the call ID.
+- **Held:** CK-1 and the snapshot publication wait for the owner's decision on privacy incident #4.
+
+## 2026-11-30 — Before GOLD-T2 (no spend)
+- **Incident #4:** the owner classified it as a false positive. Fix:
+  - prod-index/1: a string counts as production-derived only if it is in a production record and in no git-tracked repo file;
+    `keys/` and the synthetic test traces are excluded;
+  - privacy-guard/1 runs at the provider choke point before any request is sent;
+  - re-check on GOLD-T1b: 0 redactions; 0 of 234 sent texts contain production text.
+- **Viewer:**
+  - handles many browser tabs at once: SSE heartbeat, 10-minute stream lifetime with Last-Event-ID resume, disconnect detection,
+    file reads in worker threads, single-flight diagnostics, a 3-tab self-test;
+  - `/watch`: plain HTML under 200 KB, auto-refreshing;
+  - GOLD-T1b review page published: https://claude.ai/artifact/S6NyWXp5hP1z4GTxXzZUht
+- **beat-verify/2:** event plants are verified over the whole call. GOLD-T1b 000, 004 and 008 tool faults were verifier misses.
+- **commitments/2:** commitments/1 false-positive rate was at least 41% on GOLD-T1b. Workflow steps: about 30% likely false positives
+  among those detected as happened. Both are diagnostics only.
+- **STT vs production:** script shares are within the production 95% CIs. Callers speak longer than production: median 12 vs 7 words,
+  and turns of ≤2 words are 0.04 vs 0.24 in Tamil. Recorded as a GOLD-T2 known limitation; the STT channel is unchanged.
+- **GOLD-T2 prepared:**
+  - plans pinned to GOLD-T1b's realised worlds, variants and personas (verified offline: 12/12 identical);
+  - dress rehearsal with mock models: 12 calls, completeness check green.
+
+## 2026-11-30 — GOLD-T2: 4/12 spotless ($3.70 of the $6.00 cap); report only
+- **Setup:** the same 12 configs as GOLD-T1b, with pinned worlds and personas, under amendments 6 and 7. Full live recording;
+  completeness check: all 6 pass. Report: docs/GOLD_T2.md.
+- **Spotless:** 003, 006, 008 and 011.
+- **Failures by source:**
+  - agent: 4 (004 and 005 by the audit; 007 summary claims; 010 per-turn promise);
+  - gate false positive: 2 (000 unit conversion; 002 caller's own record values);
+  - engine: STT channel number words (001, 002), and the 009 proxy 401, after which 009 was never generated.
+- **Invariants:** protected questions intact 12/12 (GOLD-T1b: lost in 10/12). Turn length is within the reference (p90 33 vs 38).
+  The question rate rose to 0.69 (reference 0.28) with question tightening off.
+- **Known limitation:** caller turns are about twice production length (Tamil median 13 vs 7, CI 5–7).
+- **Incidents during the run:**
+  - privacy-guard/1 refused a caller request carrying an agent-written phrase that matches 4 production records;
+  - the owner authorised a narrower guard: amendment 7, privacy-guard/2, which checks injected material only;
+  - the cap was raised to $6.00.
+- **Review pages (public, owner's choice):** viewer https://claude.ai/artifact/UW4R4YXT6CZ1jqb1ZXxBoq ; watch
+  https://claude.ai/artifact/DJhzkrL6nkDguEh7dTVHbk
+- **CK-1:** on hold until the owner reviews GOLD-T2.
+
+## 2026-11-30 — GOLD-T2 owner review: true sources, gate defects (report only)
+- **True sources of the 8 rejections:** 5 gate false positives (000, 001, 002, 007, 010), 2 audit-reported agent findings (004, 005),
+  1 engine failure (009: proxy 401). The stored verdicts are unchanged; the count stays 4/12.
+- **Seven gate defects** are documented with evidence and proposals in docs/GOLD_T2.md; none applied:
+  - the promise gate ignores an earlier successful send, and its retry caused a duplicate send that was rolled back;
+  - result fidelity checks only the last tool result;
+  - early-close forces "anything else?" after a successful transfer, contradicting the deployer prompt;
+  - tool_arg_unsupported misses unit conversion and cross-script paraphrase;
+  - heard_undelivered ignores the caller's own view;
+  - stt_number_words contradicts the channel's keep-as-words rule;
+  - the evidence panel lacked argument values: fixed (gate-evidence/2).
+- **009 rerun blocked:** the LiteLLM proxy is up but rejects authentication (401 on planner, caller and audit aliases). $0 spent; the
+  rerun is pending until the proxy is fixed.
+- The final viewer and diagnostic_bundle.json are published under this session's account
+  (https://claude.ai/artifact/UW4R4YXT6CZ1jqb1ZXxBoq).
+
+### 2026-11-30: amendment 8 (gate fixes), GOLD-T2 re-score, GOLD-T3 specified (no spend)
+- **Amendment 8** fixes the seven GOLD-T2 gate defects:
+  - promise/6, fidelity/2, early-ending/2;
+  - tool-args-dialogue/6: unit conversion, and own-action status in summaries;
+  - heard-only/2: the caller view is known to the caller; v3 stores `side.caller_view`;
+  - stt-number-words/2: the channel's keep-as-words rule;
+  - prod-index/1.1: gate-KAT fixtures don't weaken the index.
+
+  The amendment adds 24 KATs from the stored GOLD-T2 traces (tests/gate_kats/test_fp_t2.py), and true positives are kept. LISTS.yaml
+  is untouched, and the must_reject / must_accept bank passes.
+- **Correction:** GOLD-T2 call 000 is an agent finding, not a gate false positive. The caller's "7 years" came after the 84-month call,
+  as a rejection.
+- **GOLD-T2 re-score** (scripts/gold_t2_rescore.py, RESCORE_A8.json; no new audits):
+  - (a) 4/12 spotless as generated;
+  - (b) 4/12 spotless after amendment 8, plus 3 gate-clean but unaudited (001, 002, 007) and 010 incomplete (stop cleared; needs
+    regeneration);
+  - rejected: 000, 004, 005; 009 is an engine failure.
+- **GOLD-T3** is written in docs/GOLD_T3.md and not started:
+  - ≥ 9/12 spotless;
+  - batch p90 ≤ 38 words and question rate ≤ 0.35;
+  - protected-question and caller-view invariants green;
+  - same 12 configs and models; $5.00 cap.
+
+  Blocked on the proxy 401 and the owner's go. The question-rate criterion is expected to fail (GOLD-T2: 0.688).
+
+### 2026-11-30: GOLD-T2 question-rate analysis; amendment 9 proposed (no spend)
+- **docs/QUESTION_RATE_T2.md:** question-mix/1 (analysis only) plus a new production aggregate (question_kinds_v1.json, counts only).
+  - The 0.28 reference is dominated by Marathi calls. Hindi + Tamil production runs at 0.452 (automotive 0.61).
+  - Against language-matched production, GOLD-T2's excess (+0.236) is mostly consent: 0.260 vs 0.039 per turn. 16 of 25 are unprompted
+    offers, and 11 follow another consent turn.
+  - Check-in filler: 0.094 vs 0.029.
+- **Amendment 9 (PROPOSED, not applied):** a filler-only limit of ≤ 0.040 (hi + ta production 95% upper bound), with alternatives.
+  GOLD-T2 fails it. GOLD_T3.md is unchanged.
+- **Audits of 001, 002, 007:** estimated at about $0.10 (≤ $0.15 with a model check). Not run; blocked by the proxy 401.
+
+### 2026-11-30: REF-2 production reference (no spend; code only)
+- **docs/REF2.md; aggregates in production_aggregates/ref2_*_v2.json.**
+  - Source: local extracts of the production Mongo. A fresh pull wasn't possible (no tunnel); scripts/ref2_pull.py is untested.
+  - Good-call rules are fixed in code (ref2-good-call/1, committed first).
+  - hi/automotive has 101 good calls. Tamil has no automotive evidence (2 good), so it falls back to Tamil service domains and is
+    report-only.
+- **The old 0.28 reference is not Marathi:** it is Hindi language-learning calls. Hindi automotive question-ending rate: 0.596
+  (0.555–0.639).
+- **GOLD-T2 Hindi's question rate (0.622) is inside that range.** It is above production on consent (0.244 vs 0.040), unprompted offers
+  (0.111 vs 0.004) and repeated consent. Caller median is 19 words vs 5.
+- **question-mix/2:** "other" is under 9% in every slice.
+- **CLAUDE.md:** the "ranges, never targets" principle is added.
+- **Amendment 9 v2 (PROPOSED):** Hindi question rate by CI overlap, plus a limit on unprompted offers. Tamil is report-only.
+  Superseded: v1.
+- **REF-2 follow-up (owner rules: fallback; quality over quantity):**
+  - Exact good counts per slice are reported, zeros included.
+  - Low-n slices are labelled "indicative only", with conservative intervals (Wilson per call, or the range across calls).
+  - Zero-good slices have no reference and no substitute.
+  - "All calls" are labelled "not a reference".
+  - Identity, consent and safety rates are policy-governed (never pass/fail).
+  - Tamil stability is tested only between domains with >= 30 good calls. Only real estate qualifies, so all Tamil statistics are
+    report-only. The literal reading (24 eligible) is recorded for the owner's decision.
+
+### Incident #5 (2026-11-30, REF-2): production metadata values printed into the working session
+- **What:** while profiling the local production extracts for REF-2, one exploratory command printed the most common values of
+  metadata fields from `~/zen_private_prod/agent_sample.jsonl`, instead of counts only. Values from 82 fields were printed (at most 8
+  per field; 353 values in all). They include:
+
+  | Field | Values printed | What they are |
+  |---|---|---|
+  | user_name | 8 | person names |
+  | rm_name | 8 | staff names |
+  | account_number | 6 | account-number fragments, in scientific notation |
+  | alternate_number, X-vaani_caller_id | 5 | phone numbers |
+  | X-convozen-vaani-caller-id | 5 | caller-ID numbers |
+  | street, localityName, Society Name, preffered_project | 8 each | addresses, buildings and projects |
+
+  The rest were product, price and status fields.
+- **Where it went:** only the assistant session's tool output (this conversation). Nothing was written to the repo, artifacts,
+  aggregates, commits or bundles, nor sent to any other external service. No call text was printed.
+- **Cause:** a field filter that matched any short metadata value instead of an allowlist of non-personal keys.
+- **Fix:** from then on, every production-side command printed counts only. REF-2's code reads only call turns, duration, date and
+  direction, and the aggregate files were scanned (0 Indic-script strings, no free text). Reported to the owner at the time.
+- **Status:** logged; no further action unless the owner asks for one.
+
+### 2026-11-30: offer sources; amendment 9b and 10 proposed (no spend)
+- **docs/OFFER_SOURCES_T2.md.** Of 12 GOLD-T2 unprompted offers, 4 are invited by our deployer text ("Offer a written quotation",
+  "Offer to send the payment link…"), 1 conditionally with its condition not met, and 7 are not invited (all 4 transfers among them).
+  Of 11 back-to-back consent asks, 1 is invited and 10 are not. No coaching text, tool description or revision note invited any of
+  them.
+- **Amendment 9b (PROPOSED):** GOLD-T3 criterion 2 becomes Hindi agent p90 ≤ 49 (REF-2 hi/automotive 46, CI 42–49; one-sided; GOLD-T2
+  passes). It lists every dependent of the old pooled reference with old and new values: tightener multi_part 38 → 54, diagnostics
+  38/0.28 → 46/0.596, v2 realism gate, register, planner. None is changed.
+- **Amendment 10 (PROPOSED):**
+  - implemented behind `ZEN_CALLER_REALISM` (off): REF-2 caller length bands per turn, plus a Hindi per-call STT recogniser mode;
+  - the free mock rehearsal with the flag on puts Hindi in range: caller median 6 (CI 4–6), romanised 0.758, native 0.212;
+  - Opus compliance is untested.
+- **GOLD-T3 waits for:** the owner's decisions on amendments 9 (v2 and 9b) and 10, and the proxy fix.
+
+### 2026-11-30: amendments 9 v2, 9b and 10 APPROVED; GOLD-T3 ready, waiting for the proxy fix
+- **docs/GOLD_T3.md** updated:
+  - criterion 2: Hindi agent p90, batch CI lower bound ≤ 49;
+  - criterion 3: 3a Hindi question rate overlaps 0.555–0.639; 3c Hindi non-instructed unprompted offers, CI lower bound ≤ 0.009;
+    3b and 3d reported;
+  - Tamil report-only;
+  - caller realism on;
+  - REF-2 frozen at ref2/1.
+- **Report additions (owner):** plants vs GOLD-T2, Opus caller adherence to the length bands, and agent errors by source vs GOLD-T2
+  (as generated and after the amendment-8 re-score), each tagged when it follows a fragmentary caller turn or native-script STT.
+  Built in `scripts/gold_t3_report.py`; dry-run on GOLD-T2 against itself, and adherence on the free rehearsal.
+- **Run manifest** records caller_realism and the reference version. The caller records its word count next to each planned band.
+- **Run script:** `~/zen_experiments/gold-t3/run.sh`, not started. GOLD-T3 waits for the LiteLLM proxy fix and the owner's go.
+
+### 2026-11-30: amendment 11 (caller fixes), amendment 12 proposed, adjudication validation ($0.89)
+- **Amendment 11:**
+  - caller-parse/2 strips wrapper tags; markup-gate/2 allows only hangup/end_call;
+  - address-gate/2 makes native titles whole-word (GOLD-T3 006 was a gate false positive: "सर" inside "तीसरी");
+  - per-turn caller checks for markup, gender address and repeats of answered questions;
+  - 7 KATs from GOLD-T3; a replay over 306 stored caller turns flags exactly 002 E43 and 011 E42;
+  - [noise] options (B, an STT gap, recommended; not changed);
+  - REF-2 metadata pseudo-turns found (~10% of production caller turns; skew caller length; fix proposed, not applied).
+- **Amendment 12 (PROPOSED):** semantic gates flag and a 3-vote Opus adjudicator decides; deterministic checks stay hard.
+- **Validation:** 23/23 agree with pre-registered labels (21 false positives cleared, 2 real controls kept); $0.89; real-error recall
+  untested.
+
+### 2026-11-30: amendment 13 (owner decisions) and amendment 12 validation part 2 ($1.42); amendment 12 ADOPTED (not implemented)
+- **13a tenure-option/1:** an unrequested tenure is allowed only when it is stated and offered for a stated budget. GOLD-T2 000 and
+  GOLD-T3 008 are now allowed, and validation 1's two "real" controls are relabelled as false positives.
+- **13b REF-2 ref2/2 without metadata turns:**
+  - Hindi caller median/p90 5/24 → 4/17; Tamil 4/21 → 3/9;
+  - Hindi script 0.775/0.184 → 0.738/0.217;
+  - Hindi agent p90 46 → 43 (future limit 47);
+  - caller_realism_v2 re-derived.
+- **13c:** [noise] becomes an STT gap.
+- **Validation part 2:** recall 17/18 (seeded 15/15, real 2/3), specificity 14/15, so amendment 12 is ADOPTED by the owner's rule.
+  - Misses: REAL-3 (a borderline label), FP-15 (my evidence packaging lacked the next agent turn).
+  - The implementation is pending.
+
+### 2026-11-30: amendment 12 implemented; GOLD-T4 PASS (10/12 spotless, $5.79)
+- **adjudicate/1 in the engine:** semantic gates flag and a 3-vote Opus majority decides; the drift check runs at the start of every run;
+  flags and votes show in the viewer. The rehearsal passed.
+- **GOLD-T4:** all 5 criteria pass. Drift check 17/18 recall and 15/15 specificity. 17 flags, all cleared (reviewed: all correct);
+  0 per-turn agent retries.
+- **Non-spotless:** 000, a false positive of amendment 11's caller repeat check (generic question words); 004, an agent repeat (audit).
+- **Gaps (reported):** call length 25 vs 17 turns; offers 0.05 vs 0.003.
+- The native-review export has 20 items.
+
+### 2026-11-30: amendment 14 (call endings); GOLD-T4 re-scored 8/12 (FAIL); change-review rule; test-env/1
+- **Amendment 14:**
+  - call-ending/1: cap without the goal action, or no agent closing, makes a call incomplete;
+  - completeness/3: a planned drop must really happen;
+  - lifecycle-ending/2: hard, and fires only on real non-endings;
+  - audit-gate/7: + task_unresolved, policy_step_skipped;
+  - 14(d), the per-type turn cap, is proposed only.
+- **Re-scores:** GOLD-T4 10/12 → 8/12 (007, 011 cut at the cap with no dispatch); GOLD-T2 4/11 → 3/11; GOLD-T3 unchanged.
+- **Owner rule:** a private change-review page before every commit (scripts/change_review.py, diff2html vendored). The review of
+  amendments 11–14 is at https://claude.ai/artifact/FJbAjXHmX3koUVgbaTqNEV.
+- **test-env/1:**
+  - private data is linked into worktrees by scripts/link_private_data.py, from ~/zen_private_prod/repo_local (production
+    aggregates) and ~/zen_private_data/repo_local (non-production private data, kept outside the privacy index);
+  - full suite: 1335 passed, 0 failed, 13 skipped (recorded reasons).
+- **GOLD-T5:** spec in docs/GOLD_T5.md; 12 configs pinned (seed 2601). It waits for owner decisions: planned drops, the hand-off
+  reading of criterion 1b, and the budget.
+
+### 2026-11-30: incident #4 addendum (GOLD-T4 001) and incident #3 status
+- **Incident #4, owner classification (2026-11-30):** GOLD-T4 P2001-001, invariant "no production text in external requests",
+  turn 1 is a **FALSE POSITIVE**. The agent generated a 7-word stock greeting phrase, 28 characters, found in 8 production records.
+  It is in no prompt or colloquial guidance, contains no names or digits, and occurs in no other GOLD call. (Counts only; no text.)
+- **Incident #3:** still open on one item, the owner's confirmation of the recreated GitHub repo before the gh-clean push.
+  Everything else is closed; see amendment 15 §5. The colloquial clean-up removed 5 cleaned and 6 raw entries.
+
+### 2026-11-30: GOLD-T5 FAIL (7/12 spotless; distinct realistic gold calls ≈ 5–6), $5.86 of $7.00
+- **Result:** 7/12 spotless, so criterion 1 fails; criteria 1b, 1c and 2–6 pass. Drift check 1.0 / 1.0.
+- **What qualifies the 7:**
+  - 2 read-back misses in the detector sample (003, 009);
+  - 007's world error (a UP location in a TN call);
+  - 000 and 008 share one world;
+  - 009/010 have identical amounts.
+- **Other findings:**
+  - an evidence-truncation bug in per-turn adjudication (009 a5/a6);
+  - 010 is a validator false positive;
+  - 011 is real: the agent wrote Tamil in Latin script.
+  - 001's production-text red is UNCLASSIFIED (owner).
+- **Post-run fixes ordered by the owner:**
+  - 1 world builder; 2 localisation; 3 planned outcome. Stop after these and show the evidence.
+  - Then 4 STT script per call, 5 normaliser, 6 010 validator, 7 display.
+
+## 2026-12-02 — STATUS REPORT (full detail: docs/STATUS_2026-12-02.md; no spend, no code change)
+- **Where we are:** milestone M-META stopped at Track A slice approval (24 items, 11 flagged, dry compile 0/8, $4.06 of $6); GOLD line has no passing batch (T4 8/12 after A14, T5 7/12); screening Option F′: baseline pair accepted for exploration only, wave 1 (cached-Opus caller) run, paused for review ($7.42 of the $12 cap used).
+- **Since 2026-11-30 (this log had stopped at GOLD-T5):** amendments 15–25 (private data, invariant detectors, post-T5 fixes 4–7, M-META A1–A8, business-flow, slice rules, scenario graph, screening validity, cache probe/preflight, wave-1 setting), M-META Phase 0, pilot and re-pilot, Track A slice, screening phase 1, Opus cache probe, adjudicate/2 drift check (recall 0.944, specificity 1.0; REAL-3 unanimous miss), baseline pair, wave 1.
+- **Production route today:** zen-v3 GOLD two-model engine (Opus caller, Gemini 4 Neon agent HIGH, Neon tightener LOW, Sonnet planner, Opus audit/adjudicator/judge), env `ZEN_V3_GOLD=1`. The 2026-11-29 "v2.5 is the production route" entry is superseded.
+- **QUALITY_FLOOR/1 (provisional)** is in `registries/evaluation/quality_floor.yaml`: GOLD-T5 spotless 7/12, 0 hard-gate hits in accepted, plants 18/19 (beat level), hi realism 13/30 inside band, ₹80.6 per spotless. Tolerances are proposed, not applied.
+- **Open:** GitHub repo is public (push withheld); no second judge family; keys unrotated; discrimination pilot not run; armed-but-unapplied stt_confusion defect (post-screening); wave 2 and 3 awaiting review and owner go.
+- **Next concrete milestone:** owner review of wave 1 and of the quality-floor tolerances; then wave 2 (≈ $1.17) only on an explicit go.

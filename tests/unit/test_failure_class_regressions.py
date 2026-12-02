@@ -283,11 +283,11 @@ def test_closing_followed_by_backchannel_is_a_proper_ending():
     ok = _t(base + [{"id": "E6", "type": "customer_speech", "reference_text": "ठीक है", "annotations": {"backchannel": True}},
                     {"id": "E7", "type": "call_ended"}], lang="hi-IN")
     r = _r(); check_lifecycle(ok, r)
-    assert "lifecycle_no_ending" not in {w.code for w in r.warnings}
+    assert "lifecycle_no_ending" not in {w.code for w in r.warnings} | {e.code for e in r.errors}
     bad = _t(base + [{"id": "E6", "type": "customer_speech", "reference_text": "एक मिनट रुकिए मुझे एक और बात पूछनी थी"},
                      {"id": "E7", "type": "call_ended"}], lang="hi-IN")
     r = _r(); check_lifecycle(bad, r)
-    assert "lifecycle_no_ending" in {w.code for w in r.warnings}
+    assert "lifecycle_no_ending" in {e.code for e in r.errors}          # lifecycle-ending/2 (amendment 14b): a hard check
 
 
 # FC-CALENDAR-INFERENCE: a weekday derived from a VISIBLE date is legitimate; one for a guessed date is not

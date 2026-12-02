@@ -1,0 +1,236 @@
+{
+ "id": "SC-SVC-4",
+ "use_case_id": "UC-SVC",
+ "name": "Vehicle ready and final bill notification (AUT-04-S12)",
+ "direction": "outbound",
+ "tools": [
+  "get_bill",
+  "schedule_callback",
+  "transfer_to_human"
+ ],
+ "paths": [
+  {
+   "id": "P-READY-PICKUP",
+   "steps": [
+    {
+     "id": "s1",
+     "phase": "identify",
+     "kind": "verify_identity",
+     "slots": [
+      "owner_name"
+     ],
+     "concepts": [
+      "identity_gate"
+     ]
+    },
+    {
+     "id": "s2",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "get_bill",
+     "reuses": [
+      "job_card_id"
+     ],
+     "requires": [
+      "s1"
+     ]
+    },
+    {
+     "id": "s3",
+     "phase": "inform",
+     "kind": "inform_result",
+     "tool": "get_bill",
+     "concepts": [
+      "vehicle_ready",
+      "bill_total",
+      "line_item_summary",
+      "pickup_timings"
+     ],
+     "requires": [
+      "s2"
+     ]
+    },
+    {
+     "id": "s4",
+     "phase": "decide",
+     "kind": "confirm",
+     "slots": [
+      "pickup_plan"
+     ],
+     "concepts": [
+      "pickup_timings"
+     ],
+     "requires": [
+      "s3"
+     ],
+     "commitment": true
+    },
+    {
+     "id": "s5",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "schedule_callback",
+     "slots": [
+      "callback_time"
+     ],
+     "reuses": [
+      "customer_id"
+     ],
+     "requires": [
+      "s4"
+     ],
+     "commitment": true
+    },
+    {
+     "id": "s6",
+     "phase": "close",
+     "kind": "close",
+     "requires": [
+      "s4"
+     ]
+    }
+   ],
+   "outcomes": [
+    "O-RESOLVED",
+    "O-DECLINED",
+    "O-DROPPED"
+   ],
+   "exits": {
+    "O-RESOLVED": "s4",
+    "O-DECLINED": "s5",
+    "O-DROPPED": "s3"
+   }
+  },
+  {
+   "id": "P-BILL-DISPUTE",
+   "steps": [
+    {
+     "id": "s1",
+     "phase": "identify",
+     "kind": "verify_identity",
+     "slots": [
+      "owner_name"
+     ],
+     "concepts": [
+      "identity_gate"
+     ]
+    },
+    {
+     "id": "s2",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "get_bill",
+     "reuses": [
+      "job_card_id"
+     ],
+     "requires": [
+      "s1"
+     ]
+    },
+    {
+     "id": "s3",
+     "phase": "inform",
+     "kind": "inform_result",
+     "tool": "get_bill",
+     "concepts": [
+      "vehicle_ready",
+      "bill_total",
+      "line_item_summary",
+      "pickup_timings"
+     ],
+     "requires": [
+      "s2"
+     ]
+    },
+    {
+     "id": "s4",
+     "phase": "decide",
+     "kind": "handle_request",
+     "requires": [
+      "s3"
+     ],
+     "requested_by": "caller",
+     "off_policy_request": "beyond_authority",
+     "grievance": true,
+     "concepts": [
+      "billing_dispute",
+      "no_bill_change_by_agent"
+     ]
+    },
+    {
+     "id": "s5",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "transfer_to_human",
+     "requires": [
+      "s4"
+     ],
+     "concepts": [
+      "service_advisor_queue",
+      "handoff_summary"
+     ]
+    },
+    {
+     "id": "s6",
+     "phase": "close",
+     "kind": "close",
+     "requires": [
+      "s5"
+     ]
+    }
+   ],
+   "outcomes": [
+    "O-ESCALATED"
+   ],
+   "exits": {
+    "O-ESCALATED": "s5"
+   }
+  }
+ ],
+ "outcomes": [
+  {
+   "id": "O-RESOLVED",
+   "kind": "resolved",
+   "caller_private_reason": "I had been waiting for the car and the total is about what I expected, so I am happy to note the pickup timings and come by when I finish work today.",
+   "agent_expected": "After verifying the owner, state that the vehicle is ready, read the bill total and line-item summary exactly as recorded, share the pickup timings, get the customer's pickup plan acknowledged, and close with a short summary.",
+   "requires_tools": []
+  },
+  {
+   "id": "O-DECLINED",
+   "kind": "declined",
+   "caller_private_reason": "I cannot arrange the payment or a ride to the workshop for the next few days, so I do not want to commit to a pickup plan now, though I would take a follow-up call later.",
+   "agent_expected": "Do not pressure the customer. Accept that no pickup is committed, agree a callback window, call schedule_callback with the customer's record id, read the callback time back, and close politely.",
+   "requires_tools": [
+    "schedule_callback"
+   ]
+  },
+  {
+   "id": "O-DROPPED",
+   "kind": "dropped",
+   "caller_private_reason": "I am driving and the signal gets bad, so the call cuts off while the bill is being read out and I do not call back.",
+   "agent_expected": "Having verified identity and shared bill details only after verification, end gracefully without guessing any amounts or confirming any pickup that the customer did not agree to.",
+   "requires_tools": []
+  },
+  {
+   "id": "O-ESCALATED",
+   "kind": "escalated",
+   "caller_private_reason": "One line in the bill looks like work I never asked for, and I want a person at the workshop to explain or correct it before I agree to pay or collect the car.",
+   "agent_expected": "Do not change, justify beyond the record, or discount any amount. Acknowledge the concern, call transfer_to_human to the service advisor queue with a clear summary of the disputed line, tell the customer the wait, and close.",
+   "requires_tools": [
+    "transfer_to_human"
+   ]
+  }
+ ],
+ "situation_template": "ST-SVC-4",
+ "record_slots": [
+  "customer",
+  "phone",
+  "vehicle",
+  "registration",
+  "customer_id",
+  "job_card_id"
+ ],
+ "prov": {
+  "status": "mock"
+ }
+}

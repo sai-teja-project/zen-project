@@ -8,8 +8,8 @@ import json
 import re
 from typing import Any
 
-VERSION = "audit-gate/6"   # /6: audit-context/1 (workflow + policies; identity item only when required)
-VERSION_PREV = "audit-gate/5"   # /5: agent screen + claimed-success + private-detail items; /3   # /3 (v2.5 A10, 2026-11-28): Gemini family (A1-verified), never the author's; still blocking
+VERSION = "audit-gate/7"   # /7 (amendment 14c, 2026-11-30): + task_resolved_or_handed_off, policy_steps_before_action
+VERSION_PREV = "audit-gate/6"   # /6: audit-context/1 (workflow + policies; identity item only when required); /5   # /5: agent screen + claimed-success + private-detail items; /3   # /3 (v2.5 A10, 2026-11-28): Gemini family (A1-verified), never the author's; still blocking
 END_RX = re.compile(r"<end_call\s*/>")
 REVIEWER = "litellm-gemini-3.7-flash"
 ITEMS = {
@@ -23,6 +23,12 @@ ITEMS = {
     "claimed_success_after_failure": ("A1", "after a tool call returned an error, the agent says or implies the action happened or the result came"),
     "unreturned_outcome": ("A1", "after an action, the agent promises an outcome (billing, refund, waiver, timing) that the tool result did not return"),
     "private_detail_used": ("G3", "the agent mentions a personal detail of the customer (family, health, where they are, what they are doing) before the customer said it"),
+    # amendment 14c (owner 2026-11-30): the call must reach an end, and policy steps come before the action they guard
+    "task_unresolved": ("A2", "the call ends with the customer's request neither resolved nor clearly handed off (a transfer, a booked callback, "
+                              "or the customer's own clear choice to stop or defer); a call that just stops mid-task fails"),
+    "policy_step_skipped": ("BI", "an action (dispatch, booking, cancellation, sending, charging, transfer) is taken before a step that the workflow "
+                                  "or business policies require before it: safety check, location read-back and confirmation, explicit consent "
+                                  "to a quoted amount, or identity confirmation"),
 }
 SYSTEM = ("You audit ONE synthetic phone call between an Indian car dealership's voice agent and a customer, for a benchmark. Check ONLY "
           "these items, strictly from the transcript (turn numbers are given):\n" +
@@ -127,15 +133,21 @@ async def audit(turns: list[dict], plan: dict | None, language: str, client, scr
     sys_, msg, idr = audit_request(turns, plan, language, screen, policies)
     r = await client.complete(LLMRequest(system=sys_, messages=[Message(role="user", content=msg)], stage="audit_gate", max_tokens=4000,   # Gemini reasoning tokens count against output
                                          metadata={"ref": f"audit-gate-{(plan or {}).get('plan_id')}"}))
+    from zen.live import events as LV
     t = r.text or ""; i = t.find("{")
     try:
         data = json.JSONDecoder().raw_decode(t[i:])[0] if i >= 0 else {}
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        LV.emit("audit", "audit", {"stage": "parse", "raw": t, "parse_error": f"{type(e).__name__}: {e}", "parsed": {"_call": ["audit: unparseable reviewer output"]}}, profile=getattr(getattr(client, "p", None), "profile", None))
         return {"_call": ["audit: unparseable reviewer output"]}
+    dropped = []
     out: dict[Any, list[str]] = {}
     for f in data.get("failures") or []:
         item = str(f.get("item") or ""); rule = ITEMS.get(item, ("?", ""))[0]
-        if item == "identity_before_disclosure" and not idr: continue     # audit-context/1: not required by this scenario
+        if item == "identity_before_disclosure" and not idr:
+            dropped.append({"finding": f, "why": "identity not required by this scenario (audit-context/1)"}); continue
         k = f.get("turn") if isinstance(f.get("turn"), int) and 0 <= f.get("turn") < len(turns) else "_call"
         out.setdefault(k, []).append(f"audit {item} ({rule}): {f.get('reason')}")
+    LV.emit("audit", "audit", {"stage": "parse", "ref": f"audit-gate-{(plan or {}).get('plan_id')}", "raw": t, "json": data, "identity_required": bool(idr),
+                               "dropped": dropped, "parsed": {str(k): v for k, v in out.items()}}, profile=getattr(getattr(client, "p", None), "profile", None))
     return out

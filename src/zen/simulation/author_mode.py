@@ -210,9 +210,11 @@ def plan_block(plan: dict[str, Any] | None, plines: dict | None = None, storylin
                      f"(name, or a detail only the customer knows). Example: «{ID_CHECK.get(plan.get('language') or 'hi-IN', ID_CHECK['hi-IN'])}»")
     sc_ = recog_scripts(plan, plan.get("language") or "hi-IN", 16)
     if storyline:                                   # storyline/1: the recogniser's script is chosen by code; the author writes SAID in it
-        lines.append("- Script of what each customer turn SAYS (the production recogniser's output script, chosen by the system): " +
-                     ("every customer turn in romanised Hindi (Latin letters)" if (plan.get("language") or "hi-IN") == "hi-IN" else
-                      ", ".join(f"{k + 1} {x}" for k, x in enumerate(sc_)) + " (latin = romanised Tamil; native = Tamil script; mixed = both)") +
+        lines.append("- Script of what each customer turn SAYS (the recogniser's output convention of this deployment, fixed by the system): " +
+                     {"romanised": "every customer turn in Latin letters (romanised)",
+                      "native": "native script, with IDs and registrations in Latin",
+                      "mixed": ("English sentences and ID/number-only turns in Latin; a one- or two-word turn right after a Latin turn stays "
+                                "Latin; every other turn in native script")}[sc_[0]] +
                      ". Write `said` (or the fragments) in that script; ids and numbers exactly as the customer would say them.")
     elif (plan.get("language") or "hi-IN") == "hi-IN":
         lines.append("- Recognised text (`recognised`) of EVERY customer turn is romanised Hindi in Latin script (the production recogniser), never Devanagari, even when the customer's line is planned in Devanagari.")
@@ -447,8 +449,9 @@ async def _run(sit, client, targets, rec, side, plan=None, post_check=None, repa
                     from zen.simulation.stt_channel import channel
                     heard, _chg = channel(heard, sit.language, _records(world.initial_state))
                     from zen.simulation.romanise import to_script     # romanise/1 (owner item 1): the channel sets the recognised script (R4)
-                    _sc_ = recog_scripts(RUN_PLAN.get(sit.id) or {"plan_id": sit.id}, sit.language)
-                    if cust_n <= len(_sc_): heard = to_script(heard, sit.language, _sc_[cust_n - 1])
+                    _sc_ = recog_scripts(RUN_PLAN.get(sit.id) or {"plan_id": sit.id}, sit.language, 1)
+                    from zen.simulation import stt_profile as _SP   # stt-profile/1: deterministic per-turn rule, no draw
+                    heard = _SP.apply(heard, sit.language, _sc_[0], side.setdefault("stt_profile_state", {"profile": _sc_[0]}))
                     if err:                                 # a turn tagged as a confusion must differ from what was said
                         same = lambda a, b: re.sub(r"\W+", " ", a).strip().lower() == re.sub(r"\W+", " ", b).strip().lower()
                         if same(heard, channel(said, sit.language, _records(world.initial_state))[0]):
@@ -855,10 +858,11 @@ SCRIPT_MIX = {"hi-IN": [("latin", 1.0)], "ta-IN": [("latin", 0.72), ("native", 0
 
 
 def recog_scripts(plan: dict, language: str, n: int = 24) -> list[str]:
-    """R4 (Round B): the recognised-text script of each customer turn, drawn from the production mix (seeded by the plan)."""
-    import random as _r
-    mix = SCRIPT_MIX.get(language, SCRIPT_MIX["hi-IN"]); rng = _r.Random(f"recog-script|{(plan or {}).get('plan_id')}")
-    return [rng.choices([m for m, _ in mix], weights=[w for _, w in mix])[0] for _ in range(n)]
+    """stt-profile/1 (owner fix 4, 2026-12-01; amendment A7): the caller's recognised-text script is a DEPLOYMENT property. One profile
+    (native | romanised | mixed) for every turn of the call; the per-turn script follows the deterministic rule in stt_profile.apply.
+    Replaces the per-turn draws (SCRIPT_MIX and amendment 10's script_plan)."""
+    from zen.simulation import stt_profile as SP
+    return [SP.profile_for_plan(plan, language)] * n
 
 
 def script_kind(text: str) -> str:

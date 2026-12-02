@@ -145,6 +145,11 @@ def mock_situation(plan: dict):
             break
         f_ = rng.choices(pool, weights=w_)[0]; order.append(f_); pool.remove(f_)
     fs = order; start = 0
+    pin = plan.get("pin_situation")                        # world-pin/1 (GOLD-T2): reproduce an earlier run's exact world per call
+    if pin:
+        fs = [f for f in fs if load(f, fill=False).id == pin["situation_id"]]
+        if not fs:
+            plan["_synthesis_problems"] = [f"pinned situation {pin['situation_id']} not found"]; return None
     from zen.simulation.author_mode import remap_ids, vary_records
     for k in range(len(fs)):
         s0 = load(fs[(start + k) % len(fs)], fill=False); s = s0.model_copy(update={"language": plan["language"]})
@@ -152,9 +157,13 @@ def mock_situation(plan: dict):
         s = s.model_copy(update={"id": f"{s.id}-{plan['plan_id']}"})
         from zen.simulation.world_check import bill_issues, brand_issues, figure_signature
         w = None
-        for shift in range(len(__import__("zen.simulation.author_mode", fromlist=["x"]).FACTORS)):   # world-diversity/1: no shared figures
+        _shifts = [pin["factor_shift"]] if pin else range(len(__import__("zen.simulation.author_mode", fromlist=["x"]).FACTORS))
+        for shift in _shifts:   # world-diversity/1: no shared figures (world-pin/1: the pinned shift only)
             w = build(s); w._factor_shift = shift; remap_ids(w, s); vary_records(w, s, s.language)    # check the FINAL per-call world
             if figure_signature(w.initial_state) not in BATCH_SIGS or not figure_signature(w.initial_state): break
+        if pin:                                            # world-pin/1: no batch-diversity re-choice; the earlier run already chose
+            plan["factor_shift"] = pin["factor_shift"]; plan["situation_kind"] = kinds.get(fs[0]); plan["situation_id"] = s0.id
+            return s
         if s0.id in BATCH_SITS and k < len(fs) - 1:                       # no two calls in a batch share a situation storyline
             continue
         from zen.simulation.world_check import booking_issues
@@ -414,6 +423,9 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
     from zen.engine import v3 as V3
     res = {"plan_id": plan["plan_id"], "archetype": plan["archetype"], "language": plan["language"], "conditions": [c["condition"] for c in plan["conditions"]]}
     sit = feasible_situation(plan)
+    from zen.live.events import emit as _lve0
+    _lve0("decision", "planner", {"what": "situation_sampling", "found": sit is not None, "situation_id": getattr(sit, "id", None),
+                                  "seed": getattr(sit, "seed", None)}, call=plan["plan_id"])
     if sit is None:
         led.reject(plan["plan_id"], "no_situation", ["none"]); return {**res, "status": "rejected", "gates": {"no_situation": ["none"]}}
     from zen.providers.base import make_client
@@ -422,7 +434,7 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
         from zen.simulation.situation import build as _b
         from zen.simulation.author_mode import precompute as _pc, remap_ids as _rm, vary_records as _vr
         w_ = _b(sit); _rm(w_, sit, confusable=True); _vr(w_, sit, sit.language)
-        clients = {"caller": MockV3("caller"), "agent": MockV3("agent", sit, _pc(w_)), "planner": None,
+        clients = {"caller": MockV3("caller"), "agent": MockV3("agent", sit, _pc(w_)), "planner": None, "adjudicator": MockV3("adjudicator"),
                    **({"tightener": MockV3("tightener")} if os.environ.get("ZEN_V3_GOLD") == "1" else {})}
     else:
         L = out / "api_ledger.jsonl"
@@ -430,15 +442,33 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
         clients = {"caller": make_client("engine-claude-opus" if gold else "vertex-gemini-4-hydrogen", ledger_path=L, cache=False),
                    "agent": make_client("vertex-gemini-4-neon" if gold else "litellm-sonnet", ledger_path=L, cache=False),
                    "planner": make_client("litellm-sonnet", ledger_path=L, cache=False),
+                   "adjudicator": make_client("engine-claude-opus", ledger_path=L, cache=False),     # amendment 12
                    **({"tightener": make_client("vertex-gemini-4-neon", ledger_path=L, cache=False)} if gold else {})}
     side: dict = {}
     try:
         rec = await V3.run_call(plan, sit, clients, side)
     except Exception as e:  # noqa: BLE001
+        from zen.live.events import emit_exception as _lvx; _lvx("realisation", e, call=plan["plan_id"])
         led.reject(plan["plan_id"], "realisation", [f"{type(e).__name__}: {str(e)[:200]}"])
         return {**res, "status": "rejected", "gates": {"realisation": [str(e)[:160]]}}
     g, t, rd, located, a = all_gates(rec, side, plan)
-    drop_unrealised(g, plan)
+    from zen.live.events import emit as _lve
+    _lve("gate_eval", "gate", {"who": "end_of_call", "inputs": {"trace_id": rec.trace.get("trace_id"), "events": len(rec.trace.get("events") or []),
+         "located_boundaries": len(located)}, "validation": rec.validation, "failures": dict(g), "verdict": "fail" if g else "pass"}, call=plan["plan_id"])
+    _g0 = dict(g); drop_unrealised(g, plan)
+    if _g0 != g: _lve("decision", "gate", {"what": "drop_unrealised", "before": _g0, "after": dict(g)}, call=plan["plan_id"])
+    if os.environ.get("ZEN_ADJUDICATE") == "1" and clients.get("adjudicator") is not None:    # adjudicate/1 (amendment 12): end of call
+        from zen.engine import adjudicator as AJ
+        flags = AJ.end_of_call_flags(g, rec.validation or {})
+        for f_ in flags:
+            evid_ = AJ.call_evidence(rec.trace, f_["event"], f_["gate"], f_["message"], side.get("caller_view"))
+            res_ = await AJ.adjudicate(clients["adjudicator"], evid_, f"{plan['plan_id']}-eoc-{f_['event']}-{f_['gate'].split()[0]}")
+            f_.update(res_); rec_ = {"stage": "end-of-call", **f_, "evidence": evid_}
+            side.setdefault("adjudications", []).append(rec_); _lve("adjudication", "adjudicator", rec_, call=plan["plan_id"])
+        if flags:
+            _g1 = dict(g); g = AJ.apply_end_of_call(g, flags, rec.validation or {})
+            _lve("decision", "adjudicator", {"what": "end_of_call_adjudication", "before": _g1, "after": dict(g),
+                                             "flags": [{k: f_[k] for k in ("gate", "event", "majority", "decision")} for f_ in flags]}, call=plan["plan_id"])
     if side.get("per_turn_failed"):                               # V3-T2: a call stopped by the per-turn gates is failed (clean prefix), never salvaged
         pf = side["per_turn_failed"]; g = {"per_turn": [f"{pf['role']} turn {pf['turn']}: {k}: {v[0][:140]}" for k, v in pf["gates"].items()], **g}
     if not g:                                                     # blocking audit (Hydrogen LOW), never the author's family
@@ -452,8 +482,10 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
                                                     screen=_sv(rec.trace.get("agent_system_prompt") or ""),
                                                     policies=_pc(rec.trace.get("agent_system_prompt") or ""))   # audit-context/1
             except Exception as e:  # noqa: BLE001
+                from zen.live.events import emit_exception as _lvx; _lvx("audit", e, call=plan["plan_id"], auditor=ap_)
                 one_ = {"_call": [f"audit error: {str(e)[:120]}"]}
             side["audit_runs"].append({"after_repairs": 0, "auditor": ap_, "failures": {str(k): v for k, v in one_.items()}})
+            from zen.live.events import emit as _lve; _lve("audit", "audit", {"auditor": ap_, "failures": {str(k): v for k, v in one_.items()}}, profile=ap_, call=plan["plan_id"])
             for k_, v_ in one_.items(): post.setdefault(f"{ap_}:{k_}", []).extend(v_)
         if post: g["audit"] = [x for v in post.values() for x in v]
     (out / "calls").mkdir(parents=True, exist_ok=True)
@@ -462,6 +494,8 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
         "retries_by_gate": side.get("retries_by_gate"), "turn_attempts": len(side.get("turn_attempts") or []),
         "gold": os.environ.get("ZEN_V3_GOLD") == "1", "tightener": side.get("tightener"),
         "generators": {k: getattr(getattr(v, "p", None), "profile", None) for k, v in clients.items() if v is not None}}}, ensure_ascii=False, default=str))
+    _lve("gate_result", "gate", {"stored_gates": g, "keys": sorted(g)}, call=plan["plan_id"])
+    _lve("verdict", "gate", {"status": "rejected" if g else "spotless_candidate", "gates": g}, call=plan["plan_id"])
     est = None
     if mock:
         from zen.engine.v3_mock import estimate
@@ -491,10 +525,17 @@ async def main():
     ap.add_argument("--resume-plans", help="GOLD-T1b resume: reuse this run's saved plans.json instead of re-planning")
     ap.add_argument("--start", type=int, default=0, help="with --resume-plans: first plan index to generate (earlier calls are kept)")
     ap.add_argument("--exclude-archetype", action="append", default=[], help="skip plans for these archetypes (test runs only)")
+    ap.add_argument("--no-planned-drops", action="store_true", help="plan-outcomes/1 (owner, GOLD-T5): never plan dropped_or_incomplete, "
+                    "and no line-drop / hang-up conditions (planned drops are tested separately)")
     ap.add_argument("--mix-temporal-reschedule", type=int, default=0, help="plan-mix/1: min RESCHEDULE diagnostic plans with a temporal plant")
     ap.add_argument("--mix-core-faults", type=int, default=0, help="plan-mix/1: min diagnostic plans with a tool_fault on a core tool")
     ap.add_argument("--budget-dirs", default=None, help="governor ledger dirs (colon-separated) for an all-in cap across several runs")
-    ap.add_argument("--no-world-register", action="store_true", help="A/B arms: neither read nor write data/world_signatures.json"); a = ap.parse_args()
+    ap.add_argument("--no-world-register", action="store_true", help="A/B arms: neither read nor write data/world_signatures.json")
+    ap.add_argument("--live", action="store_true", help="live-view/1: write <out>/live/events.jsonl (observation only)"); a = ap.parse_args()
+    if a.live: os.environ["ZEN_LIVE_DIR"] = str(Path(a.out).expanduser())
+    from zen.live import events as LV
+    if LV.enabled():
+        LV.install_hooks(); LV.manifest(vars(a), {"profile_env": os.environ.get("ZEN_PROFILE"), "prompt_version": os.environ.get("ZEN_PROMPT_VERSION")})
     out = Path(a.out)
     if not a.mock:                                  # spend-guard/1: a real run needs an explicit run id and budget, and never runs in no-spend mode
         if os.environ.get("ZEN_NO_SPEND") == "1":
@@ -506,6 +547,14 @@ async def main():
     from zen.engine.gate_suite import version as _gsv, components as _gsc   # v2.5 A3
     manifest = {"run_id": a.run_id or "mock", "budget_usd": a.budget_usd, "seed": a.seed, "calls": a.calls, "mock": a.mock,
                 "profile": a.profile, "gate_suite_version": _gsv()}
+    from zen.simulation import caller_realism as _CR                # amendment 10 (approved 2026-11-30): record what generation used
+    manifest["caller_realism"] = {"enabled": _CR.enabled(), "version": _CR.VERSION,
+                                  "aggregate": _CR.aggregate().get("version") if _CR.enabled() else None}
+    try:
+        manifest["reference"] = json.loads((Path(__file__).resolve().parents[1] / "registries/linguistic/production_aggregates/"
+                                            "ref2_reference_v2.json").read_text()).get("version")          # ref2/1 (amendments 9 v2, 9b)
+    except Exception:  # noqa: BLE001
+        manifest["reference"] = None
     if not a.mock:                                  # v2.5 A1: model check before any paid call; the run fails if any alias fails
         from zen.providers.canary import run as _canary, require
         roles = {"author": "litellm-sonnet", "repair": "litellm-sonnet", "audit": AUDIT_PROFILE}
@@ -514,14 +563,41 @@ async def main():
                      **{f"audit{i}": x for i, x in enumerate(os.environ.get("ZEN_AUDIT_PROFILES", AUDIT_PROFILE).split(","))}}
         manifest["canary"] = await _canary(sorted(set(roles.values())), out,
                                            tool_probes=[roles["agent"]] if os.environ.get("ZEN_V3_GOLD") == "1" else None)   # GOLD-T1b tool canary
+        LV.emit("decision", "engine", {"what": "model_routing_check", "roles": roles, "result": manifest["canary"]})
         require(manifest["canary"], roles)
     led.d.setdefault("runs", []).append(manifest)
+    LV.emit("decision", "engine", {"what": "run_config", "manifest": manifest})
+    if os.environ.get("ZEN_ADJUDICATE") == "1":                    # amendment 12: drift check before any call; stop below 90%
+        from zen.engine import adjudicator as AJ
+        if a.mock:
+            from zen.engine.v3_mock import MockV3 as _MV; adj_ = _MV("adjudicator")
+        else:
+            from zen.providers.base import make_client as _mc; adj_ = _mc("engine-claude-opus", ledger_path=out / "api_ledger.jsonl", cache=False)
+        from zen.providers.governor import spent as _sp0
+        s0 = _sp0() if not a.mock else 0.0
+        dc = await AJ.drift_check(adj_, ref_prefix=f"{a.run_id or 'mock'}-drift")
+        dc["spend_usd"] = round((_sp0() - s0) if not a.mock else 0.0, 4)
+        os.environ["ZEN_PROJECT_EXCLUDE_USD"] = str(dc["spend_usd"])
+        (out / "DRIFT_CHECK.json").write_text(json.dumps(dc, ensure_ascii=False, indent=1))
+        LV.emit("decision", "adjudicator", {"what": "drift_check", **{k: v for k, v in dc.items() if k != "results"}, "results": dc["results"]})
+        print(json.dumps({"DRIFT_CHECK": {k: v for k, v in dc.items() if k != "results"}}), flush=True)
+        manifest["adjudication"] = {"version": AJ.VERSION, "votes": AJ.VOTES, "drift": {k: dc[k] for k in ("recall", "specificity", "pass", "spend_usd")}}
+        (out / "RUN_MANIFEST.json").write_text(json.dumps({**manifest, "gate_suite_components": _gsc()}, ensure_ascii=False, indent=1))
+        if not dc["pass"]:
+            LV.emit("governor", "engine", {"decision": "stop", "rule": "adjudicator drift check below 0.90", "recall": dc["recall"], "specificity": dc["specificity"]})
+            print("STOP: adjudicator drift check below 0.90", flush=True)
+            try: _finish_live()
+            except Exception: pass  # noqa: E701
+            sys.exit(4)
     (out / "RUN_MANIFEST.json").write_text(json.dumps({**manifest, "gate_suite_components": _gsc()}, ensure_ascii=False, indent=1))
     if a.resume_plans:                              # resume/1: same run, same plans (personas, plants, mix) as first planned
         plans = json.loads(Path(a.resume_plans).read_text()); manifest["resume"] = {"plans": a.resume_plans, "start": a.start}
     else:
       plans = plan_v2(led.coverage(), led.outcomes(), a.calls, a.seed, units_done=led.units_done(), pairs=led.pairs(), clean_share=led.clean_share(),
-                      exclude=a.exclude_archetype)                          # caps measured against the real batch (call-spec section 3)
+                      exclude=a.exclude_archetype, exclude_outcomes=["dropped_or_incomplete"] if a.no_planned_drops else None)   # caps measured against the real batch (call-spec section 3)
+      if a.no_planned_drops:                                             # plan-outcomes/1: no drop / hang-up plants either
+          from zen.engine.planner import DROP_EVENTS as _DE
+          for p_ in plans: p_["conditions"] = [c for c in p_.get("conditions") or [] if c["condition"] not in _DE]
       from zen.simulation.persona import draw                            # persona/2: per batch and language, no repeated name
       for lang in sorted({p["language"] for p in plans}):
           ps = [p for p in plans if p["language"] == lang]
@@ -535,7 +611,7 @@ async def main():
           print(json.dumps({"gold_plan": enforce_one_disruptive(plans)}, ensure_ascii=False), flush=True)
     led.d["batches"] = led.d.get("batches", 0) + 1
     if not a.resume_plans: (out / "plans.json").write_text(json.dumps(plans, ensure_ascii=False, indent=1))
-    if a.resume_plans and not a.mock:               # projection/2 (owner, GOLD-T1b diagnosis): per-call cost from THIS run's calls only
+    if a.resume_plans and a.start > 0 and not a.mock and os.environ.get("ZEN_PROJECT_RESUME", "1") != "0":   # projection/2 (owner, GOLD-T1b diagnosis): per-call cost from THIS run's calls only
         from zen.providers.governor import spent as _spent
         led_ = out / "api_ledger.jsonl"; run_usd = sum((json.loads(l).get("cost_usd") or 0) for l in led_.open()) if led_.exists() else 0.0
         done_ = a.start; per = run_usd / max(done_, 1); rem_ = len(plans) - a.start
@@ -551,47 +627,56 @@ async def main():
     MODEL_COUNT.clear(); BATCH_SIGS.clear(); BATCH_SITS.clear(); BATCH_N[0] = len(plans)
     if not a.no_world_register: BATCH_SIGS.update(load_world_sigs())   # world-variety/2: every earlier batch's figure sets
     BATCH_NAMES.clear(); BATCH_NAMES.update((p.get("persona") or {}).get("name") for p in plans if (p.get("persona") or {}).get("name"))
+    LV.emit("decision", "planner", {"what": "plans", "seed": a.seed, "resume": a.resume_plans, "start": a.start, "plans": plans})
     for i_, p in enumerate(plans):
         if i_ < a.start: continue                   # resume/1: calls before --start are already in this run
         try:
             from zen.simulation.opening import profile as _pf
             rows.append(await (one_v3 if (_pf() or {}).get("generator") == "engine_v3" else one)(p, out, led, a.mock))
         except Exception as e:  # noqa: BLE001  (logged, never silently passed)
+            LV.emit_exception("runner", e, call=p["plan_id"])
             led.reject(p["plan_id"], "runner_error", [f"{type(e).__name__}: {e}"[:200]]); rows.append({"plan_id": p["plan_id"], "status": "error", "error": traceback.format_exc()[-400:]})
         led.save()
-        if os.environ.get("ZEN_PROJECT_AFTER") and not a.resume_plans and len(rows) == int(os.environ["ZEN_PROJECT_AFTER"]) and not a.mock:
+        if os.environ.get("ZEN_PROJECT_AFTER") and (not a.resume_plans or a.start == 0) and len(rows) == int(os.environ["ZEN_PROJECT_AFTER"]) and not a.mock:   # GOLD-T2: same plans, fresh run
             from zen.providers.governor import spent as _spent   # GOLD-T1: project the whole milestone from the first N live calls
-            n_ = len(rows); per = _spent() / n_; reserve = float(os.environ.get("ZEN_PROJECT_RESERVE", "0"))
+            n_ = len(rows); done_calls = max(1, sum(1 for r_ in rows if r_.get("status") in ("accepted", "rejected") and "realisation" not in (r_.get("gates") or {})))
+            excl = float(os.environ.get("ZEN_PROJECT_EXCLUDE_USD", "0") or 0)       # projection/4: the drift check is fixed overhead, not per call
+            per = (_spent() - excl) / done_calls; reserve = float(os.environ.get("ZEN_PROJECT_RESERVE", "0")) + excl   # projection/3: per COMPLETED call
             cap_ = float(os.environ.get("ZEN_SPEND_CAP_USD") or a.budget_usd or 0)
             proj = {"after_calls": n_, "spent_usd": round(_spent(), 4), "usd_per_call": round(per, 4), "calls_planned": len(plans),
                     "projected_generation_usd": round(per * len(plans), 3), "reserve_blind_and_probe_usd": reserve,
                     "projected_total_usd": round(per * len(plans) + reserve, 3), "cap_usd": cap_,
                     "decision": "continue" if per * len(plans) + reserve <= cap_ else "stop"}
             (out / "PROJECTION.json").write_text(json.dumps(proj, indent=1)); print(json.dumps({"PROJECTION": proj}), flush=True)
+            LV.emit("governor", "engine", {"decision": "projection", **proj})
             if proj["decision"] == "stop":
-                led.d["early_stop"] = {"after_calls": n_, "rule": "projected total exceeds the cap", **proj}; led.save(); break
+                led.d["early_stop"] = {"after_calls": n_, "rule": "projected total exceeds the cap", **proj}; led.save()
+                LV.emit("governor", "engine", {"decision": "stop", **led.d["early_stop"]}); break
         if a.max_inr_per_accepted:                  # owner, 2026-11-26: continue while INR per accepted call <= the limit
             from zen.providers.governor import spent as _spent
             n_att = len(led.d["calls"]) + len(led.d.get("rejected") or []); n_acc = len(led.d["calls"])
             inr = _spent() * 100.0 / max(n_acc, 1)
             if n_att >= a.inr_after and (n_acc == 0 or inr > a.max_inr_per_accepted):
                 led.d["early_stop"] = {"after_calls": n_att, "accepted": n_acc, "inr_per_accepted": round(inr, 2), "rule": f"INR per accepted call > {a.max_inr_per_accepted}"}; led.save()
+                LV.emit("governor", "engine", {"decision": "stop", **led.d["early_stop"]})
                 print(json.dumps({"EARLY_STOP": led.d["early_stop"]}), flush=True); break
         if a.early_stop and len(rows) == a.early_stop:
             acc_n = sum(r.get("status") == "accepted" for r in rows)
             if acc_n / len(rows) < a.early_min:
                 led.d["early_stop"] = {"after_calls": len(rows), "accepted": acc_n, "rule": f"acceptance < {a.early_min}"}; led.save()
+                LV.emit("governor", "engine", {"decision": "stop", **led.d["early_stop"]})
                 print(json.dumps({"EARLY_STOP": led.d["early_stop"]}), flush=True); break
     (out / "rows.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1, default=str))
     if not a.mock and not a.no_world_register: save_world_sigs(BATCH_SIGS)
     try:                                              # diagnose/1 (owner step 1): after every batch; the FP check only if $0.10 of the cap is left
         from zen.qa.diagnose import report as _diag
         fp = None
-        if not a.mock and os.environ.get("ZEN_SPEND_CAP_USD"):
+        if not a.mock and os.environ.get("ZEN_SPEND_CAP_USD") and os.environ.get("ZEN_DIAG_FP", "1") != "0":   # GOLD-T2: off
             from zen.providers.governor import spent as _sp
             if float(os.environ["ZEN_SPEND_CAP_USD"]) - _sp() >= 0.10: fp = os.environ.get("ZEN_FP_MODEL", "vertex-gemini-4-hydrogen")
         print("diagnosis:", _diag(out, fp, 0.10), flush=True)
     except Exception as e:  # noqa: BLE001 - diagnosis never fails a batch
+        LV.emit_exception("diagnose", e)
         print("diagnosis failed:", type(e).__name__, str(e)[:200], flush=True)
     from zen.engine.coverage_control import sample_calls, write_md
     sample_calls(out)
@@ -604,5 +689,21 @@ async def main():
                       "coverage_statement": __import__("zen.engine.v2_freeze", fromlist=["x"]).coverage_statement(),
                       "cost": __import__("zen.engine.v2_freeze", fromlist=["x"]).cost_report([out / "api_ledger.jsonl"] if (out / "api_ledger.jsonl").exists() else [], len(led.d["calls"]), len(rows))}, ensure_ascii=False, indent=1))
 
+def _finish_live() -> int:
+    from zen.live import events as LV
+    if not LV.enabled():
+        return 0
+    from zen.live.complete import check
+    rep = check(LV.run_dir(), write=True)
+    print(json.dumps({"LIVE_COMPLETENESS": {"ok": rep["ok"], "failed": [c["name"] for c in rep["checks"] if not c["ok"]]}}), flush=True)
+    return 0 if rep["ok"] else 3
+
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except BaseException as e:
+        from zen.live.events import emit_exception as _lvx
+        if not isinstance(e, SystemExit) or e.code not in (0, None): _lvx("uncaught", e)
+        _finish_live(); raise
+    sys.exit(_finish_live())     # live-view/1: a run with the stream on fails if the completeness check fails

@@ -100,12 +100,17 @@ def test_authority_asking_to_confirm_is_not_a_claim():
     assert authority_issues(tr)                                       # a statement still fails
 
 
-def test_planned_drop_passes_completeness():
+# renamed in amendment 14 (2026-11-30); old name: test_planned_drop_passes_completeness
+def test_planned_drop_exempts_only_when_the_drop_happened():
+    """completeness/3 (amendment 14a): a planned drop passes only when the drop happened; a plan alone no longer exempts."""
     from zen.engine.tool_integrity import completeness_issues
     ev = [{"type": "agent_generated", "id": "E1", "raw_text": "namaste"}, {"type": "stt_final", "id": "E2", "text": "haan bataiye"}]
     assert completeness_issues(ev, {"conditions": []})
-    assert completeness_issues(ev, {"conditions": [{"condition": "call_event:line_drop"}]}) == []
-    assert completeness_issues(ev, {"conditions": [], "storyline_ending": "line_drop"}) == []
+    assert completeness_issues(ev, {"conditions": [{"condition": "call_event:line_drop"}]})                 # planned, did not happen
+    assert completeness_issues(ev, {"conditions": [], "storyline_ending": "line_drop"})
+    assert completeness_issues(ev, {"conditions": [{"condition": "call_event:line_drop"}]}, ended_by="customer") == []   # the caller hung up
+    dropped = ev + [{"type": "customer_state_update", "id": "E3", "annotations": {"hung_up": True}}]
+    assert completeness_issues(dropped, {"conditions": []}) == []
 
 
 def test_idempotency_keys_written_by_code():

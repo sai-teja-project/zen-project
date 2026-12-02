@@ -30,9 +30,9 @@ def test_plant_fit_requires_the_agent_to_ask():
 
 def test_recognised_script_per_turn():
     from zen.simulation.author_mode import recog_scripts, script_kind
-    assert set(recog_scripts({"plan_id": "X"}, "hi-IN")) == {"latin"}
-    ta = recog_scripts({"plan_id": "Y"}, "ta-IN", 400)
-    assert 0.6 < ta.count("latin") / 400 < 0.85 and "native" in ta
+    # stt-profile/1 (owner fix 4, amendment A7): one deployment profile per call; no per-turn draw
+    hi = recog_scripts({"plan_id": "X"}, "hi-IN"); ta = recog_scripts({"plan_id": "Y"}, "ta-IN", 400)
+    assert len(set(hi)) == 1 and len(set(ta)) == 1 and set(hi) | set(ta) <= {"native", "romanised", "mixed"}
     assert script_kind("mera booking BK-1815 hai") == "latin" and script_kind("என் வண்டி இன்னும் வரலை") == "native"
 
 

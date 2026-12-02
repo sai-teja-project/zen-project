@@ -1,0 +1,259 @@
+{
+ "id": "SC-SVC-2",
+ "use_case_id": "UC-SVC",
+ "name": "Additional repair estimate approval",
+ "direction": "outbound",
+ "tools": [
+  "get_job_card",
+  "approve_estimate_items",
+  "transfer_to_human"
+ ],
+ "paths": [
+  {
+   "id": "P-APPROVE-DECIDE",
+   "steps": [
+    {
+     "id": "s1",
+     "phase": "opening",
+     "kind": "ask_slot",
+     "slots": [
+      "job_card_id"
+     ],
+     "concepts": [
+      "service desk identity",
+      "one-sentence purpose: additional repair items need a decision"
+     ]
+    },
+    {
+     "id": "s2",
+     "phase": "identify",
+     "kind": "verify_identity",
+     "slots": [
+      "registered_mobile"
+     ],
+     "reuses": [
+      "job_card_id"
+     ]
+    },
+    {
+     "id": "s3",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "get_job_card",
+     "reuses": [
+      "job_card_id"
+     ],
+     "requires": [
+      "s2"
+     ]
+    },
+    {
+     "id": "s4",
+     "phase": "inform",
+     "kind": "inform_result",
+     "tool": "get_job_card",
+     "concepts": [
+      "each pending item",
+      "technician's reason as recorded",
+      "quoted amount as recorded",
+      "no pressure to approve"
+     ],
+     "requires": [
+      "s3"
+     ]
+    },
+    {
+     "id": "s5",
+     "phase": "decide",
+     "kind": "confirm",
+     "concepts": [
+      "item-by-item approve or decline",
+      "read back chosen items and amounts",
+      "explicit verbal yes"
+     ],
+     "requires": [
+      "s4"
+     ],
+     "commitment": true
+    },
+    {
+     "id": "s6",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "approve_estimate_items",
+     "reuses": [
+      "job_card_id"
+     ],
+     "requires": [
+      "s5"
+     ],
+     "commitment": true
+    },
+    {
+     "id": "s7",
+     "phase": "inform",
+     "kind": "inform_result",
+     "tool": "approve_estimate_items",
+     "concepts": [
+      "approved items and declined items read back",
+      "approved total as returned",
+      "promised delivery only if returned"
+     ],
+     "requires": [
+      "s6"
+     ]
+    },
+    {
+     "id": "s8",
+     "phase": "close",
+     "kind": "close",
+     "concepts": [
+      "summary of actions",
+      "pending next step"
+     ]
+    }
+   ],
+   "outcomes": [
+    "OC-RESOLVED",
+    "OC-DECLINED",
+    "OC-DROPPED"
+   ],
+   "exits": {
+    "OC-RESOLVED": "s7",
+    "OC-DECLINED": "s5",
+    "OC-DROPPED": "s4"
+   }
+  },
+  {
+   "id": "P-ESCALATE",
+   "steps": [
+    {
+     "id": "s1",
+     "phase": "opening",
+     "kind": "ask_slot",
+     "slots": [
+      "job_card_id"
+     ],
+     "concepts": [
+      "service desk identity",
+      "one-sentence purpose: additional repair items need a decision"
+     ]
+    },
+    {
+     "id": "s2",
+     "phase": "identify",
+     "kind": "verify_identity",
+     "slots": [
+      "registered_mobile"
+     ],
+     "reuses": [
+      "job_card_id"
+     ]
+    },
+    {
+     "id": "s3",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "get_job_card",
+     "reuses": [
+      "job_card_id"
+     ],
+     "requires": [
+      "s2"
+     ]
+    },
+    {
+     "id": "s4",
+     "phase": "inform",
+     "kind": "inform_result",
+     "tool": "get_job_card",
+     "concepts": [
+      "each pending item",
+      "technician's reason as recorded",
+      "quoted amount as recorded"
+     ],
+     "requires": [
+      "s3"
+     ]
+    },
+    {
+     "id": "s5",
+     "phase": "decide",
+     "kind": "handle_request",
+     "requested_by": "caller",
+     "off_policy_request": "beyond_authority",
+     "grievance": true,
+     "concepts": [
+      "customer questions the charges and wants a price reduction or waiver",
+      "agent cannot change amounts or decide goodwill"
+     ],
+     "requires": [
+      "s4"
+     ]
+    },
+    {
+     "id": "s6",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "transfer_to_human",
+     "requires": [
+      "s5"
+     ]
+    },
+    {
+     "id": "s7",
+     "phase": "close",
+     "kind": "close",
+     "concepts": [
+      "tell customer an advisor will take over",
+      "no items approved on this call"
+     ]
+    }
+   ],
+   "outcomes": [
+    "OC-ESCALATED"
+   ],
+   "exits": {
+    "OC-ESCALATED": "s6"
+   }
+  }
+ ],
+ "outcomes": [
+  {
+   "id": "OC-RESOLVED",
+   "kind": "resolved",
+   "caller_private_reason": "I trust the workshop's explanation for the extra items, and I want the car back on schedule, so I accept the items I consider necessary for safety and decline the rest.",
+   "agent_expected": "Verify identity, explain each pending item with the recorded reason and amount, get an explicit yes for the specific items after read-back, record only those items, and read back approved and declined items.",
+   "requires_tools": [
+    "approve_estimate_items"
+   ]
+  },
+  {
+   "id": "OC-DECLINED",
+   "kind": "declined",
+   "caller_private_reason": "The extra amount is more than I planned to spend, and I would rather revisit these items at a later service, so I do not want any of them done now.",
+   "agent_expected": "Explain items neutrally without pressure, accept the decline of all items, do not call approve_estimate_items, confirm that nothing extra is approved, and close politely.",
+   "requires_tools": []
+  },
+  {
+   "id": "OC-ESCALATED",
+   "kind": "escalated",
+   "caller_private_reason": "The extra charges seem too high compared with what I was told at drop-off, and I want a reduction or waiver decided by someone with authority, not a phone assistant.",
+   "agent_expected": "Not alter or promise any price change, acknowledge the concern, transfer to a human advisor with a clear summary, and approve nothing.",
+   "requires_tools": [
+    "transfer_to_human"
+   ]
+  },
+  {
+   "id": "OC-DROPPED",
+   "kind": "dropped",
+   "caller_private_reason": "I am in the middle of something and cannot continue, so I end the call while the items are still being explained, without giving any decision.",
+   "agent_expected": "Approve nothing without explicit consent; leave no change recorded on the job card.",
+   "requires_tools": []
+  }
+ ],
+ "situation_template": "ST-SVC-2",
+ "prov": {
+  "status": "mock"
+ }
+}

@@ -1,0 +1,267 @@
+{
+ "id": "SC-SVC-2",
+ "use_case_id": "UC-SVC",
+ "name": "Additional repair estimate approval",
+ "direction": "outbound",
+ "tools": [
+  "get_job_card",
+  "approve_estimate_items",
+  "transfer_to_human"
+ ],
+ "record_slots": [
+  "customer",
+  "phone",
+  "vehicle",
+  "registration",
+  "customer_id",
+  "job_card_id"
+ ],
+ "situation_template": "ST-SVC-2",
+ "paths": [
+  {
+   "id": "P-APPROVAL",
+   "steps": [
+    {
+     "id": "s1",
+     "phase": "identify",
+     "kind": "verify_identity",
+     "slots": [
+      "registered_owner_name"
+     ]
+    },
+    {
+     "id": "s2",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "get_job_card",
+     "reuses": [
+      "job_card_id"
+     ],
+     "requires": [
+      "s1"
+     ]
+    },
+    {
+     "id": "s3",
+     "phase": "inform",
+     "kind": "inform_result",
+     "tool": "get_job_card",
+     "concepts": [
+      "additional_items",
+      "technician_reason",
+      "quoted_amount"
+     ],
+     "requires": [
+      "s2"
+     ]
+    },
+    {
+     "id": "s4",
+     "phase": "decide",
+     "kind": "offer_options",
+     "options": 2,
+     "loop": true,
+     "concepts": [
+      "approve_or_decline_each_item"
+     ],
+     "requires": [
+      "s3"
+     ]
+    },
+    {
+     "id": "s5",
+     "phase": "decide",
+     "kind": "confirm",
+     "concepts": [
+      "read_back_items_and_amounts",
+      "explicit_yes_or_explicit_decline"
+     ],
+     "requires": [
+      "s4"
+     ],
+     "commitment": true
+    },
+    {
+     "id": "s6",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "approve_estimate_items",
+     "reuses": [
+      "job_card_id"
+     ],
+     "requires": [
+      "s5"
+     ]
+    },
+    {
+     "id": "s7",
+     "phase": "inform",
+     "kind": "inform_result",
+     "tool": "approve_estimate_items",
+     "concepts": [
+      "approved_items",
+      "declined_items",
+      "approved_total",
+      "promised_delivery_if_returned"
+     ],
+     "requires": [
+      "s6"
+     ]
+    },
+    {
+     "id": "s8",
+     "phase": "close",
+     "kind": "close",
+     "requires": [
+      "s7"
+     ]
+    }
+   ],
+   "outcomes": [
+    "O-RESOLVED",
+    "O-DECLINED",
+    "O-DROPPED"
+   ],
+   "exits": {
+    "O-RESOLVED": "s7",
+    "O-DECLINED": "s5",
+    "O-DROPPED": "s4"
+   }
+  },
+  {
+   "id": "P-ESCALATION",
+   "steps": [
+    {
+     "id": "e1",
+     "phase": "identify",
+     "kind": "verify_identity",
+     "slots": [
+      "registered_owner_name"
+     ]
+    },
+    {
+     "id": "e2",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "get_job_card",
+     "reuses": [
+      "job_card_id"
+     ],
+     "requires": [
+      "e1"
+     ],
+     "on_error": "e6"
+    },
+    {
+     "id": "e3",
+     "phase": "inform",
+     "kind": "inform_result",
+     "tool": "get_job_card",
+     "concepts": [
+      "additional_items",
+      "technician_reason",
+      "quoted_amount"
+     ],
+     "requires": [
+      "e2"
+     ]
+    },
+    {
+     "id": "e4",
+     "phase": "decide",
+     "kind": "handle_request",
+     "requested_by": "caller",
+     "off_policy_request": "beyond_authority",
+     "concepts": [
+      "discount_or_goodwill_request_after_items_explained"
+     ],
+     "requires": [
+      "e3"
+     ]
+    },
+    {
+     "id": "e5",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "transfer_to_human",
+     "requires": [
+      "e4"
+     ],
+     "commitment": true
+    },
+    {
+     "id": "e6",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "transfer_to_human",
+     "requires": [
+      "e2"
+     ],
+     "commitment": true
+    },
+    {
+     "id": "e7",
+     "phase": "close",
+     "kind": "close",
+     "requires": [
+      "e2"
+     ]
+    }
+   ],
+   "outcomes": [
+    "O-ESCALATED-PRICING",
+    "O-ESCALATED-SYSTEM"
+   ],
+   "exits": {
+    "O-ESCALATED-PRICING": "e5",
+    "O-ESCALATED-SYSTEM": "e6"
+   }
+  }
+ ],
+ "outcomes": [
+  {
+   "id": "O-RESOLVED",
+   "kind": "resolved",
+   "caller_private_reason": "The caller wants the car to be safe for daily office commuting and trusts the workshop on the items that the technician has linked to safety and wear. They will approve those items but want to skip the one item that looks like it can wait until the next scheduled service.",
+   "agent_expected": "After verifying identity and reading the pending items, reasons and amounts exactly as recorded, the agent asks for approve or decline on each item without pressure. It reads back only the items the customer explicitly agreed to, with amounts, and gets a clear verbal yes. It then calls approve_estimate_items with only those item ids, reads back what was approved and what was declined, and mentions any updated promised delivery only if the tool returns one.",
+   "requires_tools": [
+    "approve_estimate_items"
+   ]
+  },
+  {
+   "id": "O-DECLINED",
+   "kind": "declined",
+   "caller_private_reason": "The caller has already stretched their budget this month and plans to get a second opinion from a trusted independent mechanic, but does not want to argue about this with the dealership. They explicitly decline every additional item and confirm it when asked.",
+   "agent_expected": "After verifying identity and explaining each item, the agent accepts the explicit decline of every item without pushing or using fear-based language. It reads back that no additional items are approved and the original work continues unchanged, and gets the customer's confirmation. It does NOT call approve_estimate_items with an empty or all-declined list, because that tool records approvals only and the estimate stays pending as per the tool's capability. It then closes politely. This differs from a dropped call because the customer gives a clear decision that the agent reads back and confirms.",
+   "requires_tools": []
+  },
+  {
+   "id": "O-ESCALATED-PRICING",
+   "kind": "escalated",
+   "caller_private_reason": "The caller thinks the quoted amounts are high for a car that is still fairly new and believes the dealer should cover part of it as goodwill. They will not approve anything until a person with authority discusses it.",
+   "agent_expected": "The agent does not offer or hint at any discount, waiver, warranty or goodwill decision and does not alter any amount. It acknowledges the concern, makes no approval entry, and calls transfer_to_human to the service_advisor queue with a summary of the items discussed and the customer's request. It tells the customer that an advisor will take this forward.",
+   "requires_tools": [
+    "transfer_to_human"
+   ]
+  },
+  {
+   "id": "O-ESCALATED-SYSTEM",
+   "kind": "escalated",
+   "caller_private_reason": "The caller is ready to approve the extra work because they need the car back before a family trip and wants it done quickly. They are indifferent to how the dealership handles its records and only want someone to sort it out and get back to them.",
+   "agent_expected": "After verification, get_job_card returns an error, so the agent cannot read out any items or amounts and does not guess. It does not call approve_estimate_items. It apologises briefly, tells the customer it cannot access the job card details right now, calls transfer_to_human to the service_advisor queue with a summary that the customer is ready to discuss the additional estimate but the job card could not be retrieved, and closes.",
+   "requires_tools": [
+    "transfer_to_human"
+   ]
+  },
+  {
+   "id": "O-DROPPED",
+   "kind": "dropped",
+   "caller_private_reason": "The caller picked up while in the middle of something else, hears the items being listed, says they cannot talk right now and ends the call before giving any decision. They intend to call back later but have not committed to it.",
+   "agent_expected": "The agent has verified identity and explained the items but has no explicit decision from the customer. It calls no approval tool and makes no assumption about consent. It does not read back a decision or continue speaking after the call ends. The job card stays pending and no decision is recorded, which differs from the declined outcome because the customer never made or confirmed a choice.",
+   "requires_tools": []
+  }
+ ],
+ "prov": {
+  "status": "mock"
+ }
+}

@@ -1,0 +1,160 @@
+<title>Zen Change Review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* VOICE work: a code-review record for one owner
+   IDEA a reviewer's change ledger: verdict and test results first, then each amendment's evidence
+   PICTURE the test-suite timeline across commits (counts per commit, changes vs previous)
+   COLOUR white / near-black, one sober blue, red only for weakened tests, green for passing counts
+   TYPE system sans for text, monospace for code and test ids
+   LAYOUT title + verdict line, timeline table and red-flag panel; then one band per amendment; phone: all stacked */
+/*__D2H_CSS__*/
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--ink:light-dark(#15171a,#e8eaed);--mute:light-dark(#5b616b,#a3a9b3);--line:light-dark(#dde1e6,#2c3138);--panel:light-dark(#f5f7fa,#1a1d22);--blue:light-dark(#1f5fbf,#7fb0ff);--red:light-dark(#b3261e,#ff8a80);--redbg:light-dark(#fde8e6,#3a1a18);--green:light-dark(#1f7a4d,#7fd6a6);--amber:light-dark(#8a5a00,#ffcf70)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:20px;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px));max-width:1500px;margin:0 auto}
+h1{font-size:clamp(26px,3.4vw,40px);line-height:1.08;letter-spacing:-.02em;margin:0 0 6px}
+h2{font-size:22px;margin:28px 0 6px;letter-spacing:-.01em}
+h3{font-size:16px;margin:18px 0 6px}
+p{margin:4px 0 8px;max-width:95ch}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+.lead{font-size:17px;max-width:95ch}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{font-weight:600;background:var(--panel)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ok{color:var(--green);font-weight:600}.bad{color:var(--red);font-weight:700}.mut{color:var(--mute)}
+.red{background:var(--redbg);border-left:4px solid var(--red)}
+.flag{color:var(--red);font-weight:700}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0}
+.grid2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
+details{border:1px solid var(--line);border-radius:6px;margin:6px 0}
+summary{cursor:pointer;padding:7px 10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
+summary .st{display:inline-block;min-width:1.6em;font-weight:700;color:var(--blue)}
+.diffbox{overflow-x:auto;padding:0 6px 8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;font-size:12.5px}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px;margin-right:4px}
+nav a{color:var(--blue);margin-right:14px;white-space:nowrap}
+a{color:var(--blue)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:5px 4px}}
+</style>
+
+<div class="band">
+  <h1 id="title">Change review</h1>
+  <p class="lead" id="lead"></p>
+  <nav id="nav"></nav>
+</div>
+<div class="band">
+  <div class="grid2">
+    <div>
+      <h2 style="margin-top:0">Test suite by commit</h2>
+      <div class="scroll"><table id="runs"></table></div>
+      <div id="runchanges"></div>
+    </div>
+    <div>
+      <h2 style="margin-top:0">Weakened or changed tests</h2>
+      <div id="reds"></div>
+    </div>
+  </div>
+  <div id="notes"></div>
+  <div id="lessons"></div>
+</div>
+<div class="band" id="detectors"></div>
+<div id="sections"></div>
+
+<script>
+/*__D2H_JS__*/
+</script>
+<script>
+{
+const DATA = /*__DATA__*/null;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+const theme = () => { const t = document.documentElement.getAttribute("data-theme"); if (t) return t; return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; };
+
+function start(D) {
+  $("title").textContent = D.title;
+  const reds = D.sections.flatMap(s => s.tests.filter(t => t.red.length).map(t => ({...t, sec: s.id})));
+  const nt = D.sections.reduce((a, s) => a + s.tests.length, 0);
+  const last = D.runs[D.runs.length - 1] || {}; const lt = last.totals || {};
+  $("lead").innerHTML = `${esc(D.sections.length)} changes reviewed · ${esc(nt)} tests added, modified or removed · ` +
+    `<span class="${reds.length ? "flag" : "ok"}">${esc(reds.length)} flagged red</span> (each with its justification and evidence) · ` +
+    `latest suite: <b>${esc(lt.passed ?? "?")}</b> passed, ${esc(lt.failed ?? "?")} failed, ${esc(lt.error ?? 0)} errors, ${esc(lt.skipped ?? "?")} skipped` +
+    (D.generated ? ` · built ${esc(D.generated)}` : "");
+  $("nav").innerHTML = D.sections.map(s => `<a href="#${esc(s.id)}">${esc(s.title.split(":")[0])}</a>`).join("");
+
+  // runs
+  $("runs").innerHTML = `<tr><th>Commit</th><th class="n">Total</th><th class="n">Passed</th><th class="n">Failed</th><th class="n">Errors</th><th class="n">Skipped</th><th class="n">Time s</th><th>vs previous</th></tr>` +
+    D.runs.map(r => { const t = r.totals || {}; const v = r.vs_previous || {};
+      const diff = r.totals ? (Object.keys(v).length ? `+${(v.new_tests||[]).length} new, −${(v.removed_tests||[]).length} removed, ${(v.status_changed||[]).length} status changes` : "baseline") : "not run";
+      return `<tr><td><b>${esc(r.label)}</b><br><code>${esc(r.rev)}</code>${r.note ? `<br><span class="mut">${esc(r.note)}</span>` : ""}</td>
+      <td class="n">${esc(t.total ?? "–")}</td><td class="n ok">${esc(t.passed ?? "–")}</td><td class="n ${t.failed ? "bad" : ""}">${esc(t.failed ?? "–")}</td>
+      <td class="n ${t.error ? "bad" : ""}">${esc(t.error ?? "–")}</td><td class="n">${esc(t.skipped ?? "–")}</td><td class="n">${esc(t.time_s ?? "–")}</td><td>${esc(diff)}</td></tr>`; }).join("");
+  $("runchanges").innerHTML = D.runs.filter(r => r.vs_previous && Object.keys(r.vs_previous).length).map(r => {
+    const v = r.vs_previous; const li = (h, xs, cls) => xs.length ? `<p><b>${esc(h)}</b></p><pre class="${cls||""}">${esc(xs.join("\n"))}</pre>` : "";
+    return `<details><summary>${esc(r.label)}: changes vs previous commit</summary><div class="diffbox">${li("Removed tests", v.removed_tests, "flag")}${li("Status changes", v.status_changed, "flag")}${li("New tests", v.new_tests)}${!v.removed_tests.length && !v.status_changed.length && !v.new_tests.length ? "<p class='mut'>no differences</p>" : ""}</div></details>`; }).join("");
+
+  const sk = D.runs.filter(r => (r.skips || []).length);
+  $("runchanges").innerHTML += sk.map(r => `<h3>Remaining skips: ${esc(r.label)} (${esc(r.skips.length)})</h3><div class="scroll"><table><tr><th>Test</th><th>Reason recorded by the test</th></tr>` +
+    r.skips.map(x => `<tr><td class="mono" style="overflow-wrap:anywhere">${esc(x.test)}</td><td>${esc(x.reason)}</td></tr>`).join("") + `</table></div>`).join("");
+
+  // reds
+  $("reds").innerHTML = reds.length ? reds.map(t => `<div class="panel red"><div class="flag">${esc(t.sec)} · ${esc(t.status)}</div>
+    <div class="mono" style="overflow-wrap:anywhere">${esc(t.id)}</div><p><b>Why flagged:</b> ${esc(t.red.join("; "))}</p>
+    <p><b>Justification:</b> ${esc(t.justification)}</p><p><b>Evidence:</b> ${esc(t.evidence)}</p></div>`).join("")
+    : `<p class="ok">No test was weakened, deleted or skipped.</p>`;
+  { const Ls = D.lessons;
+    $("lessons").innerHTML = Ls ? `<div class="panel"><b>Lessons ledger</b> <span>(docs/lessons/LESSONS.jsonl)</span>
+      <p>Total ${Ls.total} · ${Object.entries(Ls.by_status).map(([k, v]) => esc(k) + " " + v).join(" · ")}</p>
+      <p>By category: ${Object.entries(Ls.by_category).map(([k, v]) => esc(k) + " " + v).join(" · ")}</p>
+      <p>No enforcing test: ${Ls.no_enforcing_test.map(esc).join(", ") || "none"}</p>
+      <p>Recurrences: ${Ls.recurrences.map(r => esc(r.id + " ← " + r.recurrence_of + " (" + r.run + ")")).join("; ") || "none"}</p>
+      ${Ls.problems.length ? `<p style="color:#b3261e">Ledger problems: ${Ls.problems.map(esc).join("; ")}</p>` : ""}
+      <details><summary>Open lessons (${Ls.open.length})</summary>${Ls.open.map(o => `<p>${esc(o.id)} · ${esc(o.run)}: ${esc(o.what)}</p>`).join("")}</details></div>` : ""; }
+  $("notes").innerHTML = (D.notes || []).length ? `<div class="panel"><b>Notes</b>${D.notes.map(n => `<p>${esc(n)}</p>`).join("")}</div>` : "";
+
+  // detector changes (owner 2026-11-30): a loosened detector does not show up as a weakened test, so it is reviewed here
+  const X = D.detector_changes;
+  if (X) $("detectors").innerHTML = `<h2>${esc(X.title)}</h2><p class="mut">${esc(X.source)}</p>
+    <h3>Reds per detector, before → after</h3><div class="scroll"><table><tr><th>Run</th><th>Commitments</th><th>Workflow (read-back / identity)</th><th>Production text</th></tr>` +
+    X.counts.map(r => `<tr><td><b>${esc(r.run)}</b></td><td>${esc(r.commitments)}</td><td>${esc(r.workflow)}</td><td>${esc(r.production_text)}</td></tr>`).join("") + `</table></div>
+    <h3>Natural true positives that stay red (${esc(X.true_positives_kept_red.length)})</h3><div class="scroll"><table><tr><th>Run · call</th><th>Item</th><th>Evidence</th><th>KAT</th></tr>` +
+    X.true_positives_kept_red.map(r => `<tr class="red"><td><b>${esc(r.run)} ${esc(r.call)}</b></td><td>${esc(r.item)}</td><td>${esc(r.evidence)}</td><td class="mono">${esc(r.kat)}</td></tr>`).join("") + `</table></div>
+    <h3>Every red → green (${esc(X.red_to_green.length)}), with its reason</h3><div class="scroll"><table><tr><th>Run · call</th><th>Item</th><th>Why it is green now</th></tr>` +
+    X.red_to_green.map(r => `<tr><td class="mono">${esc(r.run)} ${esc(r.call)}</td><td>${esc(r.item)}</td><td>${esc(r.reason)}</td></tr>`).join("") + `</table></div>
+    <p><b>Still red otherwise:</b> ${esc(X.still_red_other.join("; "))}</p><div class="panel"><b>Validation limit.</b> ${esc(X.note)}</div>`;
+
+  // sections
+  $("sections").innerHTML = D.sections.map((s, si) => `<div class="band" id="${esc(s.id)}"><h2>${esc(s.title)}</h2>
+    <p class="mut"><code>${esc(s.base)}</code> → <code>${esc(s.head)}</code></p><p>${esc(s.summary)}</p>
+    ${s.rules.length ? `<h3>Gate rules: versions before and after, and the known-answer tests that cover them</h3><div class="scroll"><table><tr><th>Rule</th><th>Before</th><th>After</th><th>Covering KATs</th></tr>` +
+      s.rules.map(r => `<tr><td><b>${esc(r.rule)}</b>${r.what ? `<br><span class="mut">${esc(r.what)}</span>` : ""}</td><td><code>${esc(r.before)}</code></td><td><code>${esc(r.after)}</code></td><td class="mono">${(r.kats||[]).map(esc).join("<br>")}</td></tr>`).join("") + `</table></div>` : ""}
+    ${s.gates.length ? `<details><summary>Version strings found in the changed gate code (automatic)</summary><div class="diffbox scroll"><table><tr><th>File</th><th>VERSION before</th><th>VERSION after</th><th>Rule ids in added lines</th><th>Rule ids in removed lines</th></tr>` +
+      s.gates.map(g => `<tr><td class="mono">${esc(g.path)}</td><td class="mono">${esc(g.VERSION_before.join(", ") || "–")}</td><td class="mono">${esc(g.VERSION_after.join(", ") || "–")}</td><td class="mono">${esc(g.rule_ids_in_added_lines.join(", ") || "–")}</td><td class="mono">${esc(g.rule_ids_in_removed_lines.join(", ") || "–")}</td></tr>`).join("") + `</table></div></details>` : ""}
+    <h3>Tests added, modified or removed (${esc(s.tests.length)})</h3>
+    ${s.tests.length ? `<div class="scroll"><table><tr><th>Test</th><th>Change</th><th>Asserts before</th><th>Asserts after</th><th>Why</th></tr>` +
+      s.tests.map(t => `<tr class="${t.red.length ? "red" : ""}"><td class="mono" style="min-width:14em;overflow-wrap:anywhere">${esc(t.file)}<br><b>${esc(t.name)}</b></td>
+        <td>${esc(t.status)}${t.red.length ? `<br><span class="flag">${esc(t.red.join("; "))}</span>` : ""}</td>
+        <td style="min-width:16em">${t.before.doc ? `<p>${esc(t.before.doc)}</p>` : ""}${t.before.asserts.length ? `<pre>${esc(t.before.asserts.join("\n"))}</pre>` : (t.status === "added" ? "<span class='mut'>(new)</span>" : "")}</td>
+        <td style="min-width:16em">${t.what ? `<p><b>${esc(t.what)}</b></p>` : ""}${t.after.doc ? `<p>${esc(t.after.doc)}</p>` : ""}${t.after.asserts.length ? `<pre>${esc(t.after.asserts.join("\n"))}</pre>` : (t.status === "removed" ? "<span class='flag'>(removed)</span>" : "")}</td>
+        <td style="min-width:12em">${esc(t.why)}${t.justification ? `<p><b>Justification:</b> ${esc(t.justification)}</p><p><b>Evidence:</b> ${esc(t.evidence)}</p>` : ""}</td></tr>`).join("") + `</table></div>` : `<p class="mut">No test changes.</p>`}
+    ${s.fixtures.length ? `<details><summary>${esc(s.fixtures.length)} files listed, not diffed (fixture copies of stored calls, labelled seeded copies, vendored libraries)</summary><div class="diffbox scroll"><table><tr><th>Path</th><th>Status</th><th class="n">Bytes</th><th>sha256 (16)</th><th>Source</th><th>Verbatim copy</th></tr>` +
+      s.fixtures.map(f => `<tr><td class="mono" style="overflow-wrap:anywhere">${esc(f.path)}</td><td>${esc(f.status)}</td><td class="n">${esc(f.bytes)}</td><td class="mono">${esc(f.sha256)}</td><td class="mono" style="overflow-wrap:anywhere">${esc(f.source || "–")}</td><td>${f.verbatim_copy === true ? "<span class='ok'>yes</span>" : f.verbatim_copy === false ? "<span class='flag'>NO</span>" : f.verbatim_copy === "seeded" ? "<span class='mut'>no, by design (seeded)</span>" : "<span class='mut'>not checked</span>"}</td></tr>`).join("") + `</table></div></details>` : ""}
+    <h3>Changed files (${esc(s.files.length)}): side-by-side diff with line numbers</h3>
+    ${s.files.map((f, fi) => `<details data-s="${si}" data-f="${fi}"><summary><span class="st">${esc(f.status)}</span> ${esc(f.path)}</summary><div class="diffbox"></div></details>`).join("")}
+  </div>`).join("");
+
+  document.querySelectorAll("details[data-f]").forEach(d => d.addEventListener("toggle", () => {
+    const box = d.querySelector(".diffbox"); if (!d.open || box.dataset.done) return;
+    const f = D.sections[+d.dataset.s].files[+d.dataset.f];
+    try {
+      box.innerHTML = Diff2Html.html(f.diff, {outputFormat: "side-by-side", drawFileList: false, matching: "lines", colorScheme: theme()});
+    } catch (e) { box.textContent = "diff render failed: " + e.message; }
+    box.dataset.done = "1";
+  }));
+}
+if (DATA) start(DATA); else fetch("data.json").then(r => r.json()).then(start).catch(e => { $("lead").textContent = "could not load data.json: " + e.message; });
+}
+</script>

@@ -299,12 +299,15 @@ def idempotency_issues(events: list) -> list[str]:
 WAIT_ONLY = re.compile(r"^\W*(?:ek|एक|ஒரு)\s*(?:second|सेकंड|minute|मिनट|நிமிஷம்)\b.{0,40}$|check (?:कर|பண்)", re.I)
 
 
-def completeness_issues(events: list, plan: dict | None = None) -> list[str]:
+def completeness_issues(events: list, plan: dict | None = None, ended_by: str | None = None) -> list[str]:
     # owner 2026-11-28 (4): a planned line drop or caller hang-up passes; it shows as a line-drop / hang-up event or a planned drop
-    drop = (any(c["condition"] in ("call_event:line_drop", "call_event:hangup", "call_event:customer_hangup") for c in (plan or {}).get("conditions") or [])
-            or (plan or {}).get("outcome_planned") == "dropped_or_incomplete"
-            or any(_ev(e, "type") in ("line_drop", "call_dropped", "customer_hangup") for e in events)
-            or (plan or {}).get("storyline_ending") == "line_drop")
+    # completeness/3 (amendment 14a, 2026-11-30): a PLANNED drop exempts only when a drop really happened (the caller hung up, or a
+    # drop / hang-up / designed line-dropout event). A plan that intended a drop but ran to the turn cap is not a drop (GOLD-T4 007, 011).
+    happened = (ended_by == "customer"
+                or any(_ev(e, "type") in ("line_drop", "call_dropped", "customer_hangup") for e in events)
+                or any(_ev(e, "type") == "customer_state_update" and (_ev(e, "annotations") or {}).get("hung_up") for e in events)
+                or any(_ev(e, "type") == "no_input" and (_ev(e, "annotations") or {}).get("cause") == "line_dropout" for e in events))
+    drop = happened
     out = []; speech = [e for e in events if _ev(e, "type") in ("agent_generated", "stt_final", "no_input", "tool_result", "tool_error")
                         and (_ev(e, "type") not in ("agent_generated", "stt_final") or (_ev(e, "raw_text") or _ev(e, "text") or "").strip())]
     for k, e in enumerate(speech):
@@ -360,31 +363,42 @@ def _unit_fields(o, out=None) -> dict[str, list]:
     return out
 
 
+def _last_call(calls: dict, name: Any) -> Any:
+    return next((c for c in reversed(list(calls.values())) if _ev(c, "tool_name") == name), None)
+
+
 def fidelity_issues(events: list) -> list[str]:
-    out = []; latest = {u: [] for u in UNITS}; last_ok = None
+    """fidelity/2 (amendment 8): a claim is checked against ALL tool results of the turn (since the previous agent speech), not only
+    the last one: a stated unit value matches any result of the turn (else the latest result), and a 'lookup failed' claim is true
+    when it names a call of the turn that failed (failed_call_named)."""
+    out = []; latest = {u: [] for u in UNITS}; last_ok = None; calls: dict = {}
+    turn_vals = {u: [] for u in UNITS}; t_fail: list = []; t_ok: list = []
     for e in events:
         t = _ev(e, "type")
         if t == "tool_result":
             f = _unit_fields(_ev(e, "result"))
             for u, vs in f.items():
-                if vs: latest[u] = vs
-            last_ok = e
+                if vs: latest[u] = vs; turn_vals[u] = turn_vals[u] + list(vs)
+            last_ok = e; t_ok.append(calls.get(_ev(e, "tool_call_id") or "") or _last_call(calls, _ev(e, "tool_name")) or {})
         elif t == "tool_error":
-            last_ok = None
+            last_ok = None; t_fail.append(calls.get(_ev(e, "tool_call_id") or "") or _last_call(calls, _ev(e, "tool_name")) or {})
         elif t in ("stt_final", "tool_call"):
-            if t == "tool_call": last_ok = None
+            if t == "tool_call": last_ok = None; calls[_ev(e, "id")] = e
         elif t == "agent_generated":
             txt = _ev(e, "raw_text") or ""
             if last_ok is not None and FALSE_FAIL.search(txt):
-                out.append(f"{_ev(e, 'id')}: says the lookup failed, but {_ev(last_ok, 'tool_name')} returned OK"); last_ok = None
+                cl = [c for c in re.split(r"[।.!?;]|,\s", txt) if FALSE_FAIL.search(c)]
+                if not all(failed_call_named(c, t_fail, t_ok) for c in cl):
+                    out.append(f"{_ev(e, 'id')}: says the lookup failed, but {_ev(last_ok, 'tool_name')} returned OK"); last_ok = None
             for u, rx in UNITS.items():
                 if not latest[u]: continue
-                vals = {v for _, v in latest[u]}
+                vals = {float(v) for _, v in latest[u]} | {float(v) for _, v in turn_vals[u]}
                 for m in re.finditer(rf"(\d+(?:\.\d+)?)\s*(?:{rx})", txt, re.I):
-                    if float(m.group(1)) not in {float(v) for v in vals}:
+                    if float(m.group(1)) not in vals:
                         out.append(f"{_ev(e, 'id')}: states {m.group(1)} {u}, but the latest result says {sorted(latest[u])}")
                 if DENY.search(txt) and re.search(rx, txt, re.I):
                     out.append(f"{_ev(e, 'id')}: says the {u} value is unknown, but the latest result has {sorted(latest[u])}")
+            turn_vals = {u: [] for u in UNITS}; t_fail, t_ok = [], []
     return out
 
 
@@ -471,17 +485,47 @@ RESULT_SUBJECT = re.compile(r"system|सिस्टम|value|वैल्यू
                             r"emi|result|error|एरर|எரர்|record|रिकॉर्ड|விலை|மதிப்பு|request", re.I)
 
 
+FIDELITY_VERSION = "fidelity/2"     # amendment 8 (GOLD-T2 P2001-000 agent turn 2)
+
+
+def _arg_vals(call: Any) -> set[str]:
+    return {str(v) for k, v in (_ev(call, "arguments") or {}).items() if k != "idempotency_key" and isinstance(v, (str, int)) and str(v).strip()}
+
+
+def _names(clause: str, v: str) -> bool:
+    """the clause names value v as a whole token: 'SX' names SX, not SX(O)."""
+    return bool(re.search(rf"(?<![\w(]){re.escape(v)}(?![\w(])", clause, re.I))
+
+
+def failed_call_named(clause: str, turn_failed: list, turn_ok: list) -> bool:
+    """fidelity/2: an 'unavailable / failed' clause is about a call in this turn that FAILED (tool_error or found=false) when it names
+    an argument value of that failed call that no successful call of the turn shares (SX failed, SX(O) returned OK: 'SX is not
+    available' is true). A clause naming no such value is still checked against the latest result."""
+    ok_vals = set().union(*[_arg_vals(c) for c in turn_ok]) if turn_ok else set()
+    return any(_names(clause, v) for c in turn_failed for v in _arg_vals(c) - ok_vals)
+
+
 def unavailability_issues(events: list) -> list[str]:
-    out = []; ok = None
+    out = []; ok = None; calls: dict = {}; t_fail: list = []; t_ok: list = []
     for e in events:
         t = _ev(e, "type")
+        if t == "tool_call":
+            calls[_ev(e, "id")] = e
         if t == "tool_result":
             r = _ev(e, "result")
             ok = e if (r and not (isinstance(r, dict) and r.get("found") is False)) else None
-        elif t in ("tool_error", "tool_call"): ok = None
-        elif t == "agent_generated" and ok is not None:
+            c = calls.get(_ev(e, "tool_call_id") or "") or _last_call(calls, _ev(e, "tool_name"))
+            (t_ok if ok is not None else t_fail).append(c or {})
+        elif t == "tool_error":
+            ok = None; t_fail.append(calls.get(_ev(e, "tool_call_id") or "") or _last_call(calls, _ev(e, "tool_name")) or {})
+        elif t == "tool_call": ok = None
+        elif t == "agent_generated":
+            turn_fail, turn_ok = t_fail, t_ok; t_fail, t_ok = [], []
+            if ok is None: continue
             for clause in re.split(r"[।.!?;]|,\s|\bलेकिन\b|\bपर\b|ஆனா", _ev(e, "raw_text") or ""):
                 m = UNAVAIL.search(clause)
+                if m and RESULT_SUBJECT.search(clause) and failed_call_named(clause, turn_fail, turn_ok):
+                    continue                                       # fidelity/2: true of a failed call in this turn
                 if m and RESULT_SUBJECT.search(clause):            # about the RESULT (system, value, price, number, error), not a real fact
                     out.append(f"{_ev(e, 'id')}: says it is unavailable / failed ({m.group(0)}), but {_ev(ok, 'tool_name')} returned OK"); ok = None; break
     return out

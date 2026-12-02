@@ -554,3 +554,43 @@ def colloquial_skills(language: str = typer.Option(...), full: bool = typer.Opti
 
 if __name__ == "__main__":
     app()
+
+
+@app.command("view")
+def view_cmd(run_dir: Path = typer.Argument(...), out: Path = typer.Argument(None, help="with --snapshot: the output .html"),
+             port: int = typer.Option(8787), host: str = typer.Option("127.0.0.1", help="loopback only; anything else is refused"),
+             snapshot: bool = typer.Option(False, "--snapshot", help="write one self-contained HTML file with the events embedded"),
+             compare: list[Path] = typer.Option([], "--compare", help="other run dirs to load for Compare mode"),
+             bundle_link: str = typer.Option(None, "--bundle-link", help="with --snapshot: relative path of a published diagnostic_bundle.json to link")):
+    """live-view/1: local viewer of <run_dir>/live/events.jsonl (FastAPI + SSE, 127.0.0.1 only), or a static snapshot."""
+    from zen.live import server
+    if snapshot:
+        if out is None:
+            raise typer.BadParameter("--snapshot needs an output path: zen view --snapshot <run_dir> <out.html>")
+        typer.echo(str(server.snapshot(run_dir, out, compare, bundle_link))); return
+    server.check_loopback(host)
+    typer.echo(f"live-view: http://{host}:{port}/  (remote: ssh -L {port}:localhost:{port} <vm>)")
+    server.serve(run_dir, host=host, port=port, compare=compare)
+
+
+@app.command("watch")
+def watch_cmd(run_dir: Path = typer.Argument(...)):
+    """live-view/1: terminal dashboard over <run_dir>/live/events.jsonl."""
+    from zen.live import watch
+    watch.run(run_dir)
+
+
+@app.command("live-replay")
+def live_replay_cmd(run_dir: Path = typer.Argument(...)):
+    """live-view/1: convert an existing run directory to <run_dir>/live/events.jsonl (missing fields: "not recorded")."""
+    from zen.live.replay import convert
+    typer.echo(str(convert(run_dir)))
+
+
+@app.command("diagnose")
+def diagnose_cmd(run_dir: Path = typer.Argument(...)):
+    """live-view/2: build <run_dir>/live/diagnostic_bundle.json (every panel's data; code only, no model calls)."""
+    from zen.live.diagnostics import build
+    b = build(run_dir)
+    typer.echo(json.dumps({"bundle": str(Path(run_dir).expanduser() / "live/diagnostic_bundle.json"), "calls": len(b["calls"]),
+                           "invariants": {i["id"]: i["ok"] for i in b["invariants"]}, "not_recorded": b["not_recorded"]}, indent=1))

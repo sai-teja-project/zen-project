@@ -6,6 +6,7 @@ is the one used by Zen Harness (`role`, `content`, `tool_calls[{id,name,argument
 from __future__ import annotations
 
 import json
+import re
 import os
 from typing import Any
 
@@ -22,6 +23,12 @@ TRANSPORT_RETRIES = int(os.environ.get("ZEN_TRANSPORT_RETRIES", "3"))
 TRANSIENT = {429, 500, 502, 503, 504}
 
 
+def _tr(url: str, t: int, why: str, will_retry: bool) -> None:
+    from zen.live import events as LV
+    LV.emit("transport_retry", "engine", {"req_id": LV.req_id.get(), "endpoint": re.sub(r"/projects/[^/]+", "/projects/<project>", url.split("?")[0]), "transport_attempt": t, "why": why,
+                                          "will_retry": will_retry})
+
+
 async def _post(url: str, headers: dict[str, str], body: dict[str, Any], timeout: float) -> dict[str, Any]:
     """transport-retry/1 (GOLD-T1b): transient transport failures (connection errors, 429/5xx) are retried here, below the
     client's ledgered retry and far below any per-turn gate retry. Nothing was generated, so nothing is billed or stored."""
@@ -31,9 +38,12 @@ async def _post(url: str, headers: dict[str, str], body: dict[str, Any], timeout
             async with httpx.AsyncClient(timeout=timeout) as c:
                 r = await c.post(url, headers=headers, json=body)
         except httpx.HTTPError as e:
+            _tr(url, t, f"{type(e).__name__}: {e}", t < TRANSPORT_RETRIES)
             if t < TRANSPORT_RETRIES:
                 await asyncio.sleep(min(2 ** t, 8)); continue
             raise ProviderError(f"transport error: {type(e).__name__} (after {t} transport retries)", retryable=True) from e
+        if r.status_code in TRANSIENT:
+            _tr(url, t, f"HTTP {r.status_code}: {r.text[:2000]}", t < TRANSPORT_RETRIES)
         if r.status_code in TRANSIENT and t < TRANSPORT_RETRIES:
             await asyncio.sleep(min(2 ** t, 8)); continue
         break

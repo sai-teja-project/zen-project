@@ -16,7 +16,7 @@ from typing import Any
 
 VERSION = "v2-gates/1"
 CODE_GATE = {"opening_order": "opening", "participant_markup_in_speech": "leaks", "stt_script_policy": "stt_channel",
-             "stt_number_words": "stt_channel", "realism_agent_turn_length": "realism"}
+             "stt_number_words": "stt_channel", "realism_agent_turn_length": "realism", "lifecycle_no_ending": "ending"}
 
 
 def _ev_index(trace: dict) -> dict[str, int]:
@@ -271,7 +271,11 @@ def persona_pool_issues(plan: dict) -> list[str]:
     return []
 
 
-ADDR = {"male": re.compile(r"\b(ma'?am|madam|maidam|didi)\b|मैडम|दीदी|மேடம்|அக்கா", re.I), "female": re.compile(r"\b(sir|saar|bhaiya|anna)\b|सर|भैया|சார்|அண்ணா", re.I)}
+# address-gate/2 (amendment 11, GOLD-T3 P2001-006): native titles must be whole words. \b does not hold inside Devanagari/Tamil words, so
+# "सर" matched inside "तीसरी" (third); the lookarounds exclude letters and vowel signs of the same script on either side.
+_NB = r"(?<![\u0900-\u0DFF\w])"; _NA = r"(?![\u0900-\u0DFF\w])"
+ADDR = {"male": re.compile(r"\b(ma'?am|madam|maidam|didi)\b|" + _NB + r"(?:मैडम|दीदी|மேடம்|அக்கா)", re.I),
+        "female": re.compile(r"\b(sir|saar|bhaiya|anna)\b|" + _NB + r"(?:सर|भैया|சார்|அண்ணா)" + r"(?![\u0900-\u0963\u0966-\u097F\w])", re.I)}
 
 
 def address_issues(trace: dict) -> list[str]:
@@ -319,7 +323,9 @@ def gate(rec, side: dict, plan: dict | None, located: list[tuple[str, str, dict]
     add("tool_schema", schema_issues(rec.trace.get("events") or [], _lt_("automotive")))
     add("claimed_success", claimed_success_issues(rec.trace.get("events") or []))
     from zen.engine.tool_integrity import completeness_issues, eta_issues, idempotency_issues               # B2 review fixes 1, 3b, 3c
-    if plan: add("completeness", completeness_issues(rec.trace.get("events") or [], plan))   # calls only (fixtures without a plan exempt)
+    from zen.engine import call_ending as _CE                                                                 # amendment 14 (call-ending/1)
+    if plan: add("completeness", completeness_issues(rec.trace.get("events") or [], plan, ended_by=_CE.ended_by(rec.trace)))   # calls only (fixtures without a plan exempt)
+    if plan: add("ending", _CE.ending_issues(rec.trace, side, plan.get("archetype")))
     add("eta", eta_issues(rec.trace.get("events") or []))
     from zen.engine.tool_integrity import fidelity_issues, order_issues, retry_key_issues
     add("result_fidelity", fidelity_issues(rec.trace.get("events") or []))

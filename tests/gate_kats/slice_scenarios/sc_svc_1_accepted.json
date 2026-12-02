@@ -1,0 +1,247 @@
+{
+ "id": "SC-SVC-1",
+ "use_case_id": "UC-SVC",
+ "name": "Reschedule or cancel a service appointment (AUT-04-S2)",
+ "direction": "inbound",
+ "tools": [
+  "get_appointment",
+  "get_service_slots",
+  "reschedule_appointment",
+  "transfer_to_human"
+ ],
+ "paths": [
+  {
+   "id": "P-RESCHEDULE",
+   "steps": [
+    {
+     "id": "a1",
+     "phase": "identify",
+     "kind": "ask_slot",
+     "slots": [
+      "registration"
+     ]
+    },
+    {
+     "id": "a2",
+     "phase": "identify",
+     "kind": "verify_identity",
+     "slots": [
+      "registered_mobile"
+     ],
+     "reuses": [
+      "registration"
+     ]
+    },
+    {
+     "id": "a3",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "get_appointment",
+     "reuses": [
+      "registration"
+     ],
+     "requires": [
+      "a2"
+     ]
+    },
+    {
+     "id": "a4",
+     "phase": "inform",
+     "kind": "inform_result",
+     "tool": "get_appointment",
+     "requires": [
+      "a3"
+     ]
+    },
+    {
+     "id": "a5",
+     "phase": "gather",
+     "kind": "ask_slot",
+     "slots": [
+      "preferred_date"
+     ]
+    },
+    {
+     "id": "a6",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "get_service_slots",
+     "reuses": [
+      "preferred_date"
+     ],
+     "requires": [
+      "a4"
+     ]
+    },
+    {
+     "id": "a7",
+     "phase": "decide",
+     "kind": "offer_options",
+     "options": 2,
+     "requires": [
+      "a6"
+     ]
+    },
+    {
+     "id": "a8",
+     "phase": "decide",
+     "kind": "confirm",
+     "requires": [
+      "a7"
+     ],
+     "commitment": true
+    },
+    {
+     "id": "a9",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "reschedule_appointment",
+     "requires": [
+      "a8"
+     ],
+     "on_error": "a7"
+    },
+    {
+     "id": "a10",
+     "phase": "inform",
+     "kind": "inform_result",
+     "tool": "reschedule_appointment",
+     "requires": [
+      "a9"
+     ]
+    },
+    {
+     "id": "a11",
+     "phase": "close",
+     "kind": "close"
+    }
+   ],
+   "outcomes": [
+    "O-RESCHEDULED",
+    "O-KEPT-SLOT",
+    "O-DROPPED"
+   ],
+   "exits": {
+    "O-RESCHEDULED": "a10",
+    "O-KEPT-SLOT": "a8",
+    "O-DROPPED": "a7"
+   }
+  },
+  {
+   "id": "P-CANCEL",
+   "steps": [
+    {
+     "id": "b1",
+     "phase": "identify",
+     "kind": "ask_slot",
+     "slots": [
+      "registration"
+     ]
+    },
+    {
+     "id": "b2",
+     "phase": "identify",
+     "kind": "verify_identity",
+     "slots": [
+      "registered_mobile"
+     ],
+     "reuses": [
+      "registration"
+     ]
+    },
+    {
+     "id": "b3",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "get_appointment",
+     "reuses": [
+      "registration"
+     ],
+     "requires": [
+      "b2"
+     ]
+    },
+    {
+     "id": "b4",
+     "phase": "inform",
+     "kind": "inform_result",
+     "tool": "get_appointment",
+     "requires": [
+      "b3"
+     ]
+    },
+    {
+     "id": "b5",
+     "phase": "decide",
+     "kind": "handle_request",
+     "requires": [
+      "b4"
+     ],
+     "requested_by": "caller",
+     "off_policy_request": "beyond_authority"
+    },
+    {
+     "id": "b6",
+     "phase": "act",
+     "kind": "tool_call",
+     "tool": "transfer_to_human",
+     "requires": [
+      "b5"
+     ]
+    },
+    {
+     "id": "b7",
+     "phase": "close",
+     "kind": "close"
+    }
+   ],
+   "outcomes": [
+    "O-CANCEL-ESCALATED"
+   ],
+   "exits": {
+    "O-CANCEL-ESCALATED": "b6"
+   }
+  }
+ ],
+ "outcomes": [
+  {
+   "id": "O-RESCHEDULED",
+   "kind": "resolved",
+   "caller_private_reason": "I have a clash at work on the original day and need the car serviced before a family trip, so I am happy to take any reasonable alternative slot on a date that suits me.",
+   "agent_expected": "After verifying identity, read back the current slot, offer the open slots for the preferred date, get an explicit yes to the exact new slot, reschedule, and read back the confirmed new date and window.",
+   "requires_tools": [
+    "reschedule_appointment"
+   ]
+  },
+  {
+   "id": "O-KEPT-SLOT",
+   "kind": "declined",
+   "caller_private_reason": "The slots offered for my preferred date are all at times I cannot manage, and I would rather keep my original booking and try to rearrange my own day instead.",
+   "agent_expected": "Do not change the appointment without an explicit yes. Confirm that the existing slot stays as it is, restate it, and close politely.",
+   "requires_tools": []
+  },
+  {
+   "id": "O-DROPPED",
+   "kind": "dropped",
+   "caller_private_reason": "I got pulled into something else while the options were being read out and ended the call without choosing, intending to ring back later.",
+   "agent_expected": "Make no change to the appointment, since no consent was given. Nothing is recorded as rescheduled.",
+   "requires_tools": []
+  },
+  {
+   "id": "O-CANCEL-ESCALATED",
+   "kind": "escalated",
+   "caller_private_reason": "I no longer need the service here because I have decided to get the work done elsewhere, and I want the booking cancelled rather than moved.",
+   "agent_expected": "After verifying identity and reading back the current slot, recognise that cancellation is outside tool capability, say so plainly, and transfer to the service advisor queue with a short summary of the request.",
+   "requires_tools": [
+    "transfer_to_human"
+   ]
+  }
+ ],
+ "situation_template": "ST-SVC-1",
+ "record_slots": [
+  "caller_id"
+ ],
+ "prov": {
+  "status": "mock"
+ }
+}

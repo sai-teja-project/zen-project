@@ -100,7 +100,8 @@ def caller_view_for_drift(view_text: str, initial_state: dict, agent_texts: list
     return view_text + "\n" + json.dumps(initial_state, ensure_ascii=False, default=str) + "\n" + "\n".join(agent_texts)
 
 
-Q_SOFT = 0.35
+Q_SOFT = 0.35                       # batch metric only (gold_t1_post); no longer a tightener trigger (amendment 6)
+TIGHTENER_VERSION = "style-tightener/2"
 NUM = re.compile(r"\d+(?:[.,:]\d+)*")
 WAITS = re.compile(r"confirm|sahi hai|सही है|ठीक है\?|correct|बताइए|बताएं|bataiye|batayein|number|नंबर|नम्बर|id\b|registration|booking|"
                    r"नाम|date|तारीख|time|समय|பேர்|பெயர்|நம்பர்|சொல்லுங்க|சரியா|ஓகேவா|தேதி|நேரம்", re.I)
@@ -115,14 +116,14 @@ def function_cap(text: str, after_tool: bool, is_last: bool) -> tuple[str, int]:
 
 
 def tighten_reason(text: str, prior_texts: list[str], after_tool: bool, is_last: bool) -> str | None:
-    """style-tightener/1 trigger: above the p90 for its turn function, or a question ending while the running question share is > 0.35
-    and the agent is not waiting for a confirmation or a missing value. Never a hard gate."""
+    """style-tightener/2 trigger: above the p90 for its turn function, unless the turn asks a protected question. Never a hard gate.
+    (style-tightener/1 also fired on question endings while the running question share was > 0.35; removed in amendment 6.)"""
+    # style-tightener/2 (amendment 6, owner 2026-11-30): question-share tightening is OFF (question rate is a batch metric only);
+    # length tightening never rewrites a turn that asks an identity, safety, consent or choice question (question-kinds/1).
+    from zen.engine.question_kinds import protected
     t = text.strip(); fn, cap = function_cap(t, after_tool, is_last); w = len(t.split())
-    if w > cap:
+    if w > cap and not protected(t):
         return f"length: {w} words > p90 {cap} for '{fn}'"
-    q = [x.strip().endswith("?") for x in prior_texts + [t] if x.strip()]
-    if t.endswith("?") and q and sum(q) / len(q) > Q_SOFT and fn not in ("consent", "clarification") and not WAITS.search(t.split("?")[-2][-80:] if "?" in t else t):
-        return f"question: running share {sum(q)}/{len(q)} > {Q_SOFT} and the turn is not waiting for a confirmation or value"
     return None
 
 
@@ -147,17 +148,36 @@ def _turn_slice(events: list[dict]) -> tuple[int, list[dict]]:
     return k, events[j + 1:k + 1]
 
 
+PROMISE_TURN_VERSION = "promise/6"          # amendment 8 (GOLD-T2 P2001-010)
+# a REPORT of a completed send (perfective / past), not a promise of a new one
+PAST_SEND = re.compile(r"भेज (?:दी|दिया|दिए|दिये|चुकी|चुका|चुके)|भेजी (?:है|गई)|भेजा (?:है|गया)|bhej (?:di|diya|diye|chuki|chuka|chuke)\b|"
+                       r"\b(?:have|has|already|just) sent\b|\bsent (?:it|you|the|on|to)\b|\bsent (?:है|हो गया|hai|ho gaya)|sent कर (?:दी|दिया)|sent kar (?:di|diya)\b|அனுப்பிட்டேன்|அனுப்பியாச்சு|அனுப்பிருக்கேன்|"
+                       r"அனுப்பிட்டோம்|அனுப்பியிருக்கேன்|పంపించాను|పంపాను|పంపించేశాను|ಕಳಿಸಿದ್ದೇನೆ|ಕಳುಹಿಸಿದ್ದೇನೆ|ಕಳಿಸಿದೆ|"
+                       r"അയച്ചിട്ടുണ്ട്|അയച്ചു|पाठवला|पाठवली|पाठवले", re.I)
+
+
+def _send_ok(e: dict) -> bool:
+    """a successful send: a send_document / send_quotation tool_result that does not say sent=false."""
+    from zen.engine.v2_gates import PROMISE_TOOLS
+    r = e.get("result")
+    return e.get("type") == "tool_result" and e.get("tool_name") in PROMISE_TOOLS["send"] and not (isinstance(r, dict) and r.get("sent") is False)
+
+
 def promise_turn_issues(events: list[dict]) -> list[str]:
-    """A1 per turn: a promise to SEND something needs a send_document / send_quotation call in the same turn."""
+    """A1 per turn: a promise to SEND something needs a successful send_document / send_quotation call.
+    promise/6 (amendment 8, GOLD-T2 P2001-010): a past-tense REPORT of a completed send ("I have sent the confirmation", "भेज दी है")
+    is fulfilled by a successful send earlier in the call. A future promise ("bhej deti hoon") still needs a send in the same turn,
+    and a report with no successful send in the call still fails."""
     from zen.engine.v2_gates import PROMISE_TOOLS, send_promise_clauses
     k, turn = _turn_slice(events)
     if k < 0: return []
     t = events[k].get("raw_text") or ""
     if not send_promise_clauses(t):              # promise/4: "quotation அனுப்பட்டுமா?" (shall I send?) is an offer, not a promise
         return []
+    if any(_send_ok(e) for e in events[:k]) and all(PAST_SEND.search(c) for c in send_promise_clauses(t)):
+        return []                                # every send clause reports a completed send, and an earlier send succeeded
     called = {e.get("tool_name") for e in turn if e.get("type") == "tool_call"}
-    ok = {e.get("tool_name") for e in turn if e.get("type") == "tool_result"}
-    if called & PROMISE_TOOLS["send"] and ok & PROMISE_TOOLS["send"]:
+    if called & PROMISE_TOOLS["send"] and any(_send_ok(e) for e in turn):
         return []
     return [f"{events[k]['id']}: this turn promises to send something but makes no successful send_document / send_quotation call in "
             "the same turn; send it now with the tool, or do not promise it"]
@@ -186,9 +206,12 @@ def unreturned_issues(events: list[dict], state: dict, prompt: str) -> list[str]
     heard = " ".join((e.get("text") or e.get("reference_text") or "") for e in events[:k] if e.get("type") in ("stt_final", "customer_speech"))
     norm = lambda x: re.sub(r"[\s,]", "", x)
     rn, hn = norm(rec), norm(heard); out = []
+    from zen.validation.validators import TENURE_WORD, caller_budget_stated, tenure_stated
+    budget = caller_budget_stated([(e.get("text") or "") for e in events[:k] if e.get("type") == "stt_final"])
     for n in dict.fromkeys(re.findall(r"\d[\d,]*(?:[.:]\d+)?", t)):
         c = n.replace(",", "").rstrip(".")
         if len(re.sub(r"\D", "", c)) < 2 or c in rn or c in hn: continue
+        if budget and tenure_stated(c, t): continue        # tenure-option/1 (amendment 13a): a stated tenure offered for the caller's budget
         if ":" in c and (c.split(":")[0].lstrip("0") or "0") in rn: continue          # 15:00 vs "15" / slot "15:00-16:00"
         if _derived_from(c.split(".")[0], rec + heard): continue
         out.append(f"{events[k]['id']}: states {n}, which no tool returned and the records do not contain; say only returned values")
@@ -225,8 +248,88 @@ def gold_turn_issues(events: list[dict], state: dict, prompt: str) -> dict[str, 
     return {k: v for k, v in g.items() if v}
 
 
-def close_blocked(ended: bool, pending_beat: dict | None, drop_planned: bool, generic: set) -> list[str]:
-    """early-ending/1: the agent may not close the call while a planned beat or plant is still pending."""
+TERMINAL_HANDOFF = {"transfer_to_human"}
+EARLY_CLOSE_VERSION = "early-ending/2"
+
+
+def handoff_done(events: list[dict]) -> bool:
+    """the newest agent turn made a successful terminal handoff (a transfer_to_human tool_result, not an error)."""
+    _, turn = _turn_slice(events)
+    return any(e.get("type") == "tool_result" and e.get("tool_name") in TERMINAL_HANDOFF for e in turn)
+
+
+def close_blocked(ended: bool, pending_beat: dict | None, drop_planned: bool, generic: set, handoff: bool = False) -> list[str]:
+    """early-ending/1: the agent may not close the call while a planned beat or plant is still pending.
+    early-ending/2 (amendment 8, GOLD-T2 P2001-006): never after a successful terminal handoff in the same turn; the deployer prompt
+    tells the agent to end the call once a transfer succeeds. Beats still pending are recorded as dropped (side.dropped_beats)."""
+    if handoff:
+        return []
     if ended and pending_beat and not drop_planned and pending_beat.get("kind") not in generic:
         return ["do not close the call yet: the customer still has something to raise; ask if there is anything else, and do not end the call"]
+    return []
+
+
+# ------------------------------------------------------------------------------------------------ amendment 11 (owner 2026-11-30)
+CALLER_CHECKS_VERSION = "caller-checks/1"
+ALLOWED_TAGS = {"hangup", "end_call"}                 # the only markers a participant may emit (stripped before speech is stored)
+TAG = re.compile(r"</?([A-Za-z_][\w-]*)\s*/?>")
+
+
+def strip_wrapper_tags(text: str) -> str:
+    """caller-parse/2: remove any XML-like tag except the hang-up marker, keeping the words inside (<answer>x</answer> -> x)."""
+    t = TAG.sub(lambda m: m.group(0) if m.group(1) in ALLOWED_TAGS else "", text or "")
+    return " ".join(t.split())
+
+
+def markup_tags(text: str) -> list[str]:
+    """every tag in a speech text other than the allowed markers (markup-gate/2)."""
+    return [m.group(0) for m in TAG.finditer(text or "") if m.group(1) not in ALLOWED_TAGS]
+
+
+def caller_address_issues(utt: str, agent_gender: str | None) -> list[str]:
+    """caller-checks/1 (per turn): the caller must not address the agent with the other gender's form (address-gate/2 matcher)."""
+    from zen.engine.v2_gates import ADDR
+    if agent_gender not in ADDR: return []
+    m = ADDR[agent_gender].search(utt or "")
+    other = "female" if agent_gender == "male" else "male"
+    if m and ADDR[other].search((utt or "")[m.end():]): return []        # a slip the caller corrects in the same turn ("மேடம்... இல்ல, சார்")
+    return [f"you addressed the agent as '{m.group(0)}', but the agent is {agent_gender}; use the right form or no title"] if m else []
+
+
+_QTOK = re.compile(r"[^\s\d.,!?।…\"'()\[\]-]+")      # whitespace/punctuation split: Indic vowel signs are not \w in Python
+_SUFFIX = re.compile(r"(?:ஆ|ா)$")
+
+
+_HONORIFIC = {"sir", "madam", "maam", "ji", "जी", "सर", "मैडम", "சார்", "மேடம்", "அக்கா", "அண்ணா", "bhaiya", "भैया", "didi", "दीदी"}
+
+
+def _qset(q: str) -> set:
+    return {_SUFFIX.sub("", w.lower()) for w in _QTOK.findall(q or "") if len(w) >= 3 and w.lower() not in _HONORIFIC}
+
+
+def _nums(t: str) -> set:
+    return {x.replace(",", "") for x in re.findall(r"\d[\d,]*", t or "")}
+
+
+def _questions(text: str) -> list[str]:
+    from zen.engine.question_kinds import question_clauses
+    return question_clauses(text or "")
+
+
+def caller_repeat_issues(utt: str, history: list[tuple[str, str]], min_shared: int = 3, min_jaccard: float = 0.45) -> list[str]:
+    """caller-checks/1 (per turn): the caller must not repeat a question of its own that the agent has already answered. history is
+    the call as the caller experienced it [(speaker 'you'|'agent', text)]. A question counts as answered when the next agent turn has a
+    statement of >= 4 words (agents often answer and then ask something). A re-ask with a new value is a new question. Near-identical = >= min_shared shared content words and Jaccard >= min_jaccard."""
+    for q in _questions(utt):
+        qs = _qset(q)
+        for i, (sp, t) in enumerate(history):
+            if sp != "you": continue
+            if _nums(utt) - _nums(t): continue            # a new value (a changed amount, date, id) makes it a new question
+            for pq in _questions(t):
+                ps = _qset(pq); shared = qs & ps
+                if len(shared) < min_shared or len(shared) / max(1, len(qs | ps)) < min_jaccard: continue
+                nxt = next((x for s2, x in history[i + 1:] if s2 == "agent"), None)
+                answered = nxt and any(len(c.split()) >= 4 and not c.strip().endswith("?") for c in re.findall(r"[^.!?।]+[.!?।]?", nxt))
+                if answered:
+                    return ["you already asked this and the agent answered it; react to the answer or move on, do not ask the same question again"]
     return []

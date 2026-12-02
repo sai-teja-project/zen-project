@@ -10,7 +10,8 @@ def test_verify_beats():
     from zen.engine.v3 import verify
     ev = [N(type="tool_error", tool_name="get_booking"), N(type="no_input", tool_name=None)]
     assert verify({"kind": "tool_fault", "tool": "get_booking"}, "", ev, 0)
-    assert verify({"kind": "silence"}, "", ev, 0) and not verify({"kind": "silence"}, "", ev, 2)
+    assert verify({"kind": "silence"}, "", ev, 0) and verify({"kind": "silence"}, "", ev, 2)   # beat-verify/2: event plants, whole call
+    assert not verify({"kind": "silence"}, "", ev[:1], 0)
     assert verify({"kind": "gives_key_early", "value": "BK-1042"}, "mera booking BK-1042 hai", [], 0)
     assert verify({"kind": "stt_confusion", "value": "CUST-6540"}, "CUST dash ... 6540", [], 0)
     assert verify({"kind": "temporal_request"}, "kal shaam ko aa sakta hoon", [], 0)

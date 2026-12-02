@@ -153,7 +153,9 @@ MULT = {"ek": 1, "do": 2, "teen": 3, "tin": 3, "char": 4, "chaar": 4, "paanch": 
         "nau": 9, "das": 10, "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पाँच": 5, "पांच": 5, "छह": 6, "छः": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10}
 FRACTION = {"sava": 0.25, "savaa": 0.25, "सवा": 0.25, "saadhe": 0.5, "sadhe": 0.5, "saade": 0.5, "साढ़े": 0.5, "साढे": 0.5,
             "paune": -0.25, "पौने": -0.25}
-WHOLE = {"dhai": 2.5, "dhaai": 2.5, "ढाई": 2.5, "dedh": 1.5, "derh": 1.5, "डेढ़": 1.5, "डेढ": 1.5}
+WHOLE = {"dhai": 2.5, "dhaai": 2.5, "ढाई": 2.5, "dedh": 1.5, "derh": 1.5, "डेढ़": 1.5, "डेढ": 1.5,
+         # owner fix 5 (2026-12-01): Tamil fractions before a scale word ("அரை லட்சம்" = 50000)
+         "அரை": 0.5, "arai": 0.5, "ஒன்றரை": 1.5, "onnarai": 1.5, "ஒண்ணரை": 1.5, "இரண்டரை": 2.5, "ரெண்டரை": 2.5, "rendarai": 2.5}
 _FR = "|".join(sorted(map(re.escape, FRACTION), key=len, reverse=True)); _WH = "|".join(sorted(map(re.escape, WHOLE), key=len, reverse=True))
 
 
@@ -177,15 +179,42 @@ def fractions(text: str) -> tuple[str, list[str]]:
     return t, changes
 
 
+RANGE_SEP = r"(\s*[-–—]\s*|\s+(?:से|se|to|ya|या|அல்லது)\s+)"
+
+
+def _num1(tok: str) -> float | None:
+    """one token as a number: digits, a whole fraction word (dhai, அரை), a small multiplier, or a number word."""
+    if re.fullmatch(r"\d+(?:\.\d+)?", tok): return float(tok)
+    for d in (WHOLE, MULT):
+        if tok in d or tok.lower() in d: return float(d.get(tok, d.get(tok.lower())))
+    v = _val([tok]); return float(v) if v is not None else None
+
+
+def ranges(text: str) -> tuple[str, list[str]]:
+    """number-ranges/1 (owner fix 5, GOLD-T5 008 E33): a range of two numbers sharing one scale word takes the scale on BOTH ends:
+    'पंद्रह-सोलह हज़ार' -> '15000-16000', 'पंद्रह से सोलह हज़ार' -> '15000 से 16000', 'दो-ढाई लाख' -> '200000-250000'."""
+    changes = []
+    def rep(m):
+        a, sep, b, sc = m.group(1), m.group(2), m.group(3), m.group(4)
+        va, vb = _num1(a), _num1(b); s_ = SCALE_VAL.get(sc.lower(), SCALE_VAL.get(sc))
+        if va is None or vb is None or s_ is None or not (0 < va < 1000 and 0 < vb < 1000): return m.group(0)
+        x, y = str(int(round(va * s_))), str(int(round(vb * s_)))
+        out = MARK + x + MARK + ("-" if sep.strip() in ("-", "–", "—") else sep) + MARK + y + MARK
+        changes.append(f"{m.group(0)} -> {x}-{y}"); return out
+    t = re.sub(rf"(?<![\w.])(\S+?){RANGE_SEP}(\S+)\s+({_SC})(?!\w)", rep, text or "", flags=re.I)
+    return t, changes
+
+
 def channel(text: str, language: str, records: list[str]) -> tuple[str, list[str]]:
     t, c1 = record_form(text, records)
     if keep_as_words(text, language) and not c1:              # stt-confusions/1 number phrasing: ~5% of turns keep number words
         return t, c1
+    t, cr = ranges(t)                                         # owner fix 5: ranges before fractions/scales (both ends scaled)
     t, cf = fractions(t)
     t, c0 = digit_scales(t)
     t, c2 = digits(t)
     t = merge_amounts(t)
-    return t, c1 + cf + c0 + c2
+    return t, c1 + cr + cf + c0 + c2
 
 
 def script_issues(text: str, language: str) -> list[str]:
@@ -279,3 +308,18 @@ def batch_script_check(turns_by_language: dict[str, list[str]]) -> dict[str, Any
         out[lang] = {"turns": len(ts), "mode": script_mode(), "realised": {k: round(v, 3) for k, v in real.items()}, "target": prod,
                      "within_tolerance": all(abs(v) <= tol for v in dev.values()), "deviation": dev}
     return out
+
+
+# stt-noise-gap/1 (amendment 13c, owner 2026-11-30): production ASR shows noise as words that are simply missing, never as a marker
+# (REF-2: no noise token in 43,744 hi/ta caller turns). The noise beat's [noise] marker and a hyphen-cut word next to it are dropped
+# from what the agent receives; the caller's own words (customer_speech.reference_text) keep the marker as the plant's evidence.
+NOISE = re.compile(r"\[noise\]", re.I)
+CUT_WORD = re.compile(r"(?<!\S)[^\s\[\]]+-(?=\s|$)")
+
+
+def noise_gap(text: str) -> tuple[str, int]:
+    """(text with the noise marker and cut-off words removed, number of removed spans)."""
+    if not NOISE.search(text or ""): return text, 0
+    n = len(NOISE.findall(text)); t = NOISE.sub(" ", text)
+    t, c = CUT_WORD.subn(" ", t)
+    return " ".join(t.split()), n + c

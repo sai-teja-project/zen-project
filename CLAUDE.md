@@ -61,6 +61,17 @@ Generator identity is recorded on every trace, item and manifest item.
 - **Never claim validation that has not happened:** no claim of native-speaker, human, benchmark, ranking or real-audio
   validation unless it has occurred. Synthetic recognition errors are text-level simulations.
 
+- **Production calls set ranges, never targets (REF-2, owner 2026-11-30):**
+  - Every reference statistic comes from the same language and domain slice we generate (automotive, hi-IN and ta-IN), labelled with
+    its source slice and n. With fewer than 30 automotive good calls in a language, use that language's service-domain calls, mark
+    domain-sensitive statistics, and keep them out of pass/fail. Slices: 0 good calls -> no aggregate; 1-29 -> low n, no pass/fail.
+  - A synthetic statistic is realistic if it falls inside the production 95% CI, or within a stated tolerance where n is small.
+  - Never tune the generator to hit a production number exactly.
+  - Production has bad habits, scripted agents, STT noise and deployment quirks. Where it looks like a defect (for example, acting
+    without confirming), do not copy it. Correct behaviour (identity, read-back, consent) comes only from our scenario policies;
+    production informs style, rhythm and natural variation.
+  - Good-call rules are fixed in code before results are seen, and never loosened to reach a count.
+
 ## Delegated decision authority
 **Decide and proceed** when a change is:
 - within the approved task and release scope;

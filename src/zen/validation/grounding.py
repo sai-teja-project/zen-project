@@ -281,7 +281,7 @@ ROMAN_BEFORE = r"(?:se\s+pehle|se\s+pahle|ke\s+pehle|se\s+pehele)"
 ROMAN_EVENING = r"(?:shaam|sham|raat|rat)"
 
 
-TEMPORAL_VERSION = "temporal-constraints/2"
+TEMPORAL_VERSION = "temporal-constraints/3"   # /3 (owner fix 6, 2026-12-01): constraints tied to the clause/action they concern
 # temporal-constraints/2 (2026-11-22). Semantics (user decision): after X = strictly later; at-or-after / from X = X allowed;
 # before X = strictly earlier; by / until X = X allowed. Forms: Devanagari, romanised and mixed-script Hindi ("chhe के बाद").
 # Daypart: an hour 1-11 takes the daypart said with it; otherwise the daypart of the immediately preceding turn(s), and the
@@ -329,8 +329,34 @@ def constraints_detailed(text: str, context: str = "") -> list[dict]:
                     h += 12; basis = "daypart from the preceding turn"
             if (kind, h) in seen:
                 continue
-            seen.add((kind, h)); out.append({"kind": kind, "hour": h, "basis": basis, "phrase": m.group(0)})
+            seen.add((kind, h)); out.append({"kind": kind, "hour": h, "basis": basis, "phrase": m.group(0), "topic": clause_topic(text or "", m.group(0))})
     return out
+
+
+# temporal-constraints/3 (owner fix 6, GOLD-T5 010): a constraint belongs to the clause it was said in. A clause about another action
+# ("छह बजे तक मिलेगी?" = will the CAR be ready by six) never constrains a callback. No action cue -> applies to any scheduling tool (as /2).
+TOPIC_CUES = {
+    "callback": r"(?:call|कॉल|कॉल\s*बैक|callback|phone|फ़ोन|फोन|ring|baat|बात|सम्पर्क|संपर்க|அழை|கால்|போன்)",
+    "appointment": r"(?:slot|स्लॉट|appointment|अपॉइंटमेंट|service|सर्विस|aana|aaunga|aaungi|आना|आऊंगा|आऊँगा|आऊंगी|drop|ड्रॉप|छोड़|book|बुक|வர|சர்வீஸ்|ஸ்லாட்)",
+    "delivery": r"(?:milegi|milega|मिलेगी|मिलेगा|मिल\s+जाएगी|ready|रेडी|tayyar|तैयार|delivery|डिलीवरी|deliver|ho\s+jayegi|हो\s+जाएगी|கிடைக்கும்|ரெடி|டெலிவரி)",
+}
+TOOL_TOPIC = {"schedule_callback": "callback", "reschedule_appointment": "appointment", "book_appointment": "appointment", "book_service": "appointment",
+              "book_test_drive": "appointment", "schedule_delivery": "delivery"}
+
+
+def clause_topic(text: str, phrase: str) -> str | None:
+    """the action the time phrase is about: cues inside the phrase's own clause (split at ? । . ! and 'तो/to/aur/और')."""
+    i = (text or "").find(phrase)
+    if i < 0: return None
+    parts = re.split(r"(?<=[?।.!])|\s(?:तो|to|aur|और)\s", text)
+    pos = 0; clause = text
+    for p_ in parts:
+        if p_ is None: continue
+        j = text.find(p_, pos)
+        if j <= i < j + len(p_): clause = p_; break
+        pos = max(pos, j)
+    hits = [k for k, rx in TOPIC_CUES.items() if re.search(rx, clause, re.I)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def violates(kind: str, h: float, hh: float) -> bool:
@@ -359,7 +385,10 @@ def check_temporal_constraints(t: Trace, r: Any) -> None:
                 if not m:
                     continue
                 hh = int(m.group(1)) + int(m.group(2)) / 60
+                ttopic = TOOL_TOPIC.get(e.tool_name or "")
                 for c in active:
+                    if c.get("topic") and ttopic and c["topic"] != ttopic:     # temporal-constraints/3: another action's constraint
+                        continue
                     if violates(c["kind"], c["hour"], hh):
                         r.err("temporal_constraint_violated", f"{e.tool_name}.{k}={v} but the customer asked for "
                               f"{_K[c['kind']][0]} {c['hour']}:00 ({_K[c['kind']][1]}; '{c['phrase']}'; daypart: {c['basis']}) "

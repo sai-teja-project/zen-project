@@ -109,3 +109,33 @@ def pytest_collection_modifyitems(config, items):
             except OSError: cache[f] = False
         if cache[f]:
             it.add_marker(pytest.mark.skip(reason="private file missing: tests/fixtures/integrity"))
+
+
+# test-env/1 (owner 2026-11-30): the header says whether the private, gitignored data is visible, so environmental failures are not
+# mistaken for new ones. In a fresh worktree run scripts/link_private_data.py first.
+def pytest_report_header(config):
+    import sys as _sys
+    _sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        from link_private_data import missing
+        m = missing(ROOT)
+    except Exception as e:                                      # never break collection over the header
+        return f"private data: unknown ({type(e).__name__})"
+    return ("private data: all linked" if not m else
+            f"private data: {len(m)} path(s) MISSING ({', '.join(m[:4])}{', ...' if len(m) > 4 else ''}); run scripts/link_private_data.py")
+
+
+# test-env/1b (owner 2026-11-30): when private data exists on this machine but is not linked, say so loudly at the end of the run
+# (and tests/test_private_data_linked.py fails), so environmental failures are never mistaken for, or hidden among, real ones.
+def pytest_terminal_summary(terminalreporter, exitstatus, config):
+    import sys as _sys
+    _sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        from link_private_data import SOURCES, missing
+        m = missing(ROOT) if any(s.is_dir() for s in SOURCES) else []
+    except Exception:
+        return
+    if m:
+        terminalreporter.section("PRIVATE DATA NOT LINKED", sep="!", red=True, bold=True)
+        terminalreporter.write_line(f"{len(m)} private path(s) missing: {', '.join(m)}", red=True)
+        terminalreporter.write_line("Failures and skips in this run may be environmental. Run: python scripts/link_private_data.py", red=True)

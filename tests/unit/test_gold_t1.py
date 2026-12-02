@@ -30,7 +30,7 @@ def test_tighten_trigger():
     long = " ".join(["शब्द"] * 60) + "।"
     assert tighten_reason(long, [], False, False).startswith("length")
     prior = ["ठीक है?", "हो गया?", "और कुछ?"]
-    assert tighten_reason("आपकी गाड़ी तैयार है, कब आएंगे?", prior, False, False).startswith("question")
+    assert tighten_reason("आपकी गाड़ी तैयार है, कब आएंगे?", prior, False, False) is None   # amendment 6: no question tightening
     assert tighten_reason("आपका booking number बताइए?", prior, False, False) is None   # waiting for a missing value
     assert tighten_reason("जी, गाड़ी तैयार है।", prior, False, False) is None
 

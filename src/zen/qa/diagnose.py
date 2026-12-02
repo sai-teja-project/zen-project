@@ -94,7 +94,9 @@ def plants(run: Path, calls: list[dict]) -> list[dict]:
 
 def endings_and_stutter(calls: list[dict]) -> dict:
     from zen.engine.tool_integrity import completeness_issues
-    trunc = [d["plan"]["plan_id"] for d in calls if completeness_issues(d["trace"]["events"], d["plan"])]
+    from zen.engine import call_ending as CE                                   # amendment 14: completeness/3 + call-ending/1
+    trunc = [d["plan"]["plan_id"] for d in calls if completeness_issues(d["trace"]["events"], d["plan"], ended_by=CE.ended_by(d["trace"]))
+             or CE.ending_issues(d["trace"], d.get("side"), d["plan"].get("archetype"))]
     st = [d["plan"]["plan_id"] for d in calls if any(STUTTER.search(t) for sp, t in _turn_texts(d) if sp == "customer")]
     return {"truncated": trunc, "stutter_calls": st, "stutter_rate": round(len(st) / max(len(calls), 1), 2), "stutter_target": "< 0.20"}
 

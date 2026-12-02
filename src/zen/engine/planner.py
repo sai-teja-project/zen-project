@@ -339,7 +339,7 @@ def plant_cap(plan: dict) -> list[str]:
 
 def plan_v2(cov: dict[str, Any], outcomes: dict[str, int], n: int, seed: int, yields: dict[str, float] | None = None,
             units_done: dict[str, int] | None = None, pairs: dict[str, Any] | None = None, clean_share: float | None = None,
-            exclude: list[str] | None = None) -> list[dict[str, Any]]:
+            exclude: list[str] | None = None, exclude_outcomes: list[str] | None = None) -> list[dict[str, Any]]:
     """n call plans. Deterministic for (cov, outcomes, n, seed). Each plan: archetype, direction, language, planned outcome
     (production mix deficit), and up to max_conditions planted conditions on distinct caller-turn slots >= min_turn_gap
     apart, one target sub-axis per slot. 'none'-condition sub-axes are not planted (they arise in ordinary calls).
@@ -427,7 +427,9 @@ def plan_v2(cov: dict[str, Any], outcomes: dict[str, int], n: int, seed: int, yi
             outcome = None
         else:                                            # naturalistic calls follow the production outcome mix
             tot = sum(oc.values()) + 1
-            outcome = max(OUTCOMES, key=lambda o: (mix[o] * tot - oc.get(o, 0), -h(k, o)))
+            # plan-outcomes/1 (owner 2026-11-30, GOLD-T5): excluded outcomes are never planned (planned drops are tested separately)
+            outcome = max([o for o in OUTCOMES if o not in (exclude_outcomes or ())],
+                          key=lambda o: (mix[o] * tot - oc.get(o, 0), -h(k, o)))
             oc[outcome] = oc.get(outcome, 0) + 1
         if not conds:                                    # a naturalistic call still takes its turn in the language balance
             lang_need[lang] = max(0, lang_need[lang] - 1)

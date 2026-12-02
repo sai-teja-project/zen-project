@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zen Live View</title>
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1d1b;--mute:#6b6b66;--line:#e2e1dc;--acc:#2f5bd3;--ok:#1f7a4d;--bad:#b3261e;--warn:#9a6700;--hl:#fff1b8;--agent:#eef3ff;--caller:#f3f1ea;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--panel:#1f1f1d;--ink:#ecebe6;--mute:#9d9c96;--line:#33322f;--acc:#8aa8ff;--ok:#5cc28f;--bad:#ff8a80;--warn:#e0b44c;--hl:#4a3f12;--agent:#1f2a44;--caller:#2a2924}}
+:root[data-theme="dark"]{--bg:#161615;--panel:#1f1f1d;--ink:#ecebe6;--mute:#9d9c96;--line:#33322f;--acc:#8aa8ff;--ok:#5cc28f;--bad:#ff8a80;--warn:#e0b44c;--hl:#4a3f12;--agent:#1f2a44;--caller:#2a2924}
+/*__INDIC_FONTS__*/*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Noto Sans Devanagari","Noto Sans Tamil","Noto Sans Telugu","Noto Sans Kannada","Noto Sans Malayalam","Noto Sans Bengali",system-ui,-apple-system,Segoe UI,sans-serif}
+header{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:16px;margin:0}.mute{color:var(--mute)}.mono{font-family:var(--mono);font-size:12px}
+#layout{display:grid;grid-template-columns:260px 1fr;min-height:calc(100vh - 50px)}
+#calls{border-right:1px solid var(--line);background:var(--panel);overflow:auto}
+#calls div.c{padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}#calls div.c.sel{background:var(--agent)}
+.badge{display:inline-block;padding:0 6px;border-radius:9px;font-size:11px;border:1px solid currentColor}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+main{padding:12px 16px;overflow:auto;min-width:0}
+nav.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px}nav.tabs button{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:5px 10px;border-radius:6px;cursor:pointer}
+nav.tabs button.on{border-color:var(--acc);color:var(--acc)}
+.turn{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;background:var(--panel)}
+.turn.agent{background:var(--agent)}.turn.caller{background:var(--caller)}.who{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+.planted{background:var(--hl);border-radius:3px;padding:0 2px}.tool{font-family:var(--mono);font-size:12px;border-left:3px solid var(--acc);padding:4px 8px;margin:4px 0;white-space:pre-wrap;word-break:break-word}
+.tool.err{border-color:var(--bad)}pre{white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:12px;background:var(--panel);border:1px solid var(--line);padding:8px;border-radius:6px;max-height:420px;overflow:auto}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.rej{border-color:var(--bad)}.acc{border-color:var(--ok)}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+details{margin:4px 0}#banner div{padding:8px 16px;font-weight:600}#banner .red{background:var(--bad);color:#fff}#banner .amber{background:var(--warn);color:#000}#banner .green{background:var(--ok);color:#fff}
+.red-mark{outline:2px dashed var(--bad);border-radius:3px}.filters{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.filters input,.filters select{background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:4px 6px;border-radius:6px}
+.ev{border-bottom:1px solid var(--line);padding:4px 0}
+.d-eq{color:var(--mute)}.d-del{background:#f5c2c0;color:#000;text-decoration:line-through}.d-ins{background:#bfe8cf;color:#000}
+.inv{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin:4px 0;background:var(--panel);cursor:pointer}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}.dot.g{background:var(--ok)}.dot.r{background:var(--bad)}.dot.n{background:var(--mute)}
+.focus{outline:3px solid var(--warn)}.src{font-size:11px;color:var(--mute)}.ev .hd{font-family:var(--mono);font-size:12px}summary{cursor:pointer}
+@media (max-width:760px){#layout{grid-template-columns:1fr}#calls{max-height:220px;border-right:0;border-bottom:1px solid var(--line)}.pair{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Zen Live View</h1><span id="src" class="mute"></span><span id="cost" class="mono"></span><span id="conn" class="mute"></span></header>
+<div id="banner"></div><div id="layout"><div id="calls"></div><main><nav class="tabs" id="tabs"></nav><div id="view"><p class="mute">Choose a call.</p></div></main></div>
+<script>
+"use strict";
+const SNAP = window.ZEN_SNAPSHOT || null;
+const EV = []; let SEL = null, TAB = "invariants"; const RUN = "(run level)"; let FLT = {type:"", role:"", q:"", call:"selected"};
+const NR = "not recorded";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const J = x => x === NR ? `<span class="mute">${NR}</span>` : `<pre>${esc(JSON.stringify(x, null, 1))}</pre>`;
+const TABS = [["invariants","Invariants"],["raw","All events"],["timeline","Turn timeline"],["provenance","Provenance"],["context","Context"],["workflow","Workflow steps"],["commitments","Commitments"],["world","World"],["plants","Plants & beats"],["stt","STT"],["gateev","Gate evidence"],["adjud","Adjudication"],["audit","Audit"],["requests","Requests"],["tight","Tightener impact"],["setup","Setup"],["prompts","Prompts"],["sandbox","Sandbox"],["gates","Gates & retries"],["cost","Cost"],["aggregates","Run aggregates"],["compare","Compare"]];
+let DIAG = []; let FOCUS = null; let CMP = {a:"", b:""};
+function byCall(id){ return id === RUN ? EV.filter(e => !e.call_id) : EV.filter(e => e.call_id === id); }
+const SYS = () => { const m = {}; EV.forEach(e => { const r = e.payload && e.payload.request; if (r && typeof r === "object" && r.system != null) m[r.system_sha] = r.system; }); return m; };
+function banner(){
+  const c = EV.filter(e => e.type === "completeness"); const b = document.getElementById("banner");
+  if (!c.length){ b.innerHTML = `<div class="amber">Completeness not checked yet (the check runs when the run ends).</div>`; return; }
+  const r = c[c.length-1].payload; const bad = (r.checks||[]).filter(x => !x.ok);
+  b.innerHTML = r.ok ? `<div class="green">Complete: all ${r.checks.length} completeness checks passed.</div>`
+    : `<div class="red">INCOMPLETE: ${bad.map(x => esc(x.name)).join(", ")}. <a style="color:#fff" href="#" id="cdet">details</a></div>`;
+  const d = document.getElementById("cdet"); if (d) d.onclick = ev => { ev.preventDefault(); SEL = RUN; TAB = "raw"; FLT = {type:"completeness", role:"", q:"", call:"all"}; render(); };
+}
+function status(id){
+  const v = byCall(id).filter(e => e.type === "verdict"); if (!v.length) return ["running","warn"];
+  const s = v[v.length-1].payload.status; return [s + (v[v.length-1].payload.when ? " · " + v[v.length-1].payload.when : ""), s === "spotless" || s === "spotless_candidate" ? "ok" : "bad"];
+}
+function renderCalls(){
+  const ids = [RUN, ...new Set(EV.map(e => e.call_id).filter(Boolean))];
+  document.getElementById("calls").innerHTML = ids.map(id => { const [s,c] = id === RUN ? [byCall(RUN).length + " events", "warn"] : status(id);
+    const usd = byCall(id).reduce((a,e)=>a+usdOf(e),0);
+    return `<div class="c ${id===SEL?"sel":""}" data-id="${esc(id)}"><b>${esc(id)}</b><br><span class="badge ${c}">${esc(s)}</span> <span class="mono mute">$${usd.toFixed(3)}</span></div>`}).join("") || `<p class="mute" style="padding:12px">No events yet.</p>`;
+  document.querySelectorAll("#calls .c").forEach(d => d.onclick = () => { SEL = d.dataset.id; render(); });
+  const tot = EV.reduce((a,e)=>a+usdOf(e),0);
+  document.getElementById("cost").textContent = `running cost $${tot.toFixed(3)}`;
+}
+function usdOf(e){ if (e.type === "request" && e.payload) return +((e.payload.cost||{}).usd ?? (e.payload.usage||{}).cost_usd ?? 0) || 0; if (e.type === "cost") return +e.payload.usd || 0; return 0; }
+function raw(ev){
+  const all = FLT.call === "all" ? EV : ev;
+  const types = [...new Set(EV.map(e=>e.type))].sort(), roles = [...new Set(EV.map(e=>e.role))].sort();
+  const q = FLT.q.toLowerCase();
+  const shown = all.filter(e => (!FLT.type || e.type===FLT.type) && (!FLT.role || e.role===FLT.role) && (!q || JSON.stringify(e).toLowerCase().includes(q)));
+  const sys = SYS();
+  const body = shown.map(e => { const p = e.payload; let extra = "";
+    if (e.type==="request" && p && p.request && typeof p.request==="object" && p.request.system==null && sys[p.request.system_sha]) extra = `<details><summary>system prompt ${esc(p.request.system_sha)} (sent earlier; full text)</summary><pre>${esc(sys[p.request.system_sha])}</pre></details>`;
+    const red = e.redactions ? ` <span class="badge bad red-mark">${e.redactions.length} redacted: ${esc([...new Set(e.redactions.map(r=>r.reason))].join("; "))}</span>` : "";
+    return `<div class="ev"><details><summary class="hd">#${esc(e.seq??"")} ${esc(e.type)} · ${esc(e.role)}${e.profile?" · "+esc(e.profile):""} · call ${esc(e.call_id??"-")} · turn ${esc(e.turn??"-")}${e.replay?" · replay":""}${red}</summary>${J(p)}${extra}${e.redactions?J({redactions:e.redactions}):""}</details></div>`; }).join("");
+  return `<div class="filters"><select id="f-call"><option value="selected"${FLT.call==="selected"?" selected":""}>this call</option><option value="all"${FLT.call==="all"?" selected":""}>all calls</option></select>
+    <select id="f-type"><option value="">all types</option>${types.map(t=>`<option${t===FLT.type?" selected":""}>${esc(t)}</option>`).join("")}</select>
+    <select id="f-role"><option value="">all roles</option>${roles.map(t=>`<option${t===FLT.role?" selected":""}>${esc(t)}</option>`).join("")}</select>
+    <input id="f-q" placeholder="search" value="${esc(FLT.q)}"><span class="mute">${shown.length} of ${all.length} events (nothing filtered unless you set a filter)</span></div>${body}`;
+}
+function bindRaw(){
+  const g = id => document.getElementById(id); if (!g("f-type")) return;
+  g("f-call").onchange = e => { FLT.call = e.target.value; render(); };
+  g("f-type").onchange = e => { FLT.type = e.target.value; render(); };
+  g("f-role").onchange = e => { FLT.role = e.target.value; render(); };
+  g("f-q").onchange = e => { FLT.q = e.target.value; render(); };
+}
+function planted(p){ return p && p.planted ? `<span class="planted" title="planted STT confusion">${esc(p.text)}</span>` : esc(p && p.text); }
+function timeline(ev){
+  let h = "";
+  for (const e of ev){ const p = e.payload || {};
+    if (e.type==="caller_said") h += `<div class="turn caller"><div class="who">caller · turn ${e.turn ?? "?"}${p.barge_in?` · <span class="badge warn">barge-in</span> interrupted agent turn ${esc(p.barge_in.interrupted_agent_turn)} after ${esc(p.barge_in.after_words)} words`:""}</div>${esc(p.text)}`;
+    else if (e.type==="stt_heard") h += `<div class="mute" style="margin-top:4px">STT heard: ${planted(p)}${p.planted?' <span class="badge warn">planted confusion</span>':""}</div></div>`;
+    else if (e.type==="agent_said") h += `<div class="turn agent"><div class="who">agent · turn ${e.turn ?? "?"}${p.attempt>1?` · attempt ${p.attempt}`:""}</div>${esc(p.text)}</div>`;
+    else if (e.type==="tool_call") h += `<div class="tool">→ ${esc(p.name)}(${esc(JSON.stringify(p.arguments))})</div>`;
+    else if (e.type==="tool_result") h += `<div class="tool">← ${esc(p.name)}: ${esc(JSON.stringify(p.result))}</div>`;
+    else if (e.type==="tool_error") h += `<div class="tool err">✕ ${esc(p.name)}: ${esc(JSON.stringify(p.error))}</div>`;
+    else if (e.type==="gate_fail") h += `<div class="tool err">gate fail (${esc(p.who)}, attempt ${esc(p.attempt)}): ${esc(Object.keys(p.gates||{}).join(", "))}</div>`;
+    else if (e.type==="tighten") h += `<div class="tool">tightener: ${esc(p.verdict)} (${esc(p.reason)})</div>`;
+  }
+  const other = ev.length - ev.filter(e=>["caller_said","stt_heard","agent_said","tool_call","tool_result","tool_error","gate_fail","tighten"].includes(e.type)).length;
+  return (h || `<p class="mute">No turns yet.</p>`) + `<p class="mute">${other} further events for this selection (requests, decisions, gate evaluations, …) are in “All events”.</p>`;
+}
+function setup(ev){
+  const g = t => { const e = ev.find(x => x.type===t); return e ? e.payload : NR; };
+  const st = g("storyline");
+  const beats = st && st !== NR && st.beats ? `<table><tr><th>#</th><th>beat</th><th>plant</th><th>landed</th></tr>${st.beats.map((b,i)=>`<tr><td>${i+1}</td><td>${esc(b.kind)} <span class="mute">${esc(b.line)}</span></td><td>${esc(b.plant||"")}</td><td>${b.done?`turn ${esc(b.turn)}`:"no"}</td></tr>`).join("")}</table>` : J(NR);
+  return `<h3>Plan</h3>${J(g("plan"))}<h3>Situation</h3>${J(g("situation"))}<h3>Storyline beats</h3>${beats}<details><summary>storyline (raw)</summary>${J(st)}</details><h3>Sandbox records</h3>${J(g("sandbox_init"))}`;
+}
+function prompts(ev){
+  const rq = ev.filter(e => e.type==="request"); const sys = SYS();
+  if (!rq.length) return `<p class="mute">No model requests for this selection.</p>`;
+  return rq.map(e => { const p = e.payload || {}, r = p.request;
+    const head = `<b>${esc(e.role)}</b> ${esc(typeof r==="object"&&r?r.ref||"":"")} <span class="mono mute">${esc(e.profile||"")} · ${esc(p.req_id)} · attempt ${esc(p.attempt)}${p.error?' · <span class="bad">error</span>':""}</span>`;
+    if (typeof r !== "object" || !r) return `<details><summary>${head}</summary><p class="mute">Request ${NR} (replayed run).</p>${J({ledger_row:p.ledger_row, usage:p.usage, cost:p.cost, error:p.error})}</details>`;
+    return `<details><summary>${head}</summary><h4>System ${esc(r.system_sha)}${r.system_repeat?" (repeat; full text shown)":""}</h4><pre>${esc(r.system ?? sys[r.system_sha] ?? "(text not in stream)")}</pre>
+      <h4>Messages</h4>${J(r.messages)}<h4>Tool schemas</h4>${J(r.tools)}<h4>Parameters and routing</h4>${J({max_tokens:r.max_tokens,temperature:r.temperature,params:r.params,metadata:r.metadata,model_alias:r.model_alias,provider_kind:r.provider_kind,endpoint:r.endpoint})}
+      <h4>Response</h4>${J(p.response ?? null)}<h4>Usage and cost</h4>${J({usage:p.usage, cost:p.cost})}${p.error?`<h4 class="bad">Error</h4>${J(p.error)}`:""}</details>`; }).join("");
+}
+function sandbox(ev){
+  const init = ev.find(e=>e.type==="sandbox_init");
+  const d = ev.filter(e=>["tool_call","tool_result","tool_error","sandbox_diff"].includes(e.type));
+  return `<h3>Initial records</h3>${J(init?init.payload:NR)}<h3>Tool calls and diffs</h3>` + (d.map(e => `<div class="tool ${e.type==="tool_error"?"err":""}"><b>${esc(e.type)}</b> ${esc(e.payload.name||"")} <span class="mute">turn ${esc(e.turn??"?")}</span>\n${esc(JSON.stringify(e.type==="sandbox_diff"?e.payload.delta:e.type==="tool_call"?e.payload.arguments:(e.payload.result??e.payload.error),null,1))}</div>`).join("") || `<p class="mute">No tool calls.</p>`);
+}
+function gates(ev){
+  const said = ev.filter(e=>e.type==="agent_said"), fails = ev.filter(e=>e.type==="gate_fail"), tg = ev.filter(e=>e.type==="tighten");
+  let h = `<h3>Rejected attempts beside accepted turns</h3>`;
+  const rt = ev.filter(e=>e.type==="retry" && e.payload && e.payload.first);
+  h += rt.map(r => `<div class="pair"><div class="turn rej"><div class="who bad">rejected · caller turn ${esc(r.turn)} (drift guard) · ${esc(r.payload.attempt_id||"")}</div>${esc(r.payload.first)}<pre>${esc(r.payload.reason)}</pre></div><div class="turn acc"><div class="who ok">accepted</div>${esc((ev.find(s=>s.type==="caller_said"&&s.turn===r.turn)||{payload:{}}).payload.text||"")}</div></div>`).join("");
+  h += fails.map(f => { const acc = f.payload.who==="agent" ? said.find(s=>s.turn===f.turn) : ev.find(s=>s.type==="caller_said"&&s.turn===f.turn);
+    return `<div class="pair"><div class="turn rej"><div class="who bad">rejected · ${esc(f.payload.who)} turn ${esc(f.turn)} · attempt ${esc(f.payload.attempt??"?")} ${esc(f.payload.attempt_id||"")}</div>${esc(f.payload.text)}<pre>${esc(JSON.stringify(f.payload.gates,null,1))}</pre></div><div class="turn acc"><div class="who ok">accepted</div>${acc?esc(acc.payload.text):'<span class="mute">none (call stopped here)</span>'}</div></div>`}).join("") || `<p class="mute">No gate failures.</p>`;
+  h += `<h3>Tightener</h3>` + (tg.map(t=>`<div class="pair"><div class="turn"><div class="who">original · turn ${esc(t.turn)}</div>${esc(t.payload.original)}</div><div class="turn"><div class="who">${esc(t.payload.verdict)} · ${esc(t.payload.reason)}</div>${esc(t.payload.rewrite)}</div></div>`).join("") || `<p class="mute">None.</p>`);
+  h += `<h3>Audit</h3>` + (ev.filter(e=>e.type==="audit").map(a=>J(a.payload)).join("") || `<p class="mute">No audit.</p>`);
+  h += `<h3>Verdicts</h3>` + ev.filter(e=>e.type==="verdict").map(v=>J(v.payload)).join("");
+  const gp = ev.filter(e=>e.type==="gate_pass"); h += `<p class="mute">gate passes: ${gp.length && gp[0].payload===NR ? NR : gp.length}</p>`;
+  return h;
+}
+function cost(ev){
+  const c = ev.filter(e=>e.type==="request" || e.type==="cost"); const by = {};
+  c.forEach(e => { const k = (e.role||"?")+" · "+(e.profile||"?"); const u = (e.payload||{}).usage || e.payload || {};
+    by[k] = by[k] || {n:0,err:0,usd:0,i:0,o:0,r:0,assumed:false}; by[k].n++; if ((e.payload||{}).error) by[k].err++;
+    by[k].usd += usdOf(e); by[k].i += +u.input_tokens||0; by[k].o += +u.output_tokens||0; by[k].r += +u.reasoning_tokens||0; if (((e.payload||{}).cost||{}).assumed) by[k].assumed = true; });
+  return `<table><tr><th>role · profile</th><th>requests</th><th>errors</th><th>input tok</th><th>output tok</th><th>reasoning tok</th><th>USD</th><th>price</th></tr>${Object.entries(by).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.n}</td><td>${v.err}</td><td>${v.i}</td><td>${v.o}</td><td>${v.r}</td><td>$${v.usd.toFixed(4)}</td><td>${v.assumed?'<span class="warn">assumed</span>':"configured"}</td></tr>`).join("")}</table><p class="mute">${c.some(e=>(e.payload||{}).attribution==="by time window")?"Some replayed requests carried no call id and were attributed to a call by time window. ":""}</p>`;
+}
+function D(){ return DIAG[0] || null; }
+function CD(id){ const d = D(); return d && d.calls ? d.calls[id] : null; }
+function diffH(df){ return (df||[]).map(([op,t]) => `<span class="${op==="="?"d-eq":op==="-"?"d-del":"d-ins"}">${esc(t)}</span>`).join(" "); }
+function src(x){ return x ? `<div class="src">source: ${esc(x)}</div>` : ""; }
+function need(id){ return id === RUN ? `<p class="mute">Pick a call.</p>` : (!CD(id) ? `<p class="mute">No diagnostic bundle loaded (run <code>zen diagnose &lt;run_dir&gt;</code>).</p>` : null); }
+function dot(ok){ return `<span class="dot ${ok===true?"g":ok===false?"r":"n"}"></span>`; }
+function go(call, tab, turn){ SEL = call; TAB = tab || "timeline"; FOCUS = turn; render(); if (turn!=null){ const el = document.getElementById("t-"+turn); if (el && el.scrollIntoView) el.scrollIntoView(); } }
+function invariants(ev){
+  const d = D(); if (!d) return `<p class="mute">No diagnostic bundle loaded.</p>`;
+  let h = `<h3>Run invariants</h3>` + d.invariants.map(i => `<div class="inv" data-inv="${esc(i.id)}">${dot(i.ok)}<b>${esc(i.id)}</b> <span class="mute">${i.ok?"":(i.failing_calls||[]).map(x=>esc(x.call)).join(", ")}</span></div>`).join("");
+  if (SEL && SEL !== RUN && CD(SEL)) h += `<h3>This call (${esc(SEL)})</h3>` + CD(SEL).invariants.map(i => `<div class="inv" data-go='${esc(JSON.stringify({call:SEL,...(i.target||{})}))}'>${dot(i.ok)}<b>${esc(i.id)}</b>${i.note?` <span class="warn">${esc(i.note)}</span>`:""}</div><details><summary class="mute">detail</summary>${J(i.detail)}</details>`).join("");
+  h += `<p class="mute">Click a red item to jump to the offending turn or request. Computed in code (live-diagnostics/1).</p>`;
+  if (d.not_recorded && d.not_recorded.length) h += `<h3>Not recorded for this run</h3><ul>${d.not_recorded.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`;
+  return h;
+}
+function bindInv(){
+  document.querySelectorAll("[data-go]").forEach(el => el.onclick = () => { const t = JSON.parse(el.dataset.go); go(t.call, t.tab, t.turn); });
+  document.querySelectorAll("[data-inv]").forEach(el => el.onclick = () => { const i = D().invariants.find(x=>x.id===el.dataset.inv); const f = (i.failing_calls||[])[0]; if (f) go(f.call, (f.target||{}).tab || "invariants", (f.target||{}).turn); });
+  document.querySelectorAll("[data-cmp]").forEach(el => el.onchange = () => { CMP[el.dataset.cmp] = el.value; render(); });
+}
+function provenance(ev){ const n = need(SEL); if (n) return n; const P = CD(SEL).provenance;
+  return `<p class="mute">mapping: ${esc(JSON.stringify(P.mapping))}</p>` + P.turns.map(t => `<div class="turn ${t.speaker==="agent"?"agent":"caller"} ${FOCUS===t.index?"focus":""}" id="t-${t.index}"><div class="who">${esc(t.speaker)} · index ${t.index}${t.agent_turn!=null?` · agent turn ${t.agent_turn}`:` · caller turn ${t.caller_turn}`} · <span class="badge ${t.badge==="model"?"ok":"warn"}">${esc(t.badge)}</span></div>${t.versions.map(v => `<details ${v.stage==="final"||v.stage==="final (said)"?"open":""}><summary>${esc(v.stage)}${v.attempt?` #${v.attempt}`:""}${v.verdict?` · ${esc(v.verdict)}`:""}${v.reason?` · ${esc(v.reason)}`:""}</summary>${v.text!=null?`<div>${esc(v.text)}</div>`:'<span class="mute">text not recorded</span>'}${v.diff_from_previous?`<div class="mono">diff: ${diffH(v.diff_from_previous)}</div>`:""}${v.gates?J(v.gates):""}${v.changes?J(v.changes):""}${v.nudge?`<div class="mute">nudge: ${esc(v.nudge)}</div>`:""}${src(v.source)}</details>`).join("")}</div>`).join("") + (P.not_recorded.length?`<p class="mute">Not recorded: ${P.not_recorded.map(esc).join("; ")}</p>`:"");
+}
+function context(ev){ const n = need(SEL); if (n) return n; const C = CD(SEL).context;
+  return `<h3>Agent: system prompt by section <span class="mono mute">${esc(C.agent.system_sha)}</span></h3>${C.agent.system_sections.map(x=>`<details><summary>${esc(x.title)}</summary><pre>${esc(x.text)}</pre></details>`).join("")}
+  <details><summary>workflow + policies (as the audit gets them)</summary><pre>${esc(C.agent.workflow_and_policies)}</pre></details><details><summary>records on screen</summary><pre>${esc(C.agent.records_on_screen)}</pre></details><details><summary>tool schemas (${C.agent.tool_schemas.length})</summary>${J(C.agent.tool_schemas)}</details>
+  <h3>Agent: context at each turn</h3>${C.agent.turns.map(t=>`<details><summary>agent turn ${t.agent_turn} · ${t.history_before.length} messages${t.private_retry_notes.length?` · <span class="warn">${t.private_retry_notes.length} private retry note(s)</span>`:""}</summary>${t.private_retry_notes.map(x=>`<div class="tool err">private note: ${esc(x)}</div>`).join("")}${J(t.history_before)}${t.request_ids.length?`<div class="mono">requests: ${t.request_ids.map(esc).join(", ")}</div>`:""}</details>`).join("")}${src(C.agent.source)}
+  <h3>Caller</h3><p>view: ${typeof C.caller.view==="string"?esc(C.caller.view):J(C.caller.view)} · style: ${esc(C.caller.style_guidance)}</p><p>view sync: ${esc(JSON.stringify(C.caller.view_sync))}</p>${C.caller.turns.map(t=>`<details><summary>caller turn ${t.caller_turn} · beat ${esc((t.current_beat||{}).kind||"none")}${t.nudges.length?` · ${t.nudges.length} nudge(s)`:""}</summary>${J(t)}</details>`).join("")}${src(C.caller.source)}`;
+}
+function workflow(ev){ const n = need(SEL); if (n) return n; const W = CD(SEL).workflow;
+  return `<table><tr><th>step</th><th>policy line</th><th>happened</th><th>turn</th><th>before first action</th><th>altered by rewrite</th></tr>${W.steps.map(s=>`<tr><td>${esc(s.kind)}</td><td>${esc(s.policy_line)}</td><td>${dot(s.happened)} ${s.happened?"yes":"no"}</td><td>${s.agent_turn??"-"}</td><td>${s.before_first_action==null?"-":s.before_first_action}</td><td>${s.altered_by_rewrite.length?s.altered_by_rewrite.map(a=>`<span class="bad">turn ${a.agent_turn} (${esc(a.by)}): original ${a.original_has_step?"had":"lacked"} it, final ${a.final_has_step?"has":"lacks"} it</span>`).join("<br>"):"-"}</td></tr>`).join("")}</table><p class="mute">${esc(W.parser)} · ${esc(W.detector)}</p>${src(W.source)}`;
+}
+function commitments(ev){ const n = need(SEL); if (n) return n; const M = CD(SEL).commitments;
+  return `<table><tr><th>agent turn</th><th>kind</th><th>final form</th><th>original form</th><th>caller reply</th><th>tool</th><th>status</th><th>changed by</th></tr>${M.items.map(x=>`<tr><td>${x.agent_turn}</td><td>${esc(x.kind)}</td><td>${esc(x.form_final||"-")}</td><td>${esc(x.form_original||"-")}</td><td>${esc(x.caller_reply)}</td><td>${x.tool?esc(x.tool.name)+" after turn "+x.tool.after_agent_turn:"-"}</td><td class="${/unfulfilled|removed/.test(x.status)?"bad":""}">${esc(x.status)}</td><td>${x.changed_by?`<span class="warn">${esc(x.changed_by)}</span>`:"-"}</td></tr>`).join("")}</table><p class="mute">${esc(M.detector)}</p>${src(M.source)}`;
+}
+function world(ev){ const n = need(SEL); if (n) return n; const W = CD(SEL).world;
+  return `<h3>Caller view vs sandbox</h3>${J(W.caller_view_vs_sandbox)}<h3>Values said (${W.values_said.length}; ${W.unsourced.length} unsourced)</h3><table><tr><th>turn</th><th>speaker</th><th>value</th><th>source</th></tr>${W.values_said.map(x=>`<tr><td><a href="#" data-go='${esc(JSON.stringify({call:SEL,tab:"provenance",turn:x.turn}))}'>${x.turn}</a></td><td>${esc(x.speaker)}</td><td class="mono">${esc(x.value)}</td><td class="${x.source.startsWith("NOT")?"bad":""}">${esc(x.source)}</td></tr>`).join("")}</table><h3>State changes</h3>${W.state_changes.map(c=>`<div class="tool">${esc(c.tool)} after agent turn ${c.after_agent_turn}${J(c.fields)}</div>`).join("")||'<p class="mute">none</p>'}<details><summary>sandbox at start</summary>${J(W.sandbox_start)}</details>${src(W.source)}`;
+}
+function plants(ev){ const n = need(SEL); if (n) return n; const P = CD(SEL).plants;
+  return `<h3>Beats</h3><table><tr><th>kind</th><th>plant</th><th>landed</th><th>advance rule</th></tr>${P.beats.map(b=>`<tr><td>${esc(b.kind)}</td><td>${esc(b.plant||"")}</td><td class="${b.landed==="never"?"bad":""}">${esc(b.landed)}</td><td class="mute">${esc(b.advance_rule)}</td></tr>`).join("")}</table><h3>Planned conditions</h3>${J(P.planned_conditions)}<h3>Dropped plants</h3>${J(P.dropped_unrealised)}<h3>STT plants</h3>${J({planned:P.stt_planned, applied:P.stt_applied})}<details><summary>storyline</summary>${J(P.storyline)}</details>${src(P.source)}`;
+}
+function stt(ev){ const n = need(SEL); if (n) return n; const S = CD(SEL).stt;
+  return S.turns.map(t=>`<div class="turn caller"><div class="who">caller turn ${t.caller_turn}${t.planted?' · <span class="badge warn">planted</span>':""}</div><div>said: ${esc(t.said)}</div><div>heard: ${t.heard==null?'<span class="mute">not recorded</span>':esc(t.heard)}</div>${t.diff?`<div class="mono">diff: ${diffH(t.diff)}</div>`:""}<div class="mute">rule: ${esc(t.rule)}</div>${t.agent_reply?`<div class="${t.agent_reply.agent_used_it?"bad":"ok"}">agent used the misheard value: ${t.agent_reply.agent_used_it} · clean value used: ${t.agent_reply.clean_value_used}</div>`:""}</div>`).join("") + src(S.source);
+}
+function adjud(ev){ const n = need(SEL); if (n) return n; const A = CD(SEL).adjudication || {flags:[]}; const DD = D(); const Dk = (DD && DD.drift_check)||null;
+  const drift = Dk ? `<p>Run start drift check: recall <b class="${Dk.recall>=0.9?"ok":"bad"}">${Dk.recall}</b> · specificity <b class="${Dk.specificity>=0.9?"ok":"bad"}">${Dk.specificity}</b> · ${Dk.pass?'<b class="ok">pass</b>':'<b class="bad">STOP</b>'} (${Dk.items} items, ${esc(Dk.spend_usd??"")} USD)</p><details><summary>drift items</summary><table><tr><th>id</th><th>kind</th><th>expected</th><th>majority</th><th>votes</th></tr>${Dk.results.map(r=>`<tr class="${r.agrees?"":"bad"}"><td>${esc(r.id)}</td><td>${esc(r.kind)}</td><td>${esc(r.expected)}</td><td>${esc(r.majority)}</td><td>${esc(JSON.stringify(r.tally))}</td></tr>`).join("")}</table></details>` : '<p class="mute">no drift check recorded for this run</p>';
+  return drift + `<h3>Flags in this call: ${A.flags.length} (cleared ${A.cleared||0}, kept ${A.kept||0})</h3>` + (A.flags.map(f=>`<div class="tool ${f.decision==="keep"?"err":""}"><b>${esc(f.gate)}</b> · ${esc(f.stage)} ${esc(f.where||"")} ${f.turn!=null?"· agent turn "+esc(f.turn):""} → <b class="${f.decision==="keep"?"bad":"ok"}">${f.decision==="keep"?"KEPT (real error)":"CLEARED (false positive)"}</b> <span class="mute">votes ${esc(JSON.stringify(f.tally))}</span><br><span class="mute">check:</span> ${esc(f.message||"")}${f.text?`<br><span class="mute">turn:</span> ${esc(f.text)}`:""}<ol>${(f.votes||[]).map(v=>`<li><b>${esc(v.verdict)}</b>: ${esc(v.reason)}</li>`).join("")}</ol></div>`).join("") || '<p class="mute">no semantic flags in this call</p>');
+}
+function gateev(ev){ const n = need(SEL); if (n) return n; const G = CD(SEL).gate_evidence;
+  return `<p class="mono">rule versions: ${esc(JSON.stringify(G.rule_versions.gate_suite))}</p><details><summary>component versions</summary>${J(G.rule_versions.components)}</details><h3>Per-turn decisions (${G.per_turn.length} failures)</h3>${G.per_turn.map(x=>`<div class="tool err">${esc(x.who)} turn ${esc(x.turn)} · ${esc(x.attempt_id)} · <b>${esc(x.gate)}</b>: ${esc(x.reason)}<br>input: ${esc(x.input)}<br>matched: ${x.matched_span.length?x.matched_span.map(m=>`<span class="planted">${esc(m)}</span>`).join(" "):'<span class="mute">no quoted span in the reason</span>'} · verdict ${esc(x.verdict)}</div>`).join("")}<p class="mute">per-turn passes: ${esc(G.per_turn_passes)}</p><h3>End of call: validator, weekday/time and promise detail (argument and value)</h3>${(G.end_of_call.validator_detail||[]).map(v=>`<div class="tool err"><b>${esc(v.code)}</b> ${esc(v.event||"")} ${v.tool?esc(v.tool)+".":""}${esc(v.argument||"")} = <span class="planted">${esc(typeof v.argument_value==="string"?v.argument_value:JSON.stringify(v.argument_value))}</span><br>${esc(v.message||v.error||"")}${["stage","agent_turn","call_date","date_in_turn","previous_caller_stt","agent_text","tool_succeeded_in_call"].filter(k=>v[k]!=null&&v[k]!=="").map(k=>`<br><span class="mute">${esc(k.replace(/_/g," "))}:</span> ${esc(typeof v[k]==="string"?v[k]:JSON.stringify(v[k]))}`).join("")}</div>`).join("")||'<p class="mute">none</p>'}<h3>End of call (raw)</h3>${J(G.end_of_call)}${src(G.source)}`;
+}
+function audit(ev){ const n = need(SEL); if (n) return n; const A = CD(SEL).audits;
+  const items = [...new Set(A.agreement.map(a=>a.item))];
+  return `<h3>Findings across audit runs</h3><table><tr><th>item</th>${A.runs.map(r=>`<th>${esc(r.run)}<br><span class="mute">${esc(r.context)}</span></th>`).join("")}<th>agreed</th></tr>${A.agreement.map(a=>`<tr><td>${esc(a.item)}</td>${A.runs.map(r=>`<td>${a.runs.includes(r.run)?"●":""}</td>`).join("")}<td>${dot(a.agreed)}</td></tr>`).join("")}</table>${A.runs.map(r=>`<details><summary>${esc(r.run)} · ${esc(r.auditor)} · ${r.findings.length} finding(s)</summary>${J(r.findings)}</details>`).join("")}<h3>What the auditor saw</h3>${Object.entries(A.inputs).map(([k,v])=>`<details><summary>${esc(k)} · identity required: ${v.identity_required}</summary><h4>System</h4><pre>${esc(v.system)}</pre><h4>Message</h4><pre>${esc(v.message)}</pre></details>`).join("")}<p class="mute">${esc(A.inputs_source)}</p><h3>Raw output</h3>${typeof A.raw_outputs==="string"?`<p class="mute">${esc(A.raw_outputs)}</p>`:J(A.raw_outputs)}${src(A.source)}`;
+}
+function requests(ev){ const n = need(SEL); if (n) return n; const Q = CD(SEL).requests;
+  return `<table><tr><th>req</th><th>role</th><th>model</th><th>served</th><th>endpoint</th><th>ref</th><th>tokens in/out/cached/reasoning</th><th>latency ms</th><th>USD</th><th>attribution</th></tr>${Q.requests.map(r=>{const u=r.usage||{}, c=r.cost||{};return `<tr class="${r.error?"bad":""}"><td class="mono">${esc(r.req_id)}</td><td>${esc(r.role)}</td><td>${esc(r.model||"")}</td><td class="mono">${esc(r.served||"")}</td><td>${esc(r.endpoint)}</td><td class="mono">${esc(r.ref||"")}</td><td>${u.input_tokens??"-"}/${u.output_tokens??"-"}/${u.cached_tokens??"-"}/${u.reasoning_tokens??"-"}</td><td>${u.latency_ms??"-"}</td><td>${c.usd!=null?"$"+(+c.usd).toFixed(4):"-"}${c.assumed?' <span class="warn">assumed</span>':""}</td><td>${esc(r.attribution)}</td></tr>`}).join("")}</table><p class="mute">${Q.n} requests · full text: Prompts tab · ${esc(Q.source)}</p>`;
+}
+function tight(ev){ const n = need(SEL); if (n) return n; const T = CD(SEL).tightener_impact;
+  return `<p>accepted rewrites: ${T.accepted} · tightener-affected: <b class="${T.tightener_affected?"bad":"ok"}">${T.tightener_affected}</b></p><table><tr><th>agent turn</th><th>reason</th><th>protected question removed</th><th>offer/commitment change</th><th>? removed</th></tr>${T.rewrites.map(r=>`<tr><td><a href="#" data-go='${esc(JSON.stringify({call:SEL,tab:"provenance",turn:r.index}))}'>${r.agent_turn}</a></td><td>${esc(r.reason)}</td><td class="${r.protected_removed.length?"bad":""}">${esc(r.protected_removed.join(", ")||"-")}</td><td>${r.commitment_changes.map(c=>`${esc(c.kind)}: ${esc(c.original||"none")} → ${esc(c.rewrite||"none")}`).join("<br>")||"-"}</td><td>${r.questions_removed}</td></tr>`).join("")}</table><h3>Findings</h3><table><tr><th>count</th><th>finding</th><th>turn</th><th>touches rewrite</th><th>original would avoid</th></tr>${T.findings.map(f=>`<tr><td>${esc(f.count)}</td><td>${esc(f.finding)}</td><td>${esc(f.located_turn??"-")} <span class="mute">${esc(f.location_method)}</span></td><td>${esc(f.touches_rewrite||"-")}</td><td>${esc(f.original_would_avoid)}</td></tr>`).join("")}</table><details><summary>code-gate counterfactual (originals substituted)</summary>${J(T.code_gate_counterfactual)}</details>`;
+}
+function aggregates(ev){ const d = D(); if (!d) return `<p class="mute">No diagnostic bundle loaded.</p>`; const A = d.aggregates;
+  return `<h3>Failures by source</h3>${J(A.failures_by_source)}<h3>Tightener rewrites by reason</h3>${J(A.tightener_by_reason)}<h3>Accepted rewrites by agent turn index</h3>${J(A.tightener_accepted_by_agent_turn)}<h3>Agent words vs reference</h3>${J(A.agent_words)}<h3>Question rate</h3>${J(A.question_rate)}<h3>Cost by role</h3>${J(A.cost_by_role)}${src(A.source)}`;
+}
+function compare(ev){
+  const opts = []; DIAG.forEach((d,ri) => Object.keys(d.calls||{}).forEach(c => opts.push([`${ri}|${c}`, `${d.run} · ${c}`])));
+  if (!opts.length) return `<p class="mute">No diagnostic bundle loaded.</p>`;
+  if (!CMP.a) CMP.a = opts[0][0]; if (!CMP.b) CMP.b = (opts[1]||opts[0])[0];
+  const sel = k => `<select data-cmp="${k}">${opts.map(([v,l])=>`<option value="${esc(v)}"${CMP[k]===v?" selected":""}>${esc(l)}</option>`).join("")}</select>`;
+  const get = v => { const [ri,c] = v.split("|"); const d = DIAG[+ri]; return {run:d.run, manifest:d.manifest, k:d.calls[c].compare_keys}; };
+  const A = get(CMP.a), B = get(CMP.b);
+  const rows = (o1, o2, pre) => { const keys = [...new Set([...Object.keys(o1||{}), ...Object.keys(o2||{})])];
+    return keys.map(k => { const x = JSON.stringify((o1||{})[k]), y = JSON.stringify((o2||{})[k]); return `<tr class="${x===y?"":"bad"}"><td>${esc(pre+k)}</td><td class="mono">${esc(x)}</td><td class="mono">${esc(y)}</td></tr>`; }).join(""); };
+  return `<p>A ${sel("a")} vs B ${sel("b")}</p><table><tr><th>field</th><th>A</th><th>B</th></tr>${rows(A.k.plan,B.k.plan,"plan.")}${rows({conditions:A.k.conditions,system_sha:A.k.system_sha,generators:A.k.generators,engine:A.k.engine,gate_suite:A.k.gate_suite,served_models:A.k.served_models,tightener:A.k.tightener},{conditions:B.k.conditions,system_sha:B.k.system_sha,generators:B.k.generators,engine:B.k.engine,gate_suite:B.k.gate_suite,served_models:B.k.served_models,tightener:B.k.tightener},"")}${rows(A.k.section_shas,B.k.section_shas,"prompt section: ")}${rows(A.k.outcome,B.k.outcome,"outcome.")}${rows({run_config:{seed:(A.manifest||{}).seed,profile:(A.manifest||{}).profile,budget:(A.manifest||{}).budget_usd}},{run_config:{seed:(B.manifest||{}).seed,profile:(B.manifest||{}).profile,budget:(B.manifest||{}).budget_usd}},"")}</table><p class="mute">Differences in red. Prompt sections compare by SHA-256 prefix; open both calls' Context tab for the text.</p>`;
+}
+function render(){
+  banner(); renderCalls();
+  document.getElementById("tabs").innerHTML = TABS.map(([k,l])=>`<button class="${k===TAB?"on":""}" data-k="${k}">${l}</button>`).join("");
+  document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { TAB = b.dataset.k; render(); });
+  if (!SEL) return; const ev = byCall(SEL);
+  document.getElementById("view").innerHTML = `<h2>${esc(SEL)}</h2>` + ({invariants,raw,timeline,provenance,context,workflow,commitments,world,plants,stt,gateev,adjud,audit,requests,tight,setup,prompts,sandbox,gates,cost,aggregates,compare})[TAB](ev); bindRaw(); bindInv();
+}
+let pend = false; function soon(){ if (!pend){ pend = true; setTimeout(()=>{ pend=false; render(); }, 150); } }
+if (SNAP && SNAP.events_file){                                         // split snapshot (published page): data beside the page
+  document.getElementById("src").textContent = `snapshot of ${SNAP.run} · ${SNAP.created}`; document.getElementById("conn").textContent = "loading data…";
+  document.getElementById("view").innerHTML = `<p class="mute">Loading events and diagnostics…</p>`;
+  Promise.all([fetch(SNAP.events_file).then(r => r.json()), ...(SNAP.diagnostics_files || []).map(f => fetch(f).then(r => r.json()))]).then(([ev, ...ds]) => {
+    EV.push(...ev); DIAG = ds; SEL = EV.find(e=>e.call_id)?.call_id || null; document.getElementById("conn").textContent = `static snapshot · ${EV.length} events`;
+    if (SNAP.bundle_file) { const a = document.createElement("a"); a.href = SNAP.bundle_file; a.textContent = "diagnostic_bundle.json"; a.style.marginLeft = "8px"; document.querySelector("header").appendChild(a); }
+    render();
+  }).catch(e => { document.getElementById("view").innerHTML = `<p class="bad">Could not load the snapshot data: ${esc(e)}</p>`; });
+}
+else if (SNAP){ EV.push(...SNAP.events); DIAG = SNAP.diagnostics || [];
+  if (SNAP.bundle_file) { const a = document.createElement("a"); a.href = SNAP.bundle_file; a.textContent = "diagnostic_bundle.json"; a.style.marginLeft = "8px"; document.querySelector("header").appendChild(a); } document.getElementById("src").textContent = `snapshot of ${SNAP.run} · ${SNAP.created}`; document.getElementById("conn").textContent = "static snapshot"; SEL = EV.find(e=>e.call_id)?.call_id || null; render(); }
+else {
+  document.getElementById("src").textContent = "live";
+  const st = t => document.getElementById("conn").textContent = t;
+  document.getElementById("view").innerHTML = `<p class="mute">Loading events and diagnostics from the VM…</p>`;
+  st("loading events…");
+  fetch("/api/events").then(r => r.json()).then(all => {          // one request for everything already written, then live tail
+    EV.push(...all); SEL = SEL || EV.find(e=>e.call_id)?.call_id || null; render(); st(`${EV.length} events loaded · live`);
+    const es = new EventSource(`/stream?start=${all.length}`); let lastId = all.length;
+    es.onmessage = m => { const id = +m.lastEventId || 0; if (id && id <= lastId) return; lastId = id || lastId + 1; EV.push(JSON.parse(m.data)); if (!SEL) SEL = EV.find(e=>e.call_id)?.call_id || null; st(`${EV.length} events · live`); soon(); };
+    es.onerror = () => st(`${EV.length} events · live stream reconnecting…`);
+  }).catch(e => { document.getElementById("view").innerHTML = `<p class="bad">Could not load /api/events: ${esc(e)}. Is the tunnel open?</p>`; st("not connected"); });
+  st("loading diagnostics…");
+  fetch("/api/diagnostics").then(r => r.json()).then(d => { DIAG = d.runs || []; render(); }).catch(() => {});
+}
+</script></body></html>

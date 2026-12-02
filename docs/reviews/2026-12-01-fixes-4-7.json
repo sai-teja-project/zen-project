@@ -1,0 +1,143 @@
+{
+ "title": "Change review: post-GOLD-T5 fixes 4–7 (amendment 18, incl. final agent-script rule), Round 1 plan, third-family canary, lessons",
+ "generated": "2026-12-01",
+ "notes": [
+  "Re-pilot (separate, $1.71 of the $5.92 cap) finished on commit 98616f2; its report is outside this diff.",
+  "Owner KAT list vs evidence: GOLD-T5 008 is a consistent romanised call and passes (000/002/005 fail); 011's all-Latin agent turns are mostly English, failed by the 'whole reply with no native script' clause (builder's addition, owner to confirm).",
+  "v3.py carries both fix 4 (STT profile in the channel) and fix 7 (barge-in emission); shown under fix 7.",
+  "Fix 5: no specific 'earlier lakh case' could be located in the repo; KATs use GOLD-T5 008 E33 and lakh forms.",
+  "First full run of this change had 2 failures (external font links broke the self-contained viewer); fonts are now inlined. Vendored: vendor/noto-fonts (SIL OFL, @fontsource 5.2.7).",
+  "A02.S03 final rule: English domain-term list added post hoc for GOLD-T5 false positives (callback, unapproved, disburse).",
+  "Third family: gpt-oss-120b canary NOT passed ((b) -4 tokens on all strings); not used."
+ ],
+ "fixture_sources": {
+  "tests/gate_kats/stt_script/gold_t5_features.json": "scripts/stt_script_features.py on the stored synthetic GOLD-T5 calls: labels and counts only, no text"
+ },
+ "runs": [
+  {
+   "label": "98616f2 (previous commit)",
+   "rev": "98616f2",
+   "junit": "/home/sai_teja2_nobroker_in/zen_dev/review_runs/mmeta_full_98616f2.xml",
+   "note": "certification run of 98616f2"
+  },
+  {
+   "label": "fixes 4–7 merged tree (exactly what is committed next)",
+   "rev": "98616f2 + fixes",
+   "junit": "/home/sai_teja2_nobroker_in/zen_dev/review_runs/fx_full.xml",
+   "note": "fresh worktree via the link script (second run; the first had 2 failures, see notes)",
+   "list_skips": true
+  }
+ ],
+ "sections": [
+  {
+   "id": "fix4",
+   "title": "Fix 4: caller STT script per deployment; agent output script",
+   "base": "98616f2",
+   "head": "WORKTREE",
+   "only": [
+    "src/zen/simulation/stt_profile.py",
+    "src/zen/simulation/author_mode.py",
+    "src/zen/meta/",
+    "src/zen/fixtures/meta_mocks.py",
+    "scripts/measure_stt_script.py",
+    "scripts/stt_script_features.py",
+    "registries/linguistic/",
+    "tests/gate_kats/test_stt_script_fix4.py",
+    "tests/gate_kats/stt_script/",
+    "tests/unit/test_caller_realism.py",
+    "tests/unit/test_round_b.py",
+    "tests/meta/",
+    "src/zen/meta/script_convention.py",
+    "registries/meta/script_convention.yaml"
+   ],
+   "summary": "Deployment-level caller STT profiles with deterministic rules (no per-turn draws); per-turn A02.S03 agent scoring; first-reply checkpoint; production measurement (counts only). Includes the M-META locale-status fix (LES-047) in authoring.py.",
+   "rules": [
+    "stt-profile/1",
+    "stt-script-measure/1"
+   ]
+  },
+  {
+   "id": "fix5",
+   "title": "Fix 5: number normaliser",
+   "base": "98616f2",
+   "head": "WORKTREE",
+   "only": [
+    "src/zen/simulation/stt_channel.py"
+   ],
+   "summary": "Ranges sharing a scale word; Tamil fractions.",
+   "rules": [
+    "number-ranges/1"
+   ]
+  },
+  {
+   "id": "fix6",
+   "title": "Fix 6: temporal constraint bound to its clause",
+   "base": "98616f2",
+   "head": "WORKTREE",
+   "only": [
+    "src/zen/validation/grounding.py"
+   ],
+   "summary": "GOLD-T5 010 false positive; the 8 existing true-positive tests unchanged and passing.",
+   "rules": [
+    "temporal-constraints/3"
+   ]
+  },
+  {
+   "id": "fix7",
+   "title": "Fix 7: barge-in turns and fonts",
+   "base": "98616f2",
+   "head": "WORKTREE",
+   "only": [
+    "src/zen/live/",
+    "src/zen/engine/v3.py",
+    "tests/gate_kats/test_fixes_5_6_7.py",
+    "vendor/noto-fonts/"
+   ],
+   "summary": "Barge-in caller turns emitted and badged; completeness check; Indic web fonts. The KAT file also covers fixes 5 and 6.",
+   "rules": [
+    "live-view/1"
+   ]
+  },
+  {
+   "id": "docs",
+   "title": "Amendment 18 and lessons",
+   "base": "98616f2",
+   "head": "WORKTREE",
+   "only": [
+    "docs/",
+    "scripts/lessons_backfill.py",
+    "scripts/third_family_canary.py"
+   ],
+   "summary": "Amendment 18; A7 pre-registration and canary result; Round 1 plan; lessons LES-046..054.",
+   "rules": [
+    "lessons/1"
+   ]
+  }
+ ],
+ "test_notes": {
+  "tests/unit/test_caller_realism.py::test_off_by_default_changes_nothing": {
+   "what": "asserted the old all-Latin per-turn Hindi mix",
+   "why": "amendment 18 (owner fix 4) removes per-turn script draws",
+   "justification": "replaced by: one profile for the whole call; the new behaviour is also covered by KATs",
+   "evidence": "tests/gate_kats/test_stt_script_fix4.py"
+  },
+  "tests/unit/test_caller_realism.py::test_hindi_per_call_mode": {
+   "what": "asserted amendment-10 draw shares",
+   "why": "superseded by stt-profile/1",
+   "justification": "asserts one profile per deployment, identical across plans; stricter than a share tolerance",
+   "evidence": "test_profile_assignment_follows_production_shares_and_is_tagged"
+  },
+  "tests/unit/test_round_b.py::test_recognised_script_per_turn": {
+   "what": "asserted a per-turn Tamil mix with native turns",
+   "why": "per-turn mix removed",
+   "justification": "asserts one profile per call; script_kind assertion unchanged",
+   "evidence": "tests/gate_kats/test_stt_script_fix4.py"
+  },
+  "tests/meta/test_m_meta.py::test_kat_gold_t5_one_stt_script_mode_per_call": {
+   "what": "uses a locale pack without 'roman'",
+   "why": "romanised is now a valid Hindi profile",
+   "justification": "the check itself is unchanged and still fails a disallowed mode",
+   "evidence": "compiler.a_stt_mode"
+  }
+ }
+}

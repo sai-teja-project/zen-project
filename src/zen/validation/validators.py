@@ -10,6 +10,7 @@ from zen.validation.spoken_numbers import heard_values, spoken_values
 import re
 from dataclasses import dataclass, field
 from typing import Any
+import contextvars as _cv
 
 from zen.evaluation.language_checks import analyze
 from zen.validation.consent import check_consent
@@ -350,7 +351,14 @@ def _content_words(text: str | None) -> set[str]:
     return {w.strip(".,?!।…\"'()").casefold() for w in re.sub(r"[_/]", " ", text or "").split() if len(w.strip(".,?!।…\"'()")) >= 4} - CONTENT_STOP
 
 
-def check_information_boundaries(t: Trace, by_id: dict[str, Event], r: ValidationReport, customer_brief: str = "") -> None:
+# heard-only/2 (amendment 8, GOLD-T2 P2001-002): the caller's own situation (the caller view it was prompted with) is known to the
+# caller. v3 sets CALLER_VIEW around validation; a re-score passes the recorded view (live event caller_view_build).
+CALLER_VIEW: "_cv.ContextVar[str]" = _cv.ContextVar("zen_caller_view", default="")
+HEARD_ONLY_VERSION = "heard-only/2"
+
+
+def check_information_boundaries(t: Trace, by_id: dict[str, Event], r: ValidationReport, customer_brief: str = "",
+                                 caller_view: str | None = None) -> None:
     """Agent must not use hidden reference values; customer must not react to undelivered speech."""
     from zen.linguistics.translit import same_word_across_scripts
     agent_known: set[str] = entities(t.agent_system_prompt)
@@ -375,6 +383,8 @@ def check_information_boundaries(t: Trace, by_id: dict[str, Event], r: Validatio
             out |= entities(str(o))
         return out
     customer_known |= _own(t.initial_state)
+    cv = CALLER_VIEW.get() if caller_view is None else caller_view
+    if cv: customer_known |= entities(cv)                     # heard-only/2: values in the caller's own view (normalised by entities)
     for e in t.events:
         if e.type == "stt_final":
             agent_known |= entities(e.text, heard=True)
@@ -572,8 +582,21 @@ def check_lifecycle(t: Trace, r: ValidationReport) -> None:
         e.type == "customer_speech" and (e.annotations.get("backchannel") or len((e.reference_text or "").split()) <= 4)
         for e in speech[close_idx + 1:])
     hung_up = any(e.type == "customer_state_update" and e.annotations.get("hung_up") for e in t.events)
-    if not ended_by_agent and not hung_up and t.terminal_state not in ("abandoned",):
-        r.warn("lifecycle_no_ending", "call ends without an agent close, a customer hang-up, or abandonment", last.id)
+    # lifecycle-ending/2 (amendment 14b, 2026-11-30): a HARD check that fires only on real non-endings. /1 was a warning that fired on
+    # every V3 call (the engine strips <end_call/> and never recorded it), so it was ignored. A call has ended when its last speech is
+    # an agent turn, when an agent close (marker, or the engine's 'ended_by agent') is followed only by short reactions, or when the
+    # caller hung up / the call was abandoned. It has NOT ended when the last speech is the caller's (GOLD-T4 007, 011: cut at the cap).
+    eb = next((n.split(" ", 1)[1].strip() for n in (t.provenance.notes if t.provenance else []) if isinstance(n, str) and n.startswith("ended_by ")), "")
+    if not ended_by_agent and eb == "agent":            # the engine ended the call on an agent turn: only short reactions may follow
+        ai = max((i for i, e in enumerate(speech) if e.type == "agent_generated"), default=None)
+        tail = speech[ai + 1:] if ai is not None else []
+        short = lambda e, n: e.type == "customer_speech" and (e.annotations.get("backchannel") or len((e.reference_text or "").split()) <= n)
+        # any number of backchannels / <= 4-word reactions (as with the marker), or one farewell of <= 8 words
+        # (fixtures verify5_SYN-7410BE3A E51, fresh_hi_r3_SYN-D06705B9 E22+E26: mutual closures, ended_by agent)
+        ended_by_agent = ai is not None and (all(short(e, 4) for e in tail) or (len(tail) == 1 and short(tail[0], 8)))
+    ends_on_agent = last.type == "agent_generated"
+    if not (ends_on_agent or ended_by_agent or hung_up or eb == "customer") and t.terminal_state not in ("abandoned",):
+        r.err("lifecycle_no_ending", f"call ends on the caller's turn without an agent close, a hang-up or abandonment (ended_by {eb or '?'})", last.id)
     # STT errors must be real recognition differences with full annotation
     by_id = {e.id: e for e in t.events}
     for e in t.events:
@@ -842,6 +865,13 @@ def check_stt_script(t: Trace, r: ValidationReport) -> None:
             # owner decision 2026-11-26: script follows the production mix (stt_production_formats.yaml), checked per batch,
             # so a romanised turn is not a per-call error
             if digits(e.text)[1]:
+                # stt-number-words/2 (amendment 8, GOLD-T2 P2001-001/002): the channel keeps number words on the turns its own
+                # keep_as_words rule selects (production number phrasing); the validator applies the same rule to the source speech.
+                from zen.simulation.stt_channel import keep_as_words
+                sid = getattr(e, "source_event_id", None)
+                src = next((x for x in t.events if sid and x.id == sid), None)
+                if src is not None and src.type == "customer_speech" and keep_as_words(getattr(src, "reference_text", "") or "", t.language):
+                    continue
                 r.err("stt_number_words", "STT layer writes a number in words (the channel renders numbers as digits)", e.id)
     if policy(t.language, "stt").get("english") != "latin":
         return
@@ -1002,7 +1032,8 @@ reopened dispatched shipped ready repaired replaced waived booked rescheduled es
 declined accepted verified registered expired active inactive overdue""".split())
 
 
-TOOL_ARGS_VERSION = "tool-args-dialogue/4"   # /3: claim check (a) AND grounding (b); /4: negated status, parked, plurals
+TOOL_ARGS_VERSION = "tool-args-dialogue/6"   # /6 (amendment 8): unit conversion, own-action status
+TOOL_ARGS_VERSION_PREV = "tool-args-dialogue/4"   # /3: claim check (a) AND grounding (b); /4: negated status, parked, plurals
 ID_RX = re.compile(r"\b[A-Z]{2,5}-\d{2,}\b|\b[A-Z]{2}\d{1,2}[A-Z]{1,3}\d{3,4}\b")
 MONTHS = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
 DATE_RX = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b|\b(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", re.I)
@@ -1102,7 +1133,8 @@ def _dates(text: str) -> set[tuple[int, int]]:
     return out
 
 
-def free_text_issues(val: str, ctx: str, ctx_d: str, language: str | None, ctx_words: set[str], prompt: str = "") -> list[str]:
+def free_text_issues(val: str, ctx: str, ctx_d: str, language: str | None, ctx_words: set[str], prompt: str = "",
+                     events: list | None = None) -> list[str]:
     """Ungrounded entities/IDs/dates/enum values in one free-text argument (numbers are checked by the caller)."""
     from zen.linguistics.translit import same_word_across_scripts
     low = ctx.lower(); out = []
@@ -1129,12 +1161,99 @@ def free_text_issues(val: str, ctx: str, ctx_d: str, language: str | None, ctx_w
     seen = lambda w: w.lower() in low or any(same_word_across_scripts(w.lower(), c) for c in ctx_words if abs(len(c) - len(w)) <= 3)
     syn = lambda w: [w] + [y for g in ENUM_SYNONYMS for y in g if w in g]
     bad_e = [w for w in dict.fromkeys(x.lower() for x in toks) if w in ev and w not in sw and not any(seen(y) for y in syn(w))
+             and not own_action_status(val, w, events or [])
              and not (w in STATUS_GROUND and re.search(STATUS_GROUND[w], ctx, re.I)) and not negated_status(val, w)]
     if bad_e: out.append(f"status/enum values not in the call or records: {bad_e[:5]}")
     ents = entity_vocab()                                     # names, cities, dealers, car models from the language profiles (code lists)
     names = [w for w in dict.fromkeys(toks) if w.lower() in ents and not seen(w)]
     if names: out.append(f"names not in the call or records: {list(dict.fromkeys(names))[:5]}")
     return out
+
+
+# tool-args-dialogue/6 (amendment 8, GOLD-T2 owner review 2026-11-30)
+# (a) unit conversion: a numeric argument equal to a value said with a unit, converted to the argument's unit (7 years -> 84 months).
+#     The value must have been said (or be in the records) BEFORE the call; the argument key names the target unit.
+YEAR_W = r"years?|yrs?|saal|साल|वर्ष|baras|बरस|வருஷ\w*|வருட\w*|ఏళ్ళ\w*|ఏళ్ల\w*|సంవత్సర\w*|ವರ್ಷ\w*|വർഷ\w*|वर्षं|वर्षे"
+UNIT_CONV = {r"month": [(12, YEAR_W)], r"minute": [(60, r"hours?|hrs?|ghant\w*|घंट\w*|மணி\s*நேர\w*")],
+             r"day": [(7, r"weeks?|hafte|हफ़्ते|हफ्ते|வாரம்\w*")], r"week": [(52, YEAR_W)]}
+
+
+# tenure-option/1 (amendment 13a, owner 2026-11-30): the agent may propose a tenure nobody asked for only when the caller has stated a
+# budget (an EMI / monthly limit) and the agent states that tenure explicitly to the caller as an option. Otherwise it is an error.
+BUDGET_WORD = re.compile(r"kkulla|க்குள்ள|க்குள்|ke andar|के अंदर|ke under|se (?:kam|upar|oopr|oopar|zyada)|से (?:कम|ऊपर|ज़्यादा|ज्यादा)|"
+                         r"\btak\b|तक|\blimit\b|budget|बजट|within|\bunder\b|\bmax(?:imum)?\b|மேல (?:போக|வேண்டாம்|முடியாது)|thaan mudiyum|தான் முடியும்", re.I)
+TENURE_WORD = r"(?:months?|month|मंथ|महीने|महीनों|mahine|மாச\w*|மாத\w*|years?|साल|saal|வருஷ\w*|வருட\w*)"
+
+
+def caller_budget_stated(texts: list[str]) -> bool:
+    """a caller turn with a money amount (>= 1,000, digits or spoken) next to an EMI / monthly / limit word."""
+    from zen.validation.spoken_numbers import heard_values
+    for t in texts:                                     # a LIMIT expression within ~30 characters of an amount >= 1,000
+        for m in BUDGET_WORD.finditer(t or ""):
+            near = (t or "")[max(0, m.start() - 30): m.end() + 30]
+            if re.search(r"\d[\d,]{3,}", near) or any(v >= 1000 for v, _ in heard_values(near)):
+                return True
+    return False
+
+
+def tenure_stated(value: str, agent_text: str) -> bool:
+    """the agent's own words state this tenure (in months, or the same number of years) to the caller."""
+    try:
+        m = int(float(value))
+    except ValueError:
+        return False
+    vals = {str(m)} | ({str(m // 12)} if m % 12 == 0 else set())
+    alt = r"(?:\s*(?:or|ya|या|अथवा|அல்லது|illa|/|,)\s*\d+)*"          # "72 or 84 months", "72 अथवा 84 महीने"
+    return any(re.search(rf"(?<![\d,]){re.escape(v)}{alt}\s*-?\s*{TENURE_WORD}", agent_text or "", re.I) for v in vals)
+
+
+def tenure_option_ok(t: "Trace", k: int, key: str, core: str) -> bool:
+    if not re.search(r"tenure|months|term", key, re.I): return False
+    callers = [(e.text or e.reference_text or "") for e in t.events[:k] if e.type in ("stt_final",)]
+    nxt = next((e.raw_text or "" for e in t.events[k:] if e.type == "agent_generated"), "")
+    return caller_budget_stated(callers) and tenure_stated(core, nxt)
+
+
+def unit_converted(core: str, key: str, ctx_d: str) -> bool:
+    try:
+        v = float(core)
+    except ValueError:
+        return False
+    for krx, convs in UNIT_CONV.items():
+        if not re.search(krx, key, re.I): continue
+        for f, urx in convs:
+            n = v / f
+            if n != int(n) or n <= 0: continue
+            if re.search(rf"(?<![\d.,]){int(n)}\s*(?:{urx})", ctx_d, re.I): return True
+    return False
+
+
+# (b) own-action status: a completion word in a summary clause about a CHECK / lookup that names a tool the agent called successfully
+#     earlier ("Cover check completed" after check_rsa_coverage returned OK) states the agent's own action, which the trace proves.
+#     A status of the customer's case ("refund completed") is still a claim that needs grounding.
+OWN_ACTION_STATUS = {"completed", "verified", "checked", "done", "confirmed"}
+TOOL_GENERIC = {"get", "check", "send", "create", "update", "list", "find", "lookup", "schedule", "to", "human", "request", "the"}
+
+
+def own_action_status(val: str, w: str, events: list) -> bool:
+    if w not in OWN_ACTION_STATUS: return False
+    ok = {_ev_name(e) for e in events if _ev_type(e) == "tool_result"}
+    toks = {x for n in ok if n for x in n.lower().split("_") if len(x) >= 3 and x not in TOOL_GENERIC}
+    for cl in re.split(r"[;.!?:()]|\band\b|\bbut\b", val):
+        if not re.search(rf"\b{re.escape(w)}\b", cl, re.I): continue
+        if not re.search(r"\b(?:check|lookup|look-up|verification|search|enquiry|inquiry)\b", cl, re.I): continue   # the ACT of checking
+        words = {x.lower() for x in re.findall(r"[A-Za-z]{3,}", cl)} - {"check", "lookup", "verification", "search", w}
+        if any(x == tk or (len(x) >= 4 and tk.startswith(x)) or (len(tk) >= 4 and x.startswith(tk)) for x in words for tk in toks):
+            return True
+    return False
+
+
+def _ev_type(e):
+    return e.get("type") if isinstance(e, dict) else getattr(e, "type", None)
+
+
+def _ev_name(e):
+    return e.get("tool_name") if isinstance(e, dict) else getattr(e, "tool_name", None)
 
 
 def _context_text(t: Trace, upto: int) -> str:
@@ -1182,13 +1301,14 @@ def check_tool_args_dialogue(t: Trace, r: ValidationReport) -> None:
             sval = str(val)
             for n in re.findall(r"\d[\d,.]*", sval):
                 core = n.replace(",", "").rstrip(".")
-                if len(core.replace(".", "")) >= 2 and core not in ctx_d.replace(",", "") and not _derived_from(core, ctx_d):
+                if len(core.replace(".", "")) >= 2 and core not in ctx_d.replace(",", "") and not _derived_from(core, ctx_d) \
+                        and not unit_converted(core, key, ctx_d) and not tenure_option_ok(t, k, key, core):
                     r.err("tool_arg_unsupported", f"{e.tool_name}.{key}: value {core} was not said and is not in the records/tool results", e.id)
             if isinstance(val, str) and (FREE_TEXT_KEYS.search(key) or len(val) > 30):
                 # tool-args-dialogue/3 (v2.5 fix 2, owner 2026-11-28): BOTH checks run; the call fails if either fails.
                 # (b) entity / ID / number / date / enum grounding (tool-args-dialogue/2)
                 if _os_env("ZEN_TOOL_ARGS_V1") != "1":
-                    for why in free_text_issues(val, ctx, ctx_d, t.language, ctx_words, t.agent_system_prompt or ""):
+                    for why in free_text_issues(val, ctx, ctx_d, t.language, ctx_words, t.agent_system_prompt or "", t.events[:k]):
                         r.err("tool_arg_unsupported", f"{e.tool_name}.{key}: {why}", e.id)
                 # (a) the word-overlap claim check, per-language stopwords removed, status synonyms honoured
                 sw = stopwords(t.language)
@@ -1198,5 +1318,6 @@ def check_tool_args_dialogue(t: Trace, r: ValidationReport) -> None:
                 miss = [w for w in miss if not (w in STATUS_GROUND and re.search(STATUS_GROUND[w], ctx, re.I)) and w not in ("rupees", "rupee")]
                 miss = [w for w in miss if not (w in STATUS_WORDS and negated_status(val, w))
                         and not (w.endswith("s") and len(w) > 4 and w[:-1] in low)]          # tool-args-dialogue/4
+                miss = [w for w in miss if not own_action_status(val, w, t.events[:k])]                    # tool-args-dialogue/6
                 if any(w in STATUS_WORDS for w in miss):
                     r.err("tool_arg_unsupported", f"{e.tool_name}.{key}: claims not said in the call or found in records: {miss[:5]}", e.id)

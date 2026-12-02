@@ -1081,8 +1081,10 @@ def _check(rec: SimulationRecord, world, sb=None) -> None:
     r = validate_trace(Trace.model_validate(rec.trace), world)
     if rec.status == "realised" and not any(e.get("type") in ("customer_speech", "agent_generated") for e in rec.trace.get("events", [])):
         rec.status = "failed_no_conversation"       # a trace with no speech is never a realised call (V2 COMPLAINT/A)
+    from zen.engine.v3_turn_gates import markup_tags                 # markup-gate/2 (amendment 11): any tag except hangup / end_call
     leak = [e["id"] for e in rec.trace.get("events", []) if e.get("type") in ("customer_speech", "stt_final", "agent_generated")
-            and any(m in ((e.get("reference_text") or "") + (e.get("text") or "")) for m in MARKUP)]
+            and (any(m in ((e.get("reference_text") or "") + (e.get("text") or "")) for m in MARKUP)
+                 or markup_tags((e.get("reference_text") or "") + " " + (e.get("text") or "") + " " + (e.get("raw_text") or "")))]
     rec.validation = {"errors": sorted({e.code for e in r.errors} | ({"participant_markup_in_speech"} if leak else set())),
                       "markup_events": leak, "warnings": sorted({w.code for w in r.warnings}),
                       "boundary_errors": [e.code for e in r.errors if e.code.startswith("customer_heard")],
