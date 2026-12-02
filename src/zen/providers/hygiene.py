@@ -17,7 +17,7 @@ BLOCKED_RE = re.compile(r"opus|fable", re.I)                  # every Opus and F
 CANDIDATE_ONLY = {"claude-opus-anthropic"}
 # owner amendment GOLD-T1 (2026-11-29, docs/amendments/2026-11-29-gold-t1-opus-roles.md): Opus 5.5 is the CALLER, a blocking auditor
 # and a blind judge for GOLD-T1, through this ONE named profile only. It is never the reference agent (author of agent turns).
-ENGINE_OPUS_PROFILES = {"engine-claude-opus"}
+ENGINE_OPUS_PROFILES = {"engine-claude-opus", "engine-claude-opus-cached"}   # -cached: owner 2026-12-02 (Opus cache probe; explicitly identified candidate route, same alias via the Anthropic protocol; never a default or the baseline)
 LOCAL = {"mock", "handoff"}                                   # no network
 NO_TOOLS = {"gemma-4-26b-full"}                               # until a native tool-call test is approved
 
@@ -45,6 +45,8 @@ def check_alias(profile: str, cfg: dict[str, Any], model: str) -> None:
     if m in PINNED_ONLY:
         if not _pinned(cfg):
             raise ProviderConfigError(f"profile {profile}: {m!r} needs OpenRouter provider pinning (params.provider.order/only with allow_fallbacks: false)")
+        return
+    if profile.startswith("screen-") and m in {"gemini-3.5-flash-lite", "openai/gpt-oss-120b-maas"}:   # owner 2026-12-01: stage 1 screening only
         return
     # Evaluated (candidate) models are the benchmark's subjects, not engine roles: any non-blocked model may be evaluated.
     if profile.startswith("candidate-"):

@@ -121,3 +121,53 @@ def test_engine_w_v2_prompt(monkeypatch):
     monkeypatch.setenv("ZEN_V2", "1")
     reg = AM._register()
     assert "opening-gate/2" in reg and "Inbound: the agent greets first" in reg and "हैलो?" in reg
+
+
+# ---- screening 2026-12-01: the gate rejected the engine's own Tamil pickup line in 10 of 10 settings (void calls) -----------------------------
+import glob as _glob
+import json as _json
+from pathlib import Path as _Path
+
+_SCREEN = _Path.home() / "zen_experiments/screen-s1/jobs"
+
+
+def test_every_pickup_line_the_engine_can_say_passes_its_own_opening_gate():
+    from zen.engine.v3 import PICKUP as ENGINE
+    from zen.simulation.opening import MAX_PICKUP_WORDS, PICKUP
+    rejected = [(lang, x) for lang, xs in ENGINE.items() for x in xs if not (PICKUP.match(x) and len(x.split()) <= MAX_PICKUP_WORDS)]
+    assert rejected == [], rejected
+
+
+def _outbound(first: str):
+    return [{"type": "call_started"}, {"type": "customer_speech", "id": "E2", "reference_text": first, "text": first},
+            {"type": "agent_generated", "id": "E3", "raw_text": "வணக்கம், நான் ஒரு dealer-ல இருந்து பேசுறேன்."}]
+
+
+def test_the_two_part_tamil_pickup_from_the_void_calls_is_accepted():
+    from zen.simulation.opening import order_issues
+    assert order_issues(_outbound("ஹலோ, யாரு?"), "outbound") == []
+    for line in ("ஆமா, ஹலோ?", "சொல்லுங்க?", "ஹலோ, யார் பேசுறது?", "हेलो, कौन?"):
+        assert order_issues(_outbound(line), "outbound") == [], line
+
+
+def test_the_gate_still_rejects_what_is_not_a_pickup_line():
+    from zen.simulation.opening import order_issues
+    assert any("not a pickup line" in x for x in order_issues(_outbound("ஹலோ நான் என் வண்டி பத்தி பேசணும் இன்னைக்கு"), "outbound"))   # a full sentence
+    assert any("not a pickup line" in x for x in order_issues(_outbound("ஹலோ, ஹலோ, ஹலோ"), "outbound"))                                    # not a pickup pair
+    agent_first = [{"type": "agent_generated", "id": "E1", "raw_text": "வணக்கம்"}, {"type": "customer_speech", "id": "E2", "reference_text": "ஹலோ?"}]
+    assert any("agent spoke" in x for x in order_issues(agent_first, "outbound"))
+    caller_first = [{"type": "customer_speech", "id": "E1", "reference_text": "ஹலோ?"}, {"type": "agent_generated", "id": "E2", "raw_text": "வணக்கம்"}]
+    assert any("caller spoke" in x for x in order_issues(caller_first, "inbound"))
+
+
+import pytest as _pytest
+
+
+@_pytest.mark.skipif(len(_glob.glob(str(_SCREEN / "*P2602-003/calls/*.json"))) < 10, reason="stored screening calls not present")
+def test_all_ten_stored_void_calls_now_pass_the_opening_gate():
+    from zen.simulation.opening import order_issues
+    files = _glob.glob(str(_SCREEN / "*P2602-003/calls/*.json"))
+    assert len(files) >= 10
+    for f in files:
+        d = _json.loads(open(f).read())
+        assert d["plan"]["direction"] == "outbound" and order_issues(d["trace"]["events"], "outbound") == [], f.split("/")[-3]

@@ -21,7 +21,10 @@ import os
 import re
 from typing import Any
 
+from zen.engine.caller_guard import hangup_is_premature, must_answer_first
+from zen.engine import turn_budget as TB
 from zen.live import events as LV
+from zen.simulation.opening import is_gold
 
 VERSION = "zen-v3/1"
 MAX_AGENT_TURNS = 16
@@ -29,7 +32,6 @@ MAX_TOOL_ROUNDS = 4
 GOLD_MAX_AGENT_TURNS = 12                                       # GOLD-T1: calls of 8-12 turns
 HANGUP = "<hangup/>"
 BYE = re.compile(r"\b(bye|alvida|chalo rakhta|rakhti hoon|phone rakh|vachidaren|வச்சிடறேன்|வெச்சுடறேன்|फ़ोन रख|फोन रख|बाय|thank you bye)\b", re.I)
-ASKS_FACT = re.compile(r"number|नंबर|नम्बर|id\b|registration|booking|नाम|பேர்|பெயர்|நம்பர்|எண்|बताइए|சொல்லுங்க", re.I)
 GENERIC_BEATS = {"noise", "filler_wait", "self_correction", "retry", "value_in_fragments"}
 
 
@@ -60,12 +62,16 @@ TEMPORAL = re.compile(r"kal|parso|aaj|subah|shaam|somvar|mangal|budh|guru|shukr|
 
 
 EVENT_BEATS = {"tool_fault", "silence", "barge_in"}
-BEAT_VERIFY_VERSION = "beat-verify/2"
+BEAT_VERIFY_VERSION = "beat-verify/3"
 
 
-def verify(b: dict, utt: str, events: list, k0: int) -> bool:
-    """Did the beat happen? Code checks the caller's words (entity / act) or the events since the beat became current (event)."""
+def verify(b: dict, utt: str, events: list, k0: int, applied: bool = False) -> bool:
+    """Did the beat happen? Code checks the caller's words (entity / act) or the events since the beat became current (event).
+    beat-verify/3 (amendment 26): an stt_confusion beat is realised ONLY when the channel applied the corruption to the recognised text
+    (`applied`, from side.planted_applied for this condition and customer turn). The caller's words never verify it: in the Tamil baseline and
+    wave 1 the beat had no value, so any digit in the caller's line marked it done while the corruption was never applied."""
     k = b["kind"]; low = (utt or "").lower()
+    if k == "stt_confusion": return bool(applied)
     # beat-verify/2 (owner 2026-11-30): an EVENT plant (tool fault, silence, barge-in) is checked over the whole call. The sandbox
     # fires a planted fault on the tool's first call whatever beat is current, and that happens in the AGENT turn before the
     # caller turn's window (k0), so the old window never saw it (GOLD-T1b 000, 004, 008: fault fired, recorded as dropped).
@@ -76,7 +82,7 @@ def verify(b: dict, utt: str, events: list, k0: int) -> bool:
         return any(e.type == "no_input" for e in new)
     if k == "barge_in":
         return any(e.type == "barge_in" for e in new)
-    if k in ("gives_key_early", "ambiguous_value", "stt_confusion", "gives_arguments"):
+    if k in ("gives_key_early", "ambiguous_value", "gives_arguments"):
         v = (b.get("value") or "").lower()
         tail = re.search(r"\d{3,}$", v)
         return bool(v and (v in low.replace(" ", "") or v in low or (tail and tail.group(0) in low))) or (not v and bool(re.search(r"\d", low)))
@@ -203,7 +209,7 @@ class RefAgent:
                                 "Write this turn again." if note else "")
         for rnd in range(MAX_TOOL_ROUNDS + 1):
             r = await self.client.complete(LLMRequest(system=system, messages=self.msgs, tools=self.world.tool_schemas, stage="v3_agent",
-                                                      max_tokens=12000 if os.environ.get("ZEN_V3_GOLD") == "1" else 1500, stable_prefix=len(self.system), metadata={"ref": f"{self.plan_id}-agent-{k}-{rnd}" + (f"-R{attempt}" if attempt > 1 else ""), "call_id": self.plan_id}))
+                                                      max_tokens=12000 if is_gold() else 1500, stable_prefix=len(self.system), metadata={"ref": f"{self.plan_id}-agent-{k}-{rnd}" + (f"-R{attempt}" if attempt > 1 else ""), "call_id": self.plan_id}))
             self.rec.requests.append({"role": "agent", "turn": k, "stage": "v3_agent", "round": rnd, "attempt": attempt})
             if r.tool_calls and rnd < MAX_TOOL_ROUNDS:
                 self.msgs.append(self.M(role="assistant", content=r.text or "", tool_calls=r.tool_calls))
@@ -260,8 +266,8 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     cview = CS.synced_view(sit, world, vmap); side["caller_view_sync"] = {"version": CS.VERSION}
     mm = CS.mismatches(cview, world.initial_state, sit, orig=world._orig_state); side["caller_view_sync"]["mismatches"] = mm
     LV.emit("decision", "engine", {"what": "caller_view_build", "version": CS.VERSION, "view": cview})
-    LV.emit("decision", "engine", {"what": "caller_view_sync_check", "mismatches": mm, "verdict": "blocked" if mm and os.environ.get("ZEN_V3_GOLD") == "1" else "pass" if not mm else "mismatch (not blocking)"})
-    if mm and os.environ.get("ZEN_V3_GOLD") == "1":
+    LV.emit("decision", "engine", {"what": "caller_view_sync_check", "mismatches": mm, "verdict": "blocked" if mm and is_gold() else "pass" if not mm else "mismatch (not blocking)"})
+    if mm and is_gold():
         raise CallerViewMismatch(mm)
     from zen.registries.domain import load_tools
     tl = load_tools(sit.domain)
@@ -301,6 +307,12 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     rt.start(); cust_turn = 0; agent_turns = 0; pending = lambda: next((b for b in Q if not b["done"]), None)
     attempts = side.setdefault("caller_attempts", [])
 
+    def goal_done() -> bool:
+        """the call's goal action or a hand-off has succeeded so far (call-ending/1 reading of the live events)."""
+        from zen.engine import call_ending as CE
+        g = CE.goal_status(plan.get("archetype") or "", list(rt.events))
+        return bool(g["goal_done"] or g["handoff"])
+
     async def caller_turn(agent_line: str | None):
         """returns (utterance, hung_up). Drift guard: at most one retry with a one-line nudge."""
         nonlocal cust_turn
@@ -311,15 +323,19 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
         utt = await caller.say(b if b_kind not in ("silence", "barge_in") else None, cust_turn)
         nudge = None
         if HANGUP in utt or BYE.search(utt):
-            if b and not drop_planned and b_kind not in GENERIC_BEATS:
+            gd = goal_done()
+            if hangup_is_premature(b_kind, gd, drop_planned, GENERIC_BEATS):
                 nudge = "Do not end the call yet; something is still on your mind: " + b["line"]
-        elif agent_line and "?" in agent_line and ASKS_FACT.search(agent_line) and not re.search(r"\d|[A-Z]{2,}", utt):
+            elif b and b_kind not in GENERIC_BEATS and not drop_planned:
+                side.setdefault("natural_hangups", []).append({"turn": cust_turn, "beat": b_kind, "goal_done": gd})      # not nudged: the goal is done
+        elif must_answer_first(agent_line, utt):                # caller-drift-guard/2
             nudge = "Answer the agent's question first, with the detail from your situation."
         LV.emit("decision", "engine", {"what": "caller_drift_guard", "beat": b_kind, "retry": bool(nudge), "nudge": nudge}, turn_=cust_turn)
         if nudge:
             first = utt; LV.emit("retry", "gate", {"who": "caller", "attempt_id": f"{plan['plan_id']}-c{cust_turn}-R2", "attempt": 2, "reason": nudge, "first": first}, turn_=cust_turn)
             utt = await caller.say(b, cust_turn, nudge=nudge, attempt=2)
-            attempts.append({"turn": cust_turn, "attempt_id": f"{plan['plan_id']}-c{cust_turn}-R2", "nudge": nudge, "first": first[:200]})
+            attempts.append({"turn": cust_turn, "attempt_id": f"{plan['plan_id']}-c{cust_turn}-R2", "nudge": nudge, "first": first[:200], "regenerated": utt[:200],
+                             "goal_done": goal_done(), "beat": b_kind, "beat_index": next((i for i, x in enumerate(Q) if x is b), None), "beats_pending": sum(1 for x in Q if not x["done"])})
         return utt, k0
 
     def mark_close():                                           # amendment 14b: the closing agent turn keeps its end_call marker
@@ -343,7 +359,8 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
 
     def settle(utt: str, k0: int):
         b = pending()
-        ok = bool(b and verify(b, utt, rt.events, k0))
+        applied = bool(b and b.get("plant") and any(x.get("condition") == b["plant"] and x.get("customer_turn") == chan.turn for x in side.get("planted_applied") or []))
+        ok = bool(b and verify(b, utt, rt.events, k0, applied=applied))
         if b: LV.emit("decision", "engine", {"what": "beat_check", "beat": b, "utterance": utt, "events_since": len(rt.events) - k0, "advanced": ok}, turn_=cust_turn)
         if ok:
             b["done"] = True; b["turn"] = cust_turn
@@ -362,10 +379,12 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     from collections import Counter
     from zen.engine import v3_turn_gates as PT
     from zen.simulation.loanword_normaliser import normalise_text
-    gold = os.environ.get("ZEN_V3_GOLD") == "1"                # GOLD-T1 (owner 2026-11-29): 3 retries; style is soft (tightener), not a gate
+    gold = is_gold()                # GOLD-T1 (owner 2026-11-29): 3 retries; style is soft (tightener), not a gate
     per_turn = gold or os.environ.get("ZEN_V3_PER_TURN") == "1"
     MAX_RETRY = 3 if gold else 2
-    max_turns = GOLD_MAX_AGENT_TURNS if gold else MAX_AGENT_TURNS
+    max_turns = TB.agent_turn_cap(sit.language) if gold else MAX_AGENT_TURNS       # turn-budget/1: from the production distribution (owner 2026-12-01)
+    free = [0]; extra = [0]
+    side["turn_budget"] = {"version": TB.VERSION, "cap": max_turns, "p90_turns": TB.ref_p90_turns(sit.language), "grace_turns": TB.GRACE_TURNS, "legacy_cap": GOLD_MAX_AGENT_TURNS}
     tight = side.setdefault("tightener", {"triggered": 0, "accepted": 0, "rejected_hard_gate": 0, "rejected_facts": 0, "error": 0})
     tgl = side.setdefault("turn_attempts", []); by_gate = side.setdefault("retries_by_gate", Counter()); fail_by_gate = Counter(); side["loanword_log"] = []
     view_txt = json.dumps(cview, ensure_ascii=False)          # caller drift compares against the synced view
@@ -505,7 +524,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
             d = PT.caller_drift(utt.replace(HANGUP, ""), PT.caller_view_for_drift(view_txt, world.initial_state, agent_texts) if gold else view_txt, CARS,
                                 beat=b, marker=((side.get("storyline") or {}).get("self_correction") or {}).get("marker"))
             if d: fails["caller_drift"] = d
-            if gold and (HANGUP in utt or BYE.search(utt)) and b and not drop_planned and b.get("kind") not in GENERIC_BEATS:
+            if gold and (HANGUP in utt or BYE.search(utt)) and hangup_is_premature(b.get("kind") if b else None, goal_done(), drop_planned, GENERIC_BEATS):
                 fails["hangup_pending_beat"] = ["do not end the call yet; something is still on your mind: " + b["line"]]
             from zen.engine.v2_gates import language_issues
             li = language_issues({"events": [{"id": "C", "type": "customer_speech", "reference_text": utt.replace(HANGUP, "")}]}, sit.language)
@@ -534,8 +553,12 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
         return utt, k0, fails
 
     failed = None
-    while agent_turns < max_turns:
+    while True:
+        go, grace = TB.may_continue(agent_turns, free[0], max_turns, gold and not goal_done(), drop_planned, extra[0])
+        if not go: break
+        if grace: extra[0] += 1; side["turn_budget"]["grace_used"] = extra[0]; LV.emit("decision", "engine", {"what": "turn_budget_grace", "agent_turns": agent_turns, "cap": max_turns, "free_beat_turns": free[0], "grace": extra[0]})
         b = pending()
+        if b and b["kind"] in ("filler_wait", "barge_in"): free[0] += 1
         line, ended, fail = await gated_agent_turn(agent_turns); agent_turns += 1
         if fail:
             failed = {"role": "agent", "turn": agent_turns - 1, "gates": fail}; ended_by = "per_turn_gate"; break
@@ -557,7 +580,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
             ended_by = "agent"; break
         b = pending()
         if b and b["kind"] == "silence":                       # mechanical silence: no caller turn, the agent gets no input
-            await rt.customer_speech("", []); agent.hear(""); b["done"] = True; b["turn"] = cust_turn + 1; continue
+            await rt.customer_speech("", []); agent.hear(""); b["done"] = True; b["turn"] = cust_turn + 1; free[0] += 2; continue     # the silence and the agent turn that answers it
         utt, k0, cfail = await gated_caller(line)
         if cfail:
             failed = {"role": "customer", "turn": cust_turn, "gates": cfail}; ended_by = "per_turn_gate"; break
@@ -570,10 +593,10 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     # amendment 14a: a planned drop skips the closing only when the caller really hung up; a planned drop that ran to the cap still
     # gets the closing turn (GOLD-T4 007, 011 ended on a caller line at the cap because the plan alone exempted them).
     if gold and not failed and ended_by in ("turn_cap", "customer") and not (drop_planned and ended_by == "customer"):
-        close_note = ("The caller is ending the call. " if ended_by == "customer" else "This is the last turn of the call. ") + \
-                     f"Give one short closing line now and end it with {END}; no new questions and no tool calls."
+        close_note = TB.closing_note(ended_by, not goal_done()).replace("{END}", END)
         line, ended, fail = await gated_agent_turn(agent_turns, closing=True, first_note=close_note); agent_turns += 1
-        side["closing_turn"] = {"after": ended_by, "failed": bool(fail)}
+        side["closing_turn"] = {"after": ended_by, "failed": bool(fail), "goal_pending": not goal_done()}
+        side["turn_budget"].update({"free_beat_turns": free[0], "agent_turns_at_close": agent_turns})
         if fail:
             failed = {"role": "agent", "turn": agent_turns - 1, "gates": fail}; ended_by = "per_turn_gate"
         elif line:

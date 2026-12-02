@@ -74,7 +74,7 @@ def trace_issues(events: list, direction: str | None) -> list[str]:
 V2_VERSION = "opening-gate/2"
 PICKUP = re.compile(r"^\W*(hello|hallo|helo|halo|hailo|hellow|haloo|aama|aamaa|sollunga|yaaru|yaar pesurathu|yaar pesuradhu|vanakkam|"   # v2.5 fix 8: romanised forms (romanise/1)
                     r"haan( ji)?|ha ji|ji( haan)?|kaun|kaun bol raha|boliye|bolie|ji boliye|ji bolie|हैलो|हेलो|हलो|हाँ( जी)?|हां( जी)?|जी( हाँ)?|"
-                    r"जी बोलिए|बोलिए|कौन|कौन बोल रहा|ஹலோ|ஆமா|சொல்லுங்க|யாரு|யார் பேசுறது|வணக்கம்)\W*(\s+\W*(hello|halo|haan|ji|boliye|bolie|kaun|sollunga|aama|हैलो|जी|बोलिए|कौन|ஹலோ|சொல்லுங்க)\W*)?$", re.I)
+                    r"जी बोलिए|बोलिए|कौन|कौन बोल रहा|ஹலோ|ஆமா|சொல்லுங்க|யாரு|யார் பேசுறது|வணக்கம்)\W*(\s+\W*(hello|halo|haan|ji|boliye|bolie|kaun|sollunga|aama|हैलो|जी|बोलिए|कौन|ஹலோ|சொல்லுங்க|யாரு|யார் பேசுறது|ஆமா|வணக்கம்|yaaru|vanakkam|हेलो|हलो|हाँ|हां)\W*)?$", re.I)
 MAX_PICKUP_WORDS = 4
 
 
@@ -90,6 +90,14 @@ def profile() -> dict | None:
     if name not in ps:
         raise ValueError(f"unknown ZEN_PROFILE {name!r}; one of {sorted(ps)}")
     return {"name": name, **ps[name]}
+
+
+def is_gold() -> bool:
+    """GOLD engine switch (amendment 26): the active profile's `gold: true` (profile zen-v3-gold). The old env ZEN_V3_GOLD=1 is a deprecated
+    compatibility shim kept so stored scripts and tests keep working; new runs select the profile only."""
+    import os
+    p = profile()
+    return bool(p and p.get("gold")) or os.environ.get("ZEN_V3_GOLD") == "1"
 
 
 # the generation environment every v2/v3 component runs under (runner, exposure map, tests): ONE place

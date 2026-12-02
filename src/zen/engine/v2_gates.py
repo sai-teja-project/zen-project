@@ -394,7 +394,9 @@ def spec_rule_issues(trace: dict, proposals: list[dict]) -> list[str]:
 def confusion_leaks(trace: dict, side: dict) -> list[str]:
     """The agent heard only the recognised text: after a confusion applied in code, its next turn must not contain the clean value."""
     out = []; ev = trace.get("events") or []
+    prompt = trace.get("agent_system_prompt") or ""
     for cc in side.get("code_confusions") or []:
+        if cc.get("clean") and str(cc["clean"]) in prompt: continue          # owner 2026-12-01: an agent that holds the true value on its screen (outbound calls) is not leaking it
         st = [k for k, e in enumerate(ev) if e["type"] == "stt_final" and cc["corrupt"] in (e.get("text") or "")]
         for k in st[:1]:
             nxt = next((e for e in ev[k + 1:] if e["type"] == "agent_generated" and (e.get("raw_text") or "").strip()), None)

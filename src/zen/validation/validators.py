@@ -992,7 +992,8 @@ def check_realism(t: Trace, r: ValidationReport) -> None:
     runs (ZEN_V3_GOLD=1), never a per-call kill: recorded as a warning there; an error elsewhere (v2 runs unchanged)."""
     import os as _os
     from zen.simulation.realism_gate import call_length_warning, turn_issues
-    _gold = _os.environ.get("ZEN_V3_GOLD") == "1"
+    from zen.simulation.opening import is_gold
+    _gold = is_gold()
     for msg in turn_issues(t.events):
         (r.warn if _gold else r.err)("realism_agent_turn_length", msg)
     w = call_length_warning(t.events)

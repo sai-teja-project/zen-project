@@ -1,17 +1,18 @@
 # quality-floor/1 (2026-12-02). Owner rule, permanent: quality never drops below today's level, for cost or anything else.
-# STATUS: PROVISIONAL. No batch has passed under current criteria (GOLD-T4 10/12 -> 8/12 after amendment 14; GOLD-T5 7/12), so the floor is the
+# STATUS: APPROVED 2026-12-02 (tolerances amended by the owner; floor values provisional). No batch has passed under current criteria (GOLD-T4 10/12 -> 8/12 after amendment 14; GOLD-T5 7/12), so the floor is the
 # best measured full batch, GOLD-T5, with GOLD-T4 as comparator. Values are measured numbers, not words. Source: docs/STATUS_2026-12-02.md section 3.
 # A change (cheaper model, caching, shorter prompts, fail-fast, code-first checks) is adopted ONLY if a pooled equivalence test on the same plans shows
 # no metric worse than the floor beyond its tolerance. Same models for gold content unless that test passes.
 # tolerances: PROPOSED, NOT APPLIED until the owner approves them (docs/STATUS_2026-12-02.md section 4).
 version: quality-floor/1
-status: provisional
+status: approved   # owner 2026-12-02 (with the two changes below); the floor values are PROVISIONAL until a batch passes its criteria
+realism_must_rise: true   # owner 2026-12-02: realism is part of the floor and must RISE; the current floor is realism-verdict UNREALISTIC (screening baseline and wave 1, all 4 calls)
 sources: {primary: gold-t5, comparator: gold-t4, realism_reference: registries/linguistic/production_aggregates/ref2_reference_v2.json, kat: registries/evaluation/v2_tiers.yaml}
 scope: {domain: automotive, languages: [hi-IN, ta-IN]}
 floor:
   spotless_rate: {value: 0.583, n: "7/12", source: gold-t5, comparator: {gold-t4_rescored: 0.667}}
   hard_gate_hits_in_accepted_calls: {value: 0, source: gold-t5}
-  planted_realisation: {value: 0.947, n: "18/19", level: beat, application_verified: unknown, note: "armed stt_confusion can be marked done without being applied (found 2026-12-02); re-measure after the fix", source: gold-t5}
+  planted_realisation: {value: 0.889, n: "16/18", level: application-verified, beat_level_reported_before: "18/18 (1.0)", note: "re-scored 2026-12-02 (amendment 26): 2 of 3 stt_confusion beats in GOLD-T5 (P2601-003, P2601-011) were marked done but never applied; GOLD-T4 15/18", source: gold-t5, rescore: scripts/rescore_plant_realisation.py}
   realism_hi_automotive: {pass_fail_stats_inside_band: "13/30", comparator: {gold-t4: "15/32"}, reference_slice: "hi/automotive n=95", source: gold-t5,
                           agent_words_median: 20, agent_words_p90: 34, question_ending_rate: 0.621, consent_question_rate: 0.227, consent_back_to_back_rate: 0.076,
                           unprompted_offer_rate: 0.061, caller_statement_words_median: 4, caller_statement_words_p90: 11, call_length_turns_median: 25}
@@ -21,12 +22,12 @@ floor:
   kat_pass_by_validated_sub_axis: {A02.S03: 1.00, A01.S01: 1.00, A05.S03: 1.00, A05.S04: 0.957, A07.S03: 1.00, A05.S05: 0.88, A06.S01: 0.867, source: v2-tiers/4}
   blind_preference_vs_previous_baseline: {value: "3 of 4 stable pairs", source: gold-t1b, note: "not re-measured since"}
 cost_reference: {usd_per_attempt: 0.4896, usd_per_spotless: 0.839, inr_per_spotless: 80.6, inr_per_usd: 96, basis: "engine price table (Opus +25% vs provider); Vertex prices assumed", target_inr_per_spotless: 10}
-tolerances_proposed:   # NOT APPLIED
+tolerances:   # APPROVED 2026-12-02 with the two changes marked 'owner 2026-12-02'
   test: "pooled equivalence, same plans and seeds, paired, hi and ta pooled, >= 40 plans per arm, one-sided 90% bounds"
   spotless_rate: "lower bound of (candidate - floor) >= -0.10"
   hard_gate_hits_in_accepted: "0, no tolerance"
-  planted_realisation: "application-verified >= floor - 0.10 (after the stt_confusion fix)"
-  realism: "no pass/fail statistic moves from inside to outside its ref2 band; inside count may drop by <= 2; core breaches per call may not rise"
+  planted_realisation: "owner 2026-12-02: counts only application-verified plants; >= floor - 0.10 (floor 0.889)"
+  realism: "owner 2026-12-02: no CORE statistic may get worse (no drop in the inside-band count for core stats; core breaches per call may not rise); non-core stats may not leave their band; and the realism verdict must rise from UNREALISTIC"
   audit_findings_per_call: "<= floor + 0.10"
   kat_pass_rates: "unchanged (deterministic), tolerance 0.00"
   blind_preference: ">= 0.40 of >= 20 stable pairs"

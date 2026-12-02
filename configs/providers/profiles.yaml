@@ -139,7 +139,7 @@ profiles:
     location: global
     family: google
     thinking_level: LOW
-    thinking_level_by_stage: {blind_preference: MEDIUM, v3_agent: HIGH, v3_tighten: HIGH}     # owner fix 9: blind check at MEDIUM; GOLD-T1 (2026-11-29): agent + style tightener at HIGH
+    thinking_level_by_stage: {blind_preference: MEDIUM, v3_agent: HIGH, v3_tighten: LOW}     # owner fix 9: blind check at MEDIUM; GOLD-T1 (2026-11-29): agent + style tightener at HIGH
     generation_max_tokens: 16000
     concurrency: 2
     max_retries: 2
@@ -282,6 +282,23 @@ profiles:
     max_retries: 2
     identity: {routing: "verified 2026-11-27: api.anthropic.com (x-litellm-model-api-base)", model: "inferred: Claude Opus (version not exposed)", reasoning: "model default", quantization: "n/a (first-party)"}
     pricing: {input_per_mtok: 5.0, output_per_mtok: 25.0, source: "derived 2026-11-27 from one probe (proxy cost header); approximate"}
+  engine-claude-opus-cached:   # CANDIDATE route (owner 2026-12-02; NOT the baseline): the SAME alias claude-opus-anthropic through the Anthropic-protocol adapter so cache_control is sent.
+    # Same served deployment must be verified by the model check; equivalence of the two routes is NOT assumed (see docs/cost/OPUS_CACHE_PROBE.md). Not used by any default run.
+    provider: anthropic
+    model: claude-opus-anthropic
+    family: anthropic
+    omit_sampling: true
+    base_url_env: LITELLM_BASE_URL
+    base_url_path: /v1
+    api_key_env: LITELLM_API_KEY
+    prompt_caching: true
+    generation_max_tokens: 16000
+    params: {}
+    concurrency: 4
+    max_retries: 2
+    expect: {model_group: claude-opus-anthropic, api_base_contains: api.anthropic.com, deployment_ids: ["8dd9a69c7aa43b3b"]}
+    identity: {routing: "same proxy alias as engine-claude-opus; verify deployment id at run time", model: "inferred: Claude Opus (version not exposed)", reasoning: "model default (no thinking parameter sent)", quantization: "n/a (first-party)"}
+    pricing: {input_per_mtok: 5.0, cached_input_per_mtok: 0.5, cache_write_per_mtok: 6.25, output_per_mtok: 25.0, source: "derived input/output (as engine-claude-opus); cache read 0.10x and 5-minute write 1.25x ASSUMED (the Anthropic reference lists 0.05x read for Opus 5.5; not yet confirmed on this proxy)"}
   gemini-generator:
     provider: gemini
     model_env: ZEN_GEMINI_GENERATOR_MODEL

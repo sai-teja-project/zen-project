@@ -14,11 +14,8 @@ NOT_COMPARABLE = {"barge_in_proxy_rate_per_agent_turn"}
 
 
 def turns_of(trace: dict) -> list[tuple[str, str]]:
-    out = []
-    for e in trace.get("events") or []:
-        if e.get("type") == "agent_generated": out.append(("agent", e.get("raw_text") or ""))
-        elif e.get("type") == "stt_final": out.append(("caller", e.get("text") or ""))
-    return out
+    from zen.evaluation.ref2_metrics import turns_from_trace
+    return turns_from_trace(trace)
 
 
 def main(run: Path, dst: Path):

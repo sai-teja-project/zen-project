@@ -34,6 +34,18 @@ def caller_fn(t: str) -> str:
     return "statement"
 
 
+def turns_from_trace(trace: dict) -> list[tuple[str, str]]:
+    """agent turns as generated, caller turns as heard (stt_final), and every PLANTED silence (a no_input event) as an empty caller turn.
+    Before 2026-12-01 a planted silence had no stt_final and was invisible, so silence_rate_per_caller_turn was 0 in every generated call."""
+    out = []
+    for e in trace.get("events") or []:
+        t = e.get("type")
+        if t == "agent_generated": out.append(("agent", e.get("raw_text") or ""))
+        elif t == "stt_final": out.append(("caller", e.get("text") or ""))
+        elif t == "no_input": out.append(("caller", ""))
+    return out
+
+
 def features(turns: list[tuple[str, str]]) -> dict:
     from zen.engine.v2_gates import PROMISE, SEND_VERB
     from zen.engine.v3_turn_gates import CORRECTION

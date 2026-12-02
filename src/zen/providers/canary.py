@@ -11,7 +11,8 @@ from typing import Any
 
 VERSION = "canary/1"
 CAP_USD = 0.05
-FAMILY_RX = {"anthropic": r"anthropic|claude|sonnet|opus|haiku", "google": r"gemini|google|vertex|aiplatform|hydrogen",
+FAMILY_RX = {"openai": r"gpt-oss",   # screening caller (canary A8); first, because its Vertex host also matches google
+             "anthropic": r"anthropic|claude|sonnet|opus|haiku", "google": r"gemini|google|vertex|aiplatform|hydrogen",
              "deepseek": r"deepseek", "glm": r"\bglm|zhipu|z-ai", "minimax": r"minimax"}
 QUARANTINED = {"deepseek", "glm", "minimax"}
 REASONING_MAX = 1024                      # a one-word answer that spends more than this is not "low"

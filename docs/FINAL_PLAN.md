@@ -1,5 +1,20 @@
 # FINAL PLAN — DUAL ENGINE (owner, 2026-11-26; replaces all earlier additions; decisions are final)
 
+> **UPDATE 2026-12-02 (real roles and pipeline; the plan below is kept for the record).** The v2.5 / v3 run order below was overtaken by the GOLD line.
+> The production route is profile **`zen-v3-gold`** in `registries/engine_profiles.yaml` (not an env flag):
+>
+> | Role | Model | Thinking |
+> |---|---|---|
+> | planner, situation, storyline | Claude Sonnet | low |
+> | customer (caller) | Claude Opus 5.5 (`engine-claude-opus`) | none |
+> | reference agent | Gemini 4 Neon with live sandbox tools | HIGH |
+> | style tightener | Gemini 4 Neon | LOW |
+> | blocking audit, adjudicator (3 votes), blind judge, drift check | Claude Opus | none |
+>
+> Pipeline per call: plan (code) -> storyline beats (LLM) -> caller and agent turns with the STT channel in code -> per-turn gates (3 retries) -> tightener (soft) ->
+> end-of-call gates -> blocking audit -> adjudication of flags -> realism verdict. The judge family differs from the agent family (Google); no second judge family exists yet.
+> Targets and tiers (decision 7, `v2_tiers.yaml`) and coverage control still apply. Status and numbers: `docs/STATUS_2026-12-02.md`.
+
 Anything new that does not block generation goes to docs/V3_BACKLOG.md.
 
 ## One engine, two profiles

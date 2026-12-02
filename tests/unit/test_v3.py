@@ -13,7 +13,8 @@ def test_verify_beats():
     assert verify({"kind": "silence"}, "", ev, 0) and verify({"kind": "silence"}, "", ev, 2)   # beat-verify/2: event plants, whole call
     assert not verify({"kind": "silence"}, "", ev[:1], 0)
     assert verify({"kind": "gives_key_early", "value": "BK-1042"}, "mera booking BK-1042 hai", [], 0)
-    assert verify({"kind": "stt_confusion", "value": "CUST-6540"}, "CUST dash ... 6540", [], 0)
+    assert not verify({"kind": "stt_confusion", "value": "CUST-6540"}, "CUST dash ... 6540", [], 0)       # beat-verify/3 (amendment 26): the caller's words never verify a confusion
+    assert verify({"kind": "stt_confusion", "value": "CUST-6540"}, "CUST dash ... 6540", [], 0, applied=True)   # only an applied corruption does
     assert verify({"kind": "temporal_request"}, "kal shaam ko aa sakta hoon", [], 0)
     assert not verify({"kind": "temporal_request"}, "haan ji", [], 0)
 

@@ -1,0 +1,9 @@
+# Amendment 24 (2026-12-02): preflight, cached-Opus candidate profile, sequential voting (default off), drift-check runner
+
+Owner instructions 2026-12-02 (reviewer follow-up). Versioned amendment on top of amendment 23; **no generation semantics change by default**.
+1. `scripts/screen_preflight.py`: records `PREFLIGHT.json` before launch (commit/dirty, registry hashes, gate-suite and gate versions, prompt hashes, per-setting role-config hashes, roles changed vs baseline) and **refuses** on: uncommitted tree, an engine pickup line failing the opening gate (both languages), a caller-view sync mismatch on any planned plan, or a setting that changes roles beyond its factor. No model call, no spend.
+2. `engine-claude-opus-cached` (profiles.yaml; `hygiene.ENGINE_OPUS_PROFILES`): the **same alias** `claude-opus-anthropic` through the Anthropic-protocol adapter with `prompt_caching`. A separate, explicitly identified **candidate route**; never the baseline and never a default. Evidence: `docs/cost/OPUS_CACHE_PROBE.md` (same deployment, write 3,006 / read 3,006 tokens; route equivalence **not** established).
+3. `adjudicator.adjudicate(..., sequential=False)`: sequential majority voting, **default off**; identical majority/decision for all 27 vote patterns (`tests/gate_kats/test_sequential_voting.py`), UNPARSEABLE and disagreement always run the third vote. `VERSION` stays `adjudicate/2`; any paid validation is bundled with a later adjudicator improvement (owner).
+4. `scripts/adjudicate_drift_run.py`: runs the mandatory adjudicate/2 drift check (full 3 votes) and writes `DRIFT_CHECK.json` for the pool's `--drift-file`.
+5. `scripts/opus_cache_probe.py`: the approved ≤ $0.05 probe.
+Pricing note: the Opus price table is **unchanged** ($5/$25) although the proxy-reported cost implies $4/$20 (LES-072); engine figures are conservative by 25 %.

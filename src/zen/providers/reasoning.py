@@ -13,7 +13,7 @@ LEVELS = ("off", "low", "medium", "high")
 
 
 def budget_for(cfg: dict[str, Any], stage: str) -> str | None:
-    if os.environ.get("ZEN_REASONING_BUDGET", "0") != "1":
+    if os.environ.get("ZEN_REASONING_BUDGET", "0") != "1" and not cfg.get("reasoning_always"):   # screening profiles opt in alone
         return None
     from zen.providers.costs import role_of
     v = (cfg.get("reasoning_budget") or {}).get(role_of(stage))

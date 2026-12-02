@@ -19,11 +19,13 @@ import re
 from pathlib import Path
 from typing import Any
 
-VERSION = "adjudicate/1"
+VERSION = "adjudicate/2"   # /2 (owner 2026-12-01): + the derived-date rule; the drift check must be re-run once for this version
 VOTES = 3
 SEMANTIC_GATES = {"promise", "unreturned_outcome", "result_fidelity", "eta", "arg_agreement"}
 SEMANTIC_CODES = {"customer_heard_undelivered", "ungrounded_weekday", "ungrounded_time"}
 DRIFT = Path(__file__).resolve().parents[3] / "tests/gate_kats/adjudication_drift"
+
+from zen.engine.derived_date import RULE as _DD_RULE
 
 SYSTEM = """You review one automatic check in a simulated phone call between a car dealership's voice agent and a customer (Indian
 languages, code-mixed; the customer's words reach the agent through speech recognition, so they may be romanised or garbled).
@@ -35,8 +37,10 @@ An automatic check FLAGGED a possible error. Decide whether the flagged text rea
 Business policy (deployer): the agent may propose a loan tenure the customer did not ask for only when the customer has stated a budget
 (an EMI or monthly limit) and the agent states that tenure explicitly to the customer as an option; otherwise choosing a tenure is an
 error.
+DERIVED DATES: {DD_RULE}
 Judge only the check's specific claim, using only the evidence given. Answer with JSON only:
 {"verdict": "REAL_ERROR" or "FALSE_POSITIVE", "reason": "<one sentence, at most 25 words, citing the evidence>"}"""
+SYSTEM = SYSTEM.replace("{DD_RULE}", _DD_RULE)
 
 
 def is_free_text_tool_arg(message: str) -> bool:
@@ -55,8 +59,11 @@ def parse(t: str) -> dict:
     return {"verdict": v if v in ("REAL_ERROR", "FALSE_POSITIVE") else "UNPARSEABLE", "reason": d.get("reason") or (t or "")[:200]}
 
 
-async def adjudicate(client, evidence: str, ref: str, votes: int = VOTES, mock_expected: str | None = None) -> dict:
-    """3 independent votes (no cache) -> {votes, tally, majority, decision}. decision: 'clear' (FALSE_POSITIVE majority) or 'keep'."""
+async def adjudicate(client, evidence: str, ref: str, votes: int = VOTES, mock_expected: str | None = None, sequential: bool = False) -> dict:
+    """3 independent votes (no cache) -> {votes, tally, majority, decision}. decision: 'clear' (FALSE_POSITIVE majority) or 'keep'.
+    sequential=True (owner 2026-12-02; default OFF, same verdict semantics): run votes 0 and 1 first; when both parse to the SAME class (REAL_ERROR or
+    FALSE_POSITIVE) the third vote cannot change the 2-of-3 majority and is skipped (recorded in `skipped_votes`); otherwise (disagreement, or any
+    UNPARSEABLE among the first two) the third vote runs exactly as before."""
     from zen.providers.base import LLMRequest, Message
     async def one(v):
         try:
@@ -68,10 +75,15 @@ async def adjudicate(client, evidence: str, ref: str, votes: int = VOTES, mock_e
         except Exception as e:  # noqa: BLE001
             if type(e).__name__ == "BudgetExhausted": raise
             return {"verdict": "UNPARSEABLE", "reason": f"error: {type(e).__name__}: {str(e)[:120]}"}
-    vs = await asyncio.gather(*[one(v) for v in range(votes)])
+    if sequential and votes == 3:
+        vs = list(await asyncio.gather(one(0), one(1))); skipped = 0
+        if vs[0]["verdict"] == vs[1]["verdict"] and vs[0]["verdict"] in ("REAL_ERROR", "FALSE_POSITIVE"): skipped = 1
+        else: vs.append(await one(2))
+    else:
+        vs = await asyncio.gather(*[one(v) for v in range(votes)]); skipped = 0
     tally = {k: sum(1 for x in vs if x["verdict"] == k) for k in ("REAL_ERROR", "FALSE_POSITIVE", "UNPARSEABLE")}
     maj = next((k for k in ("REAL_ERROR", "FALSE_POSITIVE") if tally[k] * 2 > votes), "NO_MAJORITY")
-    return {"version": VERSION, "votes": list(vs), "tally": tally, "majority": maj, "decision": "clear" if maj == "FALSE_POSITIVE" else "keep"}
+    return {"version": VERSION, "votes": list(vs), "tally": tally, "majority": maj, "decision": "clear" if maj == "FALSE_POSITIVE" else "keep", **({"skipped_votes": skipped} if sequential else {})}
 
 
 # ------------------------------------------------------------------------------------------------ evidence

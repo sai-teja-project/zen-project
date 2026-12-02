@@ -134,8 +134,7 @@ class OpenAICompatProvider(Provider):
         if req.json_schema and self.cfg.get("structured_output", True):
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "output", "schema": req.json_schema}}
         reasoning.openai_compat(body, self.cfg, req.stage)
-        headers = {"Authorization": f"Bearer {self.api_key()}"} if self.cfg.get("api_key_env") else {}
-        d = await _post(self.cfg["base_url"].rstrip("/") + "/chat/completions", headers, body, self.cfg.get("timeout_s", 180))
+        d = await _post(self.endpoint() + "/chat/completions", self.auth_headers(), body, self.cfg.get("timeout_s", 180))
         msg = d["choices"][0]["message"]
         calls = []
         for c in msg.get("tool_calls") or []:
@@ -154,7 +153,41 @@ class OpenAICompatProvider(Provider):
                               f"reasoning_tokens={usage.reasoning_tokens})", retryable=fr == "length")
             e.length_exhausted = fr == "length"          # retry-budget/1: the client retries once with a doubled token limit
             raise e
-        return LLMResponse(text=msg.get("content") or "", tool_calls=calls, usage=usage, model=d.get("model", self.model), profile=self.profile, raw=d)
+        return self.annotate(LLMResponse(text=msg.get("content") or "", tool_calls=calls, usage=usage, model=d.get("model", self.model), profile=self.profile, raw=d))
+
+    # hooks (overridden by routes with their own host or credentials; the base behaviour is unchanged)
+    def endpoint(self) -> str:
+        return self.cfg["base_url"].rstrip("/")
+
+    def auth_headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.api_key()}"} if self.cfg.get("api_key_env") else {}
+
+    def annotate(self, resp: LLMResponse) -> LLMResponse:
+        return resp
+
+
+@register("vertex_maas")
+class VertexMaaSProvider(OpenAICompatProvider):
+    """Vertex AI managed open-weight models (OpenAI-compatible endpoint), service account token as VertexProvider. SCREENING ONLY
+    (gpt-oss canary A8 passed 2026-12-01)."""
+
+    def endpoint(self) -> str:
+        proj, loc = self.cfg["project"], self.cfg["location"]
+        return f"https://{loc}-aiplatform.googleapis.com/v1/projects/{proj}/locations/{loc}/endpoints/openapi"
+
+    def auth_headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {VertexProvider('vertex-maas-token', {'provider': 'vertex', 'model': self.model})._token()}"}
+
+    def annotate(self, resp: LLMResponse) -> LLMResponse:
+        loc, served = self.cfg["location"], resp.raw.get("model")
+        resp.raw["_identity"] = {"api_host": f"{loc}-aiplatform.googleapis.com", "api_model_path": f"models/{served or resp.model}",
+                                 "verified_routing": "gpt-oss" in str(served or "").lower(), "served_model": served, "requested_model": self.model}
+        return resp
+
+    def check_identity(self, raw: dict[str, Any]) -> dict[str, Any]:
+        out = dict((raw or {}).get("_identity") or {})
+        if out.get("verified_routing") is False: out["routing_mismatch"] = f"served {out.get('served_model')!r}, asked {self.model!r}"
+        return out
 
 
 @register("anthropic")
@@ -280,6 +313,27 @@ class GeminiProvider(Provider):
         return LLMResponse(text="".join(text), tool_calls=calls, usage=usage, model=self.model, profile=self.profile, raw=d)
 
 
+DECISION_WORDS = re.compile(r"\d|\b(?:cancel|reschedule|book|confirm|change|approve)\b|कैंसल|कैंसिल|बुक|कर दीजिए|कर दो|कर दें|"
+                            r"கேன்சல்|புக்|பண்ணுங்க|பண்ணிடுங்க|மாத்து", re.I)
+
+
+def decision_turn(req: LLMRequest) -> bool:
+    """screening 'dynamic' thinking (pre-registered 2026-12-01), from what the agent itself can see: the request follows a tool result,
+    or the caller's latest turn holds a number or asks for an action."""
+    if not req.messages: return False
+    last = req.messages[-1]
+    return last.role == "tool" or (last.role == "user" and bool(DECISION_WORDS.search(last.content or "")))
+
+
+def vertex_level(cfg: dict[str, Any], req: LLMRequest) -> str:
+    lvl = (cfg.get("thinking_level_by_stage") or {}).get(req.stage) or cfg.get("thinking_level", "LOW")
+    if cfg.get("thinking_dynamic") and req.stage == "v3_agent": lvl = "HIGH" if decision_turn(req) else "LOW"
+    allowed = ("LOW", "MEDIUM", "HIGH") + (("MINIMAL",) if cfg.get("allow_minimal") else ())   # MINIMAL: screening only ("off")
+    if str(lvl).upper() not in allowed:
+        raise ProviderError(f"vertex: thinking level {lvl!r} not allowed (never MINIMAL unless the profile opts in; never thinking_budget)")
+    return str(lvl).upper()
+
+
 @register("vertex")
 class VertexProvider(GeminiProvider):
     """vertex-direct/1 (v2.5 fix 7, owner 2026-11-28): Vertex AI generateContent with the service account named by
@@ -304,10 +358,8 @@ class VertexProvider(GeminiProvider):
         return VertexProvider._creds.token
 
     async def _call(self, req: LLMRequest) -> LLMResponse:
-        lvl = (self.cfg.get("thinking_level_by_stage") or {}).get(req.stage) or self.cfg.get("thinking_level", "LOW")
-        if str(lvl).upper() not in ("LOW", "MEDIUM", "HIGH"):
-            raise ProviderError(f"vertex: thinking level {lvl!r} not allowed (never MINIMAL / thinking_budget)")
-        gen: dict[str, Any] = {"maxOutputTokens": req.max_tokens, "thinkingConfig": {"thinkingLevel": str(lvl).upper()}}
+        lvl = vertex_level(self.cfg, req)
+        gen: dict[str, Any] = {"maxOutputTokens": req.max_tokens, "thinkingConfig": {"thinkingLevel": lvl}}
         if req.json_schema and not req.tools:
             gen["responseMimeType"] = "application/json"
         body: dict[str, Any] = {"systemInstruction": {"parts": [{"text": req.system}]}, "contents": self._contents(req), "generationConfig": gen}

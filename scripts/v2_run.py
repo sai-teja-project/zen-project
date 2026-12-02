@@ -8,7 +8,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / "src"))
 _prof = next((sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--profile" and i + 1 < len(sys.argv)), "zen-v2")
-from zen.simulation.opening import PROFILE_ENV
+from zen.simulation.opening import PROFILE_ENV, is_gold
 os.environ.update({"ZEN_PROFILE": _prof, **PROFILE_ENV})
 from zen.engine.ledger import V2Ledger
 from zen.engine.planner import plan_v2
@@ -416,6 +416,24 @@ async def one(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
     return {**res, "status": "accepted", "items": len(items), "derivation_identical": ident, "meta": meta}
 
 
+def gold_profiles() -> dict:
+    """GOLD roles; screening (owner 2026-12-01) swaps ONE of caller/agent per job through the environment. The tightener never moves."""
+    return {"caller": os.environ.get("ZEN_CALLER_PROFILE") or "engine-claude-opus", "agent": os.environ.get("ZEN_AGENT_PROFILE") or "vertex-gemini-4-neon"}
+
+
+def reused_canary(path: str) -> dict:
+    """a model check run once by the screening pool, reused by its jobs; require() still refuses any unprobed or failed alias."""
+    return {**json.loads(Path(path).read_text()), "reused_from": path}
+
+
+def reused_drift(path: str, version: str) -> dict:
+    """drift check once per adjudicator version: a stored passing result of the SAME version, or the run is refused."""
+    d = json.loads(Path(path).read_text())
+    if d.get("version") != version or not d.get("pass"):
+        sys.exit(f"drift check reuse refused: {path} is version {d.get('version')} pass={d.get('pass')}, need a pass of {version}")
+    return {**d, "spend_usd": 0.0, "reused_from": path}
+
+
 async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
     """zen-v3/1: one independent-simulation call (Hydrogen caller, STT channel, Sonnet reference agent, live sandbox), then every
     gate, the blocking Hydrogen audit and the items, stored exactly like a v2 call (so re-score, page and diagnose work unchanged)."""
@@ -435,12 +453,13 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
         from zen.simulation.author_mode import precompute as _pc, remap_ids as _rm, vary_records as _vr
         w_ = _b(sit); _rm(w_, sit, confusable=True); _vr(w_, sit, sit.language)
         clients = {"caller": MockV3("caller"), "agent": MockV3("agent", sit, _pc(w_)), "planner": None, "adjudicator": MockV3("adjudicator"),
-                   **({"tightener": MockV3("tightener")} if os.environ.get("ZEN_V3_GOLD") == "1" else {})}
+                   **({"tightener": MockV3("tightener")} if is_gold() else {})}
     else:
         L = out / "api_ledger.jsonl"
-        gold = os.environ.get("ZEN_V3_GOLD") == "1"             # GOLD-T1 (owner amendment 2026-11-29): Neon HIGH agent + tightener, Opus caller
-        clients = {"caller": make_client("engine-claude-opus" if gold else "vertex-gemini-4-hydrogen", ledger_path=L, cache=False),
-                   "agent": make_client("vertex-gemini-4-neon" if gold else "litellm-sonnet", ledger_path=L, cache=False),
+        gold = is_gold()             # GOLD-T1 (owner amendment 2026-11-29): Neon HIGH agent + tightener, Opus caller
+        roles_ = gold_profiles()
+        clients = {"caller": make_client(roles_["caller"] if gold else "vertex-gemini-4-hydrogen", ledger_path=L, cache=False),
+                   "agent": make_client(roles_["agent"] if gold else "litellm-sonnet", ledger_path=L, cache=False),
                    "planner": make_client("litellm-sonnet", ledger_path=L, cache=False),
                    "adjudicator": make_client("engine-claude-opus", ledger_path=L, cache=False),     # amendment 12
                    **({"tightener": make_client("vertex-gemini-4-neon", ledger_path=L, cache=False)} if gold else {})}
@@ -471,7 +490,9 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
                                              "flags": [{k: f_[k] for k in ("gate", "event", "majority", "decision")} for f_ in flags]}, call=plan["plan_id"])
     if side.get("per_turn_failed"):                               # V3-T2: a call stopped by the per-turn gates is failed (clean prefix), never salvaged
         pf = side["per_turn_failed"]; g = {"per_turn": [f"{pf['role']} turn {pf['turn']}: {k}: {v[0][:140]}" for k, v in pf["gates"].items()], **g}
-    if not g:                                                     # blocking audit (Hydrogen LOW), never the author's family
+    audit_all = os.environ.get("ZEN_AUDIT_ALL") == "1"            # screening only (owner 2026-12-01): audit gate-failed calls too, kept apart from the verdict
+    gen_clean = not g
+    if gen_clean or audit_all:                                    # blocking audit (Hydrogen LOW), never the author's family
         from zen.engine.audit_gate import audit as _audit, mark_tool_outcomes as _mto, screen_view as _sv, policy_context as _pc
         profs = [x for x in os.environ.get("ZEN_AUDIT_PROFILES", AUDIT_PROFILE).split(",") if x]   # GOLD-T1: Opus + DeepSeek, BOTH must pass
         post = {}; side["audit_runs"] = []
@@ -484,15 +505,16 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
             except Exception as e:  # noqa: BLE001
                 from zen.live.events import emit_exception as _lvx; _lvx("audit", e, call=plan["plan_id"], auditor=ap_)
                 one_ = {"_call": [f"audit error: {str(e)[:120]}"]}
-            side["audit_runs"].append({"after_repairs": 0, "auditor": ap_, "failures": {str(k): v for k, v in one_.items()}})
+            side["audit_runs"].append({"after_repairs": 0, "auditor": ap_, "failures": {str(k): v for k, v in one_.items()}, **({"screening_only": True} if not gen_clean else {})})
             from zen.live.events import emit as _lve; _lve("audit", "audit", {"auditor": ap_, "failures": {str(k): v for k, v in one_.items()}}, profile=ap_, call=plan["plan_id"])
             for k_, v_ in one_.items(): post.setdefault(f"{ap_}:{k_}", []).extend(v_)
-        if post: g["audit"] = [x for v in post.values() for x in v]
+        if post and gen_clean: g["audit"] = [x for v in post.values() for x in v]
+        elif post: side["audit_screening"] = {k_: v_ for k_, v_ in post.items()}      # not part of the verdict
     (out / "calls").mkdir(parents=True, exist_ok=True)
     (out / "calls" / f"{plan['plan_id']}.json").write_text(json.dumps({"plan": plan, "trace": rec.trace, "validation": rec.validation,
         "side": side, "gates": g, "meta": {"engine": V3.VERSION, "requests": len(rec.requests), "per_turn": os.environ.get("ZEN_V3_PER_TURN") == "1",
         "retries_by_gate": side.get("retries_by_gate"), "turn_attempts": len(side.get("turn_attempts") or []),
-        "gold": os.environ.get("ZEN_V3_GOLD") == "1", "tightener": side.get("tightener"),
+        "gold": is_gold(), "tightener": side.get("tightener"),
         "generators": {k: getattr(getattr(v, "p", None), "profile", None) for k, v in clients.items() if v is not None}}}, ensure_ascii=False, default=str))
     _lve("gate_result", "gate", {"stored_gates": g, "keys": sorted(g)}, call=plan["plan_id"])
     _lve("verdict", "gate", {"status": "rejected" if g else "spotless_candidate", "gates": g}, call=plan["plan_id"])
@@ -558,11 +580,12 @@ async def main():
     if not a.mock:                                  # v2.5 A1: model check before any paid call; the run fails if any alias fails
         from zen.providers.canary import run as _canary, require
         roles = {"author": "litellm-sonnet", "repair": "litellm-sonnet", "audit": AUDIT_PROFILE}
-        if os.environ.get("ZEN_V3_GOLD") == "1":                 # GOLD-T1 roles (owner amendment 2026-11-29)
-            roles = {"planner": "litellm-sonnet", "caller": "engine-claude-opus", "agent": "vertex-gemini-4-neon",
+        if is_gold():                 # GOLD-T1 roles (owner amendment 2026-11-29)
+            roles = {"planner": "litellm-sonnet", **gold_profiles(), "tightener": "vertex-gemini-4-neon",
                      **{f"audit{i}": x for i, x in enumerate(os.environ.get("ZEN_AUDIT_PROFILES", AUDIT_PROFILE).split(","))}}
-        manifest["canary"] = await _canary(sorted(set(roles.values())), out,
-                                           tool_probes=[roles["agent"]] if os.environ.get("ZEN_V3_GOLD") == "1" else None)   # GOLD-T1b tool canary
+        if os.environ.get("ZEN_CANARY_FILE"): manifest["canary"] = reused_canary(os.environ["ZEN_CANARY_FILE"])
+        else: manifest["canary"] = await _canary(sorted(set(roles.values())), out,
+                                           tool_probes=[roles["agent"]] if is_gold() else None)   # GOLD-T1b tool canary
         LV.emit("decision", "engine", {"what": "model_routing_check", "roles": roles, "result": manifest["canary"]})
         require(manifest["canary"], roles)
     led.d.setdefault("runs", []).append(manifest)
@@ -575,8 +598,11 @@ async def main():
             from zen.providers.base import make_client as _mc; adj_ = _mc("engine-claude-opus", ledger_path=out / "api_ledger.jsonl", cache=False)
         from zen.providers.governor import spent as _sp0
         s0 = _sp0() if not a.mock else 0.0
-        dc = await AJ.drift_check(adj_, ref_prefix=f"{a.run_id or 'mock'}-drift")
-        dc["spend_usd"] = round((_sp0() - s0) if not a.mock else 0.0, 4)
+        if os.environ.get("ZEN_DRIFT_FILE"):
+            dc = reused_drift(os.environ["ZEN_DRIFT_FILE"], AJ.VERSION)
+        else:
+            dc = await AJ.drift_check(adj_, ref_prefix=f"{a.run_id or 'mock'}-drift")
+            dc["spend_usd"] = round((_sp0() - s0) if not a.mock else 0.0, 4)
         os.environ["ZEN_PROJECT_EXCLUDE_USD"] = str(dc["spend_usd"])
         (out / "DRIFT_CHECK.json").write_text(json.dumps(dc, ensure_ascii=False, indent=1))
         LV.emit("decision", "adjudicator", {"what": "drift_check", **{k: v for k, v in dc.items() if k != "results"}, "results": dc["results"]})
@@ -607,7 +633,7 @@ async def main():
           print(json.dumps({"plan_mix": enforce_mix(plans, a.mix_temporal_reschedule, a.mix_core_faults)}), flush=True)
           from zen.engine.planner import plant_cap as _pc
           for p_ in plans: _pc(p_)
-      if os.environ.get("ZEN_V3_GOLD") == "1":                   # GOLD-T1: exactly one disruptive plant per call (after the plant cap)
+      if is_gold():                   # GOLD-T1: exactly one disruptive plant per call (after the plant cap)
           print(json.dumps({"gold_plan": enforce_one_disruptive(plans)}, ensure_ascii=False), flush=True)
     led.d["batches"] = led.d.get("batches", 0) + 1
     if not a.resume_plans: (out / "plans.json").write_text(json.dumps(plans, ensure_ascii=False, indent=1))

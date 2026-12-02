@@ -157,7 +157,8 @@ def test_plant_audit_on_gold_calls():
         x = next(v for (p, pl), v in res.items() if p == pid and pl.startswith("tool_fault:"))
         assert x["verdict"] == "verifier miss" and x["recheck"] is True and x["recorded_done"] is False
     assert res[("P2001-008", "caller_act:temporal_expression")]["verdict"].startswith("not planted")
-    assert all(v["verdict"] in ("performed", "verifier miss") or v["verdict"].startswith("not planted") for v in res.values())
+    assert all(v["verdict"] in ("performed", "verifier miss") or v["verdict"].startswith("not planted") or v["verdict"].startswith("recorded done but the corruption was never applied")
+               for v in res.values())      # amendment 26: a recorded-done stt_confusion without an applied corruption is its own verdict
 
 
 @need

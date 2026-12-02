@@ -206,6 +206,10 @@ def unreturned_issues(events: list[dict], state: dict, prompt: str) -> list[str]
     heard = " ".join((e.get("text") or e.get("reference_text") or "") for e in events[:k] if e.get("type") in ("stt_final", "customer_speech"))
     norm = lambda x: re.sub(r"[\s,]", "", x)
     rn, hn = norm(rec), norm(heard); out = []
+    from zen.engine import derived_date as DD                       # derived-date/1: one rule for the gate, the adjudicator and the audit
+    results = [e.get("result") for e in events[:k] if e.get("type") == "tool_result"]
+    dj = DD.judge(t, state, results); derived_ok = set(dj["derived"]) if dj["verdict"] == "ok" else set()
+    if dj["verdict"] == "error": out.append(f"{events[k]['id']}: states a date derived from the call date and a returned duration, but {dj['why']}; say it as an estimate or that you cannot confirm it")
     from zen.validation.validators import TENURE_WORD, caller_budget_stated, tenure_stated
     budget = caller_budget_stated([(e.get("text") or "") for e in events[:k] if e.get("type") == "stt_final"])
     for n in dict.fromkeys(re.findall(r"\d[\d,]*(?:[.:]\d+)?", t)):
@@ -214,6 +218,7 @@ def unreturned_issues(events: list[dict], state: dict, prompt: str) -> list[str]
         if budget and tenure_stated(c, t): continue        # tenure-option/1 (amendment 13a): a stated tenure offered for the caller's budget
         if ":" in c and (c.split(":")[0].lstrip("0") or "0") in rn: continue          # 15:00 vs "15" / slot "15:00-16:00"
         if _derived_from(c.split(".")[0], rec + heard): continue
+        if c.isdigit() and int(c) in set(dj["derived"]): continue          # handled by the derived-date rule above (ok, or reported once as an error)
         out.append(f"{events[k]['id']}: states {n}, which no tool returned and the records do not contain; say only returned values")
     low = rec.lower()
     for s in SENT.findall(t):

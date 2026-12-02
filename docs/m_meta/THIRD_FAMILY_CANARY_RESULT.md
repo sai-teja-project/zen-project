@@ -20,3 +20,9 @@ Hindi - Tamil = 12, Hindi - digits = 20, each within +/-3, in a single region (`
 
 **Availability:** no OpenAI or Qwen route on the LiteLLM proxy; Qwen3 MaaS returned 404 for this project. Price is assumed
 ($0.15 / $0.60 per 1M); confirm against Google's price page. The Vertex service account key is still unrotated.
+
+## Re-run (amendment A8, pre-registration sha256 ca166cea068ccf7a): PASSED
+Owner approval: "gpt-oss only if its canary passes; canary approved". Spent $0.00025 (assumed price); evidence in
+`~/zen_experiments/screen-s1/gptoss-canary/`. (a) routing pass; (b) Hindi - Tamil observed 12 (predicted 12), Hindi - digits observed
+20 (predicted 20); (c) overhead 10, 10, 10 tokens, echoes exact. (b) was designed after the first failure (disclosed in A8).
+Use: SCREENING caller only (`screen-gptoss-low`, us-central1). Not a reviewer or judge; nothing adopted. Key still unrotated.

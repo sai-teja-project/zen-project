@@ -126,10 +126,17 @@ bounded plan and a stop condition.
 | Shifting release criteria cause endless cycles | Criteria are fixed at milestone start. Changes are amendments |
 
 ## Run things
-- Tests: `.venv/bin/python -m pytest -q tests` (Python 3.11). The run takes several minutes, so run it detached or with
-  a long timeout. Check pytest's own exit code.
-- API access: `set -a; . ~/.litellm.env; set +a`. Profiles are in `configs/providers/profiles.yaml` (only Sonnet,
-  Gemini and DeepSeek).
-- Long runs go in tmux, so they survive a laptop disconnect.
-- After every commit, write a git bundle to `~/zen_backups` (`git bundle create ...`). There is no remote yet.
-- Mock profiles (`mock-author`, `mock-author-tamper`, `mock-reviewer`) prove plumbing, not quality.
+- Tests: `PYTHONPATH=src .venv/bin/python -m pytest -q tests` (1717+ passing, 13 skipped, on 2026-12-02; the full suite takes about 25 minutes). Affected tests first, read every failure, then the full suite on the committed tree.
+- Engine profiles live in `registries/engine_profiles.yaml` (the ONLY engine switch: `ZEN_PROFILE`, or `--profile` on `scripts/v2_run.py`):
+  - `zen-v2*`: Engine W (one author writes the call). Historical (v2.5).
+  - `zen-v3`: independent simulation (parked after V3-T2).
+  - **`zen-v3-gold`: the production route since GOLD-T1 (2026-11-29).** Two-model live simulation. Replaces the old env `ZEN_V3_GOLD=1`, which is only a deprecated shim.
+- GOLD roles (see `docs/STATUS_2026-12-02.md`): planner and situation = Claude Sonnet (low); customer (caller) = Claude Opus 5.5 (`engine-claude-opus`);
+  reference agent = Gemini 4 Neon (thinking HIGH) with live sandbox tools; style tightener = Gemini 4 Neon (LOW); per-turn gates in code;
+  blocking audit and 3-vote adjudication (adjudicate/2) and blind judge = Claude Opus (a different family from the agent); drift check on 33 labelled cases before every run.
+- Engine commands: `scripts/v2_run.py <out> --calls N --profile zen-v3-gold --resume-plans plans.json`; screening harness `scripts/screen_stage1.py`
+  (preflight `scripts/screen_preflight.py`, drift check `scripts/adjudicate_drift_run.py`); monitor `~/zen_dev/zen_monitor`.
+- Live API runs need an explicit numeric budget. Prices: Opus is priced 25% above the proxy-reported price in the engine table; Vertex prices are assumed.
+- Mock profiles for infrastructure tests: `mock-author`, `mock-author-tamper`, `mock-reviewer`, and the v3 mocks. They prove plumbing, not quality.
+- Quality floor (owner rule, permanent): `registries/evaluation/quality_floor.yaml` (QUALITY_FLOOR/1, approved 2026-12-02). Quality never drops below it, and realism must rise.
+- Generation env (legacy, per run): `ZEN_PROMPT_VERSION`, `ZEN_AUTHORITATIVE_TOOLS=<dataset>`, `ZEN_REGISTER_EXAMPLES`, `ZEN_SPOKEN_SKILLS`.

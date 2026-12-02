@@ -33,6 +33,16 @@ description: "Use when building, changing, running or auditing the ZenVoice-Benc
 - **Production calls:** for learning the essentials, never for copying. Only aggregates enter the repo, and no production text goes to external APIs.
 - **Canonical lists:** only the owner edits LISTS.yaml and approves canonical lists.
 
+## The engine as it runs today (updated 2026-12-02)
+- **Profile:** `zen-v3-gold` in `registries/engine_profiles.yaml` (replaces the old env `ZEN_V3_GOLD=1`). Never add engine switches outside the profile.
+- **Roles:** planner/situation = Sonnet (low); caller = Opus 5.5; reference agent = Gemini 4 Neon (HIGH, live sandbox tools); tightener = Neon (LOW);
+  blocking audit, 3-vote adjudication (adjudicate/2), blind judge, drift check = Opus (different family from the agent; no second judge family yet).
+- **Pipeline:** plan (code) -> storyline beats -> caller/agent turns + STT channel (code) -> per-turn gates -> tightener -> end-of-call gates -> audit -> adjudication -> realism verdict.
+  A beat is done only on evidence: event plants by events, an stt_confusion only when the channel applied the corruption (beat-verify/3).
+- **Preflight before any run:** `scripts/screen_preflight.py` (list `baseline` plus the setting in `--settings`), drift check `scripts/adjudicate_drift_run.py`, committed-tree full suite.
+- **Tracks:** Track A = M-META vertical slice (`feat/m-meta-slice`, not merged, at slice approval); Track B = engine/screening line (merged into `dev/api-engine` 2026-12-02).
+- **Known open defects:** reference-agent over-asking (diagnosis in `docs/STATUS_2026-12-02.md`; one prompt fix proposed, not applied); M-META CallInfo not yet wired into GOLD generation.
+
 ## Architecture (M-META)
 1. **Layers:**
    - domain;

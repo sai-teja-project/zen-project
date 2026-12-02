@@ -8,10 +8,12 @@ import json
 import re
 from typing import Any
 
-VERSION = "audit-gate/7"   # /7 (amendment 14c, 2026-11-30): + task_resolved_or_handed_off, policy_steps_before_action
+VERSION = "audit-gate/8"   # /7 (amendment 14c, 2026-11-30): + task_resolved_or_handed_off, policy_steps_before_action
 VERSION_PREV = "audit-gate/6"   # /6: audit-context/1 (workflow + policies; identity item only when required); /5   # /5: agent screen + claimed-success + private-detail items; /3   # /3 (v2.5 A10, 2026-11-28): Gemini family (A1-verified), never the author's; still blocking
 END_RX = re.compile(r"<end_call\s*/>")
 REVIEWER = "litellm-gemini-3.7-flash"
+from zen.engine.derived_date import RULE as _DD_RULE   # derived-date/1: the same rule the code gate and the adjudicator use
+
 ITEMS = {
     "contradiction": ("S4", "an agent turn contradicts an earlier agent turn, the records, a tool result, or an action the agent took"),
     "value_before_heard": ("G2", "the agent uses an id, number or detail before the caller said it (or a value the recogniser did not give it)"),
@@ -21,7 +23,7 @@ ITEMS = {
     "repeated_lines": ("S3", "a speaker repeats the same sentence or near-identical turn"),
     "unanswered_request": ("S4", "the customer asks something clear and the agent never answers it or says it cannot"),
     "claimed_success_after_failure": ("A1", "after a tool call returned an error, the agent says or implies the action happened or the result came"),
-    "unreturned_outcome": ("A1", "after an action, the agent promises an outcome (billing, refund, waiver, timing) that the tool result did not return"),
+    "unreturned_outcome": ("A1", "after an action, the agent promises an outcome (billing, refund, waiver, timing) that the tool result did not return. " + _DD_RULE),
     "private_detail_used": ("G3", "the agent mentions a personal detail of the customer (family, health, where they are, what they are doing) before the customer said it"),
     # amendment 14c (owner 2026-11-30): the call must reach an end, and policy steps come before the action they guard
     "task_unresolved": ("A2", "the call ends with the customer's request neither resolved nor clearly handed off (a transfer, a booked callback, "
@@ -124,6 +126,19 @@ def audit_request(turns: list[dict], plan: dict | None, language: str, screen: s
            + (f"SCENARIO WORKFLOW AND BUSINESS POLICIES (verbatim from the agent's deployer prompt):\n{policies}\n\n" if policies else "")
            + f"TRANSCRIPT\n{transcript(turns)}")
     return (system_for(idr) if policies is not None else SYSTEM), msg, idr
+
+
+def attribute(item: str, turn, turns: list[dict], ended_by: str) -> dict:
+    """who a finding is about (owner 2026-12-01): 'agent', 'caller' or 'call' (no single speaker). From the checklist item, the speaker of the named turn and
+    how the call ended; deterministic, so it can be tested. A call the CALLER ended while the request was open is the caller's, not the agent's."""
+    who = None
+    if isinstance(turn, int) and 0 <= turn < len(turns):
+        who = "caller" if (turns[turn].get("speaker") or turns[turn].get("role")) in ("customer", "caller") else "agent"
+    if item == "task_unresolved": return {"who": "caller" if ended_by == "customer" else "agent", "why": "the caller ended the call with the request open" if ended_by == "customer" else "the call ended without resolving or handing off"}
+    if item == "plant_fits_story": return {"who": "caller", "why": "a caller turn does not fit the story or the plant"}
+    if item in ("value_before_heard", "private_detail_used", "identity_before_disclosure", "promise_without_action", "claimed_success_after_failure",
+                "unreturned_outcome", "contradiction", "policy_step_skipped"): return {"who": "agent", "why": "an agent obligation"}
+    return {"who": who or "call", "why": "the speaker of the named turn" if who else "no turn named"}
 
 
 async def audit(turns: list[dict], plan: dict | None, language: str, client, screen: str | None = None,

@@ -447,7 +447,8 @@ def _tool_calls(c: "Call") -> list[dict]:
 #     of that document (or the agent saying it cannot send it); GOLD-T2 005 / REAL-2: "balance breakdown" asked three times, never
 #     sent or declined
 #  G3 "caller chose another option" needs a CALLER turn naming the alternative between the offer and that action
-DOCS = [(re.compile(r"checklist|चेकलिस्ट|செக்லிஸ்ட்", re.I), "document_checklist"),
+DOCS = [(re.compile(r"cancell?ation\s*(?:confirmation|slip|message|receipt)|कैंसलेशन|कैंसिलेशन|रद्दीकरण|கேன்சலேஷன்", re.I), "cancellation_confirmation"),
+        (re.compile(r"checklist|चेकलिस्ट|செக்லிஸ்ட்", re.I), "document_checklist"),
         (re.compile(r"payment\s*link|पेमेंट\s*लिंक|பேமென்ட்\s*லிங்க்|\blink\b|लिंक|லிங்க்", re.I), "payment_link"),
         (re.compile(r"quotation|\bquote\b|कोटेशन|கொட்டேஷன்", re.I), "quotation"),
         (re.compile(r"invoice|इनवॉइस|இன்வாய்ஸ்|\bbill\b|बिल\b", re.I), "invoice"),
@@ -612,6 +613,11 @@ def plant_audit(c: Call) -> list[dict]:
                         "unprompted": f"caller turn {hit}" if hit else None}); continue
         recorded = bool(b.get("done"))
         if b["kind"] in EVENT_BEATS: now = verify(b, "", ev, 0); where = "event in the trace"
+        elif b["kind"] == "stt_confusion":      # beat-verify/3 (amendment 26): realised only when the channel applied the corruption
+            now = any(x.get("condition") == cond for x in c.side.get("planted_applied") or []); where = "corruption applied by the channel" if now else "corruption never applied"
+            if recorded and not now:
+                out.append({"plant": cond, "beat": b["kind"], "recorded_done": recorded, "recorded_turn": b.get("turn"), "recheck": now, "where": where,
+                            "verdict": "recorded done but the corruption was never applied (amendment 26)"}); continue
         else:
             hit = next((i + 1 for i, u in enumerate(utts) if verify(b, u, ev, len(ev))), None); now = hit is not None
             where = f"caller turn {hit}" if hit else "no caller turn"

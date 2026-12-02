@@ -58,7 +58,7 @@ def test_ending_gate_and_code_mapping():
 
 def test_audit_checklist_items():
     from zen.engine.audit_gate import ITEMS, VERSION, system_for
-    assert VERSION == "audit-gate/7" and {"task_unresolved", "policy_step_skipped"} <= set(ITEMS)
+    assert VERSION == "audit-gate/8" and {"task_unresolved", "policy_step_skipped"} <= set(ITEMS)
     s = system_for(False); assert "task_unresolved" in s and "location read-back" in s
 
 
