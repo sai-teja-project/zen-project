@@ -57,20 +57,22 @@ def caller_sync_preflight(plans: list[dict]) -> list[dict]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(); ap.add_argument("--out", required=True); ap.add_argument("--phase", type=int, default=1); ap.add_argument("--settings"); ap.add_argument("--allow-dirty", action="store_true"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("--out", required=True); ap.add_argument("--phase", type=int, default=1); ap.add_argument("--settings"); ap.add_argument("--allow-dirty", action="store_true")
+    ap.add_argument("--plans-file"); ap.add_argument("--plan-range"); a = ap.parse_args()
     import screen_stage1 as S
     from zen.engine import adjudicator as AJ, audit_gate as AG, caller_guard as CG, gate_suite as GS, turn_budget as TB, v3 as V3
     import yaml
-    only = a.settings.split(",") if a.settings else None; jobs = S.jobs_for(a.phase, only); t = tree()
+    only = a.settings.split(",") if a.settings else None; rng = tuple(int(x) for x in a.plan_range.split(":")) if a.plan_range else None; pf = Path(a.plans_file).expanduser() if a.plans_file else S.PLAN_SOURCE
+    jobs = S.jobs_for(a.phase, only, pf, rng); t = tree()
     prof = yaml.safe_load((REPO / "configs/providers/profiles.yaml").read_text())["profiles"]; prof.update(yaml.safe_load((REPO / "configs/providers/screening.yaml").read_text())["profiles"])
     strip = lambda d: {k: v for k, v in d.items() if k not in ("project", "base_url", "base_url_env", "api_key_env")}      # noqa: E731
     per_setting = {}
     for j in jobs:
-        roles = j["roles"]; per_setting[j["setting"]] = {"roles": roles, "role_config_hash": {r: h(strip(prof[p])) for r, p in roles.items()}, "factor": j["factor"]}
+        roles = j["roles"]; per_setting[j["setting"]] = {"profile": j.get("profile"), "roles": roles, "role_config_hash": {r: h(strip(prof[p])) for r, p in roles.items()}, "factor": j["factor"]}
     base = per_setting.get("baseline", {}).get("role_config_hash", {}); iso = {}
     for s, v in per_setting.items():
         iso[s] = sorted(r for r in v["role_config_hash"] if base and v["role_config_hash"].get(r) != base.get(r))
-    plans = json.loads(S.PLAN_SOURCE.read_text()); wanted = set(S.PHASE_PLANS[a.phase]); src_plans = [p for p in (plans if isinstance(plans, list) else plans.get("plans", [])) if p.get("plan_id") in wanted]
+    plans = json.loads(pf.read_text()); wanted = set(S.PHASE_PLANS[a.phase]) if a.phase in S.PHASE_PLANS else {j["plan"]["plan_id"] for j in jobs}; src_plans = [p for p in (plans if isinstance(plans, list) else plans.get("plans", [])) if p.get("plan_id") in wanted]
     problems = []
     if t["dirty_files"] and not a.allow_dirty: problems.append(f"tree has {len(t['dirty_files'])} uncommitted file(s)")
     op = opening_preflight(); bad = [o for o in op if o["issues"]]
@@ -80,7 +82,7 @@ def main() -> None:
         cs = [{"error": f"{type(e).__name__}: {str(e)[:160]}"}]; badc = cs
     if badc: problems.append("caller-view sync preflight: " + json.dumps(badc)[:300])
     for s, rs in iso.items():
-        want = {"-": [], "caller": ["caller"], "agent": ["agent"], "combo": ["agent", "audit", "caller"]}.get(per_setting[s]["factor"], None)
+        want = {"-": [], "caller": ["caller"], "agent": ["agent"], "combo": ["agent", "audit", "caller"], "prompt": []}.get(per_setting[s]["factor"], None)
         if s != "baseline" and want is not None and sorted(rs) != sorted(want): problems.append(f"setting {s} changes roles {rs}, expected {want}")
     rec = {"version": "screen-preflight/1", "tree": t, "registries_sha": {"domain_automotive": tracked_hash(["registries/domains/automotive"]), "evaluation": tracked_hash(["registries/evaluation"]), "linguistic_aggregates": tracked_hash(["registries/linguistic/production_aggregates"])},
            "gate_suite_version": GS.version(), "gate_versions": {"adjudicator": AJ.VERSION, "audit_gate": getattr(AG, "VERSION", None), "caller_guard": CG.VERSION, "turn_budget": TB.VERSION, "v3": getattr(V3, "VERSION", None)},

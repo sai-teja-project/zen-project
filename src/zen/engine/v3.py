@@ -167,6 +167,7 @@ class Caller:
         if CR.enabled():                                           # amendment 10: planned length band for this caller turn
             band = CR.length_band(self.plan["plan_id"], turn, self.sit.language, bool(beat))
             self.side.setdefault("caller_length_plan", []).append({"turn": turn, "attempt": attempt, "band": band[0]})
+            LV.emit("decision", "engine", {"what": "caller_length_band", "band": band[0], "lo": band[1], "hi": band[2], "attempt": attempt, "has_beat": bool(beat)}, turn_=turn)   # monitor telemetry only
             nudge = ((nudge + " ") if nudge else "") + CR.length_note(*band, self.sit.language)
         msg = f"CALL SO FAR:\n{hist}{cue}" + (f"\nNOTE: {nudge}" if nudge else "") + "\n\nYour next turn (only the words you say):"
         ref = f"{self.plan['plan_id']}-c{turn}" + (f"-R{attempt}" if attempt > 1 else "")
@@ -288,6 +289,17 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     gc = G.for_customer(sit.language, sit.domain, [], sit.speech_profile, english_terms=terms)
     from zen.engine.spec_lines import block as _spec_block
     agent_system = deployer_v2(world.agent_system_prompt + _spec_block(list(world.scenario.tools)), ga.text) + AGENT_NOTES
+    from zen.engine import agent_prompt_b2 as B2
+    _base_sys = agent_system
+    if B2.active(): agent_system = B2.apply(agent_system, sit.language)       # amendment 27: profile zen-v3-gold-b2 only
+    _blocks = [("business_prompt_and_tools", len(world.agent_system_prompt) + len(_spec_block(list(world.scenario.tools)))), ("coaching_voice_style", len(_base_sys) - len(world.agent_system_prompt) - len(_spec_block(list(world.scenario.tools))) - len(ga.text) - len(AGENT_NOTES)),
+               ("colloquial_guidance", len(ga.text)), ("agent_notes", len(AGENT_NOTES))]
+    if B2.active():
+        from zen.simulation.engine import AGENT_RULES_2, AGENT_RULES_TEXT
+        _blocks += [("b2_removed_conflicting_clauses", -sum(len(c) for c in B2.CLAUSES if c in _base_sys)), ("agent_rules_1", len(AGENT_RULES_TEXT)), ("agent_rules_2", len(AGENT_RULES_2)),
+                    ("ref2_aggregate_line", len(B2.hi_line()) if (sit.language or "").startswith("hi") else 0)]
+    LV.emit("decision", "engine", {"what": "prompt_blocks", "profile": (__import__("zen.simulation.opening", fromlist=["profile"]).profile() or {}).get("name"), "total_chars": len(agent_system),
+                                   "blocks": [{"name": n, "chars": c, "est_tokens": round(c * 0.3)} for n, c in _blocks], "note": "token figures are chars*0.3 estimates; exact input tokens are in the request ledger"})
     world.agent_system_prompt = agent_system
     LV.emit("sandbox_init", "sandbox", world.initial_state)
     precomp = precompute(world, hint=json.dumps(cview, ensure_ascii=False))   # PLANNING only (beat values); never shown to the agent

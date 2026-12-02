@@ -1,0 +1,66 @@
+{
+ "version": "equiv-b2-prereg/1",
+ "floor_source": "registries/evaluation/quality_floor.yaml (QUALITY_FLOOR/1 approved 2026-12-02)",
+ "design": {
+  "arms": [
+   "equiv-control (zen-v3-gold)",
+   "equiv-b2 (zen-v3-gold-b2)"
+  ],
+  "plans_per_arm": 40,
+  "languages": "hi-IN 20 + ta-IN 20",
+  "seed": 2701,
+  "paired": "by plan id",
+  "cap_usd": 24.0,
+  "hard_stop": true,
+  "same_roles": {
+   "caller": "engine-claude-opus",
+   "agent": "vertex-gemini-4-neon",
+   "audit": "engine-claude-opus"
+  },
+  "caller_length_bands": "ON in both arms (existing move-agnostic bands, ZEN_CALLER_REALISM=1). Move-conditioned caller bands are OFF in both arms (not implemented); that fix is a separate, later test (owner 2026-12-03)"
+ },
+ "quality_floor": {
+  "spotless_lower_bound": {
+   "rule": "one-sided 90% Wilson lower bound of the (b2) spotless rate >= floor - 0.10",
+   "floor": 0.583,
+   "threshold": 0.483
+  },
+  "hard_gate_hits_in_accepted_calls": {
+   "rule": "== 0 (b2)"
+  },
+  "application_verified_plants": {
+   "rule": "(b2) rate >= floor - 0.10",
+   "floor": 0.889,
+   "threshold": 0.789
+  },
+  "core_realism_not_worse": {
+   "rule": "hi-IN pooled REF-2 rows for the core stats question_ending_rate, consent_back_to_back_rate, agent_words.all.p90, caller_words.statement.p90: (b2) inside-band count >= floor inside-count and >= Control; a stat inside its band at the floor must stay inside; question_ending_rate must stay inside [0.534, 0.623]",
+   "floor_inside_core": 1
+  },
+  "audit_findings_per_call": {
+   "rule": "(b2) <= floor + 0.10",
+   "floor": 0.17,
+   "threshold": 0.27
+  }
+ },
+ "required_confirmations": {
+  "rule": "(b2) total consent turns before guarded actions >= Control total on completed pairs, and guarded_without_confirmation(b2) <= Control"
+ },
+ "realism_must_rise": {
+  "rule": "hi-IN: for each of consent-kind rate, back-to-back consent, unprompted offers, (b2) is closer to its REF-2 band than Control and than the floor value (T5), and the question-ending rate stays inside its band",
+  "stats": [
+   "q_kind_rate.consent",
+   "consent_back_to_back_rate",
+   "unprompted_offer_rate"
+  ]
+ },
+ "early_stop": {
+  "after_plans_per_arm": 10,
+  "stop_if": [
+   "(b2) has any hard-gate hit in an accepted call",
+   "(b2) spotless count <= Control spotless count - 3"
+  ]
+ },
+ "verdict_rule": "ADOPT only if every quality-floor criterion, required confirmations and realism-must-rise all pass on >= 40 complete pairs; REJECT if any fails or the early stop fires; INCOMPLETE if the run ended (cap or failure) before 40 pairs with no failed criterion. Nothing is adopted without the owner's go.",
+ "definitions": "Paid pooled equivalence test Control vs (b2): pre-registration, live status, early stop and the final verdict (amendment 27). Offline, no model calls, no text printed.\n\n  equiv_evaluate.py prereg  --out <run_dir>              write PREREGISTRATION.json (criteria fixed BEFORE the run; its sha256 is recorded)\n  equiv_evaluate.py status  --out <run_dir> [--loop 20]  write EQUIV_STATUS.json (per-arm cumulative metrics vs QUALITY_FLOOR/1, early-stop status, spend)\n  equiv_evaluate.py verdict --out <run_dir>              write EQUIV_VERDICT.json (ADOPT / REJECT / INCOMPLETE) and EQUIV_VERDICT.md\n\nArms: setting `equiv-control` (profile zen-v3-gold) and `equiv-b2` (profile zen-v3-gold-b2), same plans and seed, paired by plan id.\nDefinitions (fixed in the pre-registration):\n  spotless      = a completed, non-void call with no failed gate (the harness's gates dict is empty: this includes the blocking audit; adjudicated-cleared flags are not gates).\n  hard-gate hit in an accepted call = an accepted (spotless) call whose stored validation has errors, or whose stored end-of-call deterministic gate list is non-empty\n                  (belt and braces: independent of the harness's `gates` key). Rejected calls are reported by gate, not counted here.\n  application-verified plants = scripts/rescore_plant_realisation.py (an stt_confusion counts only if the channel applied the corruption).\n  required confirmations = consent-kind agent turns followed within the next agent turn by a policy-guarded mutating tool call (scripts/diagnose_agent_overasking.py);\n                  `guarded_without_confirmation` = mutating tool calls NOT preceded by a consent-kind agent turn.\n  realism (hi-IN, REF-2 hi/automotive, 95% CI bands; Tamil is report-only): ref2 rows from scripts/ref2_gold_t2.py on the pooled arm calls.\n"
+}

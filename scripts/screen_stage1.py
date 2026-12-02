@@ -43,22 +43,31 @@ SETTINGS = [
     ("agent-neon-dynamic", "agent", {"agent": "screen-neon-dynamic"}, 0.37),
     ("agent-flash38-low", "agent", {"agent": "screen-flash38-low"}, 0.39),
     ("agent-lite-low", "agent", {"agent": "screen-lite-low"}, 0.34),
+    # amendment 27 (owner 2026-12-02): the paid pooled equivalence test, Control vs (b2). SAME roles; the arms differ ONLY in the engine profile (zen-v3-gold vs
+    # zen-v3-gold-b2, key agent_prompt). Run with --phase 3 --plans-file <40 plans>; est. = mean measured cost per call (baseline pair 0.275, incl. audit).
+    ("equiv-control", "prompt", {}, 0.28),
+    ("equiv-b2", "prompt", {}, 0.28),
 ]
+PROFILE_OF = {"equiv-b2": "zen-v3-gold-b2"}            # every other setting runs the default GOLD profile
+PHASE3_SEED = 2701
 DROPPED = {"caller-flash-minimal": "thinking 'off' (MINIMAL): Vertex answers HTTP 400 'Thinking level is unsupported: THINKING_LEVEL_MINIMAL'",
            "agent-neon-minimal": "thinking 'off' (MINIMAL): Vertex answers HTTP 400 'Thinking level is unsupported: THINKING_LEVEL_MINIMAL'"}   # owner 2026-12-01: dropped, noted in the report
 VOID_PATTERNS = ("is not a pickup line", "does not follow the pickup line")         # opening-gate/2 failures on a pickup line the ENGINE chose (code, never a model)
 CUT = ["agent: Opus (barred from the agent role in code; costlier than the baseline)", "agent: Sonnet (family-separation rule: the blocking audit is Anthropic)",
        "agent: gemini-4-carbon (costlier than the baseline)", "agent: gemini-4-hydrogen (judge and caller roles only)", "DeepSeek (integrity hold), GLM and MiniMax (quarantined)",
        "caller: Flash-Lite minimal (one Lite setting is enough to screen)"]
-OPTIONAL = {"combo-hydrogen-caller-sonnet-agent"}          # runs only when named in --settings (owner: no combo run until confirmed)
+OPTIONAL = {"combo-hydrogen-caller-sonnet-agent", "equiv-control", "equiv-b2"}          # runs only when named in --settings (owner: no combo run until confirmed)
 PROVIDER_OF = lambda p: "vertex" if p.startswith(("vertex-", "screen-neon", "screen-flash", "screen-lite", "screen-gptoss")) else "proxy"   # noqa: E731
 PROVIDER_LIMIT = {"proxy": 4, "vertex": 4}
 CHECK_BATCH = 3
 JUDGE_RESERVE = 1.4          # adjudicator/auditor screening and model checks, kept free inside the cap
 
 
-def plans_for(phase: int, source: Path = PLAN_SOURCE) -> list[dict]:
+def plans_for(phase: int, source: Path = PLAN_SOURCE, plan_range: tuple[int, int] | None = None) -> list[dict]:
     from zen.simulation.persona import draw
+    if phase == 3:                                           # the equivalence test: plans come from a generated, pinned plans file (personas already drawn)
+        ps = json.loads(Path(source).read_text()); a, b = plan_range or (0, len(ps))
+        return [dict(p, seed=PHASE3_SEED) for p in ps[a:b]]
     all_ = {p["plan_id"]: p for p in json.loads(source.read_text())}
     chosen = PHASE_PLANS[phase]
     for a, b in DUPLICATE_WORLDS:
@@ -71,13 +80,15 @@ def plans_for(phase: int, source: Path = PLAN_SOURCE) -> list[dict]:
     return out
 
 
-def jobs_for(phase: int, only: list[str] | None, source: Path = PLAN_SOURCE) -> list[dict]:
+def jobs_for(phase: int, only: list[str] | None, source: Path = PLAN_SOURCE, plan_range: tuple[int, int] | None = None) -> list[dict]:
     out = []
-    for p in plans_for(phase, source):                       # plan-major: every setting gets its first plan before any gets a second
+    if phase == 3 and (not only or not set(only) <= {"equiv-control", "equiv-b2"}):
+        raise ValueError("phase 3 runs only the equivalence arms: --settings equiv-control,equiv-b2")
+    for p in plans_for(phase, source, plan_range):                       # plan-major: every setting gets its first plan before any gets a second
         for sid, factor, swap, est in SETTINGS:
             if (only and sid not in only) or (not only and sid in OPTIONAL): continue
             roles = {**BASE, **swap}
-            out.append({"id": f"{sid}__{p['plan_id']}", "setting": sid, "factor": factor, "plan": p, "roles": roles, "est_usd": est,
+            out.append({"id": f"{sid}__{p['plan_id']}", "setting": sid, "factor": factor, "plan": p, "roles": roles, "est_usd": est, "profile": PROFILE_OF.get(sid, "zen-v3-gold"), "seed": p.get("seed", SEED),
                         "providers": sorted({PROVIDER_OF(roles["caller"]), PROVIDER_OF(roles["agent"]), PROVIDER_OF(roles["audit"]), "proxy"}), "status": "waiting", "attempt": 0})
     return out
 
@@ -96,7 +107,7 @@ def check_isolation(jobs: list[dict], profiles: dict | None = None) -> list[str]
     for j in jobs:
         roles = j["roles"]; diff = [r for r in ("caller", "agent", "audit") if roles.get(r) != base[r]]
         if j["factor"] == "combo": continue                       # a labelled combination changes several roles on purpose
-        if j["setting"] != "baseline" and len(diff) != 1: bad.append(f"{j['id']}: changes {diff or 'nothing'}; a one-factor setting changes exactly one role")
+        if j["setting"] != "baseline" and j["factor"] != "prompt" and len(diff) != 1: bad.append(f"{j['id']}: changes {diff or 'nothing'}; a one-factor setting changes exactly one role")
         if j["factor"] in ("caller", "agent") and diff and diff != [j["factor"]]: bad.append(f"{j['id']}: factor {j['factor']} but {diff} differ from the baseline")
         for r in ("caller", "agent", "audit"):
             if r not in diff and cfg(roles[r]) != cfg(base[r]): bad.append(f"{j['id']}: untested role {r} uses a profile with a different config")
@@ -154,8 +165,8 @@ async def run_job(out: Path, job: dict, a, env_base: dict) -> None:
     d = out / "jobs" / name; d.mkdir(parents=True, exist_ok=False); job["dir"] = name
     (d / "plans.json").write_text(json.dumps([job["plan"]], ensure_ascii=False, indent=1))
     env = {**env_base, "ZEN_CALLER_PROFILE": job["roles"]["caller"], "ZEN_AGENT_PROFILE": job["roles"]["agent"], "ZEN_AUDIT_PROFILES": job["roles"]["audit"]}
-    cmd = [sys.executable, str(REPO / "scripts/v2_run.py"), str(d), "--calls", "1", "--seed", str(SEED), "--resume-plans", str(d / "plans.json"), "--start", "0",
-           "--profile", "zen-v3-gold", "--no-world-register", "--live"]
+    cmd = [sys.executable, str(REPO / "scripts/v2_run.py"), str(d), "--calls", "1", "--seed", str(job.get("seed", SEED)), "--resume-plans", str(d / "plans.json"), "--start", "0",
+           "--profile", job.get("profile", "zen-v3-gold"), "--no-world-register", "--live"]
     cmd += ["--mock"] if a.mock else ["--run-id", f"screen-{name}", "--budget-usd", str(a.cap_usd), "--budget-dirs", str(getattr(a, "budget_dir", None) or out)]
     with open(d / "run.log", "w") as log:
         proc = await asyncio.create_subprocess_exec(*cmd, cwd=REPO, env=env, stdout=log, stderr=log)
@@ -221,7 +232,9 @@ async def model_check(out: Path, a, jobs: list[dict]) -> Path:
 
 def main() -> None:
     ap = argparse.ArgumentParser(); ap.add_argument("--out", required=True); ap.add_argument("--cap-usd", type=float, default=12.0)
-    ap.add_argument("--phase", type=int, default=1, choices=[1, 2]); ap.add_argument("--settings"); ap.add_argument("--concurrency", type=int, default=4)
+    ap.add_argument("--phase", type=int, default=1, choices=[1, 2, 3]); ap.add_argument("--settings")
+    ap.add_argument("--plans-file", help="phase 3: the pinned plans file"); ap.add_argument("--plan-range", help="phase 3: a:b slice of the plans file (stage 1 = 0:10, stage 2 = 10:40)")
+    ap.add_argument("--owner-cap-usd", type=float, default=12.0, help="the owner-approved ceiling for THIS experiment (screening default $12; the b2 equivalence test $24)"); ap.add_argument("--concurrency", type=int, default=4)
     ap.add_argument("--reserve-usd", type=float, default=JUDGE_RESERVE); ap.add_argument("--backoff-s", type=float, default=20.0)
     ap.add_argument("--drift-file", default=str(Path.home() / "zen_experiments/gold-t5/DRIFT_CHECK.json"))
     ap.add_argument("--allow-dirty", action="store_true", help="tests only: run from an uncommitted tree")
@@ -229,14 +242,15 @@ def main() -> None:
     ap.add_argument("--budget-dir", help="shared budget folder (default: --out); a pool inside another pool's folder counts against it")
     ap.add_argument("--mock", action="store_true"); ap.add_argument("--price-only", action="store_true"); a = ap.parse_args()
     a.budget_dir = Path(a.budget_dir).expanduser() if a.budget_dir else None
-    if a.cap_usd > 12.0: sys.exit("the owner's cap for stage 1 screening is $12")
+    if a.cap_usd > a.owner_cap_usd: sys.exit(f"the owner's cap for this experiment is ${a.owner_cap_usd:g}")
     only = a.settings.split(",") if a.settings else None
-    jobs = jobs_for(a.phase, only)
+    rng = tuple(int(x) for x in a.plan_range.split(":")) if a.plan_range else None
+    jobs = jobs_for(a.phase, only, Path(a.plans_file).expanduser() if a.plans_file else PLAN_SOURCE, rng)
     bad = check_isolation(jobs)
     if bad: sys.exit("isolation check refused the run (no request sent):\n  " + "\n  ".join(bad))
     ts = tree_state()
     if not a.mock and not a.price_only and ts["dirty_files"] and not a.allow_dirty: sys.exit(f"refused: the tree has {len(ts['dirty_files'])} uncommitted file(s); run from a committed, certified tree (commit {ts['commit'][:8]})")
-    grid = {"phase": a.phase, "plans": PHASE_PLANS[a.phase], "seed": SEED, "settings": len({j["setting"] for j in jobs}), "jobs": len(jobs),
+    grid = {"phase": a.phase, "plans": (PHASE_PLANS[a.phase] if a.phase in PHASE_PLANS else sorted({j["plan"]["plan_id"] for j in jobs})), "seed": (PHASE3_SEED if a.phase == 3 else SEED), "settings": len({j["setting"] for j in jobs}), "jobs": len(jobs),
             "expected_generation_usd": round(sum(j["est_usd"] for j in jobs), 2), "reserve_usd": a.reserve_usd, "cap_usd": a.cap_usd, "cut": CUT}
     if a.price_only:
         print(json.dumps(grid, indent=1)); return
