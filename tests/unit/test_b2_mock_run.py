@@ -34,7 +34,8 @@ def test_both_arms_end_to_end(tmp_path):
     pbk = lambda ev: [e["payload"] for e in ev if e["type"] == "decision" and e["payload"].get("what") == "prompt_blocks"]    # noqa: E731
     assert len(pbk(ev_c)) == 1 == len(pbk(ev_b))
     names_c = {b["name"] for b in pbk(ev_c)[0]["blocks"]}; names_b = {b["name"] for b in pbk(ev_b)[0]["blocks"]}
-    assert "agent_rules_2" not in names_c and {"agent_rules_1", "agent_rules_2", "ref2_aggregate_line", "b2_removed_conflicting_clauses"} <= names_b
+    assert "agent_rules_2" not in names_c and {"agent_rules_1", "agent_rules_2", "ref2_aggregate_line", "b2_removed_voice_style_clauses"} <= names_b
+    assert {"sop_business_prompt", "tool_spec_lines", "voice_style_coaching", "colloquial_skill_guidance", "agent_notes"} <= names_c and all("source" in b for b in pbk(ev_b)[0]["blocks"])
     assert pbk(ev_c)[0]["profile"] == "zen-v3-gold" and pbk(ev_b)[0]["profile"] == "zen-v3-gold-b2"
     # caller length bands: on in both arms, identical (deterministic per plan and turn)
     bands = lambda ev: [(e["turn"], e["payload"]["band"]) for e in ev if e["type"] == "decision" and e["payload"].get("what") == "caller_length_band"]   # noqa: E731

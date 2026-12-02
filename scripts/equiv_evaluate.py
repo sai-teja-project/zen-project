@@ -52,6 +52,20 @@ def criteria() -> dict:
         "definitions": __doc__}
 
 
+def addendum1(pre_sha: str) -> dict:
+    """pre-launch definition fix (owner review of equiv-smoke, 2026-12-03). Written BEFORE any paid call; the original PREREGISTRATION.json is untouched."""
+    return {"version": "equiv-b2-prereg-addendum/1", "date": "2026-12-03", "amends": {"file": "PREREGISTRATION.json", "sha256": pre_sha}, "written_before_first_paid_call": True,
+            "reason": "equiv-smoke review: the agent's imperative request 'Please confirm if you would like me to cancel it' (no question mark) was not counted as a confirmation, so required_confirmations read 0 and guarded_without_confirmation 1. "
+                      "The pre-registered kind-based reading only sees turns that end with '?'.",
+            "fix": {"required_confirmations": "counted with confirmation-detector/2 (src/zen/evaluation/confirmation.py): the agent turn before a guarded mutating tool call asks the caller to confirm, agree or permit, in English, Hindi (Devanagari and Roman) or Tamil (Tamil script and Roman), with or without '?', or is a read-back tag question",
+                    "guarded_without_confirmation": "mutating tool calls whose preceding agent turn is not such a request",
+                    "criterion_unchanged": "(b2) required confirmations >= Control, and guarded_without_confirmation (b2) <= Control; thresholds are not changed",
+                    "legacy_numbers": "the old kind-based count (consent kind before a guarded action) is still reported as legacy_kind_*; REF-2 metrics (question-mix/2) are unchanged"},
+            "added_report_only_metrics": ["language rule: full-English turns (>= 4 words, heuristic) per call and arm; engine realism-verdict script breaches (agent_script_rule, caller_stt_profile)",
+                                          "production overlap: privacy_note events, distinct production phrases and guard refusals per call and arm (listed under Failures by cause)"],
+            "kats": ["tests/unit/test_confirmation_detector.py"], "move_conditioned_caller_bands": "OFF in both arms (unchanged)"}
+
+
 def wilson_lb(k: int, n: int, z: float = 1.2816) -> float | None:
     if not n: return None
     p = k / n; d = 1 + z * z / n; c = p + z * z / (2 * n); r = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return round((c - r) / d, 4)
@@ -98,14 +112,32 @@ def arm_metrics(out: Path, arm: str, calls: list[tuple[dict, dict]], scratch: Pa
     pl = rescore(d)["totals"]
     import diagnose_agent_overasking as DO
     oa = DO.analyse(d)
-    guard = {"guarded_actions": 0, "guarded_without_confirmation": 0}
+    guard = {"guarded_actions": 0, "guarded_without_confirmation": 0, "required_confirmations": 0, "legacy_kind_consent_before_guarded": 0}
+    lang_rule = {"calls_with_full_english_turn": 0, "full_english_agent_turns": 0, "full_english_caller_turns": 0, "calls_flagged_by_engine_verdict": 0}
+    priv = {"notes": 0, "distinct_phrases": 0, "guard_refusals": 0, "calls_with_overlap": 0}; per_call = {}
     from zen.evaluation.question_mix import kind
+    from zen.evaluation import confirmation as CF
     for j, c in calls:
-        ev = c["trace"].get("events") or []; last = None
+        ev = c["trace"].get("events") or []; last_text = ""; last_kind = None; lang = c["plan"]["language"]; fe_a = fe_c = 0
         for e in ev:
-            if e["type"] == "agent_generated": last = kind((e.get("raw_text") or e.get("text") or "").replace("<end_call/>", "")) or "statement"
+            if e["type"] == "agent_generated":
+                last_text = (e.get("raw_text") or e.get("text") or "").replace("<end_call/>", ""); last_kind = kind(last_text) or "statement"
+                fe_a += bool(CF.language_of_turn(last_text, lang)["full_english"])
+            elif e["type"] == "stt_final": fe_c += bool(CF.language_of_turn(e.get("text") or "", lang)["full_english"])
             elif e["type"] == "tool_call" and re.match(MUTATING, e.get("tool_name") or "", re.I):
-                guard["guarded_actions"] += 1; guard["guarded_without_confirmation"] += last != "consent"
+                guard["guarded_actions"] += 1; ok = CF.asks_confirmation(last_text, lang)["is_confirmation"]
+                guard["required_confirmations"] += ok; guard["guarded_without_confirmation"] += (not ok); guard["legacy_kind_consent_before_guarded"] += last_kind == "consent"
+        lang_rule["full_english_agent_turns"] += fe_a; lang_rule["full_english_caller_turns"] += fe_c; lang_rule["calls_with_full_english_turn"] += bool(fe_a or fe_c)
+        f = out / "jobs" / (j.get("dir") or "x") / "live/events.jsonl"; notes = 0; sigs = set(); ref = 0
+        for l in (f.read_text(errors="ignore").splitlines() if f.exists() else []):
+            if '"privacy_note"' in l or '"privacy_guard"' in l:
+                try: e = json.loads(l)
+                except Exception: continue
+                if e.get("type") == "privacy_note":
+                    notes += 1; sigs |= {(h.get("words"), h.get("production_records"), h.get("chars")) for h in (e.get("payload") or {}).get("hits") or []}
+                elif e.get("type") == "privacy_guard": ref += 1
+        priv["notes"] += notes; priv["distinct_phrases"] += len(sigs); priv["guard_refusals"] += ref; priv["calls_with_overlap"] += bool(sigs or ref)
+        per_call[c["plan"]["plan_id"]] = {"full_english_agent_turns": fe_a, "full_english_caller_turns": fe_c, "privacy_notes": notes, "distinct_production_phrases": len(sigs), "privacy_guard_refusals": ref}
     ref2 = {}
     try:
         import ref2_gold_t2 as R2
@@ -120,7 +152,7 @@ def arm_metrics(out: Path, arm: str, calls: list[tuple[dict, dict]], scratch: Pa
             "plants": pl, "overasking": {k: oa.get(k, 0) for k in ("agent_turns", "question_ending", "kind.consent", "consent.required_before_guarded_action", "consent.send_offer_then_sent",
                                                                   "consent.unprompted_offer_no_action", "consent.other_no_action", "consent_b2b_repeated_ask", "consent_b2b_with_tool_between",
                                                                   "unprompted_offers_total", "kind.check_in", "kind.missing_value")},
-            "guard": guard, "cost_usd_by_role": {k: round(v, 4) for k, v in sorted(cost.items(), key=lambda x: -x[1])}, "cost_usd": round(total, 4),
+            "guard": guard, "language_rule": lang_rule, "production_overlap": priv, "per_call_flags": per_call, "cost_usd_by_role": {k: round(v, 4) for k, v in sorted(cost.items(), key=lambda x: -x[1])}, "cost_usd": round(total, 4),
             "inr_per_spotless": round(total * INR / spotless, 1) if spotless else None, "inr_per_attempt": round(total * INR / n, 1) if n else None,
             "realism_hi": {"rows": {k: rows[k] for k in sorted(rows) if k in CORE + HI_MOVE + ("agent_words.all.median", "caller_words.statement.median", "q_kind_rate.check_in", "q_kind_rate.missing_value")},
                            "core_inside": inside(CORE), "pass_fail_inside": sum(1 for k, v in rows.items() if v["pass_fail"] and v["verdict"] == "inside"), "pass_fail_total": sum(1 for v in rows.values() if v["pass_fail"])},
@@ -167,8 +199,8 @@ def evaluate(out: Path) -> dict:
     core_ok = rb["core_inside"] >= q["core_realism_not_worse"]["floor_inside_core"] and rb["core_inside"] >= rc["core_inside"] and qe.get("verdict") == "inside"
     res["core_realism_not_worse"] = {"b2_core_inside": rb["core_inside"], "control_core_inside": rc["core_inside"], "floor_core_inside": q["core_realism_not_worse"]["floor_inside_core"], "question_ending_inside": qe.get("verdict") == "inside", "pass": bool(core_ok)}
     ap = m_b["audit_call_rate"]; res["audit_findings_per_call"] = {"value": ap, "control": m_c["audit_call_rate"], "threshold": q["audit_findings_per_call"]["threshold"], "pass": ap is not None and ap <= q["audit_findings_per_call"]["threshold"]}
-    req_b, req_c = m_b["overasking"]["consent.required_before_guarded_action"], m_c["overasking"]["consent.required_before_guarded_action"]
-    res["required_confirmations"] = {"b2": req_b, "control": req_c, "guarded_without_confirmation_b2": m_b["guard"]["guarded_without_confirmation"], "guarded_without_confirmation_control": m_c["guard"]["guarded_without_confirmation"],
+    req_b, req_c = m_b["guard"]["required_confirmations"], m_c["guard"]["required_confirmations"]        # confirmation-detector/2 (addendum 1)
+    res["required_confirmations"] = {"detector": "confirmation-detector/2", "b2": req_b, "control": req_c, "legacy_kind_b2": m_b["guard"]["legacy_kind_consent_before_guarded"], "legacy_kind_control": m_c["guard"]["legacy_kind_consent_before_guarded"], "guarded_without_confirmation_b2": m_b["guard"]["guarded_without_confirmation"], "guarded_without_confirmation_control": m_c["guard"]["guarded_without_confirmation"],
                                      "pass": req_b >= req_c and m_b["guard"]["guarded_without_confirmation"] <= m_c["guard"]["guarded_without_confirmation"]}
     floor_t5 = {"q_kind_rate.consent": 0.227, "consent_back_to_back_rate": 0.076, "unprompted_offer_rate": 0.061}
     rise = {}; ok = True
@@ -184,6 +216,7 @@ def evaluate(out: Path) -> dict:
     verdict = "REJECT" if (es["triggered"] or (fails and complete)) else "ADOPT-ELIGIBLE (owner go required)" if (complete and not fails) else "RUNNING / INCOMPLETE"
     spent = sum(sum(cost_of(out, j).values()) for j in jobs)
     return {"version": "equiv-status/1", "updated": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), "prereg_sha256": hashlib.sha256((out / "PREREGISTRATION.json").read_bytes()).hexdigest() if (out / "PREREGISTRATION.json").exists() else None,
+            "prereg_addendum_1_sha256": hashlib.sha256((out / "PREREGISTRATION_ADDENDUM_1.json").read_bytes()).hexdigest() if (out / "PREREGISTRATION_ADDENDUM_1.json").exists() else None,
             "pairs_complete": len(pairs), "plans_per_arm": pre["design"]["plans_per_arm"], "job_counts": counts, "in_flight": inflight, "spent_usd": round(spent, 4), "cap_usd": pre["design"]["cap_usd"],
             "arms": metrics, "early_stop": es, "criteria": res, "criteria_failed_so_far": fails, "verdict": verdict}
 
@@ -198,12 +231,17 @@ def refresh_diag(out: Path) -> None:
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["prereg", "status", "verdict"]); ap.add_argument("--out", required=True); ap.add_argument("--loop", type=int, default=0); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["prereg", "addendum1", "status", "verdict"]); ap.add_argument("--out", required=True); ap.add_argument("--loop", type=int, default=0); a = ap.parse_args()
     out = Path(a.out).expanduser(); out.mkdir(parents=True, exist_ok=True)
     if a.cmd == "prereg":
         f = out / "PREREGISTRATION.json"
         if f.exists(): sys.exit("PREREGISTRATION.json already exists; it is never overwritten")
         f.write_text(json.dumps(criteria(), indent=1, ensure_ascii=False)); print(hashlib.sha256(f.read_bytes()).hexdigest()); return
+    if a.cmd == "addendum1":
+        f = out / "PREREGISTRATION_ADDENDUM_1.json"
+        if f.exists(): sys.exit("addendum 1 already exists; never overwritten")
+        pre = out / "PREREGISTRATION.json"
+        f.write_text(json.dumps(addendum1(hashlib.sha256(pre.read_bytes()).hexdigest()), indent=1, ensure_ascii=False)); print(hashlib.sha256(f.read_bytes()).hexdigest()); return
     while True:
         st = evaluate(out); (out / "EQUIV_STATUS.json").write_text(json.dumps(st, indent=1, ensure_ascii=False))
         if a.cmd == "status": refresh_diag(out)

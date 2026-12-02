@@ -32,7 +32,7 @@ def _arm(spotless, hard=0, req=4, guard_wo=0, core=1, qe="inside"):
     rows = {"question_ending_rate": {"value": 0.58, "band": [0.534, 0.623], "verdict": qe}}
     for k, v, b in (("q_kind_rate.consent", 0.08, [0.019, 0.04]), ("consent_back_to_back_rate", 0.01, [0, 0.007]), ("unprompted_offer_rate", 0.01, [0, 0.007])): rows[k] = {"value": v, "band": b, "verdict": "above"}
     return {"calls": 10, "spotless": spotless, "spotless_rate": spotless / 10, "spotless_wilson_lb90": EV.wilson_lb(spotless, 10), "hard_gate_hits_in_accepted": hard, "audit_call_rate": 0.1,
-            "plants": {"rate_application_verified": 0.9}, "overasking": {"consent.required_before_guarded_action": req}, "guard": {"guarded_without_confirmation": guard_wo},
+            "plants": {"rate_application_verified": 0.9}, "overasking": {"consent.required_before_guarded_action": req}, "guard": {"guarded_without_confirmation": guard_wo, "required_confirmations": req, "legacy_kind_consent_before_guarded": req},
             "realism_hi": {"rows": rows, "core_inside": core}, "cost_usd": 3.0, "inr_per_spotless": 40.0}
 
 
@@ -66,3 +66,13 @@ def test_no_early_stop_when_b2_is_within_two_of_control(tmp_path, monkeypatch):
 def test_required_confirmations_and_realism_rise_criteria(tmp_path, monkeypatch):
     st = _run(tmp_path, monkeypatch, _arm(8, req=2), _arm(8, req=4)); assert not st["criteria"]["required_confirmations"]["pass"]
     st = _run(tmp_path, monkeypatch, _arm(8, qe="above"), _arm(8)); assert not st["criteria"]["realism_must_rise"]["pass"] and not st["criteria"]["core_realism_not_worse"]["pass"]
+
+
+def test_addendum_1_documents_the_detector_fix_and_hashes_the_original(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["x", "prereg", "--out", str(tmp_path)]); EV.main()
+    monkeypatch.setattr(sys, "argv", ["x", "addendum1", "--out", str(tmp_path)]); EV.main()
+    a = json.loads((tmp_path / "PREREGISTRATION_ADDENDUM_1.json").read_text())
+    import hashlib
+    assert a["amends"]["sha256"] == hashlib.sha256((tmp_path / "PREREGISTRATION.json").read_bytes()).hexdigest() and a["written_before_first_paid_call"]
+    assert "confirmation-detector/2" in a["fix"]["required_confirmations"] and "criterion_unchanged" in a["fix"]
+    with pytest.raises(SystemExit, match="never overwritten"): EV.main()
