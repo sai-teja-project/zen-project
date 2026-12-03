@@ -69,3 +69,21 @@ def test_agent_edits_keep_handover_and_tool_failure_behaviour():
     assert "emojis or URLs" in out
     assert "you may ask once whether there is anything else, only at the close and never mid-call" in out
     assert "hand the floor back" not in out
+
+
+def test_c1_agent_prompt_still_satisfies_every_spec_rule_the_control_prompt_satisfies():
+    """regression for the first c1 call (spec_rule_mismatch A01.S01): spec-rule agreement reads only the part before the deployer coaching marker."""
+    import json, re, yaml
+    from zen.engine import correctness1 as C1
+    from zen.simulation.engine import COACHING_MARKER
+    rules = yaml.safe_load((ROOT / "registries/evaluation/spec_rules.yaml").read_text())["checks"]
+    calls = [ROOT / "tests/gate_kats/fp_t2/P2001-010.call.json"]
+    base = json.loads(calls[0].read_text())["trace"]["agent_system_prompt"]
+    for lang in ("hi-IN", "ta-IN"):
+        new = C1.apply_agent(base, lang)
+        zen_old, zen_new = base.split(COACHING_MARKER)[0].lower(), new.split(COACHING_MARKER)[0].lower()
+        for name, r in rules.items():
+            if r.get("per_tool") or r.get("per_field") or not r.get("any_of"): continue
+            if any(re.search(x, zen_old, re.I) for x in r["any_of"]):
+                assert any(re.search(x, zen_new, re.I) for x in r["any_of"]), (lang, name, r["rule"])
+        assert COACHING_MARKER in new and "one point per turn" in zen_new

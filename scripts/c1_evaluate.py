@@ -89,7 +89,7 @@ def evaluate(out: Path) -> dict:
     for l in labels: by_label[l["label"]] = by_label.get(l["label"], 0) + 1
     return {"version": "c1-status/1", "updated": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), "prereg_sha256": hashlib.sha256((out / "C1_PREREGISTRATION.json").read_bytes()).hexdigest(),
             "plans_sha256": hashlib.sha256((out / "plans.json").read_bytes()).hexdigest(), "plans_done": f"{len(done)}/{n_plans}", "control_done": f"{len(ct)}/15", "job_counts": counts, "spent_usd": round(spent, 4),
-            "cap_usd": pre["protocol"]["cap_usd"], "early_stop": es, "criteria": res, "criteria_failed": fails, "failure_labels": by_label, "failed_calls": labels,
+            "cap_usd": float(re.search(r"\$(\d+(?:\.\d+)?)", pre["protocol"]["budget"]).group(1)), "early_stop": es, "criteria": res, "criteria_failed": fails, "failure_labels": by_label, "failed_calls": labels,
             "control": ({"paired_plans": len(pairs), "spotless": sum(1 for p in pairs if not (ct[p][1].get("gates") or {})), "fixes_arm_same_plans_spotless": sum(1 for p in pairs if not (fx[p][1].get("gates") or {}))} if pairs else None),
             "verdict": verdict}
 

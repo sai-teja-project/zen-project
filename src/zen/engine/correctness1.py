@@ -126,12 +126,17 @@ CONFIRM_NEW = ("Confirm (read back) a value only when the caller just said it al
                "say needs confirmation.")
 
 
-def call_handling(language: str) -> str:
-    from zen.engine.agent_prompt_b2 import hi_line
+def length_rule(language: str) -> str:
+    """the ONE agent length rule. It replaces the SOP line "usually one to three short sentences" in the business (zen) part of the prompt, NOT in the CALL HANDLING block after the deployer
+    coaching marker: spec-rule agreement (v2_gates.spec_rule_issues, assertions A01.S01 max_words / spoken_format) only reads the part before COACHING_MARKER, and the first c1 call failed
+    it because the length and format rule had been moved out of that part (spec_rule_mismatch on every call)."""
     hi = (language or "").startswith("hi")
-    length = ("LENGTH: one point per turn, never a list, a paragraph, markdown, emojis or URLs; most turns are about 19 words or fewer and rarely more than 43." if hi
-             else "LENGTH: one point per turn, never a list, a paragraph, markdown, emojis or URLs; keep turns short and spoken.")
-    return ("\n\nCALL HANDLING (deployment speaking style): you are on a live phone call. " + length + " QUESTIONS: most turns do not end in a question. Ask only when you need a value "
+    return ("- Keep each turn short and spoken: one point per turn, plain speech, never a list, a paragraph, markdown, emojis or URLs; most turns are about 19 words or fewer and rarely more than 43."
+            if hi else "- Keep each turn short and spoken: one point per turn, plain speech, never a list, a paragraph, markdown, emojis or URLs.")
+
+
+def call_handling(language: str) -> str:
+    return ("\n\nCALL HANDLING (deployment speaking style): you are on a live phone call. QUESTIONS: most turns do not end in a question. Ask only when you need a value "
             "you do not have, or for a confirmation your instructions require before an action. Do not ask permission for something the caller asked you to do, do not check whether they "
             "understood unless the caller sounds confused or says they did not understand, and do not offer extra help or the next step unless your instructions tell you to. "
             "OUT OF SCOPE OR UNKNOWN: this is not an extra offer. If the caller asks for something your instructions and tools do not cover, or something is unknown, or a tool fails, say so "
@@ -145,7 +150,7 @@ def apply_agent(system: str, language: str) -> str:
     out = system.replace(", " + CLAUSES[0], ".")                   # "... for the next step, then hand the floor back (...)." -> "... for the next step."
     out = out.replace(CLAUSES[2], UNKNOWN_NEW)                    # keep the unknown / tool-failure handling, but as "say what happens next", not an offer
     for c in CLAUSES[:2]: out = out.replace(c, "")                # the two VOICE_STYLE clauses that conflict with the question rule
-    out = out.replace(SOP_LENGTH + "\n", "").replace(SOP_LENGTH, "").replace("- " + SPEC_LENGTH + "\n", "").replace(SPEC_LENGTH, "").replace(CONFIRM_OLD, CONFIRM_NEW)
+    out = out.replace(SOP_LENGTH, length_rule(language)).replace("- " + SPEC_LENGTH + "\n", "").replace(SPEC_LENGTH, "").replace(CONFIRM_OLD, CONFIRM_NEW)
     i = out.find("\n\nCALL HANDLING (deployment speaking style)")
     if i >= 0:
         j = out.find("<end_call/>.", i); out = out[:i] + call_handling(language) + (out[j + len("<end_call/>."):] if j >= 0 else "")
