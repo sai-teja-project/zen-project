@@ -20,7 +20,8 @@ def _orig(pid, k):
 @pytest.fixture(scope="module")
 def bundle():
     from zen.live.diagnostics import build
-    return build(RUN, write=False)
+    sys.path.insert(0, str(ROOT / "tests")); from _fixture_cache import cached
+    return cached("live_diag_bundle", lambda: build(RUN, write=False), (RUN / "calls",))
 
 
 @need

@@ -90,6 +90,18 @@ def cost_of(out: Path, j: dict) -> dict:
     return by
 
 
+HARD_GATE_VERSION = os.environ.get("ZEN_HARD_GATE_DEF", "hard-gate-hit/1")      # existing pre-registrations (equiv-b2) stay on /1; new ones set /2
+HARD_GATE_DEF = "hard-gate-hit/2"      # amendment 28 (owner 2026-12-03): flags the adjudicator cleared are not hits. Applies to tests pre-registered after 2026-12-03; NOT retroactive (equiv-b2 stage 1 used /1).
+
+
+def hard_hits(c: dict, version: str = HARD_GATE_DEF) -> int:
+    """number of hard-gate hits in an accepted call. /1: every validation error or end-of-call gate; /2: those the end-of-call adjudicator did not clear (3 votes)."""
+    side = c.get("side") or {}; errs = list((c.get("validation") or {}).get("errors") or []) + list(side.get("gate_failures_by_gate_end") or [])
+    if version.endswith("/1"): return 1 if errs else 0
+    cleared = {str(a.get("gate") or "").split(" ")[0] for a in side.get("adjudications") or [] if a.get("stage") == "end-of-call" and a.get("decision") == "clear"}
+    return sum(1 for e in errs if str(e).split(" ")[0] not in cleared)
+
+
 def arm_metrics(out: Path, arm: str, calls: list[tuple[dict, dict]], scratch: Path) -> dict:
     """calls = [(job, call_json)] of completed non-void calls of one arm."""
     import re
@@ -101,7 +113,7 @@ def arm_metrics(out: Path, arm: str, calls: list[tuple[dict, dict]], scratch: Pa
         ok = not g
         if ok:
             spotless += 1; sp_ids.append(c["plan"]["plan_id"])
-            if (c.get("validation") or {}).get("errors") or (c.get("side") or {}).get("gate_failures_by_gate_end"): hard += 1
+            hard += 1 if hard_hits(c, HARD_GATE_VERSION) else 0
         if "audit" in g: audit_calls += 1
         for k, v in cost_of(out, j).items(): cost[k] = cost.get(k, 0.0) + v
     total = sum(cost.values())

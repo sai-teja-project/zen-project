@@ -410,8 +410,13 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     priv = _pt(view_txt); persona = (plan.get("persona") or {}).get("name")
     from zen.simulation.author_mode import CARS
     agent_texts: list[str] = []
+    from zen.engine import consent_gate as CG                      # amendment 28: per-turn gate unwarranted_consent_or_offer (profile zen-v3-gold-cg only)
+    cg_on = gold and CG.active()
+    cg_tools = CG.guarded_tool_names(sit.domain or "automotive", list(world.scenario.tools)) if cg_on else set()
+    side["consent_gate"] = {"version": CG.VERSION, "active": cg_on, "guarded_tools": sorted(cg_tools), "fired": 0, "accepted_after_retries": 0}
     gate_ctx = lambda evs: {**PT.agent_gate_issues(evs, world.initial_state, agent_system, sit.language, priv, persona),
-                            **(PT.gold_turn_issues(evs, world.initial_state, agent_system) if gold else {})}   # GOLD-T1b: A1/G1/outcome/S3 per turn
+                            **(PT.gold_turn_issues(evs, world.initial_state, agent_system) if gold else {}),   # GOLD-T1b: A1/G1/outcome/S3 per turn
+                            **({CG.GATE: CG.consent_issues(evs, sit.language, cg_tools, agent_system)} if cg_on and CG.consent_issues(evs, sit.language, cg_tools, agent_system) else {})}
     base_issues = gate_ctx(PT._dicts(rt.events)) if per_turn else {}
 
     async def tighten(k: int, line: str, ended: bool, evs: list[dict]) -> str:
@@ -485,6 +490,10 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
             after = gate_ctx(evs); fails = PT.new_issues(base_issues, after)
             ri = [] if gold else PT.rate_issues(agent_texts + [line])
             if ri: fails["realism_rate"] = ri
+            if cg_on and CG.GATE in fails: side["consent_gate"]["fired"] += 1
+            if cg_on and att > MAX_RETRY and set(fails) == {CG.GATE}:      # last attempt: this gate alone never rejects the call; the turn stands and is counted
+                fails.pop(CG.GATE); side["consent_gate"]["accepted_after_retries"] += 1
+                LV.emit("decision", "gate", {"what": "consent_gate_accepted_after_retries", "turn": k, "attempt": att})
             ho = PT.handoff_done(evs)
             cb = PT.close_blocked(ended, pending(), drop_planned, GENERIC_BEATS, handoff=ho) if gold and not closing else []
             if cb: fails["early_close"] = cb

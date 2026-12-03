@@ -15,6 +15,12 @@ run = asyncio.run
 
 @pytest.fixture(scope="session")
 def pilot():
+    import sys; sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
+    from _fixture_cache import cached
+    return cached("pilot", _build_pilot)
+
+
+def _build_pilot():
     client = make_client("mock-generator", cache=False)
     out = []
     for c in pilot_configs():

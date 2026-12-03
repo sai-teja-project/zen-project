@@ -140,3 +140,11 @@ bounded plan and a stop condition.
 - Mock profiles for infrastructure tests: `mock-author`, `mock-author-tamper`, `mock-reviewer`, and the v3 mocks. They prove plumbing, not quality.
 - Quality floor (owner rule, permanent): `registries/evaluation/quality_floor.yaml` (QUALITY_FLOOR/1, approved 2026-12-02). Quality never drops below it, and realism must rise.
 - Generation env (legacy, per run): `ZEN_PROMPT_VERSION`, `ZEN_AUTHORITATIVE_TOOLS=<dataset>`, `ZEN_REGISTER_EXAMPLES`, `ZEN_SPOKEN_SKILLS`.
+
+## Dev loop: test tiers (owner 2026-12-03)
+`scripts/test.sh <tier>` (pytest-xdist, `-n auto`; results identical to serial: 1815 passed, 13 skipped both ways).
+- After each edit: `scripts/test.sh affected` (tests of the changed files + all gate KATs, about 40 s).
+- Before a commit: `scripts/test.sh fast` (everything not marked `slow`; the 174 tests in `tests/slow_tests.txt`, >= 5 s each, are auto-marked).
+- Full suite (`scripts/test.sh full`): only before a paid run, a freeze or an export; it also runs nightly at 02:00 in tmux session `nightly-suite` (`scripts/nightly_suite.sh`, summary in `~/zen_experiments/nightly/SUMMARY.log`).
+- Heavy fixtures (the 30-call pilot, the live-diagnostics bundle) are cached on disk by content hash of src/registries/configs (`tests/_fixture_cache.py`); `ZEN_FIXTURE_CACHE=0` disables.
+- A docs-only change needs no suite run; never stop or restart a running full suite for one. Re-profile with `scripts/test.sh profile`.

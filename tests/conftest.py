@@ -139,3 +139,21 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
         terminalreporter.section("PRIVATE DATA NOT LINKED", sep="!", red=True, bold=True)
         terminalreporter.write_line(f"{len(m)} private path(s) missing: {', '.join(m)}", red=True)
         terminalreporter.write_line("Failures and skips in this run may be environmental. Run: python scripts/link_private_data.py", red=True)
+
+
+# dev-loop tiers (owner 2026-12-03): tests listed in tests/slow_tests.txt (>= 5 s in the parallel profile) are auto-marked `slow`.
+#   affected + gate KATs after each edit; `-m "not slow"` (the fast suite) before a commit; everything before a paid run, a freeze, an export, and nightly.
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: heavy replay/fixture test (listed in tests/slow_tests.txt); excluded from the fast suite (-m 'not slow')")
+
+
+def _slow_keys() -> set[str]:
+    f = Path(__file__).with_name("slow_tests.txt")
+    return {l.strip() for l in f.read_text().splitlines() if l.strip() and not l.startswith("#")} if f.exists() else set()
+
+
+def pytest_collection_modifyitems(config, items):
+    slow = _slow_keys()
+    for it in items:
+        parts = it.nodeid.split("::"); key = ".".join([parts[0][:-3].replace("/", "."), *parts[1:-1]]) + "::" + parts[-1]
+        if key in slow: it.add_marker(pytest.mark.slow)

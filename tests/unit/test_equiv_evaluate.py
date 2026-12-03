@@ -76,3 +76,14 @@ def test_addendum_1_documents_the_detector_fix_and_hashes_the_original(tmp_path,
     assert a["amends"]["sha256"] == hashlib.sha256((tmp_path / "PREREGISTRATION.json").read_bytes()).hexdigest() and a["written_before_first_paid_call"]
     assert "confirmation-detector/2" in a["fix"]["required_confirmations"] and "criterion_unchanged" in a["fix"]
     with pytest.raises(SystemExit, match="never overwritten"): EV.main()
+
+
+def test_hard_gate_hit_v2_excludes_adjudicator_cleared_flags():
+    import sys; sys.path.insert(0, "scripts")
+    import equiv_evaluate as E
+    c = {"validation": {"errors": ["ungrounded_weekday"]}, "side": {"adjudications": [{"stage": "end-of-call", "gate": "ungrounded_weekday", "decision": "clear"}]}}
+    assert E.hard_hits(c, "hard-gate-hit/1") == 1 and E.hard_hits(c, "hard-gate-hit/2") == 0
+    c2 = {"validation": {"errors": ["ungrounded_weekday", "tool_arg_unsupported"]}, "side": {"adjudications": [{"stage": "end-of-call", "gate": "tool_arg_unsupported (summary)", "decision": "clear"}]}}
+    assert E.hard_hits(c2, "hard-gate-hit/2") == 1              # the uncleared one still counts
+    c3 = {"validation": {"errors": ["x"]}, "side": {"adjudications": [{"stage": "per-turn", "gate": "x", "decision": "clear"}]}}
+    assert E.hard_hits(c3, "hard-gate-hit/2") == 1              # a per-turn clearance does not clear an end-of-call error
