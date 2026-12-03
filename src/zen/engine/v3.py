@@ -56,6 +56,26 @@ def beats(plan: dict, storyline: dict, precomp: dict, state: dict) -> list[dict]
     return out
 
 
+# caller-routing/1 (owner 2026-12-03, item 3): the caller is shown only what the CALLER does. Beats that describe the agent or the system (the agent fills a wait, retries,
+# its tool fails, its recogniser mishears) stay in the beat queue for verification but are never shown to the caller; the caller version of stt_confusion is "give the value".
+AGENT_SIDE_BEATS = {"filler_wait", "retry", "tool_fault"}
+AGENT_SIDE_STYLE = re.compile(r"\b(?:the|a good|a) (?:phone )?agent\b|\bphone agent\b", re.I)
+CALLER_WORDS = re.compile(r"\b(?:caller|callers|customer|people|you)\b", re.I)
+
+
+def caller_line(b: dict | None) -> str | None:
+    """the text of a beat as the caller may see it, or None when the beat is not a caller concern."""
+    if not b or b.get("kind") in AGENT_SIDE_BEATS: return None
+    if b.get("kind") == "stt_confusion": return f"when the agent asks for it, you give the {(b.get('slot') or 'number').replace('_', ' ')}"
+    return b.get("line")
+
+
+def caller_style_lines(text: str, n: int = 12, cap: int = 1500) -> str:
+    """the compact colloquial slice for the caller: lines whose subject is the agent (a skill about how an AGENT speaks) are dropped, then the first n lines."""
+    keep = [l for l in (text or "").splitlines() if not (AGENT_SIDE_STYLE.search(l) and not CALLER_WORDS.search(l))]
+    return "\n".join(keep[:n])[:cap]
+
+
 TEMPORAL = re.compile(r"kal|parso|aaj|subah|shaam|somvar|mangal|budh|guru|shukr|shani|ravi|naalaikku|naaliku|nalaiku|thingal|sevvai|"
                       r"pudhan|vyazhan|velli|sani|nyayiru|tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
                       r"कल|परसों|आज|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार|நாளை|இன்னைக்கு|திங்கள்|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி|ஞாயிறு|\d{1,2}\s*(?:तारीख|தேதி|nov)", re.I)
@@ -162,12 +182,12 @@ class Caller:
     async def say(self, beat: dict | None, turn: int, nudge: str | None = None, attempt: int = 1) -> str:
         from zen.providers.base import LLMRequest, Message
         hist = "\n".join(f"{'AGENT' if s == 'agent' else 'YOU'}: {t}" for s, t in self.heard[-12:]) or "(the phone is ringing; you pick up)"
-        cue = f"\nYOUR CURRENT CONCERN (bring it up when it fits; never all at once): {beat['line']}" if beat else ""
+        cue = f"\nYOUR CURRENT CONCERN (bring it up when it fits; never all at once): {caller_line(beat)}" if caller_line(beat) else ""
         from zen.simulation import caller_realism as CR
         if CR.enabled():                                           # amendment 10: planned length band for this caller turn
-            band = CR.length_band(self.plan["plan_id"], turn, self.sit.language, bool(beat))
+            band = CR.length_band(self.plan["plan_id"], turn, self.sit.language, bool(caller_line(beat)))
             self.side.setdefault("caller_length_plan", []).append({"turn": turn, "attempt": attempt, "band": band[0]})
-            LV.emit("decision", "engine", {"what": "caller_length_band", "band": band[0], "lo": band[1], "hi": band[2], "attempt": attempt, "has_beat": bool(beat)}, turn_=turn)   # monitor telemetry only
+            LV.emit("decision", "engine", {"what": "caller_length_band", "band": band[0], "lo": band[1], "hi": band[2], "attempt": attempt, "has_beat": bool(caller_line(beat))}, turn_=turn)   # monitor telemetry only
             nudge = ((nudge + " ") if nudge else "") + CR.length_note(*band, self.sit.language)
         msg = f"CALL SO FAR:\n{hist}{cue}" + (f"\nNOTE: {nudge}" if nudge else "") + "\n\nYour next turn (only the words you say):"
         ref = f"{self.plan['plan_id']}-c{turn}" + (f"-R{attempt}" if attempt > 1 else "")
@@ -318,7 +338,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     scripts = recog_scripts(plan, sit.language, n=40)
     chan = Channel(sit.language, _records(world.initial_state), stt_pre, scripts, side)
     rt = Runtime(sit.language, dict(sit.channel), sit.seed, chan, stochastic=False)
-    style = ("\n".join((gc.text or "").splitlines()[:12])[:1500]) + caller_cadence_line(sit.language)      # compact colloquial slice
+    style = caller_style_lines(gc.text) + caller_cadence_line(sit.language)      # compact colloquial slice
     caller = Caller(clients["caller"], sit, plan, rec, side, style, view=cview)
     agent = RefAgent(clients["agent"], world, sb, rt, rec, agent_system)
     drop_planned = (storyline.get("ending") == "line_drop") or plan.get("outcome_planned") == "dropped_or_incomplete"
@@ -343,7 +363,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
         if HANGUP in utt or BYE.search(utt):
             gd = goal_done()
             if hangup_is_premature(b_kind, gd, drop_planned, GENERIC_BEATS):
-                nudge = "Do not end the call yet; something is still on your mind: " + b["line"]
+                nudge = "Do not end the call yet" + ((": something is still on your mind: " + caller_line(b)) if caller_line(b) else ".")
             elif b and b_kind not in GENERIC_BEATS and not drop_planned:
                 side.setdefault("natural_hangups", []).append({"turn": cust_turn, "beat": b_kind, "goal_done": gd})      # not nudged: the goal is done
         elif must_answer_first(agent_line, utt):                # caller-drift-guard/2
@@ -552,7 +572,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
                                 beat=b, marker=((side.get("storyline") or {}).get("self_correction") or {}).get("marker"))
             if d: fails["caller_drift"] = d
             if gold and (HANGUP in utt or BYE.search(utt)) and hangup_is_premature(b.get("kind") if b else None, goal_done(), drop_planned, GENERIC_BEATS):
-                fails["hangup_pending_beat"] = ["do not end the call yet; something is still on your mind: " + b["line"]]
+                fails["hangup_pending_beat"] = ["do not end the call yet" + ((": something is still on your mind: " + caller_line(b)) if caller_line(b) else "")]
             from zen.engine.v2_gates import language_issues
             li = language_issues({"events": [{"id": "C", "type": "customer_speech", "reference_text": utt.replace(HANGUP, "")}]}, sit.language)
             if li: fails["language"] = li

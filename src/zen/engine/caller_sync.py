@@ -96,12 +96,36 @@ def apply_map(text: str, mp: dict[str, str]) -> str:
     return remap_plates(text, mp)
 
 
+def derived_map(orig: dict, new: dict) -> dict[str, str]:
+    """figure-check/1 root cause (owner 2026-12-03, item 2): a situation text states DERIVED figures (refund = paid - deduction) computed from the ORIGINAL records; record
+    variation changes the base amounts and the value map rewrites those, but not the derived ones (refund 22,500 stayed while the sandbox refund became 30,375). For each record
+    pair (same collection, same position) and each pair of numeric fields, a derived value of the original that is not itself a stored number maps to the same derivation
+    on the new record. A derived value claimed by two different new values is dropped (ambiguous)."""
+    import itertools
+    out: dict[str, set[str]] = {}
+    base_orig = {int(x) for x in re.findall(r"(?<![\w.-])\d{3,9}(?![\w.-])", json.dumps(orig, ensure_ascii=False))}
+    for coll, recs in (orig or {}).items():
+        nrecs = (new or {}).get(coll)
+        if coll == "context" or not isinstance(recs, dict) or not isinstance(nrecs, dict): continue
+        for (_, r0), (_, r1) in zip(recs.items(), nrecs.items()):
+            if not (isinstance(r0, dict) and isinstance(r1, dict)): continue
+            f0 = {k: v for k, v in r0.items() if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 and isinstance(r1.get(k), (int, float))}
+            for (ka, a), (kb, b) in itertools.permutations(f0.items(), 2):
+                a1, b1 = r1[ka], r1[kb]
+                for v0, v1 in ((a - b, a1 - b1), (a + b, a1 + b1)):
+                    if v0 > 0 and v0 == int(v0) and int(v0) not in base_orig and v1 > 0 and v1 == int(v1) and int(v0) != int(v1) and int(v0) >= 100:
+                        out.setdefault(str(int(v0)), set()).add(str(int(v1)))
+    return {k: next(iter(v)) for k, v in out.items() if len(v) == 1}
+
+
 def synced_view(sit, world, maps) -> dict[str, Any]:
     from zen.simulation.author_mode import CITIES
     from zen.simulation.situation import customer_view
     v = customer_view(sit); v.pop("your_account_facts", None); t = json.dumps(v, ensure_ascii=False)
     for mp in (maps if isinstance(maps, list) else [maps]):
         t = apply_map(t, mp)
+    dm = derived_map(getattr(world, "_orig_state", None) or {}, world.initial_state)       # derived figures follow the base amounts (figure-check/1)
+    if dm: t = apply_map(t, dm)
     orig = getattr(world, "_orig_state", None) or {}       # a text plate with another RTO prefix (persona-language override): map by
     pairs = list(zip(list((orig.get("vehicles") or {})), list((world.initial_state.get("vehicles") or {}))))   # series+number
     PL = re.compile(r"\b[A-Z]{2}\d{1,2}([A-Z]{1,3}\d{3,4})\b")
