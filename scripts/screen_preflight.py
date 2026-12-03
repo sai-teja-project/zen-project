@@ -52,7 +52,8 @@ def caller_sync_preflight(plans: list[dict]) -> list[dict]:
         sit = R.feasible_situation(p)
         if sit is None: res.append({"plan": p["plan_id"], "error": "no feasible situation"}); continue
         world, vmap = V3.prepare_world(p, sit); cview = CS.synced_view(sit, world, vmap)
-        res.append({"plan": p["plan_id"], "mismatches": CS.mismatches(cview, world.initial_state, sit, orig=world._orig_state)})
+        from zen.engine import figure_check as FC
+        res.append({"plan": p["plan_id"], "mismatches": CS.mismatches(cview, world.initial_state, sit, orig=world._orig_state) + FC.blocking(cview, world.initial_state, sit)})
     return res
 
 

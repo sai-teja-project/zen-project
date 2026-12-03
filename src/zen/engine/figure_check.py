@@ -55,6 +55,7 @@ def allowed(state: dict) -> tuple[set[int], dict[int, str]]:
     return base, derived
 
 
+OUTSIDE_FIGURE = re.compile(r"\bquot(?:e|ed)\b|friend|another (?:dealer|shop|workshop)|nearby shop|other (?:dealer|shop)|online|website|competitor|neighbou?r|relative", re.I)   # a figure from a third party is caller knowledge, not a record
 MONEY_KEY = re.compile(r"paid|deduct|balance|estimate|amount|charge|fee|total|due|refund|penalty", re.I)
 
 
@@ -89,7 +90,7 @@ def violations(view: dict, state: dict, sit=None) -> list[dict]:
                 if OWN_BUDGET.search(text[max(0, m.start() - 40):m.end() + 25]): continue
                 if re.sub(r"\W", "", s).lower() in exempt_ids: continue
                 if n in base: continue
-                out.append({"section": sec, "figure": n, "kind": "amount", "derived_ok": False, "role": "record" if (money and RECORD_TERMS.search(text)) else "caller_or_tool",
+                out.append({"section": sec, "figure": n, "kind": "amount", "derived_ok": False, "role": "record" if (money and RECORD_TERMS.search(text) and not OUTSIDE_FIGURE.search(text)) else "caller_or_tool",
                             "is_derived_value": n in derived})
             for m in DUR.finditer(text):
                 n = int(m.group(1))
@@ -102,3 +103,8 @@ def violations(view: dict, state: dict, sit=None) -> list[dict]:
                 if now and abs((d - now).days) <= 120: continue                   # date from an offset of the call date
                 out.append({"section": sec, "figure": m.group(0), "kind": "date", "role": "other", "is_derived_value": False})
     return [v for v in out if not (v["kind"] == "amount" and v.get("is_derived_value"))]      # derived figures are allowed (b)
+
+
+def blocking(view: dict, state: dict, sit=None) -> list[str]:
+    """pre-call blocking list (GOLD): the record-figure violations, as short strings (no conversation text)."""
+    return [f"figure {v['figure']} in {v['section']}: not a stored or derived sandbox figure" for v in violations(view, state, sit) if v["role"] == "record"]

@@ -137,7 +137,11 @@ def private_leak_issues(events: list, terms: list[str]) -> list[str]:
 WEEKDAY = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6,
            "somvar": 0, "mangalvar": 1, "budhvar": 2, "guruvar": 3, "shukravar": 4, "shanivar": 5, "ravivar": 6,
            "सोमवार": 0, "मंगलवार": 1, "बुधवार": 2, "गुरुवार": 3, "शुक्रवार": 4, "शनिवार": 5, "रविवार": 6,
-           "திங்கள்": 0, "செவ்வாய்": 1, "புதன்": 2, "வியாழன்": 3, "வெள்ளி": 4, "சனி": 5, "ஞாயிறு": 6}
+           "திங்கள்": 0, "செவ்வாய்": 1, "புதன்": 2, "வியாழன்": 3, "வெள்ளி": 4, "சனி": 5, "ஞாயிறு": 6,
+           # arg-agreement/2 (correctness-1 step 4): Roman and long forms the first list missed ("guruvaar" cleared by the adjudicator)
+           "somvaar": 0, "mangalvaar": 1, "budhvaar": 2, "guruvaar": 3, "bruhaspativar": 3, "shukravaar": 4, "shanivaar": 5, "ravivaar": 6, "itvaar": 6, "इतवार": 6, "बृहस्पतिवार": 3,
+           "திங்கட்கிழமை": 0, "செவ்வாய்க்கிழமை": 1, "புதன்கிழமை": 2, "வியாழக்கிழமை": 3, "வெள்ளிக்கிழமை": 4, "சனிக்கிழமை": 5, "ஞாயிற்றுக்கிழமை": 6,
+           "thingal": 0, "sevvai": 1, "pudhan": 2, "viyazhan": 3, "vyazhan": 3, "velli": 4, "sani": 5, "nyayiru": 6}
 DAY_RX = re.compile(r"(?<![\d:])([1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\s*(?:तारीख|tarikh|taarikh|தேதி|date|nov|november|dec|december)|"
                     r"(?:तारीख|tarikh|date|தேதி)\s*([1-9]|[12]\d|3[01])\b", re.I)
 HOUR_RX = re.compile(r"(?<![\d-])([1-9]|1[0-2]|1[3-9]|2[0-3])(?::(\d\d))?\s*(?:बजे|baje|मणि|மணி|mani|am|pm|o'?clock)|(?<![\d-])([01]?\d|2[0-3]):([0-5]\d)", re.I)
@@ -165,6 +169,20 @@ def _days(text: str, call_date) -> set[int]:
     return out
 
 
+REL_DAYS = (("day after tomorrow", 2), ("परसों", 2), ("parso", 2), ("நாளை மறுநாள்", 2), ("நாளன்னைக்கு", 2), ("tomorrow", 1), ("कल", 1), ("kal", 1), ("நாளைக்கு", 1), ("நாளை", 1),
+            ("today", 0), ("आज", 0), ("aaj", 0), ("இன்னைக்கு", 0), ("இன்று", 0))
+
+
+def _relative_days(text: str, call_date) -> set[int]:
+    """arg-agreement/2 (correctness-1 step 4): a relative day word (tomorrow / कल / நாளை, the day after, today) names a date too; resolved from the call date."""
+    if call_date is None: return set()
+    import datetime as _dt
+    out = set(); low = (text or "").lower()
+    for w, off in REL_DAYS:
+        if re.search(r"(?<![\w])" + re.escape(w), low): out.add((call_date + _dt.timedelta(days=off)).day)
+    return out
+
+
 def _hours(text: str) -> set[int]:
     out = set()
     for h1, _, h2, _ in HOUR_RX.findall(text or ""):
@@ -172,10 +190,16 @@ def _hours(text: str) -> set[int]:
     return out
 
 
+def _state_date(state: dict):
+    import datetime as _dt
+    try: return _dt.date.fromisoformat(str(((state or {}).get("context") or {}).get("now", ""))[:10])
+    except ValueError: return None
+
+
 def agreement_issues(events: list, state: dict, prompt: str = "") -> list[str]:
     from zen.simulation.author_mode import ENUM_HINTS
     from zen.validation.grounding import _call_date
-    cd = _call_date(prompt); out = []
+    cd = _call_date(prompt) or _state_date(state); out = []       # arg-agreement/2: the call date also comes from the sandbox context (the prompt does not always carry it)
     import json as _j
     lines = re.findall(r'"line_id": "([^"]+)", "description": "([^"]+)"', _j.dumps(state or {}, ensure_ascii=False))
     for k, e in enumerate(events):
@@ -184,7 +208,7 @@ def agreement_issues(events: list, state: dict, prompt: str = "") -> list[str]:
         for key, v in a.items():
             sv = str(v)
             if re.search(r"date", key, re.I) and re.match(r"\d{4}-\d\d-(\d\d)", sv):
-                said = _days(win, cd); d = int(sv[8:10])
+                said = _days(win, cd); d = int(sv[8:10])      # (relative day words were tried and dropped: they hid a stored true positive, fixture 014)
                 if said and d not in said: out.append(f"{eid}: {name}.{key}={sv[:10]} but the dialogue asked for day {sorted(said)}")
             if re.search(r"slot|time", key, re.I):
                 m = re.search(r"-(\d{1,2})$", sv) or re.search(r"T?(\d{1,2}):\d\d", sv)

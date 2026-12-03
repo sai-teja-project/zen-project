@@ -38,3 +38,9 @@ def test_state_without_money_records_is_unverifiable_not_a_violation_role():
     sales = {"context": {"now": "2026-11-16"}, "vehicles": {"V1": {"model": "Creta"}}}
     v = FC.violations({"objectives": ["get Rs 2,00,000 for the old car in exchange, quotation amount"], "decision_rules": [], "beliefs": [], "knows": [], "history": []}, sales)
     assert v and all(x["role"] == "caller_or_tool" for x in v)
+
+
+def test_blocking_list_and_third_party_quote_is_not_a_record_violation():
+    v = {"decision_rules": ["accepts if the refund amount is Rs 22,500"], "beliefs": [{"text": "a nearby shop quoted him roughly Rs 5,000 for the charge", "true_in_world": None}], "knows": [], "history": [], "objectives": []}
+    b = FC.blocking(v, NEW)
+    assert len(b) == 1 and "22500" in b[0] and "decision_rules" in b[0]

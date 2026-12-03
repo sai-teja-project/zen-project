@@ -155,6 +155,29 @@ CALLBACK_OFFER = re.compile(r"(?:करूँ|करूं|कर दूँ|क�
                             r"\b(?:shall|should|can|may) (?:i|we) (?:call|schedule|arrange|set up)|\b(?:do|would) you (?:want|like) (?:me|us) to (?:call|schedule)", re.I)
 
 
+# promise/7 (correctness-1 step 4): the SENTENCE decides, not only the comma clause. (\b never matches after a Tamil/Hindi vowel sign, so lookarounds are used.)
+PROMISE_MARK = re.compile(r"\b(?:i will|i'll|i am sending|i'm sending|will send|sending|will call|calling you)\b|रही हूँ|रहा हूँ|रही हूं|रहा हूं|ूँगी|ूँगा|ूंगी|ूंगा|देती हूँ|देता हूँ|देती हूं|देता हूं|भेजती हूँ|भेजता हूँ|"
+                          r"(?:ுறேன்|ுகிறேன்|ுவேன்|ேன்)(?![\u0B80-\u0BFF])|(?:றோம்|ுவோம்|ோம்)(?![\u0B80-\u0BFF])", re.I)
+COND_MARK = re.compile(r"வேணும்னா|வேண்டும்னா|வேணுன்னா|தேவைன்னா|தேவைப்பட்டா|चाहें तो|चाहे तो|ज़रूरत हो तो|जरूरत हो तो|\bif you(?:'d| would)? (?:like|want)\b|\bif (?:needed|required|you need)\b", re.I)
+
+
+OFFERQ = re.compile(r"(?:ட்டுமா|லாமா|ட்டுங்களா|ங்களா|வேணுமா|வேண்டுமா|வா(?![\u0B80-\u0BFF])|दूँ|दूं|दें|क्या\s*\?\s*$|(?<![\u0900-\u097F])या(?![\u0900-\u097F])|चाहें|चाहते|सकती हूँ|सकता हूँ|सकती हूं|सकता हूं)|"
+                    r"\b(?:shall|should|can|could|may|would|want|like|or)\b", re.I)
+TAG_ONLY_END = re.compile(r"(?:ठीक है|सही है|ठीक रहेगा|ok|okay|right|சரியா|சரிதானா|ஓகேவா)\s*\?\s*$", re.I)
+
+
+def _sentence_offer(cl: str, text: str) -> bool:
+    """the clause sits in a conditional sentence, or in a sentence that ends with '?', carries a permission or choice cue (OFFERQ) and no promise marker in the clause. A promise
+    plus a bare tag question ('... भेज देती हूँ, ठीक है?') is not an offer: the stored true-positive fixtures (tests/gate_kats/test_fp_t2.py) keep failing it."""
+    sents = [m.group(0) for m in re.finditer(r"[^।.!?]*[।.!?]?", text or "") if m.group(0).strip()]
+    sent = next((x for x in sents if cl.strip() and cl.strip() in x), "")
+    if not sent: return False
+    if COND_MARK.search(sent): return True
+    if not sent.rstrip().endswith("?") or PROMISE_MARK.search(cl): return False
+    body = TAG_ONLY_END.sub("", sent.rstrip())
+    return bool(OFFERQ.search(body))
+
+
 def callback_promise_clauses(text: str) -> list[str]:
     """clauses that promise a callback: the callback pattern, not negated, and not a permission-seeking offer."""
     parts = CLAUSE_SPLIT.split(text or ""); out = []
@@ -162,19 +185,23 @@ def callback_promise_clauses(text: str) -> list[str]:
         cl = parts[i]; end = parts[i + 1] if i + 1 < len(parts) else ""
         if not PROMISE["callback"].search(cl) or PROMISE_NEG.search(cl): continue
         if CALLBACK_OFFER.search(cl.strip()) or (end == "?" and CALLBACK_OFFER.search(cl.strip() + "?")): continue
+        if _sentence_offer(cl, text): continue                                      # promise/7
         out.append(cl)
     return out
 
 
 def send_promise_clauses(text: str) -> list[str]:
-    """clauses that promise to send: a send noun/channel + a send verb, not negated, and not a permission-seeking offer (a clause
-    the speaker ends with '?' and that uses an offer form)."""
+    """clauses that promise to send: a send noun/channel + a send verb, not negated, and not a permission-seeking offer.
+    An offer is a clause ending '?' with an offer form (promise/4-5), or, promise/7, a send clause whose SENTENCE ends with '?' and that carries no promise marker (future or
+    present-continuous 'I will / भेज रही हूँ / அனுப்புறேன்': a promise plus a tag question stays a promise), or a conditional ('if you want ...', 'வேணும்னா', 'चाहें तो').
+    The 3-vote adjudicator cleared 7 per-turn and 9 end-of-call flags of these forms on stored GOLD-T4/T5, equiv-b2 and screen-s1 calls."""
     parts = CLAUSE_SPLIT.split(text or ""); out = []
     for i in range(0, len(parts), 2):
         cl = parts[i]; end = parts[i + 1] if i + 1 < len(parts) else ""
         if not (PROMISE["send"].search(cl) and SEND_VERB.search(cl)) or PROMISE_NEG.search(cl): continue
         if SEND_OFFER.search(cl.strip()) or (end == "?" and re.search(r"(?:ட்டுமா|லாமா|दूँ|दूं|\b(?:shall|should|can) (?:i|we)\b)", cl, re.I)):
             continue
+        if _sentence_offer(cl, text): continue
         out.append(cl)
     return out
 

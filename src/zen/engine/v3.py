@@ -184,7 +184,7 @@ class Caller:
         hist = "\n".join(f"{'AGENT' if s == 'agent' else 'YOU'}: {t}" for s, t in self.heard[-12:]) or "(the phone is ringing; you pick up)"
         cue = f"\nYOUR CURRENT CONCERN (bring it up when it fits; never all at once): {caller_line(beat)}" if caller_line(beat) else ""
         from zen.simulation import caller_realism as CR
-        if CR.enabled():                                           # amendment 10: planned length band for this caller turn
+        if CR.enabled():                                         # amendment 10: planned length band for this caller turn
             band = CR.length_band(self.plan["plan_id"], turn, self.sit.language, bool(caller_line(beat)))
             self.side.setdefault("caller_length_plan", []).append({"turn": turn, "attempt": attempt, "band": band[0]})
             LV.emit("decision", "engine", {"what": "caller_length_band", "band": band[0], "lo": band[1], "hi": band[2], "attempt": attempt, "has_beat": bool(caller_line(beat))}, turn_=turn)   # monitor telemetry only
@@ -285,7 +285,9 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     world, vmap = prepare_world(plan, sit)
     from zen.engine import caller_sync as CS                  # caller-view-sync/1 (GOLD-T1b item 0): after variation + remap
     cview = CS.synced_view(sit, world, vmap); side["caller_view_sync"] = {"version": CS.VERSION}
-    mm = CS.mismatches(cview, world.initial_state, sit, orig=world._orig_state); side["caller_view_sync"]["mismatches"] = mm
+    mm = CS.mismatches(cview, world.initial_state, sit, orig=world._orig_state)
+    from zen.engine import figure_check as FC                      # correctness-1 step 1: derived figures (refund = paid - deduction ...) are checked too; a record-figure violation blocks like any mismatch
+    mm = mm + FC.blocking(cview, world.initial_state, sit); side["caller_view_sync"]["mismatches"] = mm
     LV.emit("decision", "engine", {"what": "caller_view_build", "version": CS.VERSION, "view": cview})
     LV.emit("decision", "engine", {"what": "caller_view_sync_check", "mismatches": mm, "verdict": "blocked" if mm and is_gold() else "pass" if not mm else "mismatch (not blocking)"})
     if mm and is_gold():
