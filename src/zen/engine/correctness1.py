@@ -1,0 +1,152 @@
+"""correctness-1 prompt fixes (owner milestone 2026-12-03, steps 2 and 3). Active ONLY under profile `zen-v3-gold-c1` (`correctness_1: true`); every other profile is unchanged.
+
+CALLER (step 2): ONE source of truth for length = move-conditioned production bands (caller_cadence_v1.json words_per_move: ack / consent / id_giving / statement, median and p90, per language).
+  The other six length lines are removed: CALLER_SYS "often a few words"; the colloquial-slice length lines; the cadence line's words-per-move sentence; the caller-realism STYLE paragraph
+  ("mostly fragments"); the situation speech_profile `verbosity`; length constraints inside `constraints` ("short answers", "brief"). The per-turn LENGTH note stays, but its target is drawn
+  from the move implied by the agent's last turn (a log-normal through the move's median and p90, seeded by plan and turn), not from the all-turn distribution.
+  Also: the caller marks a turn that raises one of its private intentions with <raised id="..."/> (stripped before the speech is stored) so plant windows are exact.
+AGENT (step 3): one length rule, one question rule, the "may be misrecognised -> confirm" rule scoped, and a finish line. Read-back before a gated action stays (SOP).
+Pure text/arith; no model call."""
+from __future__ import annotations
+
+import math
+import random
+import re
+
+VERSION = "correctness-1/1"
+RAISED = re.compile(r"<raised\s+id=\"([^\"]+)\"\s*/?>")
+
+
+def active() -> bool:
+    from zen.simulation.opening import profile
+    p = profile()
+    return bool(p and p.get("correctness_1"))
+
+
+# ------------------------------------------------------------------------------------------------ caller
+CALLER_SYS_C1 = """You are the CUSTOMER on a phone call with a car dealership's voice agent. Speak only as the customer, in {language}
+(everyday spoken, code-mixed; your words in the language's own script, English words in Latin). One turn at a time, as people
+speak on the phone. Never narrate, never write stage directions.
+ANSWER THE AGENT'S QUESTION FIRST; bring up your current concern (below) when it fits. Use facts from your situation only.
+Follow the LENGTH note on each turn; it is the only length instruction.
+If a turn brings up one of your private intentions (see YOUR SITUATION), end that turn with <raised id="THE_INTENTION_ID"/>.
+If you want to end the call, end your turn with {hangup}.
+
+YOUR SITUATION (private; the agent does not know it):
+{view}
+
+HOW CALLERS LIKE YOU TALK:
+{style}"""
+STYLE_C1 = "\n\nFollow the LENGTH note on each turn."
+LENGTH_LINE = re.compile(r"one or two words|answers are short|are short:|\bshort\b|\bbrief\b|fragments", re.I)
+LENGTH_CONSTRAINT = re.compile(r"short answers|brief|keep the call short|in a hurry|little time|quick call", re.I)
+ID_REQUEST = re.compile(r"number|नंबर|नम्बर|\bid\b|आईडी|எண்|नंबर|registration|रजिस्ट्रेशन|ரிஜிஸ்ட்ரேஷன்|booking|बुकिंग|புக்கிங்", re.I)
+
+
+def style_lines(text: str, n: int = 12, cap: int = 1500) -> str:
+    from zen.engine.v3 import caller_style_lines
+    keep = [l for l in caller_style_lines(text, n=99, cap=99999).splitlines() if not LENGTH_LINE.search(l)]
+    out, size = [], 0
+    for l in keep[:n]:                                              # whole lines only: the old [:1500] cut the last line mid-word ("They may accep")
+        if size + len(l) + 1 > cap: break
+        out.append(l); size += len(l) + 1
+    return "\n".join(out)
+
+
+def clip(text: str, n: int) -> str:
+    """cut at the last word boundary within n characters; never mid-word. Used by guidance.py under this profile (the legacy [:240] / [:80] cut mid-word)."""
+    if len(text) <= n: return text
+    t = text[:n]; i = t.rfind(" ")
+    if i <= 0:                                                      # one very long first word: keep it whole rather than cut it
+        j = text.find(" "); return text if j < 0 else text[:j]
+    return t[:i].rstrip(" ,;:-")
+
+
+def cadence_line_no_lengths(language: str) -> str:
+    """the cadence line without its words-per-move sentence: only the consent and English bridge words remain."""
+    import json
+    from zen.paths import PROMPTS
+    f = PROMPTS.parent / "registries/linguistic/production_aggregates/caller_cadence_v1.json"
+    if not f.exists(): return ""
+    d = json.loads(f.read_text()); l = language.split("-")[0]
+    cons = ", ".join(list((d.get("consent_words") or {}).get(l, {}))[:4]); br = ", ".join(list((d.get("bridge_words") or {}).get(l, {}))[:12])
+    return ("\nProduction callers in this language (code-measured):" + (f" consent is usually one word ({cons})." if cons else "") + (f" English words callers mix in: {br}." if br else "")) if (cons or br) else ""
+
+
+def strip_view(view: dict) -> dict:
+    """the caller's situation without length instructions: no speech_profile.verbosity, no length constraints."""
+    v = dict(view); sp = v.get("speech_profile")
+    if isinstance(sp, dict): v["speech_profile"] = {k: x for k, x in sp.items() if k != "verbosity"}
+    if isinstance(v.get("constraints"), list): v["constraints"] = [c for c in v["constraints"] if not LENGTH_CONSTRAINT.search(str(c))]
+    return v
+
+
+def _moves(language: str) -> dict:
+    import json
+    from zen.paths import PROMPTS
+    d = json.loads((PROMPTS.parent / "registries/linguistic/production_aggregates/caller_cadence_v1.json").read_text())
+    return (d.get("words_per_move") or {}).get(language.split("-")[0]) or {}
+
+
+def move_of(agent_text: str | None) -> str:
+    """the caller move the agent's last turn calls for: yes/consent, acknowledgement, giving an id or number, or a statement."""
+    if not agent_text: return "statement"
+    from zen.evaluation.question_mix import kind
+    k = kind(agent_text)
+    if k in ("consent", "check_in", "identity", "safety"): return "consent"
+    from zen.engine.consent_gate import CHOICE                       # question_kinds uses \b after a vowel sign, which never matches "या": local lookaround version
+    if k == "choice" or (k in (None, "other") and agent_text.rstrip().endswith("?") and CHOICE.search(agent_text.split("?")[-2] if agent_text.count("?") else agent_text)): return "ack"
+    if k == "missing_value": return "id_giving" if ID_REQUEST.search(agent_text[-160:]) else "statement"
+    return "statement"
+
+
+def length_target(plan_id: str, turn: int, language: str, agent_text: str | None) -> dict:
+    """{move, median, p90, target}: a seeded log-normal draw through the move's production median and p90 (a range, not a point)."""
+    mv = move_of(agent_text); m = _moves(language).get(mv) or _moves(language).get("statement") or {"median": 8, "p90": 33}
+    med, p90 = float(m["median"]), float(m["p90"]); sigma = max(0.1, math.log(max(p90, med + 1) / max(med, 1.0)) / 1.2816)
+    z = random.Random(f"c1-length|{plan_id}|{turn}").gauss(0, 1)
+    t = max(1, int(round(med * math.exp(sigma * z)))); t = min(t, int(p90 * 1.5))
+    return {"move": mv, "median": med, "p90": p90, "target": t}
+
+
+def length_note(t: dict, language: str) -> str:
+    from zen.simulation.caller_realism import BACKCHANNEL, _lang
+    if t["target"] <= 2: return f"LENGTH THIS TURN: {'one word' if t['target'] == 1 else 'two words'} (for example {BACKCHANNEL[_lang(language)]})."
+    return f"LENGTH THIS TURN: about {t['target']} words."
+
+
+# ------------------------------------------------------------------------------------------------ agent
+SOP_LENGTH = "- Keep each reply short enough to say aloud: usually one to three short sentences. No lists, markdown, emojis or URLs."
+UNKNOWN_OLD = "; if something is unknown, say so briefly and offer the next step"
+UNKNOWN_NEW = "; if something is unknown, say so briefly and say what happens next"
+SPEC_LENGTH = "Keep each turn short, spoken and plain: no lists or markdown."
+CONFIRM_OLD = "If a value you heard may be misrecognised, confirm it (read it back) before acting on it."
+CONFIRM_NEW = ("Confirm (read back) a value only when the caller just said it aloud as digits or an id, you do not already have it in your records or tool results, and you need it for an "
+               "action; never re-confirm a value from your records or one already confirmed. Always read the details back and get an explicit yes before an action your instructions "
+               "say needs confirmation.")
+
+
+def call_handling(language: str) -> str:
+    from zen.engine.agent_prompt_b2 import hi_line
+    hi = (language or "").startswith("hi")
+    length = ("LENGTH: one point per turn, never a list, a paragraph, markdown, emojis or URLs; most turns are about 19 words or fewer and rarely more than 43." if hi
+             else "LENGTH: one point per turn, never a list, a paragraph, markdown, emojis or URLs; keep turns short and spoken.")
+    return ("\n\nCALL HANDLING (deployment speaking style): you are on a live phone call. " + length + " QUESTIONS: most turns do not end in a question. Ask only when you need a value "
+            "you do not have, or for a confirmation your instructions require before an action. Do not ask permission for something the caller asked you to do, do not check whether they "
+            "understood unless the caller sounds confused or says they did not understand, and do not offer extra help or the next step unless your instructions tell you to. "
+            "OUT OF SCOPE OR UNKNOWN: this is not an extra offer. If the caller asks for something your instructions and tools do not cover, or something is unknown, or a tool fails, say so "
+            "plainly and say what happens next (a transfer to the human team or a callback, when your tools have one). Use the tools when you need data or an action. FINISH: once the "
+            "caller's goal is done and confirmed (the action performed or the answer given, and any required details stated), close: you may ask once whether there is anything else, only "
+            "at the close and never mid-call, then say one short closing line and end it with <end_call/>.")
+
+
+def apply_agent(system: str, language: str) -> str:
+    from zen.engine.agent_prompt_b2 import CLAUSES
+    out = system.replace(", " + CLAUSES[0], ".")                   # "... for the next step, then hand the floor back (...)." -> "... for the next step."
+    out = out.replace(CLAUSES[2], UNKNOWN_NEW)                    # keep the unknown / tool-failure handling, but as "say what happens next", not an offer
+    for c in CLAUSES[:2]: out = out.replace(c, "")                # the two VOICE_STYLE clauses that conflict with the question rule
+    out = out.replace(SOP_LENGTH + "\n", "").replace(SOP_LENGTH, "").replace("- " + SPEC_LENGTH + "\n", "").replace(SPEC_LENGTH, "").replace(CONFIRM_OLD, CONFIRM_NEW)
+    i = out.find("\n\nCALL HANDLING (deployment speaking style)")
+    if i >= 0:
+        j = out.find("<end_call/>.", i); out = out[:i] + call_handling(language) + (out[j + len("<end_call/>."):] if j >= 0 else "")
+    return out

@@ -170,10 +170,13 @@ class Caller:
         from zen.simulation.author_mode import customer_view
         self.client, self.sit, self.plan, self.rec, self.side = client, sit, plan, rec, side
         view = view if view is not None else customer_view(sit)                     # caller-view-sync/1: the synced view
-        self.system = CALLER_SYS.format(language=sit.language, hangup=HANGUP, view=json.dumps(view, ensure_ascii=False, indent=1)[:9000],
+        from zen.engine import correctness1 as C1                  # correctness-1 (profile zen-v3-gold-c1 only): one length source, move-conditioned
+        self.c1 = C1.active()
+        if self.c1: view = C1.strip_view(view)
+        self.system = (C1.CALLER_SYS_C1 if self.c1 else CALLER_SYS).format(language=sit.language, hangup=HANGUP, view=json.dumps(view, ensure_ascii=False, indent=1)[:9000],
                                         style=style)
         from zen.simulation import caller_realism as CR            # amendment 10 (PROPOSED; off unless ZEN_CALLER_REALISM=1)
-        if CR.enabled(): self.system += CR.STYLE
+        if CR.enabled(): self.system += (C1.STYLE_C1 if self.c1 else CR.STYLE)
         self.heard: list[tuple[str, str]] = []                  # (speaker, text) as the CALLER experienced it
 
     def hear_agent(self, text: str):
@@ -184,7 +187,14 @@ class Caller:
         hist = "\n".join(f"{'AGENT' if s == 'agent' else 'YOU'}: {t}" for s, t in self.heard[-12:]) or "(the phone is ringing; you pick up)"
         cue = f"\nYOUR CURRENT CONCERN (bring it up when it fits; never all at once): {caller_line(beat)}" if caller_line(beat) else ""
         from zen.simulation import caller_realism as CR
-        if CR.enabled():                                         # amendment 10: planned length band for this caller turn
+        if self.c1:                                                # correctness-1: ONE source, the production band of the move the agent's last turn calls for
+            from zen.engine import correctness1 as C1
+            last_agent = next((t_ for sp_, t_ in reversed(self.heard) if sp_ == "agent"), None)
+            tg = C1.length_target(self.plan["plan_id"], turn, self.sit.language, last_agent)
+            self.side.setdefault("caller_length_plan", []).append({"turn": turn, "attempt": attempt, "band": tg["move"], "move": tg["move"], "target": tg["target"], "median": tg["median"], "p90": tg["p90"]})
+            LV.emit("decision", "engine", {"what": "caller_length_band", "band": tg["move"], "target": tg["target"], "median": tg["median"], "p90": tg["p90"], "attempt": attempt, "has_beat": bool(caller_line(beat))}, turn_=turn)
+            nudge = ((nudge + " ") if nudge else "") + C1.length_note(tg, self.sit.language)
+        elif CR.enabled():                                         # amendment 10: planned length band for this caller turn
             band = CR.length_band(self.plan["plan_id"], turn, self.sit.language, bool(caller_line(beat)))
             self.side.setdefault("caller_length_plan", []).append({"turn": turn, "attempt": attempt, "band": band[0]})
             LV.emit("decision", "engine", {"what": "caller_length_band", "band": band[0], "lo": band[1], "hi": band[2], "attempt": attempt, "has_beat": bool(caller_line(beat))}, turn_=turn)   # monitor telemetry only
@@ -195,6 +205,10 @@ class Caller:
                                                   max_tokens=1200, metadata={"ref": ref}))
         text = re.sub(r"^\W*(?:YOU|CUSTOMER|ग्राहक)\s*:\s*", "", (r.text or "").strip(), flags=re.I).strip().strip('"')
         from zen.engine.v3_turn_gates import strip_wrapper_tags      # caller-parse/2 (amendment 11): <answer>x</answer> -> x
+        if self.c1:                                                # correctness-1: record the turn that raises a private intention; the marker never reaches the speech
+            from zen.engine import correctness1 as C1
+            for iid in C1.RAISED.findall(text): self.side.setdefault("intention_turns", []).append({"turn": turn, "attempt": attempt, "id": iid}); LV.emit("decision", "engine", {"what": "intention_raised", "id": iid, "attempt": attempt}, turn_=turn)
+            text = C1.RAISED.sub("", text)
         text = strip_wrapper_tags(text)
         if CR.enabled() and self.side.get("caller_length_plan"):    # adherence: the caller's own words (before STT) for this attempt
             self.side["caller_length_plan"][-1]["words"] = len(text.replace(HANGUP, "").split())
@@ -314,6 +328,8 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     from zen.engine import agent_prompt_b2 as B2
     _base_sys = agent_system
     if B2.active(): agent_system = B2.apply(agent_system, sit.language)       # amendment 27: profile zen-v3-gold-b2 only
+    from zen.engine import correctness1 as C1                                 # correctness-1 step 3 (profile zen-v3-gold-c1 only)
+    if C1.active(): agent_system = C1.apply_agent(agent_system, sit.language)
     from zen.simulation.engine import COACHING_MARKER as _CM, VOICE_STYLE as _VS
     _style = _VS.replace("REFERENCE-AGENT SPEAKING STYLE", "SPEAKING STYLE"); _spec = _spec_block(list(world.scenario.tools))
     _blocks = [("sop_business_prompt", len(world.agent_system_prompt), "registries/domains (deployer business prompt incl. SOP confirmations, persona, records)"),
@@ -340,7 +356,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     scripts = recog_scripts(plan, sit.language, n=40)
     chan = Channel(sit.language, _records(world.initial_state), stt_pre, scripts, side)
     rt = Runtime(sit.language, dict(sit.channel), sit.seed, chan, stochastic=False)
-    style = caller_style_lines(gc.text) + caller_cadence_line(sit.language)      # compact colloquial slice
+    style = (C1.style_lines(gc.text) + C1.cadence_line_no_lengths(sit.language)) if C1.active() else caller_style_lines(gc.text) + caller_cadence_line(sit.language)      # compact colloquial slice
     caller = Caller(clients["caller"], sit, plan, rec, side, style, view=cview)
     agent = RefAgent(clients["agent"], world, sb, rt, rec, agent_system)
     drop_planned = (storyline.get("ending") == "line_drop") or plan.get("outcome_planned") == "dropped_or_incomplete"

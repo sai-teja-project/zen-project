@@ -15,7 +15,16 @@ definitions:
   spotless: "completed, non-void call with no failed gate (the harness gates dict is empty, including the blocking audit)"
   void: "a call that did not complete or whose record is unusable (provider failure, engine abort); counted, never dropped"
   label_rules: "agent = the agent's own turn is the defect; caller = the caller's turn is the defect; gate_false_positive = a gate or the audit flagged a call that a human-checkable rule or the 3-vote adjudicator shows is correct; world = the situation or sandbox contradicts itself; pipeline = engine/harness/provider/monitor failure"
+early_stop:                      # pre-registered numerically (owner 2026-12-03), before any paid call
+  after_plans: 10
+  stop_if_spotless_at_most: 6    # fixes arm, first 10 plans in plan order. With k spotless after 10, the best possible final is k + 20; the 0.90 criterion needs 27 of 30, so k <= 6 cannot pass.
+  rule: "stop the run (no more calls) when the fixes arm has <= 6 of its first 10 plans spotless; also stop at the spend cap"
+  note: "no other early stop; a world contradiction blocks that call before spend (figure-check/1) and is counted"
+arms:
+  c1: {profile: zen-v3-gold-c1, plans: 30, role: "criteria apply to this arm"}
+  c1-control: {profile: zen-v3-gold, plans: 15, role: "comparison on 15 of the same plans (8 hi + 7 ta in plan order)"}
+  known_control_differences: "legacy GOLD (control) still truncates 7 ta guidance lines (skill sentences cut at 240 characters) and its caller style slice at 1500 characters mid-word; the fixes arm cuts at word boundaries. Also the control keeps the old length lines, the unconditional confirm rule and the VoiceStyle clauses. These are part of what is being compared, not confounds to remove."
 protocol:
-  budget: "cap $15, hard stop; NOT started until the owner approves the estimate"
+  budget: "owner option C, cap $19 hard stop (owner 2026-12-03); 30 + 15 calls at about $0.34 each (stage-1 measured) = about $15.4"
   rounds: "at most 2 repair rounds (failed plans + 10 controls each) before reporting back"
   steps_before_spend: "1 world check, 2 caller length source of truth, 3 agent prompt (one length rule, one question rule, scoped confirm rule, finish line), 4 gate false-positive replay + plant-confound report; suite + commit + push after each"

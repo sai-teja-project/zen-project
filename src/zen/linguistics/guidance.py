@@ -196,6 +196,16 @@ def _finish(rec: GuidanceRecord, lines: list[str]) -> GuidanceRecord:
     return rec
 
 
+def _cut(s: str, n: int) -> str:
+    """profile zen-v3-gold-c1 only: cut at a word boundary (correctness-1: no prompt line may end mid-word); every other profile keeps the legacy s[:n]."""
+    try:
+        from zen.engine import correctness1 as C1
+        if C1.active(): return C1.clip(s, n)
+    except Exception:
+        pass
+    return s[:n]
+
+
 def for_agent(language: str, domain: str, visible_history: list[dict[str, Any]], *, english_terms: list[str] | None = None,
               k: int = 6, seed: int = 0, whole_call: bool = False) -> GuidanceRecord:
     """Agent-side expression guidance. Inputs: language, domain, the agent's OBSERVABLE history (rendered messages).
@@ -207,7 +217,7 @@ def for_agent(language: str, domain: str, visible_history: list[dict[str, Any]],
     lines = [f"How a native {language} agent sounds on the phone (expression only; your decisions are yours):"]
     for s in _skills(language, {"shared", "agent", "domain"}):
         rec.skill_ids.append(s["id"]); rec.reasons.append(f"{s['id']}: layer {layers()[s['id']]['layer']}, confidence {s.get('confidence')}")
-        lines.append(f"- {s['principle'].split('. ')[0][:240]}")
+        lines.append(f"- {_cut(s['principle'].split('. ')[0], 240)}")
     exc: Counter = Counter()
     ex = _examples(language, "agent", fn, domain, k, seed, exc)
     rec.excluded = dict(exc)
@@ -216,7 +226,7 @@ def for_agent(language: str, domain: str, visible_history: list[dict[str, Any]],
         for e in ex:
             rec.example_ids.append(e.entry_id); rec.reasons.append(f"{e.entry_id}: function {fn if fn in e.functions else 'other'}, {e.source_domain}")
             tag = " (whole phrase switched to English)" if "full_english_switch" in (e.issues or []) else ""
-            lines.append(f"- «{e.formal_phrase[:80]}» → «{e.colloquial[:80]}»{tag}")
+            lines.append(f"- «{_cut(e.formal_phrase, 80)}» → «{_cut(e.colloquial, 80)}»{tag}")
     if english_terms:
         lines.append("Domain words normally kept in English: " + ", ".join(english_terms[:30]))
     return _finish(rec, lines)
@@ -239,7 +249,7 @@ def for_customer(language: str, domain: str, delivered_history: list[dict[str, A
                      "callers is a hypothesis, use them only where natural):")
         for s in shared:
             rec.skill_ids.append(s["id"]); rec.reasons.append(f"{s['id']}: shared layer applied to customer (hypothesis)")
-            lines.append(f"- {s['principle'].split('. ')[0][:240]}")
+            lines.append(f"- {_cut(s['principle'].split('. ')[0], 240)}")
     if speech_profile:
         lines.append("Your own way of speaking: " + "; ".join(f"{k}: {v}" for k, v in speech_profile.items()))
     if english_terms:

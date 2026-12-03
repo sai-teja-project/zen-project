@@ -47,8 +47,12 @@ SETTINGS = [
     # zen-v3-gold-b2, key agent_prompt). Run with --phase 3 --plans-file <40 plans>; est. = mean measured cost per call (baseline pair 0.275, incl. audit).
     ("equiv-control", "prompt", {}, 0.28),
     ("equiv-b2", "prompt", {}, 0.28),
+    # correctness-1 (owner milestone 2026-12-03): option C. Arms differ ONLY in the engine profile (zen-v3-gold vs zen-v3-gold-c1). A plan's `arms` list (in the pinned plans file)
+    # says which arms run it (the fixes arm runs all 30, the control arm 15 of them).
+    ("c1-control", "prompt", {}, 0.34),
+    ("c1", "prompt", {}, 0.34),
 ]
-PROFILE_OF = {"equiv-b2": "zen-v3-gold-b2"}            # every other setting runs the default GOLD profile
+PROFILE_OF = {"equiv-b2": "zen-v3-gold-b2", "c1": "zen-v3-gold-c1"}            # every other setting runs the default GOLD profile
 PHASE3_SEED = 2701
 DROPPED = {"caller-flash-minimal": "thinking 'off' (MINIMAL): Vertex answers HTTP 400 'Thinking level is unsupported: THINKING_LEVEL_MINIMAL'",
            "agent-neon-minimal": "thinking 'off' (MINIMAL): Vertex answers HTTP 400 'Thinking level is unsupported: THINKING_LEVEL_MINIMAL'"}   # owner 2026-12-01: dropped, noted in the report
@@ -56,7 +60,7 @@ VOID_PATTERNS = ("is not a pickup line", "does not follow the pickup line")     
 CUT = ["agent: Opus (barred from the agent role in code; costlier than the baseline)", "agent: Sonnet (family-separation rule: the blocking audit is Anthropic)",
        "agent: gemini-4-carbon (costlier than the baseline)", "agent: gemini-4-hydrogen (judge and caller roles only)", "DeepSeek (integrity hold), GLM and MiniMax (quarantined)",
        "caller: Flash-Lite minimal (one Lite setting is enough to screen)"]
-OPTIONAL = {"combo-hydrogen-caller-sonnet-agent", "equiv-control", "equiv-b2"}          # runs only when named in --settings (owner: no combo run until confirmed)
+OPTIONAL = {"combo-hydrogen-caller-sonnet-agent", "equiv-control", "equiv-b2", "c1-control", "c1"}          # runs only when named in --settings (owner: no combo run until confirmed)
 PROVIDER_OF = lambda p: "vertex" if p.startswith(("vertex-", "screen-neon", "screen-flash", "screen-lite", "screen-gptoss")) else "proxy"   # noqa: E731
 PROVIDER_LIMIT = {"proxy": 4, "vertex": 4}
 CHECK_BATCH = 3
@@ -67,7 +71,7 @@ def plans_for(phase: int, source: Path = PLAN_SOURCE, plan_range: tuple[int, int
     from zen.simulation.persona import draw
     if phase == 3:                                           # the equivalence test: plans come from a generated, pinned plans file (personas already drawn)
         ps = json.loads(Path(source).read_text()); a, b = plan_range or (0, len(ps))
-        return [dict(p, seed=PHASE3_SEED) for p in ps[a:b]]
+        return [dict(p, seed=p.get("seed", PHASE3_SEED)) for p in ps[a:b]]
     all_ = {p["plan_id"]: p for p in json.loads(source.read_text())}
     chosen = PHASE_PLANS[phase]
     for a, b in DUPLICATE_WORLDS:
@@ -82,11 +86,12 @@ def plans_for(phase: int, source: Path = PLAN_SOURCE, plan_range: tuple[int, int
 
 def jobs_for(phase: int, only: list[str] | None, source: Path = PLAN_SOURCE, plan_range: tuple[int, int] | None = None) -> list[dict]:
     out = []
-    if phase == 3 and (not only or not set(only) <= {"equiv-control", "equiv-b2"}):
-        raise ValueError("phase 3 runs only the equivalence arms: --settings equiv-control,equiv-b2")
+    if phase == 3 and (not only or not set(only) <= {"equiv-control", "equiv-b2", "c1-control", "c1"}):
+        raise ValueError("phase 3 runs only the equivalence arms (or the correctness-1 arms): --settings equiv-control,equiv-b2 or c1-control,c1")
     for p in plans_for(phase, source, plan_range):                       # plan-major: every setting gets its first plan before any gets a second
         for sid, factor, swap, est in SETTINGS:
             if (only and sid not in only) or (not only and sid in OPTIONAL): continue
+            if p.get("arms") and sid in {"c1", "c1-control"} and sid not in p["arms"]: continue          # option C: the control arm runs a subset of the plans
             roles = {**BASE, **swap}
             out.append({"id": f"{sid}__{p['plan_id']}", "setting": sid, "factor": factor, "plan": p, "roles": roles, "est_usd": est, "profile": PROFILE_OF.get(sid, "zen-v3-gold"), "seed": p.get("seed", SEED),
                         "providers": sorted({PROVIDER_OF(roles["caller"]), PROVIDER_OF(roles["agent"]), PROVIDER_OF(roles["audit"]), "proxy"}), "status": "waiting", "attempt": 0})

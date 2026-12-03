@@ -1,0 +1,71 @@
+"""correctness-1 prompt tests (profile zen-v3-gold-c1): no prompt line ends mid-word; length target distribution; business lines kept; agent text edits."""
+import sys, statistics
+from pathlib import Path
+import pytest
+ROOT = Path(__file__).resolve().parents[2]; sys.path.insert(0, str(ROOT / "src"))
+
+
+@pytest.fixture(autouse=True)
+def _c1(monkeypatch):
+    monkeypatch.setenv("ZEN_PROFILE", "zen-v3-gold-c1")
+
+
+def test_clip_never_cuts_mid_word():
+    from zen.engine import correctness1 as C1
+    for s in ("Callers refer back briefly and ask ordinary questions about cost, timing and whether something is really needed. They may accept it.",
+              "ग्राहक अक्सर पूरा अनुरोध नहीं बताते और कई बार एक या दो शब्दों में जवाब देते हैं जबकि एजेंट विस्तार से बताता है",
+              "கிறது become புரியுது தெரியுது என்று சொல்லுவார்கள் வாடிக்கையாளர்கள் பொதுவாக சுருக்கமாக பேசுவார்கள்"):
+        for n in range(5, len(s) + 3):
+            out = C1.clip(s, n)
+            assert s.startswith(out) and (len(out) == len(s) or s[len(out)] in " ,;:-"), (n, out)
+
+
+def test_style_slice_keeps_whole_lines_only_and_no_length_lines():
+    from zen.engine import correctness1 as C1
+    from zen.linguistics import guidance as G
+    for lang in ("hi-IN", "ta-IN"):
+        raw = G.for_customer(lang, "automotive", [], None, english_terms=[]).text; src = set(raw.splitlines())
+        out = C1.style_lines(raw)
+        assert out and all(l in src for l in out.splitlines()), lang
+        assert len(out) <= 1500 and "one or two words" not in out and "answers are short" not in out and "phone agent" not in out.lower()
+
+
+def test_guidance_skill_lines_end_at_a_word_boundary_under_the_profile():
+    from zen.linguistics import guidance as G
+    for lang in ("hi-IN", "ta-IN"):
+        for rec in (G.for_customer(lang, "automotive", [], None, english_terms=[]), G.for_agent(lang, "automotive", [], english_terms=["service"], seed=1, whole_call=True)):
+            sk = {s["principle"].split(". ")[0] for s in G._skills(lang, {"shared", "agent", "domain", "customer"})} if hasattr(G, "_skills") else set()
+            for l in rec.text.splitlines():
+                if not l.startswith("- ") or l.startswith("- «"): continue
+                body = l[2:]
+                full = next((p for p in sk if p.startswith(body)), None)
+                if full is not None: assert len(full) == len(body) or full[len(body)] in " ,;:-", (lang, body[-30:])
+
+
+def test_length_target_matches_the_production_band_per_move():
+    from zen.engine import correctness1 as C1
+    cases = {"consent": "क्या मैं कर दूँ?", "ack": "सोमवार या मंगलवार?", "id_giving": "आपका बुकिंग नंबर बताइए?", "statement": "आपकी बुकिंग एक्टिव है।"}
+    for lang in ("hi-IN", "ta-IN"):
+        for mv, txt in cases.items():
+            ts = [C1.length_target(f"P{i}", i % 25 + 1, lang, txt) for i in range(4000)]; m = ts[0]
+            assert m["move"] == mv
+            xs = sorted(t["target"] for t in ts)
+            assert abs(statistics.median(xs) - m["median"]) <= 1, (lang, mv)
+            assert abs(xs[int(0.9 * len(xs))] - m["p90"]) <= max(1, 0.1 * m["p90"]), (lang, mv)
+
+
+def test_agent_edits_keep_handover_and_tool_failure_behaviour():
+    from zen.engine import correctness1 as C1
+    base = ("- Keep every fact exactly as the tools returned it; if something is unknown, say so briefly and offer the next step.\n"
+            "- If a tool call fails or times out, never claim it succeeded; retry with the same idempotency key, or tell the caller what happens next.\n"
+            "- Talk the way a good human agent talks on the phone: respond to what the caller just said, give what they need for the\n"
+            "  next step, then hand the floor back (one question, or a pause for them to react). One question at a time.\n"
+            "- Keep each reply short enough to say aloud: usually one to three short sentences. No lists, markdown, emojis or URLs.\n"
+            "\n\nCALL HANDLING (deployment speaking style): you are on a live phone call. Speak in short turns. When the call is finished, end your closing line with <end_call/>.")
+    out = C1.apply_agent(base, "hi-IN")
+    assert "say what happens next" in out and "offer the next step" not in out and "tell the caller what happens next" in out        # tool-failure line kept
+    assert "unless the caller sounds confused or says they did not understand" in out
+    assert "OUT OF SCOPE OR UNKNOWN" in out and "a transfer to the human team or a callback" in out
+    assert "emojis or URLs" in out
+    assert "you may ask once whether there is anything else, only at the close and never mid-call" in out
+    assert "hand the floor back" not in out
