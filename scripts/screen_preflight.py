@@ -94,7 +94,10 @@ def assemble_prompts(job: dict) -> dict:
     from zen.simulation.author_mode import caller_cadence_line
     old = os.environ.get("ZEN_PROFILE"); os.environ["ZEN_PROFILE"] = job.get("profile", "zen-v3-gold")
     try:
-        p = json.loads(json.dumps(job["plan"])); sit = R.feasible_situation(p)
+        p = json.loads(json.dumps(job["plan"]))
+        R.MODEL_COUNT.clear(); R.BATCH_SIGS.clear(); R.BATCH_SITS.clear(); R.BATCH_N[0] = 1                  # v2_run.main state for a one-plan batch (every real job is one process, one plan, --no-world-register)
+        R.BATCH_NAMES.clear(); R.BATCH_NAMES.update([(p.get("persona") or {}).get("name")] if (p.get("persona") or {}).get("name") else [])
+        sit = R.feasible_situation(p)
         if sit is None: return {"job": job["id"], "error": "no feasible situation"}
         world, vmap = V3.prepare_world(p, sit); cview = CS.synced_view(sit, world, vmap)
         terms = list(world.language.automotive_terms_retained_in_english or [])
