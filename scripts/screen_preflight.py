@@ -4,7 +4,7 @@ hashes; prompt/rule/registry hashes. Writes <out>/PREFLIGHT.json (read by the mo
 Usage: screen_preflight.py --out DIR [--phase 1] [--settings a,b] [--allow-dirty]"""
 from __future__ import annotations
 
-import argparse
+import argparse, os, re
 import hashlib
 import json
 import os
@@ -57,9 +57,87 @@ def caller_sync_preflight(plans: list[dict]) -> list[dict]:
     return res
 
 
+# prompt-reading end-of-call gates (correctness-1, owner 2026-12-03): the first paid c1 call failed spec-rule agreement because the agent prompt no longer stated a rule the designed items require.
+# Lesson LES-089: a prompt change is only validated when the END-OF-CALL gate stack has read the new prompt. This preflight runs one MOCK call (no model, ₹0) per (plan, arm) through the full
+# gate stack and blocks on any gate that complains about the prompt itself.
+PROMPT_GATE_KEYS = {"spec_rule_mismatch"}
+PROMPT_GATE_TEXT = re.compile(r"zen prompt|not stated in the|rule not stated|not in the candidate's prompt", re.I)
+
+
+def prompt_gate_hits(gates: dict) -> list[str]:
+    """the gates (key: first message) that read the prompt and failed."""
+    out = []
+    for k, v in (gates or {}).items():
+        msgs = v if isinstance(v, list) else [v]
+        if k in PROMPT_GATE_KEYS or any(PROMPT_GATE_TEXT.search(str(m)) for m in msgs): out.append(f"{k}: {str(msgs[0])[:160]}")
+    return out
+
+
+def prompt_rule_issues(trace: dict) -> list[str]:
+    """run the prompt-reading end-of-call gate (v2_gates.spec_rule_issues) against the assembled agent prompt with EVERY rule type of registries/evaluation/spec_rules.yaml: a mock call has no
+    designed items, so the gate would otherwise never read the prompt (the old c1 prompt passed a mock call and still failed the first paid call). Per-tool and per-field rules are skipped."""
+    from zen.engine import v2_gates as G
+    rules = G._spec_rules(); props = [{"sub_axis_id": "A01.S01", "assertions": [{"type": t, "params": {}} for t, r in rules.items() if not r.get("per_tool") and not r.get("per_field")]}]
+    return G.spec_rule_issues(trace, props)
+
+
+def assemble_prompts(job: dict) -> dict:
+    """the REAL agent and caller system prompts for one job, assembled exactly as v3.run_call does (world, guidance, deployer coaching, profile edits) with no model call. A mock call cannot
+    be used for this: its world differs and it has no designed items, so the prompt-reading gates never see the real prompt (the old c1 prompt passed a mock call)."""
+    import hashlib
+    from types import SimpleNamespace
+    import v2_run as R
+    from zen.engine import agent_prompt_b2 as B2, caller_sync as CS, correctness1 as C1, v3 as V3
+    from zen.engine.spec_lines import block as spec_block
+    from zen.linguistics import guidance as G
+    from zen.simulation.engine import deployer_v2
+    from zen.simulation.author_mode import caller_cadence_line
+    old = os.environ.get("ZEN_PROFILE"); os.environ["ZEN_PROFILE"] = job.get("profile", "zen-v3-gold")
+    try:
+        p = json.loads(json.dumps(job["plan"])); sit = R.feasible_situation(p)
+        if sit is None: return {"job": job["id"], "error": "no feasible situation"}
+        world, vmap = V3.prepare_world(p, sit); cview = CS.synced_view(sit, world, vmap)
+        terms = list(world.language.automotive_terms_retained_in_english or [])
+        ga = G.for_agent(sit.language, sit.domain, [], english_terms=terms, seed=sit.seed, whole_call=True); gc = G.for_customer(sit.language, sit.domain, [], sit.speech_profile, english_terms=terms)
+        agent = deployer_v2(world.agent_system_prompt + spec_block(list(world.scenario.tools)), ga.text) + V3.AGENT_NOTES
+        if B2.active(): agent = B2.apply(agent, sit.language)
+        if C1.active(): agent = C1.apply_agent(agent, sit.language)
+        style = (C1.style_lines(gc.text) + C1.cadence_line_no_lengths(sit.language)) if C1.active() else V3.caller_style_lines(gc.text) + caller_cadence_line(sit.language)
+        caller = V3.Caller(None, sit, p, SimpleNamespace(requests=[]), {}, style, view=cview).system
+        trace = {"agent_system_prompt": agent, "tools": list(world.scenario.tools)}
+        return {"job": job["id"], "profile": job.get("profile"), "agent_prompt": agent, "agent_prompt_chars": len(agent), "agent_prompt_sha": hashlib.sha256(agent.encode()).hexdigest()[:16],
+                "caller_prompt_chars": len(caller), "caller_prompt_sha": hashlib.sha256(caller.encode()).hexdigest()[:16], "prompt_rule_issues": prompt_rule_issues(trace)}
+    finally:
+        if old is None: os.environ.pop("ZEN_PROFILE", None)
+        else: os.environ["ZEN_PROFILE"] = old
+
+
+def mock_gate_preflight(jobs: list[dict], out: Path, workers: int = 6, reuse_from: Path | None = None) -> list[dict]:
+    """one mock call per job (plan x arm profile) through the full gate stack; the assembled agent prompt is read back and the prompt-reading gates are checked. With reuse_from, the assembled
+    agent prompt must equal the stored prompt of the same job there (proves a reused call ran the same prompt)."""
+    import concurrent.futures as cf, hashlib, subprocess
+    def one(j):
+        d = out / "preflight_mock" / j["id"]
+        if d.exists(): import shutil; shutil.rmtree(d)
+        d.mkdir(parents=True); (d / "plans.json").write_text(json.dumps([j["plan"]], ensure_ascii=False, indent=1))
+        cmd = [sys.executable, str(REPO / "scripts/v2_run.py"), str(d), "--calls", "1", "--seed", str(j.get("seed", 1)), "--resume-plans", str(d / "plans.json"), "--start", "0", "--profile", j.get("profile", "zen-v3-gold"), "--no-world-register", "--mock"]
+        r = subprocess.run(cmd, cwd=REPO, env={**os.environ, "PYTHONPATH": str(REPO / "src")}, capture_output=True, text=True, timeout=600)
+        fs = sorted(d.glob("calls/*.json")); row = {"job": j["id"], "profile": j.get("profile"), "rc": r.returncode, "call": bool(fs), "prompt_gate_hits": [], "agent_prompt_chars": None, "agent_prompt_sha": None, "reuse_prompt_equal": None}
+        if fs:
+            c = json.loads(fs[0].read_text()); pr = c["trace"].get("agent_system_prompt") or ""; row.update(agent_prompt_chars=len(pr), agent_prompt_sha=hashlib.sha256(pr.encode()).hexdigest()[:16], prompt_gate_hits=prompt_gate_hits(c.get("gates") or {}) + prompt_rule_issues(c["trace"]),
+                                                                                 gates_in_mock=sorted(c.get("gates") or {}))
+            if reuse_from is not None:
+                old = sorted((reuse_from / "jobs" / j["id"]).glob("calls/*.json"))
+                if old: row["reuse_prompt_equal"] = (json.loads(old[0].read_text())["trace"].get("agent_system_prompt") or "") == pr
+        return row
+    with cf.ThreadPoolExecutor(workers) as ex: return list(ex.map(one, jobs))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(); ap.add_argument("--out", required=True); ap.add_argument("--phase", type=int, default=1); ap.add_argument("--settings"); ap.add_argument("--allow-dirty", action="store_true")
-    ap.add_argument("--plans-file"); ap.add_argument("--plan-range"); a = ap.parse_args()
+    ap.add_argument("--plans-file"); ap.add_argument("--plan-range")
+    ap.add_argument("--mock-gates", action="store_true", help="blocking: one mock call per (plan, arm) through the full gate stack; blocks on prompt-reading gates (spec-rule agreement etc.)")
+    ap.add_argument("--reuse-from", help="a prior run folder whose completed jobs are reused: their stored agent prompt must equal the freshly assembled one"); a = ap.parse_args()
     import screen_stage1 as S
     from zen.engine import adjudicator as AJ, audit_gate as AG, caller_guard as CG, gate_suite as GS, turn_budget as TB, v3 as V3
     import yaml
@@ -82,15 +160,34 @@ def main() -> None:
     except Exception as e:  # noqa: BLE001
         cs = [{"error": f"{type(e).__name__}: {str(e)[:160]}"}]; badc = cs
     if badc: problems.append("caller-view sync preflight: " + json.dumps(badc)[:300])
+    mg = []; asm = []
+    if a.mock_gates:
+        reuse = Path(a.reuse_from).expanduser() if a.reuse_from else None
+        for j in jobs:                                              # EVERY plan in EVERY arm: the real prompts, read by the prompt-reading gates
+            r = assemble_prompts(j)
+            if r.get("error"): problems.append(f"prompt assembly failed for {j['id']}: {r['error']}"); asm.append(r); continue
+            if r["prompt_rule_issues"]: problems.append(f"prompt-reading gate (spec-rule agreement) fails on the assembled agent prompt of {j['id']}: " + "; ".join(r["prompt_rule_issues"])[:200])
+            if reuse is not None:
+                old = sorted((reuse / "jobs" / j["id"]).glob("calls/*.json"))
+                if old:
+                    r["reuse_prompt_equal"] = (json.loads(old[0].read_text())["trace"].get("agent_system_prompt") or "") == r["agent_prompt"]
+                    if not r["reuse_prompt_equal"]: problems.append(f"{j['id']}: the freshly assembled agent prompt differs from the reused call's prompt")
+            asm.append({k: v for k, v in r.items() if k != "agent_prompt"})
+        first = {}
+        for j in jobs: first.setdefault(j["setting"], j)                  # ONE mock call per arm through the full gate stack (pipeline smoke, ₹0)
+        mg = mock_gate_preflight(list(first.values()), Path(a.out).expanduser())
+        for r in mg:
+            if r["rc"] != 0 or not r["call"]: problems.append(f"mock call failed for {r['job']} (rc {r['rc']})")
+            if r["prompt_gate_hits"]: problems.append(f"prompt-reading gate failed in the mock call of {r['job']}: " + "; ".join(r["prompt_gate_hits"])[:200])
     for s, rs in iso.items():
         want = {"-": [], "caller": ["caller"], "agent": ["agent"], "combo": ["agent", "audit", "caller"], "prompt": []}.get(per_setting[s]["factor"], None)
         if s != "baseline" and want is not None and sorted(rs) != sorted(want): problems.append(f"setting {s} changes roles {rs}, expected {want}")
     rec = {"version": "screen-preflight/1", "tree": t, "registries_sha": {"domain_automotive": tracked_hash(["registries/domains/automotive"]), "evaluation": tracked_hash(["registries/evaluation"]), "linguistic_aggregates": tracked_hash(["registries/linguistic/production_aggregates"])},
            "gate_suite_version": GS.version(), "gate_versions": {"adjudicator": AJ.VERSION, "audit_gate": getattr(AG, "VERSION", None), "caller_guard": CG.VERSION, "turn_budget": TB.VERSION, "v3": getattr(V3, "VERSION", None)},
            "prompt_hashes": {"CALLER_SYS": h(V3.CALLER_SYS), "AGENT_NOTES": h(V3.AGENT_NOTES), "audit_SYSTEM": h(AG.SYSTEM), "adjudicator_SYSTEM": h(AJ.SYSTEM), "pickup_lines": h(V3.PICKUP)},
-           "settings": per_setting, "roles_changed_vs_baseline": iso, "opening_preflight": op, "caller_view_sync": cs, "problems": problems, "ok": not problems, "plans": [p["plan_id"] for p in src_plans]}
+           "settings": per_setting, "roles_changed_vs_baseline": iso, "opening_preflight": op, "caller_view_sync": cs, "prompt_assembly": asm, "mock_gate_preflight": mg, "problems": problems, "ok": not problems, "plans": [p["plan_id"] for p in src_plans]}
     out = Path(a.out).expanduser(); out.mkdir(parents=True, exist_ok=True); (out / "PREFLIGHT.json").write_text(json.dumps(rec, indent=1, ensure_ascii=False))
-    print(json.dumps({"ok": rec["ok"], "problems": problems, "commit": t["commit"][:8], "dirty": len(t["dirty_files"]), "openings_checked": len(op), "plans_synced": len(cs)}, ensure_ascii=False))
+    print(json.dumps({"ok": rec["ok"], "problems": problems, "commit": t["commit"][:8], "dirty": len(t["dirty_files"]), "openings_checked": len(op), "plans_synced": len(cs), "prompts_assembled": len(asm), "prompt_rule_issues": sum(len(r.get("prompt_rule_issues") or []) for r in asm), "mock_calls": len(mg), "mock_call_gate_hits": sum(len(r["prompt_gate_hits"]) for r in mg), "reused_prompts_equal": [r["job"] for r in asm if r.get("reuse_prompt_equal") is True]}, ensure_ascii=False))
     sys.exit(0 if rec["ok"] else 2)
 
 

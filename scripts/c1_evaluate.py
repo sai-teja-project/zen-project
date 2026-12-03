@@ -82,13 +82,19 @@ def evaluate(out: Path) -> dict:
         res["quality_floor"] = {"application_verified_plants": pv, "plants_threshold": 0.889, "plants_pass": (pv or 0) >= 0.889, "core_inside": rb["core_inside"], "floor_core_inside": q["core_realism_not_worse"]["floor_inside_core"],
                                 "core_pass": rb["core_inside"] >= q["core_realism_not_worse"]["floor_inside_core"], "pass": (pv or 0) >= 0.889 and rb["core_inside"] >= q["core_realism_not_worse"]["floor_inside_core"]}
     spent = sum(sum(E.cost_of(out, j).values()) for j in jobs)
+    carried = 0.0                                                          # addendum 2: the voided attempt-1 spend (run/attempt1_defective) counts against the cap
+    for f in (out / "attempt1_defective").glob("**/api_ledger.jsonl"):
+        for l in f.read_text().splitlines():
+            try: carried += json.loads(l).get("cost_usd") or 0.0
+            except Exception: pass
+    spent += carried
     complete = len(done) >= n_plans
     fails = [k for k, v in res.items() if not v["pass"]]
     verdict = "STOPPED (early stop)" if es["triggered"] else ("PASS" if complete and not fails else "FAIL" if complete else "RUNNING")
     by_label = {}
     for l in labels: by_label[l["label"]] = by_label.get(l["label"], 0) + 1
     return {"version": "c1-status/1", "updated": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), "prereg_sha256": hashlib.sha256((out / "C1_PREREGISTRATION.json").read_bytes()).hexdigest(),
-            "plans_sha256": hashlib.sha256((out / "plans.json").read_bytes()).hexdigest(), "plans_done": f"{len(done)}/{n_plans}", "control_done": f"{len(ct)}/15", "job_counts": counts, "spent_usd": round(spent, 4),
+            "plans_sha256": hashlib.sha256((out / "plans.json").read_bytes()).hexdigest(), "plans_done": f"{len(done)}/{n_plans}", "control_done": f"{len(ct)}/15", "job_counts": counts, "spent_usd": round(spent, 4), "carried_spend_usd_attempt1": round(carried, 4),
             "cap_usd": float(re.search(r"\$(\d+(?:\.\d+)?)", pre["protocol"]["budget"]).group(1)), "early_stop": es, "criteria": res, "criteria_failed": fails, "failure_labels": by_label, "failed_calls": labels,
             "control": ({"paired_plans": len(pairs), "spotless": sum(1 for p in pairs if not (ct[p][1].get("gates") or {})), "fixes_arm_same_plans_spotless": sum(1 for p in pairs if not (fx[p][1].get("gates") or {}))} if pairs else None),
             "verdict": verdict}
