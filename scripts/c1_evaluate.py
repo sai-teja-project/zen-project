@@ -12,7 +12,7 @@ ARM = "c1"; CTRL = "c1-control"
 LABEL_OF = {
     "agent": {"promise", "authority", "unreturned_outcome", "result_fidelity", "eta", "arg_agreement", "claimed_success", "completeness", "ending", "repeated_line", "realism_rate", "early_close",
               "ungrounded_weekday", "tool_arg_unsupported", "agreed_arg", "unreturned", "fidelity", "idempotency", "order", "field", "outcome", "action_promise", "duplicate", "preconditions", "audit"},
-    "caller": {"caller_drift", "hangup_pending_beat", "language", "markup", "address", "repeat_answered", "caller_guard", "caller_repeat"},
+    "caller": {"caller_drift", "hangup_pending_beat", "language", "language_en", "markup", "address", "repeat_answered", "caller_guard", "caller_repeat"},
     "world": {"caller_view_sync", "figure_check", "world_check", "grounding"},
     "pipeline": {"replay", "tool_schema", "void", "error", "provider", "opening", "budget"},
 }

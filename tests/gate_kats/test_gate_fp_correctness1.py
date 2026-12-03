@@ -50,3 +50,13 @@ def test_tag_question_after_a_promise_stays_a_promise_and_relative_days_do_not_h
     assert send_promise_clauses("मैं WhatsApp पर भेज देती हूँ, ठीक है?")                    # bare tag question: still a promise
     ev = [{"id": "E1", "type": "stt_final", "text": "kal 19 tarikh"}, {"id": "E2", "type": "tool_call", "tool_name": "get_service_slots", "arguments": {"date": "2026-11-20", "workshop_id": "W"}}]
     assert TI.agreement_issues(ev, {"context": {"now": "2026-11-16T10:00:00+05:30"}}, "")      # dialogue said 19, call used 20: reported (relative words are not used to excuse it)
+
+
+def test_language_en_flags_whole_english_caller_turns_in_a_tamil_call_only():
+    from zen.evaluation.confirmation import language_of_turn
+    flag = lambda t, lang="ta-IN": (lambda L: L["full_english"] and L["latin_words"] >= 6 and L["english_stop_share"] >= 0.3)(language_of_turn(t, lang))
+    assert flag("Okay sir, what about the SX variant? How much more will it cost?")
+    assert flag("Okay, actually I have a Swift, 2019 model. If I give that in exchange, how much will I get?")
+    assert not flag("Hello, Creta price?")                                   # short, below the word floor
+    assert not flag("ஆமா sir, SX variant price என்ன, EMI கூட சொல்லுங்க")        # Tamil script: never flagged
+    assert not flag("EMI down payment on-road price booking")                # car words only: stop-word share below the floor

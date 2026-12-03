@@ -594,6 +594,13 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
             from zen.engine.v2_gates import language_issues
             li = language_issues({"events": [{"id": "C", "type": "customer_speech", "reference_text": utt.replace(HANGUP, "")}]}, sit.language)
             if li: fails["language"] = li
+            if gold and not li and not any(b_.get("kind") == "language_switch" for b_ in Q):      # language-en/1 (correctness-1, owner 2026-12-03): a hi/ta caller does not speak whole English sentences
+                from zen.evaluation.confirmation import language_of_turn
+                L_ = language_of_turn(utt.replace(HANGUP, ""), sit.language)
+                if L_["full_english"] and L_["latin_words"] >= 6 and L_["english_stop_share"] >= 0.3:
+                    fails["language_en"] = [f"speak {sit.language}: write your words in its own script; English words may be mixed in, whole English sentences may not"]
+            if att > MAX_RETRY and set(fails) == {"language_en"}:                                  # this gate alone never rejects the call: the turn stands and is counted
+                fails.pop("language_en"); side["caller_english_accepted"] = side.get("caller_english_accepted", 0) + 1
             if gold:                                               # caller-checks/1 (amendment 11)
                 mk = PT.markup_tags(utt)
                 if mk: fails["markup"] = [f"write only the words you say; remove {mk[:3]}"]

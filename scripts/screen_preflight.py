@@ -133,11 +133,23 @@ def mock_gate_preflight(jobs: list[dict], out: Path, workers: int = 6, reuse_fro
     with cf.ThreadPoolExecutor(workers) as ex: return list(ex.map(one, jobs))
 
 
+def assemble_fresh(job: dict) -> dict:
+    """assemble in a FRESH process: persona / workshop draws depend on per-process state, and a real call is the first (only) assembly in its process, so reuse-equality must be checked this way."""
+    import subprocess, tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f: json.dump(job, f); fp = f.name
+    r = subprocess.run([sys.executable, str(REPO / "scripts/screen_preflight.py"), "--assemble-one", fp], cwd=REPO, env={**os.environ, "PYTHONPATH": str(REPO / "src")}, capture_output=True, text=True, timeout=600)
+    try: return json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception: return {"job": job["id"], "error": f"fresh assembly failed: {r.stderr[-200:]}"}
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(); ap.add_argument("--out", required=True); ap.add_argument("--phase", type=int, default=1); ap.add_argument("--settings"); ap.add_argument("--allow-dirty", action="store_true")
+    ap = argparse.ArgumentParser(); ap.add_argument("--out", required=False, default="."); ap.add_argument("--phase", type=int, default=1); ap.add_argument("--settings"); ap.add_argument("--allow-dirty", action="store_true")
     ap.add_argument("--plans-file"); ap.add_argument("--plan-range")
     ap.add_argument("--mock-gates", action="store_true", help="blocking: one mock call per (plan, arm) through the full gate stack; blocks on prompt-reading gates (spec-rule agreement etc.)")
+    ap.add_argument("--assemble-one", help="internal: assemble the prompts of one job (json file) and print the result as json")
     ap.add_argument("--reuse-from", help="a prior run folder whose completed jobs are reused: their stored agent prompt must equal the freshly assembled one"); a = ap.parse_args()
+    if a.assemble_one:
+        print(json.dumps(assemble_prompts(json.loads(Path(a.assemble_one).read_text())), ensure_ascii=False)); return
     import screen_stage1 as S
     from zen.engine import adjudicator as AJ, audit_gate as AG, caller_guard as CG, gate_suite as GS, turn_budget as TB, v3 as V3
     import yaml
@@ -170,7 +182,7 @@ def main() -> None:
             if reuse is not None:
                 old = sorted((reuse / "jobs" / j["id"]).glob("calls/*.json"))
                 if old:
-                    r["reuse_prompt_equal"] = (json.loads(old[0].read_text())["trace"].get("agent_system_prompt") or "") == r["agent_prompt"]
+                    fresh = assemble_fresh(j); r["reuse_prompt_equal"] = (json.loads(old[0].read_text())["trace"].get("agent_system_prompt") or "") == fresh.get("agent_prompt")
                     if not r["reuse_prompt_equal"]: problems.append(f"{j['id']}: the freshly assembled agent prompt differs from the reused call's prompt")
             asm.append({k: v for k, v in r.items() if k != "agent_prompt"})
         first = {}
