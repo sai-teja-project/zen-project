@@ -1,0 +1,29 @@
+# Hydrogen-high vs Neon-HIGH agent screen: pre-registration (owner 2026-12-04). Written before plan generation and before any paid call.
+id: screen-hydrogen-high
+version: screen-hydrogen-high/1
+question: "Does Gemini 4 Hydrogen at thinking HIGH, as the agent, give more filtered-clean calls per rupee than Gemini 4 Neon at HIGH, with everything else identical?"
+arms:
+  neon-high: "agent = vertex-gemini-4-neon, thinking HIGH on the agent stage (the current baseline)"
+  hydrogen-high: "agent = Gemini 4 Hydrogen, thinking HIGH on the agent stage (profile replay-hydrogen-high settings; runtime profile vertex-gemini-4-hydrogen-high to be added, same Vertex-direct route)"
+held_identical: "engine profile zen-v3-gold-f1 (GOLD prompts + the correctness-1 NON-prompt fixes + time-grounding/1 + S3 scope + audit attribution + shadow auditor); caller = engine-claude-opus-cached; adjudicator = engine-claude-opus-cached (drift check on that route passed: recall 0.944, specificity 1.0); blocking audit = engine-claude-opus (uncached, 1 request per call); tightener = vertex-gemini-4-neon LOW in BOTH arms; planner = litellm-sonnet; same plans, same seed, same caller draw"
+plans: {n: 15, languages: "8 hi-IN, 7 ta-IN", seed: 2911, paired: "every plan runs in both arms", selection: "the correctness_1_final planner-eligibility rule (plant-feasibility/1) and final_plan_select.py logic; plans pinned (sha256) before the preflight", naturalistic: "same share as the final (9 of 30)"}
+filter:
+  definition: "kept = no gate/validator/audit failure (profile f1 gates) AND the shadow DeepSeek auditor does not say usable=false; both numbers are reported: gates-only and gates+shadow"
+  basis: "docs/experiments/filter_1/ (FILTER-1): on 53 stored calls vs fact-checked labels, current gates recall 10/18 escape 8/41 (19.5%); + DeepSeek auditor recall 18/18 escape 0/28 (one-sided 90% upper bound 8%), false fails 7/35, yield 28/53. Partly circular (DeepSeek helped set truth on 39 calls)"
+  shadow_auditor: "DeepSeek V4.1 Flash Vertex-direct, blind, identity-guarded, records only during the run; the analysis (not the run) applies it"
+primary_metric: "rupees per kept call = total attributable cost of the arm / kept calls, at TRUE prices (Neon 3/0.15/15, Hydrogen 1.5/0.075/7.5, Opus 4/0.2/20 with cache reads and writes as billed, Sonnet 2/10; DeepSeek shadow at ASSUMED 1/4; INR 96/USD); reported both filter definitions"
+decision_rule:
+  hydrogen_high_is_better_if: "(a) rupees per kept call <= 0.80 x the Neon-HIGH arm under gates+shadow AND (b) kept calls >= Neon-HIGH kept calls minus 2 (paired, out of 15) AND (c) world contradictions, void calls and hard-gate hits are not higher than Neon-HIGH"
+  otherwise: "keep Neon HIGH"
+  not_a_claim: "n=15 per arm cannot separate yield differences smaller than about 25 percentage points; a pass means 'worth a larger confirmation', not 'adopted'; no model-quality claim beyond this filter"
+reported_not_gated: ["spotless count by gates alone", "retries and gate failures per arm by gate", "agent words p90 and turn length", "cache-read share per role", "identity mismatches (must be 0)", "latency per call", "shadow-vs-gates agreement", "failure labels by role (audit attribution)"]
+estimate_usd:
+  per_call_neon_high: 0.37       # planner 0.004 + caller cached 0.071 + adjudicator cached 0.036 + audit 0.023 + agent 0.222 + tightener 0.005 + shadow 0.005 (from the correctness-1 final ledgers at true prices; caller -60% and adjudicator -20% from the cached canary and drift check)
+  per_call_hydrogen_high: 0.27   # agent 0.222 -> about 0.126 (half the per-token price x 1.13 output tokens seen in the replay)
+  arms_total: 9.55
+  overhead: 0.25                 # preflight mock, canary/1 identity checks, 2 drift reuse
+  estimate: 9.8
+  hard_cap: 12.0
+  basis_caveats: "a +-25% band applies (retry rates differ by arm; replays showed Hydrogen high 4/4 vs 2/4 defect recurrence on the two gate-checkable turns, n tiny). Prices are published list prices, not invoices; the owner is checking billing in the Anthropic console."
+procedure: [ "owner approves cost and cap", "generate and pin 15 plans (seed 2911) with the eligibility rule; sha256", "add runtime profile vertex-gemini-4-hydrogen-high; model check incl. identity", "preflight on the committed clean tree (--mock-gates)", "run both arms (paired), monitor registered, counts-level public pages only", "evaluate (scripts/screen_evaluate: gates, shadow, cost at true prices), report, stop" ]
+amendments: []

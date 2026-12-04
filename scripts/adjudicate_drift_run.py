@@ -18,7 +18,7 @@ async def main_async(a) -> dict:
     from zen.providers.base import make_client
     out = Path(a.out).expanduser(); out.mkdir(parents=True, exist_ok=True); bud = Path(a.budget_dir).expanduser() if a.budget_dir else out
     os.environ.update({"ZEN_SPEND_CAP_USD": str(a.cap_usd), "ZEN_BUDGET_LEDGER_DIRS": str(bud)})
-    cl = make_client("engine-claude-opus", ledger_path=out / "api_ledger.jsonl", cache=False)
+    cl = make_client(os.environ.get("ZEN_ADJUDICATOR_PROFILE") or "engine-claude-opus", ledger_path=out / "api_ledger.jsonl", cache=False)   # COST-1: the route under test
     dc = await AJ.drift_check(cl, ref_prefix="s2-drift")
     rows = [json.loads(l) for l in open(out / "api_ledger.jsonl") if l.strip()]; spent = sum(r.get("cost_usd") or 0 for r in rows)
     dc["spend_usd"] = round(spent, 4); dc["engine_prices"] = "engine price table ($5/$25 Opus); provider-basis is about 20% lower (docs/cost/OPUS_CACHE_PROBE.md)"

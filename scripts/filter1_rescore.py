@@ -1,11 +1,12 @@
 """FILTER-1 item 2d: re-score the 53 stored calls with the fixed gates (spoken-unit validator, S3 not on customer turns) against the fact-checked labels. Counts and ids only."""
-import json, os, sys
+import json, os, re, sys
 from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / "src")); sys.path.insert(0, str(REPO / "scripts"))
 F = Path.home() / "zen_experiments/filter1"
 
 
 def main():
+    os.environ["ZEN_PROFILE"] = "zen-v3-gold-c1"          # the c1 checks (time-grounding/1) are active in this re-score
     from filter1_panel import manifest
     from zen.schemas.trace import Trace
     from zen.validation import validators as V
@@ -14,7 +15,11 @@ def main():
     for m in manifest():
         c = json.loads(Path(m["file"]).read_text()); g = dict(c.get("gates") or {}); r = rows[m["id"]]
         truth_wrong = any(x["verdict"] == "real_error" for x in fc[m["id"]]) if m["id"] in fc else bool(r["panel_wrong"])
+        t_ = Trace.model_validate(c["trace"]); rep_ = V.ValidationReport(trace_id=t_.trace_id); V.check_tool_args_dialogue(t_, rep_)
+        tg_ = [e for e in rep_.errors if e.code == "tool_arg_unsupported" and re.search(r"the (?:date|time) ", e.message or "")]
+        if tg_: g["time_grounding"] = [e.message for e in tg_]
         if "validator" in g and (c.get("validation") or {}).get("errors") == ["tool_arg_unsupported"]:
+            g.pop("time_grounding", None) if False else None
             t = Trace.model_validate(c["trace"]); rep = V.ValidationReport(trace_id=t.trace_id); V.check_tool_args_dialogue(t, rep)
             if not any(e.code == "tool_arg_unsupported" for e in rep.errors): g.pop("validator")
         if "audit" in g:

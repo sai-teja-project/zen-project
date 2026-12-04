@@ -200,7 +200,7 @@ def _cut(s: str, n: int) -> str:
     """profile zen-v3-gold-c1 only: cut at a word boundary (correctness-1: no prompt line may end mid-word); every other profile keeps the legacy s[:n]."""
     try:
         from zen.engine import correctness1 as C1
-        if C1.active(): return C1.clip(s, n)
+        if C1.prompts_active(): return C1.clip(s, n)
     except Exception:
         pass
     return s[:n]

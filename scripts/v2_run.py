@@ -384,6 +384,10 @@ async def one(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
         return {**res, "status": "rejected", "gates": {"realisation": ["failed"]}, "meta": meta}
     rec, side, g, t, rd, located, a = final
     if drop_unrealised(g, plan): side.setdefault("dropped_unrealised", []).extend(plan.get("dropped_unrealised") or [])
+    if not mock and (opening_profile() or {}).get("shadow_auditor"):          # FILTER-1 (owner 2026-12-04): shadow mode, records only, never decides
+        from zen.engine.shadow_auditor import shadow_audit as _shadow
+        side["shadow_auditor"] = await _shadow(rec.trace, out / "api_ledger.jsonl", ref=plan["plan_id"])
+        _lve("shadow_audit", "shadow_auditor", {k: v for k, v in side["shadow_auditor"].items() if k != "defects"} | {"defect_count": len(side["shadow_auditor"].get("defects") or [])}, call=plan["plan_id"])
     (out / "calls").mkdir(parents=True, exist_ok=True)
     (out / "calls" / f"{plan['plan_id']}.json").write_text(json.dumps({"plan": plan, "trace": rec.trace, "validation": rec.validation,
                                                                        "side": {k: v for k, v in side.items() if k != "ir"}, "gates": g, "meta": meta}, ensure_ascii=False, default=str))
@@ -416,9 +420,14 @@ async def one(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
     return {**res, "status": "accepted", "items": len(items), "derivation_identical": ident, "meta": meta}
 
 
+def opening_profile():
+    from zen.simulation.opening import profile
+    return profile()
+
+
 def adjudicator_profile() -> str:
-    """COST-1 (owner 2026-12-04): the adjudicator route; default is the uncached baseline, the cached route only when named explicitly."""
-    return os.environ.get("ZEN_ADJUDICATOR_PROFILE") or "engine-claude-opus"
+    """COST-1 (owner 2026-12-04): the adjudicator route. Default = the cached Opus route (drift check on this route passed 2026-12-05: recall 0.944, specificity 1.0, same as the baseline route); ZEN_ADJUDICATOR_PROFILE=engine-claude-opus restores the uncached route."""
+    return os.environ.get("ZEN_ADJUDICATOR_PROFILE") or "engine-claude-opus-cached"
 
 def gold_profiles() -> dict:
     """GOLD roles; screening (owner 2026-12-01) swaps ONE of caller/agent per job through the environment. The tightener never moves."""

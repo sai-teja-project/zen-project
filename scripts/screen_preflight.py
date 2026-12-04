@@ -104,8 +104,8 @@ def assemble_prompts(job: dict) -> dict:
         ga = G.for_agent(sit.language, sit.domain, [], english_terms=terms, seed=sit.seed, whole_call=True); gc = G.for_customer(sit.language, sit.domain, [], sit.speech_profile, english_terms=terms)
         agent = deployer_v2(world.agent_system_prompt + spec_block(list(world.scenario.tools)), ga.text) + V3.AGENT_NOTES
         if B2.active(): agent = B2.apply(agent, sit.language)
-        if C1.active(): agent = C1.apply_agent(agent, sit.language)
-        style = (C1.style_lines(gc.text) + C1.cadence_line_no_lengths(sit.language)) if C1.active() else V3.caller_style_lines(gc.text) + caller_cadence_line(sit.language)
+        if C1.prompts_active(): agent = C1.apply_agent(agent, sit.language)
+        style = (C1.style_lines(gc.text) + C1.cadence_line_no_lengths(sit.language)) if C1.prompts_active() else V3.caller_style_lines(gc.text) + caller_cadence_line(sit.language)
         caller = V3.Caller(None, sit, p, SimpleNamespace(requests=[]), {}, style, view=cview).system
         trace = {"agent_system_prompt": agent, "tools": list(world.scenario.tools)}
         return {"job": job["id"], "profile": job.get("profile"), "agent_prompt": agent, "agent_prompt_chars": len(agent), "agent_prompt_sha": hashlib.sha256(agent.encode()).hexdigest()[:16],

@@ -27,3 +27,15 @@ def test_model_year_derived_from_a_spoken_age_is_grounded():                   #
     t = SimpleNamespace(initial_state={"now": "2026-11-16T13:00:00+05:30"})
     assert derived_year_ok(t, "year", "2018", "gaadi 8 years purani hai") and not derived_year_ok(t, "year", "2019", "gaadi 8 years purani hai")
     assert not derived_year_ok(t, "loan_amount", "2018", "gaadi 8 years purani hai")
+
+
+def test_time_grounding_flags_a_callback_date_nobody_said_and_accepts_normalised_forms():       # P2801-005 (c1 attempt 2)
+    from zen.validation.time_grounding import issues
+    now = "2026-11-16T13:00:00+05:30"
+    assert issues("when", "2026-12-02T18:30:00+05:30", now, ["haan shaam ko 6 baje"], "")                          # a date 16 days out that the caller never said
+    assert not issues("when", "2026-11-16T18:30:00+05:30", now, ["shaam ko 6 baje call karna"], "")               # implicit today + caller named the hour (callback: minutes free)
+    assert not issues("when", "2026-11-17T10:00:00+05:30", now, ["kal subah 10 baje"], "")                         # relative day normalised (hi)
+    assert not issues("when", "2026-11-17T10:00:00+05:30", now, ["நாளை காலை 10 மணி"], "")                          # relative day normalised (ta)
+    assert not issues("date", "2026-11-18", now, ["budhvar ko"], "")                                              # weekday normalised
+    assert not issues("when", "2026-12-02T09:00:00+05:30", now, ["kuch nahi"], "slot 2026-12-02T09:00 available")    # a tool result / record
+    assert issues("slot_time", "2026-11-17T19:15:00+05:30", now, ["kal 7 baje"], "")                               # non-callback keys keep exact minutes

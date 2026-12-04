@@ -1327,6 +1327,15 @@ def check_tool_args_dialogue(t: Trace, r: ValidationReport) -> None:
         ctx_words = set(re.findall(r"[^\W\d_]{3,}", low))
         for key, val in (e.arguments or {}).items():
             if key == "idempotency_key" or re.search(r"date|when|time|slot|window", key, re.I):
+                if re.search(r"date|when|time|slot|window", key, re.I) and not key.endswith("_id") and isinstance(val, str):
+                    from zen.engine import correctness1 as _C1
+                    if _C1.active():                                 # time-grounding/1 (filter-1 item 4): c1 profile only until the base-profile merge
+                        from zen.validation import time_grounding as _TG
+                        st_ = t.initial_state if isinstance(t.initial_state, dict) else {}
+                        now_ = re.search(r'"now"\s*:\s*"([^"]+)"', json.dumps(st_, ensure_ascii=False, default=str)); rec_ = re.sub(r'"now"\s*:\s*"[^"]+"', "", json.dumps(st_, ensure_ascii=False, default=str))
+                        src_ = rec_ + " ".join(json.dumps(x.result, ensure_ascii=False, default=str) for x in t.events[:k] if x.type == "tool_result")
+                        cust_ = [(x.text or x.reference_text or "") for x in t.events[:k] if x.type == "stt_final"]
+                        for why in _TG.issues(key, val, now_.group(1) if now_ else "", cust_, src_): r.err("tool_arg_unsupported", f"{e.tool_name}.{why}", e.id)
                 continue
             sval = str(val)
             for n in re.findall(r"\d[\d,.]*", sval):

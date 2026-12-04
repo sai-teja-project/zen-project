@@ -23,6 +23,14 @@ def active() -> bool:
     return bool(p and p.get("correctness_1"))
 
 
+def prompts_active() -> bool:
+    """the c1 PROMPT changes (agent call-handling text, caller style/cadence and length draw). A profile with `c1_prompts: false` keeps GOLD's prompts and takes only the checkers and gates
+    (owner 2026-12-04: c1's prompt changes are unproven; its non-prompt fixes go into the base)."""
+    from zen.simulation.opening import profile
+    p = profile()
+    return bool(p and p.get("correctness_1") and p.get("c1_prompts", True))
+
+
 # ------------------------------------------------------------------------------------------------ caller
 CALLER_SYS_C1 = """You are the CUSTOMER on a phone call with a car dealership's voice agent. Speak only as the customer, in {language}
 (everyday spoken, code-mixed; your words in the language's own script, English words in Latin). One turn at a time, as people

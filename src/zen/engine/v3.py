@@ -341,7 +341,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     _base_sys = agent_system
     if B2.active(): agent_system = B2.apply(agent_system, sit.language)       # amendment 27: profile zen-v3-gold-b2 only
     from zen.engine import correctness1 as C1                                 # correctness-1 step 3 (profile zen-v3-gold-c1 only)
-    if C1.active(): agent_system = C1.apply_agent(agent_system, sit.language)
+    if C1.prompts_active(): agent_system = C1.apply_agent(agent_system, sit.language)
     from zen.simulation.engine import COACHING_MARKER as _CM, VOICE_STYLE as _VS
     _style = _VS.replace("REFERENCE-AGENT SPEAKING STYLE", "SPEAKING STYLE"); _spec = _spec_block(list(world.scenario.tools))
     _blocks = [("sop_business_prompt", len(world.agent_system_prompt), "registries/domains (deployer business prompt incl. SOP confirmations, persona, records)"),
@@ -368,7 +368,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     scripts = recog_scripts(plan, sit.language, n=40)
     chan = Channel(sit.language, _records(world.initial_state), stt_pre, scripts, side)
     rt = Runtime(sit.language, dict(sit.channel), sit.seed, chan, stochastic=False)
-    style = (C1.style_lines(gc.text) + C1.cadence_line_no_lengths(sit.language)) if C1.active() else caller_style_lines(gc.text) + caller_cadence_line(sit.language)      # compact colloquial slice
+    style = (C1.style_lines(gc.text) + C1.cadence_line_no_lengths(sit.language)) if C1.prompts_active() else caller_style_lines(gc.text) + caller_cadence_line(sit.language)      # compact colloquial slice
     caller = Caller(clients["caller"], sit, plan, rec, side, style, view=cview)
     agent = RefAgent(clients["agent"], world, sb, rt, rec, agent_system)
     drop_planned = (storyline.get("ending") == "line_drop") or plan.get("outcome_planned") == "dropped_or_incomplete"
