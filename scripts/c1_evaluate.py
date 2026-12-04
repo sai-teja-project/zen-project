@@ -71,7 +71,7 @@ def evaluate(out: Path) -> dict:
     pairs = sorted(set(fx) & set(ct)); m_ct = E.arm_metrics(out, "c1_ctrl", [ct[p] for p in pairs], scratch) if pairs else None
     m_fp = E.arm_metrics(out, "c1_paired", [fx[p] for p in pairs], scratch) if pairs else None
     q = E.criteria()["quality_floor"]; res = {}
-    res["spotless_ge_0.90"] = {"value": f"{len(sp)}/{len(done)}", "rate": round(len(sp) / len(done), 3) if done else None, "need": f"{int(0.9 * n_plans + 0.9999)}/{n_plans}", "pass": len(done) >= n_plans and len(sp) >= 27}
+    res["spotless_ge_0.90"] = {"value": f"{len(sp)}/{len(done)}", "rate": round(len(sp) / len(done), 3) if done else None, "need": f"{int(0.9 * n_plans + 0.9999)}/{n_plans}", "pass": len(done) >= n_plans and len(sp) >= int(0.9 * n_plans + 0.9999)}
     res["world_contradictions_0"] = {"value": len(world), "ids": world, "pass": not world and len(done) > 0}
     res["void_calls_0"] = {"value": len(voids), "ids": voids, "pass": not voids and len(done) > 0}
     res["hard_gate_hits_0"] = {"value": len(hard), "ids": hard, "definition": "hard-gate-hit/2", "pass": not hard and len(done) > 0}
@@ -90,27 +90,34 @@ def evaluate(out: Path) -> dict:
     spent += carried
     complete = len(done) >= n_plans
     fails = [k for k, v in res.items() if not v["pass"]]
-    verdict = "STOPPED (early stop)" if es["triggered"] else ("PASS" if complete and not fails else "FAIL" if complete else "RUNNING")
+    tiers = None
+    if pre.get("verdict_tiers"):                                                   # correctness-1 final: two-tier verdict (pre-registered 2026-12-04, before plan generation)
+        t2 = pre["verdict_tiers"]["pass_with_filter"]; labs = [l["label"] for l in labels]
+        tiers = {"spotless": len(sp), "n": n_plans, "point_estimate": round(len(sp) / len(done), 3) if done else None, "wilson_lower_bound_90": wilson_lb(len(sp), len(done)),
+                 "pass": not fails and complete, "pass_with_filter": bool(complete and len(sp) >= t2["min_spotless"] and all(x in ("agent", "caller") for x in labs) and not world and not voids and not hard
+                                                                          and all(l["label"] != "pipeline" for l in labels)),
+                 "filter_checks": {"min_spotless": t2["min_spotless"], "labels_all_agent_or_caller": all(x in ("agent", "caller") for x in labs), "world": len(world), "void": len(voids), "pipeline_labels": sum(1 for x in labs if x == "pipeline"), "hard_gate_hits": len(hard)}}
+    verdict = "STOPPED (early stop)" if es["triggered"] else (("PASS" if complete and not fails else "PASS-WITH-FILTER" if complete and tiers and tiers["pass_with_filter"] else "FAIL") if complete else "RUNNING")
     by_label = {}
     for l in labels: by_label[l["label"]] = by_label.get(l["label"], 0) + 1
     return {"version": "c1-status/1", "updated": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), "prereg_sha256": hashlib.sha256((out / "C1_PREREGISTRATION.json").read_bytes()).hexdigest(),
-            "plans_sha256": hashlib.sha256((out / "plans.json").read_bytes()).hexdigest(), "plans_done": f"{len(done)}/{n_plans}", "control_done": f"{len(ct)}/15", "job_counts": counts, "spent_usd": round(spent, 4), "carried_spend_usd_attempt1": round(carried, 4),
-            "cap_usd": float(re.search(r"\$(\d+(?:\.\d+)?)", pre["protocol"]["budget"]).group(1)), "early_stop": es, "criteria": res, "criteria_failed": fails, "failure_labels": by_label, "failed_calls": labels,
+            "plans_sha256": hashlib.sha256((out / "plans.json").read_bytes()).hexdigest(), "plans_done": f"{len(done)}/{n_plans}", "control_done": f"{len(ct)}/{(pre.get('arms') or {}).get(CTRL, {}).get('plans', 15) if isinstance((pre.get('arms') or {}).get(CTRL), dict) else 15}", "job_counts": counts, "spent_usd": round(spent, 4), "carried_spend_usd_attempt1": round(carried, 4),
+            "cap_usd": float(pre["protocol"].get("cap_usd") or re.search(r"\$(\d+(?:\.\d+)?)", pre["protocol"]["budget"]).group(1)), "tiers": tiers, "early_stop": es, "criteria": res, "criteria_failed": fails, "failure_labels": by_label, "failed_calls": labels,
             "control": ({"paired_plans": len(pairs), "spotless": sum(1 for p in pairs if not (ct[p][1].get("gates") or {})), "fixes_arm_same_plans_spotless": sum(1 for p in pairs if not (fx[p][1].get("gates") or {}))} if pairs else None),
             "verdict": verdict}
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["prereg", "status", "verdict"]); ap.add_argument("--out", required=True); ap.add_argument("--loop", type=int, default=0); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["prereg", "status", "verdict"]); ap.add_argument("--out", required=True); ap.add_argument("--loop", type=int, default=0); ap.add_argument("--yaml", default=None); a = ap.parse_args()
     out = Path(a.out).expanduser()
     if a.cmd == "prereg":
         import yaml
-        y = yaml.safe_load((REPO / "registries/evaluation/correctness_1.yaml").read_text()); (out / "C1_PREREGISTRATION.json").write_text(json.dumps(y, indent=1, ensure_ascii=False))
+        y = yaml.safe_load((REPO / (a.yaml or "registries/evaluation/correctness_1.yaml")).read_text()); (out / "C1_PREREGISTRATION.json").write_text(json.dumps(y, indent=1, ensure_ascii=False))
         print("sha256", hashlib.sha256((out / "C1_PREREGISTRATION.json").read_bytes()).hexdigest()); return
     while True:
         r = evaluate(out); (out / ("C1_STATUS.json" if a.cmd == "status" else "C1_VERDICT.json")).write_text(json.dumps(r, indent=1, ensure_ascii=False, default=str))
         print(r["updated"], r["plans_done"], r["verdict"], "spent", r["spent_usd"], flush=True)
-        if not a.loop or r["verdict"] in ("PASS", "FAIL", "STOPPED (early stop)"): break
+        if not a.loop or r["verdict"] in ("PASS", "PASS-WITH-FILTER", "FAIL", "STOPPED (early stop)"): break
         time.sleep(a.loop)
 
 

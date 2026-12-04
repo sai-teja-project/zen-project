@@ -109,7 +109,8 @@ def assemble_prompts(job: dict) -> dict:
         caller = V3.Caller(None, sit, p, SimpleNamespace(requests=[]), {}, style, view=cview).system
         trace = {"agent_system_prompt": agent, "tools": list(world.scenario.tools)}
         return {"job": job["id"], "profile": job.get("profile"), "agent_prompt": agent, "agent_prompt_chars": len(agent), "agent_prompt_sha": hashlib.sha256(agent.encode()).hexdigest()[:16],
-                "caller_prompt_chars": len(caller), "caller_prompt_sha": hashlib.sha256(caller.encode()).hexdigest()[:16], "prompt_rule_issues": prompt_rule_issues(trace)}
+                "caller_prompt_chars": len(caller), "caller_prompt_sha": hashlib.sha256(caller.encode()).hexdigest()[:16], "prompt_rule_issues": prompt_rule_issues(trace),
+                "plant_infeasible": __import__("zen.engine.plant_feasibility", fromlist=["x"]).infeasible_plants(p, agent)}
     finally:
         if old is None: os.environ.pop("ZEN_PROFILE", None)
         else: os.environ["ZEN_PROFILE"] = old
@@ -181,6 +182,7 @@ def main() -> None:
         for j in jobs:                                              # EVERY plan in EVERY arm: the real prompts, read by the prompt-reading gates
             r = assemble_prompts(j)
             if r.get("error"): problems.append(f"prompt assembly failed for {j['id']}: {r['error']}"); asm.append(r); continue
+            if r.get("plant_infeasible"): problems.append(f"plant-feasibility/1: {j['id']}: " + "; ".join(r["plant_infeasible"])[:240])
             if r["prompt_rule_issues"]: problems.append(f"prompt-reading gate (spec-rule agreement) fails on the assembled agent prompt of {j['id']}: " + "; ".join(r["prompt_rule_issues"])[:200])
             if reuse is not None:
                 old = sorted((reuse / "jobs" / j["id"]).glob("calls/*.json"))

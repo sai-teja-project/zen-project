@@ -66,4 +66,4 @@ async def main():
         res.append({"call": jid, "event": eid, "what": what, "before": before, "after": rows})
     Path(a.out).write_text(json.dumps(res, indent=1)); print(json.dumps(res)[:3000])
 
-asyncio.run(main())
+if __name__ == "__main__": asyncio.run(main())

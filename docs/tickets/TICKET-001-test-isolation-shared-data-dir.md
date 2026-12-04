@@ -15,3 +15,4 @@ They pass serially (12 passed, about 2 minutes). They reproduce WITHOUT any corr
 
 - 2026-12-04: a second xdist-only failure observed, `tests/unit/test_judge_per_item.py::test_default_mode_and_scoring_version` (passes serial, 4/4). Same class (shared data dir / env). Certification rule unchanged.
 - 2026-12-04 (later): xdist-only failures seen again: tests/unit/test_grounding.py::test_unchanged_engine_runs_grounded_composition and test_judge_per_item (both pass serially).
+- 2026-12-04 (final prep): xdist-only again: test_leak_guard_corrected_identifier::test_unheard_identifier_still_raises, test_grounding (pass serially).
