@@ -65,7 +65,7 @@ def evaluate(out: Path) -> dict:
     hard = [p for p in sp if E.hard_hits(fx[p][1], "hard-gate-hit/2")]
     labels = [label_call(fx[p][1], fx[p][0]) for p in done if p not in sp] + [{"call": j["id"], "setting": ARM, "label": "pipeline", "gates": [j["status"]], "ids": [j["id"]], "needs_review": False} for j in jobs if j["setting"] == ARM and j["id"] in voids]
     n_plans = pre["plans"]["n"]; first = done[:10]; sp10 = [p for p in first if p in sp]
-    es = {"after_plans": 10, "evaluated": len(first) >= 10, "rule": pre["early_stop"]["rule"], "spotless_first10": len(sp10), "triggered": len(first) >= 10 and len(sp10) <= pre["early_stop"]["stop_if_spotless_at_most"]}
+    es = {"after_plans": 10, "evaluated": len(first) >= 10, "rule": pre["early_stop"].get("rule") or f"stop when the c1 arm has <= {pre['early_stop']['stop_if_spotless_at_most']} of its first {pre['early_stop']['after_plans']} plans spotless", "spotless_first10": len(sp10), "triggered": len(first) >= 10 and len(sp10) <= pre["early_stop"]["stop_if_spotless_at_most"]}
     scratch = out / "_eval"; scratch.mkdir(exist_ok=True)
     m_fx = E.arm_metrics(out, "c1_arm", [fx[p] for p in done], scratch) if done else None
     pairs = sorted(set(fx) & set(ct)); m_ct = E.arm_metrics(out, "c1_ctrl", [ct[p] for p in pairs], scratch) if pairs else None
