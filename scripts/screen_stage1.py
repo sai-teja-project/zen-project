@@ -51,8 +51,10 @@ SETTINGS = [
     # says which arms run it (the fixes arm runs all 30, the control arm 15 of them).
     ("c1-control", "prompt", {}, 0.34),
     ("c1", "prompt", {}, 0.34),
+    # COST-1 canary (owner 2026-12-04): c1 with the caller AND the adjudicator on the cached Opus route; the blocking audit stays on the uncached route (1 request per call, a write without reads costs more).
+    ("c1-cached", "prompt", {"caller": "engine-claude-opus-cached", "adjudicator": "engine-claude-opus-cached"}, 0.25),
 ]
-PROFILE_OF = {"equiv-b2": "zen-v3-gold-b2", "c1": "zen-v3-gold-c1"}            # every other setting runs the default GOLD profile
+PROFILE_OF = {"equiv-b2": "zen-v3-gold-b2", "c1": "zen-v3-gold-c1", "c1-cached": "zen-v3-gold-c1"}            # every other setting runs the default GOLD profile
 PHASE3_SEED = 2701
 DROPPED = {"caller-flash-minimal": "thinking 'off' (MINIMAL): Vertex answers HTTP 400 'Thinking level is unsupported: THINKING_LEVEL_MINIMAL'",
            "agent-neon-minimal": "thinking 'off' (MINIMAL): Vertex answers HTTP 400 'Thinking level is unsupported: THINKING_LEVEL_MINIMAL'"}   # owner 2026-12-01: dropped, noted in the report
@@ -60,7 +62,7 @@ VOID_PATTERNS = ("is not a pickup line", "does not follow the pickup line")     
 CUT = ["agent: Opus (barred from the agent role in code; costlier than the baseline)", "agent: Sonnet (family-separation rule: the blocking audit is Anthropic)",
        "agent: gemini-4-carbon (costlier than the baseline)", "agent: gemini-4-hydrogen (judge and caller roles only)", "DeepSeek (integrity hold), GLM and MiniMax (quarantined)",
        "caller: Flash-Lite minimal (one Lite setting is enough to screen)"]
-OPTIONAL = {"combo-hydrogen-caller-sonnet-agent", "equiv-control", "equiv-b2", "c1-control", "c1"}          # runs only when named in --settings (owner: no combo run until confirmed)
+OPTIONAL = {"combo-hydrogen-caller-sonnet-agent", "equiv-control", "equiv-b2", "c1-control", "c1", "c1-cached"}          # runs only when named in --settings (owner: no combo run until confirmed)
 PROVIDER_OF = lambda p: "vertex" if p.startswith(("vertex-", "screen-neon", "screen-flash", "screen-lite", "screen-gptoss")) else "proxy"   # noqa: E731
 PROVIDER_LIMIT = {"proxy": 4, "vertex": 4}
 CHECK_BATCH = 3
@@ -86,7 +88,7 @@ def plans_for(phase: int, source: Path = PLAN_SOURCE, plan_range: tuple[int, int
 
 def jobs_for(phase: int, only: list[str] | None, source: Path = PLAN_SOURCE, plan_range: tuple[int, int] | None = None) -> list[dict]:
     out = []
-    if phase == 3 and (not only or not set(only) <= {"equiv-control", "equiv-b2", "c1-control", "c1"}):
+    if phase == 3 and (not only or not set(only) <= {"equiv-control", "equiv-b2", "c1-control", "c1", "c1-cached"}):
         raise ValueError("phase 3 runs only the equivalence arms (or the correctness-1 arms): --settings equiv-control,equiv-b2 or c1-control,c1")
     for p in plans_for(phase, source, plan_range):                       # plan-major: every setting gets its first plan before any gets a second
         for sid, factor, swap, est in SETTINGS:
@@ -169,7 +171,8 @@ async def run_job(out: Path, job: dict, a, env_base: dict) -> None:
     name = job["id"] + (f"__r{job['attempt'] + 1}" if job["attempt"] else "")
     d = out / "jobs" / name; d.mkdir(parents=True, exist_ok=False); job["dir"] = name
     (d / "plans.json").write_text(json.dumps([job["plan"]], ensure_ascii=False, indent=1))
-    env = {**env_base, "ZEN_CALLER_PROFILE": job["roles"]["caller"], "ZEN_AGENT_PROFILE": job["roles"]["agent"], "ZEN_AUDIT_PROFILES": job["roles"]["audit"]}
+    env = {**env_base, "ZEN_CALLER_PROFILE": job["roles"]["caller"], "ZEN_AGENT_PROFILE": job["roles"]["agent"], "ZEN_AUDIT_PROFILES": job["roles"]["audit"],
+           **({"ZEN_ADJUDICATOR_PROFILE": job["roles"]["adjudicator"]} if job["roles"].get("adjudicator") else {})}
     cmd = [sys.executable, str(REPO / "scripts/v2_run.py"), str(d), "--calls", "1", "--seed", str(job.get("seed", SEED)), "--resume-plans", str(d / "plans.json"), "--start", "0",
            "--profile", job.get("profile", "zen-v3-gold"), "--no-world-register", "--live"]
     cmd += ["--mock"] if a.mock else ["--run-id", f"screen-{name}", "--budget-usd", str(a.cap_usd), "--budget-dirs", str(getattr(a, "budget_dir", None) or out)]
@@ -224,7 +227,7 @@ def environment(out: Path, a) -> dict:
 async def model_check(out: Path, a, jobs: list[dict]) -> Path:
     """one model check for every profile the jobs use (tool probe for every agent), before any call."""
     from zen.providers.canary import run as canary
-    profiles = sorted({"litellm-sonnet", "engine-claude-opus", "vertex-gemini-4-neon"} | {j["roles"][r] for j in jobs for r in ("caller", "agent", "audit")})
+    profiles = sorted({"litellm-sonnet", "engine-claude-opus", "vertex-gemini-4-neon"} | {j["roles"][r] for j in jobs for r in ("caller", "agent", "audit")} | {j["roles"]["adjudicator"] for j in jobs if j["roles"].get("adjudicator")})
     agents = {j["roles"]["agent"] for j in jobs}
     rows, spend = [], 0.0
     for i in range(0, len(profiles), CHECK_BATCH):            # canary/1 caps itself at $0.05 per run: check in small batches
@@ -278,7 +281,7 @@ def main() -> None:
     if not a.mock:
         if os.environ.get("ZEN_NO_SPEND") == "1": sys.exit("spend-guard: ZEN_NO_SPEND=1 is set")
         from zen.providers.base import make_client
-        for p in sorted({j["roles"][r] for j in jobs for r in ("caller", "agent", "audit")}): make_client(p, cache=False)   # LES-031: refuse at $0
+        for p in sorted({j["roles"][r] for j in jobs for r in ("caller", "agent", "audit")} | {j["roles"]["adjudicator"] for j in jobs if j["roles"].get("adjudicator")}): make_client(p, cache=False)   # LES-031: refuse at $0
         os.environ.update({"ZEN_SPEND_CAP_USD": str(a.cap_usd), "ZEN_BUDGET_LEDGER_DIRS": str(getattr(a, "budget_dir", None) or out)})
         a.canary_file = asyncio.run(model_check(out, a, jobs))
         res = json.loads(Path(a.canary_file).read_text())

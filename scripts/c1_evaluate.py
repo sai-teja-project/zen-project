@@ -31,7 +31,11 @@ def jobs_of(out): f = out / "pool_state.json"; return json.loads(f.read_text()).
 def label_call(c: dict, j: dict) -> dict:
     """{label, gates, ids}: ids = call id, the failing turn / event ids the gate messages name (E-numbers and a-turn ids), counts only."""
     g = c.get("gates") or {}; side = c.get("side") or {}; keys = sorted(g)
-    labs = {GATE_LABEL.get(k_, "unlabelled") for k_ in keys}
+    labs = {GATE_LABEL.get(k_, "unlabelled") for k_ in keys if k_ != "audit"}
+    if "audit" in keys:                      # filter-1 (owner 2026-12-04): the auditor's own attribution (speaker of the turn it names), not always "agent"
+        from zen.engine.correctness1 import audit_speaker
+        fts = side.get("final_turns") or []; att = {audit_speaker(k_, fts) for r_ in (side.get("audit_runs") or [])[:1] for k_ in (r_.get("failures") or {})}
+        labs |= {("caller" if a_ == "caller" else "agent") for a_ in att} or {"agent"}
     mm = (side.get("caller_view_sync") or {}).get("mismatches") or []
     if mm: labs.add("world")
     ids = sorted({m.group(0) for v in g.values() for x in (v if isinstance(v, list) else [v]) for m in re.finditer(r"\bE\d+\b|\bP\d{4}-\d{3}-[ac]\d+(?:-R\d)?", str(x))})[:12]

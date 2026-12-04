@@ -1215,7 +1215,36 @@ def tenure_option_ok(t: "Trace", k: int, key: str, core: str) -> bool:
     return caller_budget_stated(callers) and tenure_stated(core, nxt)
 
 
+def spoken_unit_converted(core: str, key: str, ctx_d: str) -> bool:
+    """filter-1 fix (owner 2026-12-04, P2901-009): a value the caller said in WORDS ("seven years", "chaudah lakh", "सात साल") and the agent passed in the tool's own unit
+    (84 months, 1,400,000). unit_converted/1 read digits only. Exact conversions only; a spoken value with no unit is accepted only for small year counts."""
+    from zen.validation.spoken_numbers import heard_values
+    try:
+        v = float(core)
+    except ValueError:
+        return False
+    hv = heard_values(ctx_d)
+    if v == int(v) and int(v) >= 1000 and int(v) in {x for x, _ in hv}: return True                    # lakh / thousand spoken as words
+    for krx, convs in UNIT_CONV.items():
+        if not re.search(krx, key, re.I): continue
+        for f, urx in convs:
+            n = v / f
+            if n != int(n) or n <= 0: continue
+            if any(x == int(n) and ((u and re.search(urx, u, re.I)) or (u is None and f == 12 and x <= 30)) for x, u in hv): return True
+    return False
+
+
+def derived_year_ok(t: "Trace", key: str, core: str, ctx_d: str) -> bool:
+    """filter-1 fix (control P2901-008): a model/registration year the agent derives from an AGE the caller said ("8 years old" -> now.year - 8). Exact arithmetic only."""
+    if not re.search(r"year|yr|manufactur|model", key, re.I) or not re.fullmatch(r"(?:19|20)\d\d", core): return False
+    m = re.search(r'"now"\s*:\s*"(\d{4})', json.dumps(getattr(t, "initial_state", None) or {}, ensure_ascii=False, default=str))
+    if not m: return False
+    from zen.validation.spoken_numbers import heard_values
+    return any(0 < n <= 30 and int(m.group(1)) - n == int(core) for n, u in heard_values(ctx_d) if u and re.search(YEAR_W, u, re.I))
+
+
 def unit_converted(core: str, key: str, ctx_d: str) -> bool:
+    if spoken_unit_converted(core, key, ctx_d): return True
     try:
         v = float(core)
     except ValueError:
@@ -1303,7 +1332,7 @@ def check_tool_args_dialogue(t: Trace, r: ValidationReport) -> None:
             for n in re.findall(r"\d[\d,.]*", sval):
                 core = n.replace(",", "").rstrip(".")
                 if len(core.replace(".", "")) >= 2 and core not in ctx_d.replace(",", "") and not _derived_from(core, ctx_d) \
-                        and not unit_converted(core, key, ctx_d) and not tenure_option_ok(t, k, key, core):
+                        and not unit_converted(core, key, ctx_d) and not derived_year_ok(t, key, core, ctx_d) and not tenure_option_ok(t, k, key, core):
                     r.err("tool_arg_unsupported", f"{e.tool_name}.{key}: value {core} was not said and is not in the records/tool results", e.id)
             if isinstance(val, str) and (FREE_TEXT_KEYS.search(key) or len(val) > 30):
                 # tool-args-dialogue/3 (v2.5 fix 2, owner 2026-11-28): BOTH checks run; the call fails if either fails.

@@ -416,6 +416,10 @@ async def one(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
     return {**res, "status": "accepted", "items": len(items), "derivation_identical": ident, "meta": meta}
 
 
+def adjudicator_profile() -> str:
+    """COST-1 (owner 2026-12-04): the adjudicator route; default is the uncached baseline, the cached route only when named explicitly."""
+    return os.environ.get("ZEN_ADJUDICATOR_PROFILE") or "engine-claude-opus"
+
 def gold_profiles() -> dict:
     """GOLD roles; screening (owner 2026-12-01) swaps ONE of caller/agent per job through the environment. The tightener never moves."""
     return {"caller": os.environ.get("ZEN_CALLER_PROFILE") or "engine-claude-opus", "agent": os.environ.get("ZEN_AGENT_PROFILE") or "vertex-gemini-4-neon"}
@@ -461,7 +465,7 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
         clients = {"caller": make_client(roles_["caller"] if gold else "vertex-gemini-4-hydrogen", ledger_path=L, cache=False),
                    "agent": make_client(roles_["agent"] if gold else "litellm-sonnet", ledger_path=L, cache=False),
                    "planner": make_client("litellm-sonnet", ledger_path=L, cache=False),
-                   "adjudicator": make_client("engine-claude-opus", ledger_path=L, cache=False),     # amendment 12
+                   "adjudicator": make_client(adjudicator_profile(), ledger_path=L, cache=False),     # amendment 12; COST-1: route overridable by ZEN_ADJUDICATOR_PROFILE (default = baseline)
                    **({"tightener": make_client("vertex-gemini-4-neon", ledger_path=L, cache=False)} if gold else {})}
     side: dict = {}
     try:
@@ -505,6 +509,9 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
             except Exception as e:  # noqa: BLE001
                 from zen.live.events import emit_exception as _lvx; _lvx("audit", e, call=plan["plan_id"], auditor=ap_)
                 one_ = {"_call": [f"audit error: {str(e)[:120]}"]}
+            from zen.engine import correctness1 as _C1
+            if _C1.active() and one_:                                 # filter-1 (owner 2026-12-04): no S3 failure on a customer turn; record who each remaining failure is about
+                one_, _attr = _C1.refine_audit({str(k): v for k, v in one_.items()}, side["final_turns"]); side.setdefault("audit_attribution", {})[ap_] = _attr
             side["audit_runs"].append({"after_repairs": 0, "auditor": ap_, "failures": {str(k): v for k, v in one_.items()}, **({"screening_only": True} if not gen_clean else {})})
             from zen.live.events import emit as _lve; _lve("audit", "audit", {"auditor": ap_, "failures": {str(k): v for k, v in one_.items()}}, profile=ap_, call=plan["plan_id"])
             for k_, v_ in one_.items(): post.setdefault(f"{ap_}:{k_}", []).extend(v_)
@@ -595,7 +602,7 @@ async def main():
         if a.mock:
             from zen.engine.v3_mock import MockV3 as _MV; adj_ = _MV("adjudicator")
         else:
-            from zen.providers.base import make_client as _mc; adj_ = _mc("engine-claude-opus", ledger_path=out / "api_ledger.jsonl", cache=False)
+            from zen.providers.base import make_client as _mc; adj_ = _mc(adjudicator_profile(), ledger_path=out / "api_ledger.jsonl", cache=False)
         from zen.providers.governor import spent as _sp0
         s0 = _sp0() if not a.mock else 0.0
         if os.environ.get("ZEN_DRIFT_FILE"):

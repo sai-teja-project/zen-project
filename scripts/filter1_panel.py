@@ -78,7 +78,9 @@ def maas_call(model: str, system: str, user: str, tok: str) -> dict:
     url = "https://aiplatform.googleapis.com/v1/projects/callzen-experiments/locations/global/endpoints/openapi/chat/completions"
     body = json.dumps({"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}], "max_tokens": 12000, "temperature": 0}).encode()
     req = urllib.request.Request(url, body, {"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=300) as r: return json.loads(r.read())
+    with urllib.request.urlopen(req, timeout=300) as r: d = json.loads(r.read())
+    if str(d.get("model") or "") != model: raise RuntimeError(f"identity mismatch: served {d.get('model')!r}, asked {model!r}")      # identity-guard/2 for the raw-REST judge route
+    return d
 
 
 class Spend:

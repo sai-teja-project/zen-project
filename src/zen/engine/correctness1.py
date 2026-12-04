@@ -213,3 +213,21 @@ def closing_repeat_note(prev_agent_text: str) -> str:
     if prev_agent_text and "?" not in prev_agent_text and GOODBYE.search(prev_agent_text):
         return " You have already said goodbye or thanks: do not repeat it; give one different, very short closing line (a brief acknowledgement) and end the call."
     return ""
+
+
+# ---- filter-1 fixes (owner 2026-12-04) --------------------------------------------------------------------------------------------------------------------------
+def audit_speaker(key: str, final_turns: list[dict]) -> str:
+    """who the auditor's failure is ABOUT: the speaker of the final_turns entry the failure key names ('agent', 'caller', or 'call' for a call-level key)."""
+    try: sp = final_turns[int(key)]["speaker"]
+    except (ValueError, IndexError, KeyError, TypeError): return "call"
+    return "caller" if sp == "customer" else "agent" if sp in ("agent", "agent_tool") else "call"
+
+
+def refine_audit(failures: dict, final_turns: list[dict]) -> tuple[dict, dict]:
+    """(failures without S3 repeated_lines on a CUSTOMER turn, speaker attribution per remaining key). filter-1: a caller who repeats a complaint or a request is natural insistence
+    (0 of 13 adjudicated caller repeats were unnatural; P2801-001 was a fact-checked 'not an error' 3/3); the agent's repeats stay failures. Everything else is untouched."""
+    out = {}
+    for k, msgs in failures.items():
+        keep = [m for m in msgs if not (audit_speaker(k, final_turns) == "caller" and re.search(r"repeated_lines \(S3\)", m))]
+        if keep: out[k] = keep
+    return out, {k: audit_speaker(k, final_turns) for k in out}

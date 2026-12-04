@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 VERSION = "canary/1"
-CAP_USD = 0.05
+CAP_USD = float(os.environ.get("ZEN_CANARY_CAP_USD", "0.05"))     # COST-1 canary with a cached alias needs 0.10 (the cached write costs more than the other aliases); default unchanged
 FAMILY_RX = {"openai": r"gpt-oss",   # screening caller (canary A8); first, because its Vertex host also matches google
              "anthropic": r"anthropic|claude|sonnet|opus|haiku", "google": r"gemini|google|vertex|aiplatform|hydrogen",
              "deepseek": r"deepseek", "glm": r"\bglm|zhipu|z-ai", "minimax": r"minimax"}

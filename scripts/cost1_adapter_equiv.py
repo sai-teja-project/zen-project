@@ -24,15 +24,17 @@ def stored_requests() -> dict:
 
 async def capture(profile: str, rq: dict):
     from zen.providers import adapters
-    from zen.providers.base import make_provider, LLMRequest, Message
+    from zen.providers.base import make_client, LLMRequest, Message
     cap = {}
     async def fake(url, headers, body, timeout=300):
         cap.update(url=url, body=body, header_names=sorted(k.lower() for k in headers)); return {"choices": [{"message": {"content": "x"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}, "content": [{"type": "text", "text": "x"}], "model": "m", "stop_reason": "end_turn"}
     orig = adapters._post; adapters._post = fake
     try:
-        p = make_provider(profile)
+        cl = make_client(profile, cache=False)
         msgs = [Message(role=m["role"], content=m.get("content") or "", tool_calls=m.get("tool_calls") or [], tool_call_id=m.get("tool_call_id")) if isinstance(m, dict) else m for m in rq["messages"]]
-        await p._call(LLMRequest(system=rq["system"], messages=msgs, tools=rq.get("tools") or [], stage=rq["stage"], max_tokens=rq["max_tokens"], temperature=rq.get("temperature"), stable_prefix=rq.get("stable_prefix"), metadata={}))
+        try:
+            await cl.complete(LLMRequest(system=rq["system"], messages=msgs, tools=rq.get("tools") or [], stage=rq["stage"], max_tokens=rq["max_tokens"], temperature=rq.get("temperature"), stable_prefix=rq.get("stable_prefix"), metadata={}))
+        except Exception: pass                   # the fake response fails the identity check after the request body was captured; nothing was sent
     finally: adapters._post = orig
     return cap
 

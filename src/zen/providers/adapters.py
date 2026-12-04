@@ -225,6 +225,8 @@ class AnthropicProvider(Provider):
             if split:
                 system.append({"type": "text", "text": req.system[n:]})
         body: dict[str, Any] = {"model": self.model, "system": system, "messages": self._messages(req), "max_tokens": req.max_tokens, **self.params}
+        if not (req.system or "").strip():      # an empty system block with cache_control is rejected upstream and the proxy then silently falls back to another deployment (seen 2026-12-04: gemini 22c2dd89)
+            body.pop("system")
         # Current Claude models reject sampling parameters; through the LiteLLM proxy a request carrying temperature was
         # silently served by a DIFFERENT model (gemini-3.6-flash fallback, verified 2026-11-18). Omit when configured.
         if req.temperature is not None and not self.cfg.get("omit_sampling"):
@@ -343,7 +345,12 @@ class VertexProvider(GeminiProvider):
     _creds = None
 
     def check_identity(self, raw: dict[str, Any]) -> dict[str, Any]:
-        return dict((raw or {}).get("_identity") or {})          # direct route: the served model is the response's modelVersion
+        """identity-guard/2 (owner 2026-12-04): the served modelVersion must be the requested model (blocking, every call). Before, this returned verified_routing=True unconditionally."""
+        out = dict((raw or {}).get("_identity") or {})
+        served = str(out.get("served_model") or "").lower().removeprefix("models/"); want = str(self.model or "").lower()
+        if served and not (served == want or served.startswith(want + "-")):
+            out["verified_routing"] = False; out["routing_mismatch"] = f"served {served!r}, asked {want!r}"
+        return out
 
     def _token(self) -> str:
         import os as _os
