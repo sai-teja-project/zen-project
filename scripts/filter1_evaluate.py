@@ -72,7 +72,8 @@ def evaluate(manifest: list[dict], results: dict[str, dict[str, dict]]) -> dict:
                         "escape_ids": [r["id"] for r in esc], "escape_defect_kinds": kinds},
             "secondary": {"stored_failed_judged": len(fl), "precision_of_fails": round(len(tp) / len(fl), 3) if fl else None, "precision_wilson90": wilson(len(tp), len(fl)),
                           "recall": round(len(tp) / len(wrong), 3) if wrong else None, "recall_wilson90": wilson(len(tp), len(wrong)), "panel_wrong_total": len(wrong)},
-            "per_judge": {"opus": per_judge("j1"), "deepseek": per_judge("j2")}, "by_source_setting": by}
+            "per_judge": {"opus": per_judge("j1"), "deepseek": per_judge("j2")}, "by_source_setting": by,
+            "rows": [{k: r.get(k) for k in ("id", "source", "setting", "stored_spotless", "stored_gates", "j1", "j2", "j3", "panel_wrong")} for r in rows]}
 
 
 def main() -> None:
@@ -81,7 +82,7 @@ def main() -> None:
     man = json.loads(Path(a.manifest).read_text()); res: dict = {}
     for f in Path(a.results).glob("*.json"):
         d = json.loads(f.read_text()); res.setdefault(d["judge"], {})[d["id"]] = d
-    r = evaluate(man, res); Path(a.out).write_text(json.dumps(r, indent=1)); print(json.dumps({k: r[k] for k in ("calls", "judged_by_panel", "agreement_j1_j2", "primary", "secondary")}, indent=1))
+    r = evaluate(man, res); Path(a.out).write_text(json.dumps(r, indent=1)); print(json.dumps({k: r[k] for k in ("calls", "judged_by_panel", "agreement_j1_j2", "primary", "secondary", "per_judge")}, indent=1))
 
 
 if __name__ == "__main__":
