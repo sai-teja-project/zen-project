@@ -23,7 +23,16 @@ estimate_usd:
   arms_total: 9.55
   overhead: 0.25                 # preflight mock, canary/1 identity checks, 2 drift reuse
   estimate: 9.8
-  hard_cap: 12.0
+  hard_cap: 12.0          # screen only; with the escape check 13.5
   basis_caveats: "a +-25% band applies (retry rates differ by arm; replays showed Hydrogen high 4/4 vs 2/4 defect recurrence on the two gate-checkable turns, n tiny). Prices are published list prices, not invoices; the owner is checking billing in the Anthropic console."
 procedure: [ "owner approves cost and cap", "generate and pin 15 plans (seed 2911) with the eligibility rule; sha256", "add runtime profile vertex-gemini-4-hydrogen-high; model check incl. identity", "preflight on the committed clean tree (--mock-gates)", "run both arms (paired), monitor registered, counts-level public pages only", "evaluate (scripts/screen_evaluate: gates, shadow, cost at true prices), report, stop" ]
-amendments: []
+escape_check:      # amendment A1 (owner 2026-12-05), pre-registered before plan generation and any paid call
+  purpose: "estimate, on FRESH calls, how many calls our keep decision lets through that an independent judge calls wrong, per arm"
+  kept: "every call KEPT by gates+shadow (both arms) gets a blind panel verdict from GLM 5.2 (Vertex-direct zai-org/glm-5.2-maas; neither Gemini nor DeepSeek family; filter_1_rubric.md unchanged; max_tokens 12000; identity-guarded)"
+  disagreements: "any call where GLM says usable=false although we kept it (escape candidate), and any call we failed where GLM says usable=true and GLM is run (false-fail candidate), gets an Opus fact-check of each claim: 3 votes, sequential, on engine-claude-opus-cached, majority real_error / not_an_error / ambiguous_rubric (scripts/filter1_factcheck.py logic)"
+  failed_calls: "GLM runs on failed calls too only while the escape-check budget allows (kept calls first); false fails are reported where checkable and the unchecked count is stated"
+  reported: "per arm: escape rate of kept calls (fact-checked and raw GLM) with the one-sided 90% Clopper-Pearson upper bound; false fails where checkable; GLM-vs-shadow agreement"
+  budget: "escape check cap $1.5; screen cap $12; total hard cap $13.5"
+  power: "about 10 kept calls per arm: zero escapes still leaves a 90% upper bound near 20%; this is a sanity check on the filter, not a certification"
+amendments:
+  - "A1 (2026-12-05): escape check added (above); total hard cap 13.5. Caller and adjudicator on engine-claude-opus-cached explicitly per run; the global default is not flipped until the post-screen profile is adopted (owner)."

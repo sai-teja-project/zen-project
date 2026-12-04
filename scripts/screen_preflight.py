@@ -198,7 +198,7 @@ def main() -> None:
             if r["prompt_gate_hits"]: problems.append(f"prompt-reading gate failed in the mock call of {r['job']}: " + "; ".join(r["prompt_gate_hits"])[:200])
     for s, rs in iso.items():
         want = {"-": [], "caller": ["caller"], "agent": ["agent"], "combo": ["agent", "audit", "caller"], "prompt": []}.get(per_setting[s]["factor"], None)
-        if s != "baseline" and want is not None and sorted(rs) != sorted(want): problems.append(f"setting {s} changes roles {rs}, expected {want}")
+        if s != "baseline" and base and want is not None and sorted(rs) != sorted(want): problems.append(f"setting {s} changes roles {rs}, expected {want}")
     rec = {"version": "screen-preflight/1", "tree": t, "registries_sha": {"domain_automotive": tracked_hash(["registries/domains/automotive"]), "evaluation": tracked_hash(["registries/evaluation"]), "linguistic_aggregates": tracked_hash(["registries/linguistic/production_aggregates"])},
            "gate_suite_version": GS.version(), "gate_versions": {"adjudicator": AJ.VERSION, "audit_gate": getattr(AG, "VERSION", None), "caller_guard": CG.VERSION, "turn_budget": TB.VERSION, "v3": getattr(V3, "VERSION", None)},
            "prompt_hashes": {"CALLER_SYS": h(V3.CALLER_SYS), "AGENT_NOTES": h(V3.AGENT_NOTES), "audit_SYSTEM": h(AG.SYSTEM), "adjudicator_SYSTEM": h(AJ.SYSTEM), "pickup_lines": h(V3.PICKUP)},

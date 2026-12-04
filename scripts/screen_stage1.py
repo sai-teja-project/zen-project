@@ -51,8 +51,11 @@ SETTINGS = [
     # says which arms run it (the fixes arm runs all 30, the control arm 15 of them).
     ("c1-control", "prompt", {}, 0.34),
     ("c1", "prompt", {}, 0.34),
+    # screen-hydrogen-high (owner 2026-12-05, pre-registered registries/evaluation/screen_hydrogen_high.yaml): both arms run profile zen-v3-gold-f1 with the caller and adjudicator on the cached Opus route; they differ ONLY in the agent.
+    ("f1-neon", "combo", {"caller": "engine-claude-opus-cached", "adjudicator": "engine-claude-opus-cached"}, 0.37),
+    ("f1-hydrogen", "combo", {"caller": "engine-claude-opus-cached", "adjudicator": "engine-claude-opus-cached", "agent": "vertex-gemini-4-hydrogen-high"}, 0.27),
 ]
-PROFILE_OF = {"equiv-b2": "zen-v3-gold-b2", "c1": "zen-v3-gold-c1"}            # every other setting runs the default GOLD profile
+PROFILE_OF = {"equiv-b2": "zen-v3-gold-b2", "c1": "zen-v3-gold-c1", "f1-neon": "zen-v3-gold-f1", "f1-hydrogen": "zen-v3-gold-f1"}            # every other setting runs the default GOLD profile
 PHASE3_SEED = 2701
 DROPPED = {"caller-flash-minimal": "thinking 'off' (MINIMAL): Vertex answers HTTP 400 'Thinking level is unsupported: THINKING_LEVEL_MINIMAL'",
            "agent-neon-minimal": "thinking 'off' (MINIMAL): Vertex answers HTTP 400 'Thinking level is unsupported: THINKING_LEVEL_MINIMAL'"}   # owner 2026-12-01: dropped, noted in the report
@@ -60,7 +63,7 @@ VOID_PATTERNS = ("is not a pickup line", "does not follow the pickup line")     
 CUT = ["agent: Opus (barred from the agent role in code; costlier than the baseline)", "agent: Sonnet (family-separation rule: the blocking audit is Anthropic)",
        "agent: gemini-4-carbon (costlier than the baseline)", "agent: gemini-4-hydrogen (judge and caller roles only)", "DeepSeek (integrity hold), GLM and MiniMax (quarantined)",
        "caller: Flash-Lite minimal (one Lite setting is enough to screen)"]
-OPTIONAL = {"combo-hydrogen-caller-sonnet-agent", "equiv-control", "equiv-b2", "c1-control", "c1"}          # runs only when named in --settings (owner: no combo run until confirmed)
+OPTIONAL = {"combo-hydrogen-caller-sonnet-agent", "equiv-control", "equiv-b2", "c1-control", "c1", "f1-neon", "f1-hydrogen"}          # runs only when named in --settings (owner: no combo run until confirmed)
 PROVIDER_OF = lambda p: "vertex" if p.startswith(("vertex-", "screen-neon", "screen-flash", "screen-lite", "screen-gptoss")) else "proxy"   # noqa: E731
 PROVIDER_LIMIT = {"proxy": 4, "vertex": 4}
 CHECK_BATCH = 3
@@ -86,7 +89,7 @@ def plans_for(phase: int, source: Path = PLAN_SOURCE, plan_range: tuple[int, int
 
 def jobs_for(phase: int, only: list[str] | None, source: Path = PLAN_SOURCE, plan_range: tuple[int, int] | None = None) -> list[dict]:
     out = []
-    if phase == 3 and (not only or not set(only) <= {"equiv-control", "equiv-b2", "c1-control", "c1"}):
+    if phase == 3 and (not only or not set(only) <= {"equiv-control", "equiv-b2", "c1-control", "c1", "f1-neon", "f1-hydrogen"}):
         raise ValueError("phase 3 runs only the equivalence arms (or the correctness-1 arms): --settings equiv-control,equiv-b2 or c1-control,c1")
     for p in plans_for(phase, source, plan_range):                       # plan-major: every setting gets its first plan before any gets a second
         for sid, factor, swap, est in SETTINGS:
