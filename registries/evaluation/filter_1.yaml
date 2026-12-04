@@ -1,0 +1,50 @@
+# FILTER-1 pre-registration (owner 2026-12-04). Written before any judge call. Measures our gates + auditor against an independent blind panel.
+id: filter-1
+version: filter-1/1
+purpose: >
+  Is "spotless under our gates and audit" a trustworthy filter for benchmark-usable calls? Measure the stored verdicts of correctness-1 attempt 2,
+  round 4 (+ rerun of P2801-007) and the early-stopped final against two independent blind judges, with a 3rd vote on disagreement.
+set:
+  source: all stored calls of correctness-1 attempt 2 (20), round 4 (13), round-4 rerun of P2801-007 (1), final (19) = 53 calls; attempt1_defective (voided) excluded
+  composition: 38 stored-spotless (no gate fired, audit clean) and 15 stored-failed; both arms (c1 and control) pooled; the manifest (id, source, setting, sha256 of the stored call file, stored verdict) is fixed before judging
+  manifest: docs/experiments/filter_1/MANIFEST.json
+  note: the owner's "~60" is 53 real calls; calls from the same plan in different runs are not independent (reported)
+panel:
+  judges:
+    J1: "engine-claude-opus (proxy alias claude-opus-anthropic, verified Anthropic route 2026-12-03); family anthropic; default temperature; SAME FAMILY AS THE BLOCKING AUDITOR (Opus), reported as a correlated-error risk"
+    J2: "Vertex direct, openapi endpoint, global: deepseek-ai/deepseek-v4.1-flash-maas; family deepseek; temperature 0; identity (served-model field + tokenizer delta, docs/inventory/MODEL_CANARY_2026-12-04.json) must pass BEFORE any call; if it fails J2 becomes glm-5.2-maas and J3 becomes a second Opus sample"
+    J3_third_vote: "Vertex direct zai-org/glm-5.2-maas; family z-ai; temperature 0; same identity gate; used only on calls where J1 and J2 disagree"
+  neither_judge_is_gemini: true
+  blind: >
+    the judge input is the agent system prompt, tool schemas and the rendered call (customer STT text, delivered agent text, tool calls and results). It never
+    contains gate results, audit results, side data, the plan, planted diagnostics, fault plan, validation output, annotations, reference_text or stored labels.
+  rubric: "registries/evaluation/filter_1_rubric.md (sha256 prefix 567cc2724f3479e8 at registration; any edit after the first judge call is a versioned amendment)"
+  output: "JSON {usable: bool, defects: [{turn_ids, kind, reason}]}; an unparseable answer is retried twice, then counted as no answer and reported (never as usable)"
+  panel_verdict: wrong if (J1 and J2 both say usable=false) or (they disagree and J3 says usable=false); usable otherwise
+  privacy: judge outputs (they quote the calls) stay in ~/zen_experiments/filter1; the repo receives counts and ids only
+definitions:
+  our_fail: the stored call has at least one fired gate (validator, audit, caller, promise ... as in C1_STATUS) -- i.e. NOT spotless
+  our_spotless: no gate fired
+  precision_of_fails: P(panel wrong | our_fail)
+  escape_rate: "P(panel wrong | our_spotless)   # primary"
+  recall: P(our_fail | panel wrong)
+  agreement: Cohen kappa and raw agreement J1 vs J2 on usable/not; per-judge versions of every metric; J2-only escape rate (J2 is independent of the auditor family)
+  reported_bounds: one-sided 90% Clopper-Pearson upper bound for escape rate; Wilson 90% interval for the others; by source and by arm
+pass:
+  primary: "escape_rate point estimate <= 5% (with 38 spotless calls that is at most 1 escape: 1/38 = 2.6%, 2/38 = 5.3% fails)"
+  reported_with_it: the 90% one-sided upper bound on the escape rate
+  power_note: >
+    with 38 spotless calls the best case (0 escapes) has a 90% upper bound of 5.9%, so a bound <= 5% cannot be demonstrated on this set whatever happens;
+    the pass is on the point estimate as the owner specified, and the bound says how far the claim reaches
+  not_a_pass_condition: precision and recall (reported only)
+procedure:
+  1: identity gate for J2/J3 (canary already stored); fail -> stop, report
+  2: "pilot: 2 calls x J1,J2 (measures real tokens; replaces the assumed chars/2.2 estimate)"
+  3: all 53 x J1,J2; 3rd vote on disagreements; compute metrics with scripts/filter1_evaluate.py
+  4: stop and report; panel-wrong spotless calls are listed by id and judge defect KIND only; nothing is patched or re-scored
+budget:
+  cap_usd: 6.0
+  estimate_usd: "3.9   # 53 x Opus 3.0 + 53 x DeepSeek 0.6 + ~16 third votes x GLM 0.3 at assumed prices; token counts assumed (chars/2.2); the pilot replaces it"
+  prices: ASSUMED (Opus $5/$25 derived from proxy cost header; DeepSeek $1/$4 and GLM $1.5/$6 are conservative guesses, Vertex returns no cost)
+  hard_stop: the harness stops at 5.75 assumed
+amendments: []
