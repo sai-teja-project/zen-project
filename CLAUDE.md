@@ -61,6 +61,11 @@ Generator identity is recorded on every trace, item and manifest item.
 - **Never claim validation that has not happened:** no claim of native-speaker, human, benchmark, ranking or real-audio
   validation unless it has occurred. Synthetic recognition errors are text-level simulations.
 
+- **No model is chosen or ordered to save cost at the expense of quality (owner 2026-12-05).**
+  - The Opus auditor runs on EVERY call. Never skip it because a cheaper check already failed or passed.
+  - A second auditor is veto-only (it can reject, never approve) and is in addition to Opus, never instead of it.
+  - The second-auditor slot goes to the most ACCURATE independent model (not Gemini, not Anthropic), chosen on recall first and false fails second, not on price.
+  - Allowed cost levers: billing-only changes (prompt/context caching, batch/flex tiers) and changes that pass the quality floor in a paired test.
 - **Production calls set ranges, never targets (REF-2, owner 2026-11-30):**
   - Every reference statistic comes from the same language and domain slice we generate (automotive, hi-IN and ta-IN), labelled with
     its source slice and n. With fewer than 30 automotive good calls in a language, use that language's service-domain calls, mark
