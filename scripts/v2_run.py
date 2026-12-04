@@ -384,10 +384,6 @@ async def one(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
         return {**res, "status": "rejected", "gates": {"realisation": ["failed"]}, "meta": meta}
     rec, side, g, t, rd, located, a = final
     if drop_unrealised(g, plan): side.setdefault("dropped_unrealised", []).extend(plan.get("dropped_unrealised") or [])
-    if not mock and (opening_profile() or {}).get("shadow_auditor"):          # FILTER-1 (owner 2026-12-04): shadow mode, records only, never decides
-        from zen.engine.shadow_auditor import shadow_audit as _shadow
-        side["shadow_auditor"] = await _shadow(rec.trace, out / "api_ledger.jsonl", ref=plan["plan_id"])
-        _lve("shadow_audit", "shadow_auditor", {k: v for k, v in side["shadow_auditor"].items() if k != "defects"} | {"defect_count": len(side["shadow_auditor"].get("defects") or [])}, call=plan["plan_id"])
     (out / "calls").mkdir(parents=True, exist_ok=True)
     (out / "calls" / f"{plan['plan_id']}.json").write_text(json.dumps({"plan": plan, "trace": rec.trace, "validation": rec.validation,
                                                                        "side": {k: v for k, v in side.items() if k != "ir"}, "gates": g, "meta": meta}, ensure_ascii=False, default=str))
@@ -526,6 +522,10 @@ async def one_v3(plan: dict, out: Path, led: V2Ledger, mock: bool) -> dict:
             for k_, v_ in one_.items(): post.setdefault(f"{ap_}:{k_}", []).extend(v_)
         if post and gen_clean: g["audit"] = [x for v in post.values() for x in v]
         elif post: side["audit_screening"] = {k_: v_ for k_, v_ in post.items()}      # not part of the verdict
+    if (not mock or os.environ.get("ZEN_SHADOW_IN_MOCK") == "1") and (opening_profile() or {}).get("shadow_auditor"):          # FILTER-1 (owner 2026-12-04): shadow mode, records only, never decides
+        from zen.engine.shadow_auditor import shadow_audit as _shadow
+        side["shadow_auditor"] = await _shadow(rec.trace, out / "api_ledger.jsonl", ref=plan["plan_id"])
+        _lve("shadow_audit", "shadow_auditor", {k: v for k, v in side["shadow_auditor"].items() if k != "defects"} | {"defect_count": len(side["shadow_auditor"].get("defects") or [])}, call=plan["plan_id"])
     (out / "calls").mkdir(parents=True, exist_ok=True)
     (out / "calls" / f"{plan['plan_id']}.json").write_text(json.dumps({"plan": plan, "trace": rec.trace, "validation": rec.validation,
         "side": side, "gates": g, "meta": {"engine": V3.VERSION, "requests": len(rec.requests), "per_turn": os.environ.get("ZEN_V3_PER_TURN") == "1",

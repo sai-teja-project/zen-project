@@ -90,13 +90,18 @@ async def run(root: Path, cap: float) -> None:
         else: cl = FC.claims_for(row, call, results)
         if not cl: return
         _, user = render(c["file"]); static = FC.SYS + "\n\n" + user; ask = "=== CLAIMS ===\n" + "\n".join(f"C{i + 1}. {x}" for i, x in enumerate(cl)) + "\n\nGive your verdicts now."
+        from zen.privacy.prod_index import check_request
+        guarded = bool(check_request(LLMRequest(system=static, messages=[Message(role="user", content=ask)], tools=[], stage="screen_escape_factcheck", max_tokens=5, metadata={})))
+        if guarded:                                                 # a model-written line in this call matches a production string (>5 words): the guard refuses injected text, so the call goes in the USER message
+            static, ask = FC.SYS, user + "\n\n" + ask                # (privacy-guard/2: model-written call content is logged, not blocked); uncached for this call; recorded in the report
+        (OUT / f"guarded__{c['id']}.json").write_text(json.dumps({"id": c["id"], "transcript_in_user_message": guarded}))
         for v in (1, 2, 3):
             f = OUT / f"fact__{c['id']}__v{v}.json"
             if f.exists(): continue
             if fspend[0] > FCAP: return
             o = None
             for att in range(3):
-                x = await client.complete(LLMRequest(system=static, messages=[Message(role="user", content=ask)], tools=[], stage="screen_escape_factcheck", max_tokens=2000, stable_prefix=len(static), metadata={"ref": f"sec-{c['id']}-{v}-{att}"}))
+                x = await client.complete(LLMRequest(system=static, messages=[Message(role="user", content=ask)], tools=[], stage="screen_escape_factcheck", max_tokens=2000, stable_prefix=len(static) if not guarded else None, metadata={"ref": f"sec-{c['id']}-{v}-{att}"}))
                 fspend[0] += x.usage.cost_usd; m = re.search(r"\{.*\}", x.text or "", re.S)
                 try: o = json.loads(m.group(0)); assert isinstance(o["claims"], list); break
                 except Exception: o = None

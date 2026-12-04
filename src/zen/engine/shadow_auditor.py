@@ -41,6 +41,9 @@ def _post(system: str, user: str) -> dict:
 
 async def shadow_audit(trace: dict, ledger_path: Path | None = None, ref: str = "") -> dict:
     """{usable, defects, served_model, identity_ok, tokens, usd_assumed} or {error}; never raises."""
+    import os
+    if os.environ.get("ZEN_SHADOW_STUB") == "1":              # plumbing tests and the mock preflight: no network, canned verdict
+        return {"usable": True, "defects": [], "served_model": MODEL, "identity_ok": True, "prompt_tokens": 0, "completion_tokens": 0, "usd_assumed": 0.0, "stub": True}
     t0 = time.time()
     try:
         d = await asyncio.to_thread(_post, RUBRIC.read_text(), render(trace)); served = str(d.get("model") or ""); u = d.get("usage") or {}

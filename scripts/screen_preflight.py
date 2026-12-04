@@ -125,11 +125,11 @@ def mock_gate_preflight(jobs: list[dict], out: Path, workers: int = 6, reuse_fro
         if d.exists(): import shutil; shutil.rmtree(d)
         d.mkdir(parents=True); (d / "plans.json").write_text(json.dumps([j["plan"]], ensure_ascii=False, indent=1))
         cmd = [sys.executable, str(REPO / "scripts/v2_run.py"), str(d), "--calls", "1", "--seed", str(j.get("seed", 1)), "--resume-plans", str(d / "plans.json"), "--start", "0", "--profile", j.get("profile", "zen-v3-gold"), "--no-world-register", "--mock"]
-        r = subprocess.run(cmd, cwd=REPO, env={**os.environ, "PYTHONPATH": str(REPO / "src")}, capture_output=True, text=True, timeout=600)
+        r = subprocess.run(cmd, cwd=REPO, env={**os.environ, "PYTHONPATH": str(REPO / "src"), "ZEN_SHADOW_IN_MOCK": "1", "ZEN_SHADOW_STUB": "1"}, capture_output=True, text=True, timeout=600)
         fs = sorted(d.glob("calls/*.json")); row = {"job": j["id"], "profile": j.get("profile"), "rc": r.returncode, "call": bool(fs), "prompt_gate_hits": [], "agent_prompt_chars": None, "agent_prompt_sha": None, "reuse_prompt_equal": None}
         if fs:
             c = json.loads(fs[0].read_text()); pr = c["trace"].get("agent_system_prompt") or ""; row.update(agent_prompt_chars=len(pr), agent_prompt_sha=hashlib.sha256(pr.encode()).hexdigest()[:16], prompt_gate_hits=prompt_gate_hits(c.get("gates") or {}) + prompt_rule_issues(c["trace"]),
-                                                                                 gates_in_mock=sorted(c.get("gates") or {}))
+                                                                                 gates_in_mock=sorted(c.get("gates") or {}), shadow_ran=bool((c.get("side") or {}).get("shadow_auditor")))
             if reuse_from is not None:
                 old = sorted((reuse_from / "jobs" / j["id"]).glob("calls/*.json"))
                 if old: row["reuse_prompt_equal"] = (json.loads(old[0].read_text())["trace"].get("agent_system_prompt") or "") == pr
@@ -195,6 +195,10 @@ def main() -> None:
         mg = mock_gate_preflight(list(first.values()), Path(a.out).expanduser())
         for r in mg:
             if r["rc"] != 0 or not r["call"]: problems.append(f"mock call failed for {r['job']} (rc {r['rc']})")
+            from zen.simulation.opening import profile as _prof
+            os.environ["ZEN_PROFILE"] = r.get("profile") or ""
+            if (_prof() or {}).get("shadow_auditor") and r["call"] and not r.get("shadow_ran"): problems.append(f"shadow auditor did not run in the mock call of {r['job']} (profile asks for it)")   # screen-hydrogen-high defect: the hook sat in the wrong function
+            os.environ.pop("ZEN_PROFILE", None)
             if r["prompt_gate_hits"]: problems.append(f"prompt-reading gate failed in the mock call of {r['job']}: " + "; ".join(r["prompt_gate_hits"])[:200])
     for s, rs in iso.items():
         want = {"-": [], "caller": ["caller"], "agent": ["agent"], "combo": ["agent", "audit", "caller"], "prompt": []}.get(per_setting[s]["factor"], None)
