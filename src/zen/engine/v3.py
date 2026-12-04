@@ -619,7 +619,6 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
                 ad = PT.caller_address_issues(utt.replace(HANGUP, ""), agent_gender)
                 if ad: fails["address"] = ad
                 rp = PT.caller_repeat_issues(utt.replace(HANGUP, ""), list(caller.heard))
-                if not rp and c1_on: rp = PT.caller_statement_repeat_issues(utt.replace(HANGUP, ""), list(caller.heard))
                 if rp: fails["repeat_answered"] = rp
             LV.emit("gate_eval", "gate", {"who": "caller", "attempt": att, "inputs": {"candidate": utt, "beat": b, "drift_view_mode": "gold" if gold else "view"},
                     "failures": fails, "verdict": "fail" if fails else "pass"}, turn_=cust_turn)

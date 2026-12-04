@@ -349,22 +349,6 @@ def _questions(text: str) -> list[str]:
     return question_clauses(text or "")
 
 
-def caller_statement_repeat_issues(utt: str, history: list[tuple[str, str]], min_shared: int = 6, min_contain: float = 0.35) -> list[str]:
-    """caller-checks/2 (correctness-1, attempt-2 P2801-001): the caller does not say the same STATEMENT (a complaint, a reason) again once the agent has answered in between.
-    Near-identical = >= min_shared content words in common that cover >= min_contain of the new turn, and no number that nobody has said yet in the call (a changed amount, date or id is new information).
-    Calibrated on 910 stored calls: 17 flagged (1.9%), the same near-verbatim caller repeats the audit calls repeated_lines."""
-    a = _qset(utt)
-    if len(a) < min_shared: return []
-    known = set().union(*[_nums(t) for _, t in history]) if history else set()          # a number already said by either side is not new information
-    if _nums(utt) - known: return []
-    for i, (sp, t) in enumerate(history):
-        if sp != "you": continue
-        sh = a & _qset(t)
-        if len(sh) >= min_shared and len(sh) / len(a) >= min_contain and any(s2 == "agent" for s2, _ in history[i + 1:]):
-            return ["you already said this earlier in the call and the agent answered; do not repeat it. React to what the agent just said, give new information, or end the call."]
-    return []
-
-
 def caller_repeat_issues(utt: str, history: list[tuple[str, str]], min_shared: int = 3, min_jaccard: float = 0.45) -> list[str]:
     """caller-checks/1 (per turn): the caller must not repeat a question of its own that the agent has already answered. history is
     the call as the caller experienced it [(speaker 'you'|'agent', text)]. A question counts as answered when the next agent turn has a

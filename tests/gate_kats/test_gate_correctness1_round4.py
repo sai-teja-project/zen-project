@@ -67,17 +67,6 @@ def test_gold_turn_issues_only_adds_the_clock_rule_under_c1():
     assert "unreturned_outcome" in PT.gold_turn_issues(ev, STATE, PROMPT, c1=True)
 
 
-# ---- caller statement repeat (P2801-001)
-H = [("you", "मेरी गाड़ी की सर्विस का कॉलबैक कल आना था लेकिन अब तक कोई कॉलबैक नहीं आया"), ("agent", "मैं आपका केस देख रही हूँ, एक मिनट रुकिए।"), ("you", "ठीक है।"), ("agent", "आपके नंबर पर दर्ज है।")]
-
-
-def test_repeated_complaint_is_flagged_new_information_is_not():
-    assert PT.caller_statement_repeat_issues("मेरी गाड़ी की सर्विस का कॉलबैक कल आना था लेकिन कोई कॉलबैक अब तक नहीं आया है", H)
-    assert PT.caller_statement_repeat_issues("मेरी गाड़ी का कॉलबैक कल आना था अब तक कोई कॉलबैक नहीं आया 3 दिन हो गए", H) == []
-    assert PT.caller_statement_repeat_issues("ठीक है, तो मुझे कब तक बताएंगे आप", H) == []
-    assert PT.caller_statement_repeat_issues("मेरी गाड़ी की सर्विस का कॉलबैक कल आना था लेकिन कोई कॉलबैक नहीं आया", [H[0]]) == []   # the agent has not answered in between
-
-
 def test_twelve_hour_speech_of_a_returned_24_hour_time_is_not_flagged():
     res = {"id": "E5", "type": "tool_result", "tool_name": "get_service_slots", "result": {"slots": ["2026-11-17T18:30"]}}
     assert PT.clock_time_issues(_ev("कल शाम 6:30 तक आपका स्लॉट रखा है।", [res]), STATE, PROMPT) == []

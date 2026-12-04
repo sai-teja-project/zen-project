@@ -87,3 +87,18 @@ def test_c1_agent_prompt_still_satisfies_every_spec_rule_the_control_prompt_sati
             if any(re.search(x, zen_old, re.I) for x in r["any_of"]):
                 assert any(re.search(x, zen_new, re.I) for x in r["any_of"]), (lang, name, r["rule"])
         assert COACHING_MARKER in new and "one point per turn" in zen_new
+
+
+def test_statement_draw_matches_the_ref2_reference_the_quality_floor_measures():
+    """correctness-1/3 (owner 2026-12-04): the c1 statement draw is independent-checked against the REF-2 reference values (not against the loader's own numbers):
+    hi/automotive statement median 7 / p90 20 (floor band 19-22), ta fallback 6 / 10; the unfiltered all-domain cadence (p90 33) is no longer the statement source."""
+    import json, statistics
+    from pathlib import Path
+    from zen.engine import correctness1 as C1
+    ref = json.loads((Path(__file__).resolve().parents[2] / "registries/linguistic/production_aggregates/ref2_reference_v2.json").read_text())["reference"]
+    for lang, key in (("hi-IN", "hi"), ("ta-IN", "ta")):
+        med = ref[key]["stats"]["caller_words.statement.median"]["value"]; p90 = ref[key]["stats"]["caller_words.statement.p90"]["value"]
+        ts = sorted(C1.length_target(f"P{i}", i % 25 + 1, lang, "अपनी समस्या बताइए।")["target"] for i in range(6000))
+        assert abs(statistics.median(ts) - med) <= 1, (lang, med)
+        assert abs(ts[int(0.9 * len(ts))] - p90) <= max(1, 0.1 * p90), (lang, p90)
+    assert C1.ref2_statement("hi-IN")["p90"] == 20 and C1.length_target("P1", 3, "hi-IN", "अपनी समस्या बताइए।")["p90"] == 20

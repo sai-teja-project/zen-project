@@ -13,7 +13,7 @@ import math
 import random
 import re
 
-VERSION = "correctness-1/2"
+VERSION = "correctness-1/3"
 RAISED = re.compile(r"<raised\s+id=\"([^\"]+)\"\s*/?>")
 
 
@@ -85,7 +85,23 @@ def _moves(language: str) -> dict:
     import json
     from zen.paths import PROMPTS
     d = json.loads((PROMPTS.parent / "registries/linguistic/production_aggregates/caller_cadence_v1.json").read_text())
-    return (d.get("words_per_move") or {}).get(language.split("-")[0]) or {}
+    mv = dict((d.get("words_per_move") or {}).get(language.split("-")[0]) or {})
+    st = ref2_statement(language)
+    if st: mv["statement"] = st                       # correctness-1/3: the statement draw uses the REF-2 reference the quality floor measures, not the unfiltered all-domain cadence pool
+    return mv
+
+
+def ref2_statement(language: str) -> dict | None:
+    """REF-2 caller_words.statement median / p90 for the language (hi: hi/automotive good calls; ta: the ta service-domain fallback, low n, labelled in the reference file).
+    Why not caller_cadence_v1 (hi statement p90 33): that file pools 4001 hi calls of ALL domains with no good-call filter; on the hi/automotive good calls the same statement definition gives p90 22 and
+    REF-2's gives 20 (docs/experiments/correctness_1/LENGTH_SOURCE_MATRIX.json). The difference is the call pool (about 11 words of p90), not the definition (about 2) and not the tokenisation."""
+    import json
+    from zen.paths import PROMPTS
+    f = PROMPTS.parent / "registries/linguistic/production_aggregates/ref2_reference_v2.json"
+    if not f.exists(): return None
+    st = ((json.loads(f.read_text()).get("reference") or {}).get(language.split("-")[0]) or {}).get("stats") or {}
+    md, p9 = st.get("caller_words.statement.median"), st.get("caller_words.statement.p90")
+    return {"n": p9.get("n_units"), "median": md["value"], "p90": p9["value"], "source": "ref2_reference_v2"} if md and p9 and md.get("value") and p9.get("value") else None
 
 
 def move_of(agent_text: str | None) -> str:
@@ -102,7 +118,7 @@ def move_of(agent_text: str | None) -> str:
 
 def length_target(plan_id: str, turn: int, language: str, agent_text: str | None) -> dict:
     """{move, median, p90, target}: a seeded log-normal draw through the move's production median and p90 (a range, not a point)."""
-    mv = move_of(agent_text); m = _moves(language).get(mv) or _moves(language).get("statement") or {"median": 8, "p90": 33}
+    mv = move_of(agent_text); m = _moves(language).get(mv) or _moves(language).get("statement") or {"median": 8, "p90": 20}
     med, p90 = float(m["median"]), float(m["p90"]); sigma = max(0.1, math.log(max(p90, med + 1) / max(med, 1.0)) / 1.2816)
     z = random.Random(f"c1-length|{plan_id}|{turn}").gauss(0, 1)
     t = max(1, int(round(med * math.exp(sigma * z)))); t = min(t, int(p90 * 1.5))
