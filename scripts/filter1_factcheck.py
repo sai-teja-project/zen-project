@@ -63,23 +63,31 @@ async def run() -> None:
     for f in (F1 / "results").glob("*.json"):
         d = json.loads(f.read_text()); results.setdefault(d["judge"], {})[d["id"]] = d
     todo = [r for r in res if (r["stored_spotless"] and r["panel_wrong"]) or ((not r["stored_spotless"]) and r["panel_wrong"] is False)]
-    OUT.mkdir(exist_ok=True); client = make_client("engine-claude-opus", ledger_path=F1 / "api_ledger_opus.jsonl", cache=False); sem = asyncio.Semaphore(4); spend = [0.0]
+    OUT.mkdir(exist_ok=True); client = make_client("engine-claude-opus-cached", ledger_path=F1 / "api_ledger_opus.jsonl", cache=False); sem = asyncio.Semaphore(4); spend = [0.0]; CAPF = 1.25
 
-    async def one(r, v):
-        f = OUT / f"{r['id'].replace(':', '_')}__v{v}.json"
-        if f.exists(): return
+    only = sys.argv[2] if len(sys.argv) > 2 else None
+    async def one(r):                                                              # the 3 votes of one call run in sequence so votes 2 and 3 read the cache written by vote 1
         call = json.loads(Path(mf[r["id"]]["file"]).read_text()); cl = claims_for(r, call, results)
-        if not cl: f.write_text(json.dumps({"id": r["id"], "vote": v, "no_claims": True})); return
-        _, user = render(mf[r["id"]]["file"]); user += "\n\n=== CLAIMS ===\n" + "\n".join(f"C{i + 1}. {c}" for i, c in enumerate(cl))
+        f0 = OUT / f"{r['id'].replace(':', '_')}__v1.json"
+        if not cl:
+            for v in (1, 2, 3): (OUT / f"{r['id'].replace(':', '_')}__v{v}.json").write_text(json.dumps({"id": r["id"], "vote": v, "no_claims": True}))
+            return
+        sysm, user = render(mf[r["id"]]["file"]); static = SYS + "\n\n" + user                    # static, byte-identical across the 3 votes -> cached prefix
+        ask = "=== CLAIMS ===\n" + "\n".join(f"C{i + 1}. {c}" for i, c in enumerate(cl)) + "\n\nGive your verdicts now."
         async with sem:
-            if spend[0] > 2.4: return
-            for att in range(3):
-                x = await client.complete(LLMRequest(system=SYS, messages=[Message(role="user", content=user)], tools=[], stage="filter1_factcheck", max_tokens=2000, metadata={"ref": f"f1fc-{r['id']}-{v}-{att}"}))
-                spend[0] += (x.usage.input_tokens * 4 + x.usage.output_tokens * 20) / 1e6; m = re.search(r"\{.*\}", x.text or "", re.S)
-                try: o = json.loads(m.group(0)); assert isinstance(o["claims"], list); break
-                except Exception: o = None
-            f.write_text(json.dumps({"id": r["id"], "vote": v, "n_claims": len(cl), "claims_sides": "escape" if r["stored_spotless"] else "ours", "result": o}, ensure_ascii=False))
-    await asyncio.gather(*[one(r, v) for r in todo for v in (1, 2, 3)]); print("factcheck spent (Opus $4/$20)", round(spend[0], 3), "calls", len(todo))
+            for v in (1, 2, 3):
+                f = OUT / f"{r['id'].replace(':', '_')}__v{v}.json"
+                if f.exists(): continue
+                if spend[0] > CAPF: return
+                o = None; usage = None
+                for att in range(3):
+                    x = await client.complete(LLMRequest(system=static, messages=[Message(role="user", content=ask)], tools=[], stage="filter1_factcheck", max_tokens=2000, stable_prefix=len(static), metadata={"ref": f"f1fc-{r['id']}-{v}-{att}"}))
+                    spend[0] += x.usage.cost_usd; usage = {"in": x.usage.input_tokens, "cache_read": x.usage.cached_tokens, "cache_write": x.usage.cache_write_tokens, "out": x.usage.output_tokens, "usd": round(x.usage.cost_usd, 5)}
+                    m = re.search(r"\{.*\}", x.text or "", re.S)
+                    try: o = json.loads(m.group(0)); assert isinstance(o["claims"], list); break
+                    except Exception: o = None
+                f.write_text(json.dumps({"id": r["id"], "vote": v, "n_claims": len(cl), "usage": usage, "result": o}, ensure_ascii=False))
+    await asyncio.gather(*[one(r) for r in todo if not only or r["id"] == only]); print("factcheck spent (Opus cached route, true prices)", round(spend[0], 3), "calls", len(todo))
 
 
 def report() -> None:
