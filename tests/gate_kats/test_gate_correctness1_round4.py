@@ -71,3 +71,11 @@ def test_twelve_hour_speech_of_a_returned_24_hour_time_is_not_flagged():
     res = {"id": "E5", "type": "tool_result", "tool_name": "get_service_slots", "result": {"slots": ["2026-11-17T18:30"]}}
     assert PT.clock_time_issues(_ev("कल शाम 6:30 तक आपका स्लॉट रखा है।", [res]), STATE, PROMPT) == []
     assert PT.clock_time_issues(_ev("कल शाम 7:45 तक आपका स्लॉट रखा है।", [res]), STATE, PROMPT)             # a time no tool returned
+
+
+def test_repeated_line_gate_survives_a_punctuation_only_sentence():
+    """round-4 c1 P2801-007: an earlier agent turn with a sentence of punctuation only made _norm_sent return [] (unhashable) and crashed the engine (void call)."""
+    ev = [{"id": "E1", "type": "agent_generated", "raw_text": "ठीक है। ... यह दूसरी बात है।"}, {"id": "E2", "type": "stt_final", "text": "जी"},
+          {"id": "E3", "type": "agent_generated", "raw_text": "ठीक है, बताइए आगे क्या करना है।"}]
+    assert PT.repeated_line_issues(ev) == []
+    assert PT._norm_sent("...") == "" and PT._norm_sent("A b, c!") == "a b c"

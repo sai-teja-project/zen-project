@@ -230,7 +230,7 @@ def unreturned_issues(events: list[dict], state: dict, prompt: str) -> list[str]
 
 
 def _norm_sent(s: str) -> str:
-    return re.sub(r"[^\w\s]", "", s.lower()).split() and " ".join(re.sub(r"[^\w\s]", " ", s.lower()).split())
+    return " ".join(re.sub(r"[^\w\s]", " ", s.lower()).split())          # "" for a punctuation-only sentence (it used to return [], which is unhashable: round-4 c1 P2801-007 crashed the engine)
 
 
 def repeated_line_issues(events: list[dict]) -> list[str]:
