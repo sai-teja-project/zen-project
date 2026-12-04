@@ -102,3 +102,12 @@ def test_statement_draw_matches_the_ref2_reference_the_quality_floor_measures():
         assert abs(statistics.median(ts) - med) <= 1, (lang, med)
         assert abs(ts[int(0.9 * len(ts))] - p90) <= max(1, 0.1 * p90), (lang, p90)
     assert C1.ref2_statement("hi-IN")["p90"] == 20 and C1.length_target("P1", 3, "hi-IN", "अपनी समस्या बताइए।")["p90"] == 20
+
+
+def test_question_rule_matches_production_rate_and_mix():
+    """correctness-1/4 (owner 2026-12-04): production question_ending is 0.534-0.623 (hi/automotive), so the rule says about half; consent is rare (0.03), missing_value is the main kind (0.295)."""
+    from zen.engine import correctness1 as C1
+    t = C1.call_handling("hi-IN")
+    assert "about half of your turns end in a question" in t and "most turns do not end in a question" not in t
+    assert "never ask two consent or permission questions back to back" in t and "do not ask permission for something the caller asked you to do" in t
+    assert "Permission and check-in questions are rare" in t

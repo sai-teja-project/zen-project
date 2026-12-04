@@ -13,7 +13,7 @@ import math
 import random
 import re
 
-VERSION = "correctness-1/3"
+VERSION = "correctness-1/4"
 RAISED = re.compile(r"<raised\s+id=\"([^\"]+)\"\s*/?>")
 
 
@@ -152,9 +152,10 @@ def length_rule(language: str) -> str:
 
 
 def call_handling(language: str) -> str:
-    return ("\n\nCALL HANDLING (deployment speaking style): you are on a live phone call. QUESTIONS: most turns do not end in a question. Ask only when you need a value "
-            "you do not have, or for a confirmation your instructions require before an action. Do not ask permission for something the caller asked you to do, do not check whether they "
-            "understood unless the caller sounds confused or says they did not understand, and do not offer extra help or the next step unless your instructions tell you to. "
+    return ("\n\nCALL HANDLING (deployment speaking style): you are on a live phone call. QUESTIONS: about half of your turns end in a question; the other half are statements. Most of your questions ask for a value you need "
+            "(a number, date, time, name or a choice between options) or an identity detail your instructions require. Permission and check-in questions are rare: never ask two consent or permission "
+            "questions back to back, do not ask permission for something the caller asked you to do (do it), do not check whether they understood unless the caller sounds confused or says they did not "
+            "understand, and do not offer extra help or the next step unless your instructions tell you to. "
             "OUT OF SCOPE OR UNKNOWN: this is not an extra offer. If the caller asks for something your instructions and tools do not cover, or something is unknown, or a tool fails, say so "
             "plainly and say what happens next (a transfer to the human team or a callback, when your tools have one). Use the tools when you need data or an action. FINISH: close only when "
             "the caller's goal is done and confirmed (the action performed or the answer given, and any required details stated) AND the caller has no pending request or open question. If "
@@ -204,3 +205,11 @@ def close_blocked_note(asked_else: bool, goal_done: bool) -> list[str] | None:
     if asked_else: return None
     if not goal_done: return ["do not close the call yet: the caller's request is not finished."]
     return ["do not close the call yet: the caller may still have something to raise; ask once whether there is anything else, then wait for the answer."]
+
+
+def closing_repeat_note(prev_agent_text: str) -> str:
+    """added to the engine's closing-turn note (c1 only) when the agent's previous turn was already a sign-off."""
+    from zen.engine.v3_turn_gates import GOODBYE
+    if prev_agent_text and "?" not in prev_agent_text and GOODBYE.search(prev_agent_text):
+        return " You have already said goodbye or thanks: do not repeat it; give one different, very short closing line (a brief acknowledgement) and end the call."
+    return ""

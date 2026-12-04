@@ -85,6 +85,13 @@ EVENT_BEATS = {"tool_fault", "silence", "barge_in"}
 BEAT_VERIFY_VERSION = "beat-verify/3"
 
 
+def _spoken_number(utt: str, distinct: int = 1) -> bool:
+    """the utterance says >= `distinct` different numbers in words or digits (an ambiguous value needs two: 'three lakh or three and a half lakh')."""
+    from zen.validation.spoken_numbers import heard_values
+    try: return len({v for v, _ in heard_values(utt or "") if v >= 10}) >= distinct
+    except Exception: return False
+
+
 def verify(b: dict, utt: str, events: list, k0: int, applied: bool = False) -> bool:
     """Did the beat happen? Code checks the caller's words (entity / act) or the events since the beat became current (event).
     beat-verify/3 (amendment 26): an stt_confusion beat is realised ONLY when the channel applied the corruption to the recognised text
@@ -97,6 +104,9 @@ def verify(b: dict, utt: str, events: list, k0: int, applied: bool = False) -> b
     # caller turn's window (k0), so the old window never saw it (GOLD-T1b 000, 004, 008: fault fired, recorded as dropped).
     new = events if k in EVENT_BEATS else events[k0:]
     if k == "tool_fault":
+        from zen.engine import correctness1 as C1
+        if C1.active():                                       # beat-verify/4 (correctness-1/4): empty_result / partial_result / schema_mismatch faults are annotated tool_results, not tool_errors
+            return any((e.type == "tool_error" or (e.type == "tool_result" and (getattr(e, "annotations", None) or {}).get("fault"))) and (not b.get("tool") or e.tool_name == b["tool"]) for e in new)
         return any(e.type == "tool_error" and (not b.get("tool") or e.tool_name == b["tool"]) for e in new)
     if k in ("silence",):
         return any(e.type == "no_input" for e in new)
@@ -105,7 +115,9 @@ def verify(b: dict, utt: str, events: list, k0: int, applied: bool = False) -> b
     if k in ("gives_key_early", "ambiguous_value", "gives_arguments"):
         v = (b.get("value") or "").lower()
         tail = re.search(r"\d{3,}$", v)
-        return bool(v and (v in low.replace(" ", "") or v in low or (tail and tail.group(0) in low))) or (not v and bool(re.search(r"\d", low)))
+        from zen.engine import correctness1 as C1
+        spoken = bool(C1.active() and not v and _spoken_number(utt, 2 if k == "ambiguous_value" else 1))               # beat-verify/4 (c1): a caller says amounts in words ("तीन लाख"), not digits
+        return bool(v and (v in low.replace(" ", "") or v in low or (tail and tail.group(0) in low))) or (not v and bool(re.search(r"\d", low))) or spoken
     if k == "temporal_request":
         return bool(TEMPORAL.search(utt or ""))
     if k in ("bridge_word", "language_switch"):
@@ -678,6 +690,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     # gets the closing turn (GOLD-T4 007, 011 ended on a caller line at the cap because the plan alone exempted them).
     if gold and not failed and ended_by in ("turn_cap", "customer") and not (drop_planned and ended_by == "customer"):
         close_note = TB.closing_note(ended_by, not goal_done()).replace("{END}", END)
+        if c1_on: close_note += C1.closing_repeat_note(agent_texts[-1] if agent_texts else "")            # correctness-1/4: the closing turn after the caller's goodbye must not repeat the agent's own sign-off
         line, ended, fail = await gated_agent_turn(agent_turns, closing=True, first_note=close_note); agent_turns += 1
         side["closing_turn"] = {"after": ended_by, "failed": bool(fail), "goal_pending": not goal_done()}
         side["turn_budget"].update({"free_beat_turns": free[0], "agent_turns_at_close": agent_turns})

@@ -1,0 +1,36 @@
+# correctness-1 FINAL check (owner request 2026-12-04): 30 FRESH plans, c1 only plus a 10-plan control subset. PRE-REGISTERED here, before any plan is generated and before any paid call.
+# Not a repair round (the two allowed repair rounds are used: attempt 2, round 4). Criteria are identical to registries/evaluation/correctness_1.yaml; nothing is loosened.
+version: correctness-1-final
+status: pre-registered   # 2026-12-04; spend NOT approved: awaiting the owner's budget approval
+profile_under_test: zen-v3-gold-c1 at the commit tagged in the launch addendum (the tree that passes the full suite and the blocking preflight)
+plans:
+  n: 30
+  hi_IN: 15
+  ta_IN: 15
+  seed: 2901                 # fresh: attempt 2 / round 4 used 2801; none of those 30 plans is reused
+  generation: "scripts/screen_stage1.py plan generation as for seed 2801 (code only, no model call for the plan skeleton; situations via the planner); mix naturalistic and planted as in correctness-1"
+  pinned_by: "PLANS_SHA256 in a launch addendum, written after generation and BEFORE the first call; the plan set is not edited afterwards (a plan that fails the one-plan preflight is replaced by the next plan of the same archetype and language, by addendum, as in addendum 4)"
+  step_0_planner_eligibility: "before generation: an stt_confusion / ambiguous_value / gives_key plant is planned only for a slot the archetype's agent flow requests (PLANT_AUDIT.json: P2801-003 planted a registration confusion on a flow that never asks for it)"
+arms:
+  c1: {profile: zen-v3-gold-c1, plans: 30, role: "all pass criteria apply to this arm"}
+  c1-control: {profile: zen-v3-gold, plans: 10, role: "comparison on 10 of the same plans: 5 hi + 5 ta, the first five of each language in plan order"}
+pass_criteria:               # same as correctness-1
+  spotless_rate: ">= 0.90 (27 of 30)"
+  world_contradictions: "0"
+  void_calls: "0"
+  hard_gate_hits_in_accepted_calls: "0 (hard-gate-hit/2)"
+  failure_labelling: "every non-spotless call labelled agent | caller | gate_false_positive | world | pipeline with call, turn and event ids"
+  quality_floor: "QUALITY_FLOOR/1 holds: no core realism statistic worse than GOLD-T5; application-verified plant realisation >= 0.889 (beat-verify/4 for c1; the same stored-call re-score is reported for control with its own checker)"
+reported_not_gated:
+  - "spotless point estimate with a one-sided 90% Wilson lower bound (n = 30 gives the 27/30 rule low power: P(>= 27/30) is 0.12 at a true rate of 0.80, 0.32 at 0.85, 0.65 at 0.90, 0.94 at 0.95; a fail is not proof the true rate is below 0.90)"
+  - "core realism stats in hi-IN (question_ending_rate, consent_back_to_back_rate, agent_words.all.p90, caller_words.statement.p90) with the production band; ta-IN stats against the ta service-domain fallback, report-only (REF-2: ta/automotive has 2 good calls)"
+  - "question kind mix (consent, check_in, missing_value, identity, choice) against production"
+early_stop:
+  after_plans: 10
+  stop_if_spotless_at_most: 6          # first 10 c1 plans in plan order; with k <= 6 the best final is k + 20 < 27
+  note: "no other early stop; a void call is counted and never dropped; a crash-induced void may be re-run only by addendum, the void staying in the record"
+protocol:
+  budget_estimate_usd: "30 c1 x about $0.40 + 10 control x about $0.37 = about $15.7; hard cap proposed $18.00 (the c1 mean was $0.39 in attempt 2 and about $0.37 in round 4; retries from the new gates add a few percent)"
+  stage_a: "plans 0:10 (c1 x10 + the control plans that fall in them), early-stop check, then stage B plans 10:30 (c1 only)"
+  before_spend: "full suite (certification rule), commit, push, blocking preflight --mock-gates on the committed tree for every job, plans sha256 pinned"
+  rule: "no prompt, gate or checker change after the plan set is pinned; a defect found mid-run is reported, not patched"

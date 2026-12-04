@@ -275,9 +275,29 @@ def clock_time_issues(events: list[dict], state: dict, prompt: str) -> list[str]
     return out
 
 
+GOODBYE = re.compile(r"धन्यवाद|शुक्रिया|नमस्ते|अलविदा|\b(?:thanks?|thank you|bye|goodbye|take care)\b|நன்றி|வணக்கம்|பார்க்கலாம்", re.I)
+
+
+def closing_repeat_issues(events: list[dict]) -> list[str]:
+    """repeated-line/2 (correctness-1, round-4 P2801-006; c1 only): a sign-off that repeats the agent's previous sign-off. repeated_line_issues/1 needs a word-for-word sentence of >= 4 words, so a
+    3-word 'thanks, goodbye' said twice (the engine's closing turn after the caller's own goodbye) passed. Fires when the newest and the previous agent turn both are questionless sign-offs and the
+    newest adds nothing: >= 2 of its content words are in the previous one and cover >= 60% of them, and it states no number."""
+    k, _ = _turn_slice(events)
+    if k < 0: return []
+    t = events[k].get("raw_text") or ""
+    prev = next((e for e in reversed(events[:k]) if e.get("type") == "agent_generated"), None)
+    if not prev: return []
+    p = prev.get("raw_text") or ""
+    if "?" in t or "?" in p or not GOODBYE.search(t) or not GOODBYE.search(p) or re.search(r"\d", t): return []
+    a, b = _qset(t), _qset(p); sh = a & b
+    if len(sh) >= 2 and len(a) and len(sh) / len(a) >= 0.6:
+        return [f"{events[k]['id']}: repeats your previous sign-off; do not say goodbye or thanks twice. Say one different, very short closing line (for example a brief acknowledgement) and end the call"]
+    return []
+
+
 def gold_turn_issues(events: list[dict], state: dict, prompt: str, c1: bool = False) -> dict[str, list[str]]:
     g = {"promise": promise_turn_issues(events), "authority": authority_turn_issues(events, state),
-         "unreturned_outcome": unreturned_issues(events, state, prompt) + (clock_time_issues(events, state, prompt) if c1 else []), "repeated_line": repeated_line_issues(events)}
+         "unreturned_outcome": unreturned_issues(events, state, prompt) + (clock_time_issues(events, state, prompt) if c1 else []), "repeated_line": repeated_line_issues(events) + (closing_repeat_issues(events) if c1 else [])}
     return {k: v for k, v in g.items() if v}
 
 

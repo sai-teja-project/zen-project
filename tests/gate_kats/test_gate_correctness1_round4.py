@@ -79,3 +79,28 @@ def test_repeated_line_gate_survives_a_punctuation_only_sentence():
           {"id": "E3", "type": "agent_generated", "raw_text": "ठीक है, बताइए आगे क्या करना है।"}]
     assert PT.repeated_line_issues(ev) == []
     assert PT._norm_sent("...") == "" and PT._norm_sent("A b, c!") == "a b c"
+
+
+# ---- repeated sign-off (round-4 P2801-006)
+def _two(p, t):
+    return [{"id": "E1", "type": "agent_generated", "raw_text": p}, {"id": "E2", "type": "stt_final", "text": "ठीक है"}, {"id": "E3", "type": "agent_generated", "raw_text": t}]
+
+
+def test_repeated_signoff_is_flagged_under_c1_only():
+    ev = _two("आपका काम हो गया है, धन्यवाद मैम, नमस्ते।", "धन्यवाद मैम, नमस्ते।")
+    assert PT.repeated_line_issues(ev) == []                                                    # the old exact-sentence gate misses it
+    assert PT.closing_repeat_issues(ev)
+    assert "repeated_line" in PT.gold_turn_issues(ev, {}, "", c1=True) and "repeated_line" not in PT.gold_turn_issues(ev, {}, "")
+    assert PT.closing_repeat_issues(_two("ஆச்சு, நன்றி மேடம், வணக்கம்.", "நன்றி மேடம், வணக்கம்."))
+
+
+def test_a_different_closing_or_a_question_or_a_number_is_not_a_repeat():
+    assert PT.closing_repeat_issues(_two("आपका काम हो गया है, धन्यवाद मैम, नमस्ते।", "ठीक है, ध्यान रखिए।")) == []
+    assert PT.closing_repeat_issues(_two("धन्यवाद मैम, और कुछ चाहिए?", "धन्यवाद मैम, नमस्ते।")) == []                 # the previous turn asks: the caller answered it
+    assert PT.closing_repeat_issues(_two("धन्यवाद मैम, नमस्ते।", "धन्यवाद मैम, आपका नंबर 4521 है, नमस्ते।")) == []        # new information
+    assert PT.closing_repeat_issues(_two("आपकी बुकिंग हो गई है।", "धन्यवाद, नमस्ते।")) == []                          # the previous turn was no sign-off
+
+
+def test_closing_note_adds_the_no_repeat_line_only_after_a_signoff():
+    from zen.engine import correctness1 as C1
+    assert "do not repeat it" in C1.closing_repeat_note("धन्यवाद मैम, नमस्ते।") and C1.closing_repeat_note("आपका नंबर बताइए?") == "" and C1.closing_repeat_note("") == ""

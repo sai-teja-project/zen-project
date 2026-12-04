@@ -1,0 +1,17 @@
+{
+ "scope": "every plant not application-verified in c1 and control calls of attempt 2 and round 4 (3 distinct plants in 2 plans; the same plants recur because the same 10 plans were run twice; counts and ids only)",
+ "plants": [
+  {"plan": "P2801-003", "lang": "ta-IN", "plant": "stt_confusion:registration", "sets": ["a2 c1", "r4 c1", "a2 control"],
+   "cause": "plan/world mismatch: the agent never asks for a registration number on this RESCHEDULE path (it identifies by appointment id), so the confusion had no value to corrupt; 0 applied conditions, beat never done",
+   "fix": "planner eligibility: an stt_confusion plant is planned only for a slot the archetype's agent flow requests from the caller (checked against the archetype's required slots / tool inputs). Applies to the fresh plan generation, not to the pinned old plans."},
+  {"plan": "P2801-008", "lang": "hi-IN", "plant": "tool_fault:get_exchange_valuation", "sets": ["a2 c1", "r4 c1", "a2 control", "r4 control"],
+   "cause": "CHECKER MISSED: the sandbox did inject the fault (schema_mismatch, annotated on the first get_exchange_valuation tool_result) but beat-verify/3 counted only tool_error events; empty_result / partial_result / schema_mismatch faults are annotated tool_results",
+   "fix": "beat-verify/4 (c1): an annotated fault result for the beat's tool verifies it. Implemented with KATs (tests/unit/test_beat_verify_c1.py). c1 only; the control checker is unchanged, so stored calls can be re-scored offline for both arms."},
+  {"plan": "P2801-008", "lang": "hi-IN", "plant": "caller_act:ambiguous_value:loan_amount", "sets": ["a2 c1", "r4 c1", "a2 control", "r4 control"],
+   "cause": "c1: CHECKER MISSED (the caller said two different amounts in words at turn 5, no digits; verify required a digit). control: CALLER NEVER RAISED it (no pending-beat turn with two different numbers)",
+   "fix": "beat-verify/4 (c1): an ambiguous_value beat verifies on two different spoken numbers (words or digits). Control unchanged."}
+ ],
+ "rescore_offline": {"c1 attempt 2": {"planted": 12, "old": 9, "old_rate": 0.75, "beat_verify_4": 11, "rate": 0.917}, "c1 round 4 (+rerun)": {"planted": 12, "old": 9, "old_rate": 0.75, "beat_verify_4": 11, "rate": 0.917},
+                    "control a2+r4": {"planted": 16, "old": 11, "old_rate": 0.688, "tool_fault_fix_only": 13, "rate": 0.812}},
+ "reading": "plants 0.75 was two plans (the same plants every time), not random misses: 1 planner mismatch (P2801-003) and 2 checker misses (P2801-008). With the checker fixed c1 is 0.917 (floor 0.889); the planner fix is needed so a fresh set does not plant unaskable values."
+}
