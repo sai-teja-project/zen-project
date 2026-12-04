@@ -450,10 +450,12 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
     agent_texts: list[str] = []
     from zen.engine import consent_gate as CG                      # amendment 28: per-turn gate unwarranted_consent_or_offer (profile zen-v3-gold-cg only)
     cg_on = gold and CG.active()
+    c1_on = gold and C1.active()                                    # correctness-1/2: closing-question gate, close note, caller statement-repeat (profile zen-v3-gold-c1 only)
+    side["closing_question_gate"] = {"active": c1_on, "fired": 0, "accepted_after_retries": 0, "close_allowed_after_decline": 0}
     cg_tools = CG.guarded_tool_names(sit.domain or "automotive", list(world.scenario.tools)) if cg_on else set()
     side["consent_gate"] = {"version": CG.VERSION, "active": cg_on, "guarded_tools": sorted(cg_tools), "fired": 0, "accepted_after_retries": 0}
     gate_ctx = lambda evs: {**PT.agent_gate_issues(evs, world.initial_state, agent_system, sit.language, priv, persona),
-                            **(PT.gold_turn_issues(evs, world.initial_state, agent_system) if gold else {}),   # GOLD-T1b: A1/G1/outcome/S3 per turn
+                            **(PT.gold_turn_issues(evs, world.initial_state, agent_system, c1=C1.active()) if gold else {}),   # GOLD-T1b: A1/G1/outcome/S3 per turn
                             **({CG.GATE: CG.consent_issues(evs, sit.language, cg_tools, agent_system)} if cg_on and CG.consent_issues(evs, sit.language, cg_tools, agent_system) else {})}
     base_issues = gate_ctx(PT._dicts(rt.events)) if per_turn else {}
 
@@ -529,11 +531,21 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
             ri = [] if gold else PT.rate_issues(agent_texts + [line])
             if ri: fails["realism_rate"] = ri
             if cg_on and CG.GATE in fails: side["consent_gate"]["fired"] += 1
+            if c1_on and not closing:
+                cq = C1.closing_question_issues(agent_texts, line, goal_done())
+                if cq: fails["closing_question"] = cq; side["closing_question_gate"]["fired"] += 1
+                if att > MAX_RETRY and set(fails) == {"closing_question"}:        # this gate alone never rejects the call: the turn stands and is counted
+                    fails.pop("closing_question"); side["closing_question_gate"]["accepted_after_retries"] += 1
+                    LV.emit("decision", "gate", {"what": "closing_question_accepted_after_retries", "turn": k, "attempt": att})
             if cg_on and att > MAX_RETRY and set(fails) == {CG.GATE}:      # last attempt: this gate alone never rejects the call; the turn stands and is counted
                 fails.pop(CG.GATE); side["consent_gate"]["accepted_after_retries"] += 1
                 LV.emit("decision", "gate", {"what": "consent_gate_accepted_after_retries", "turn": k, "attempt": att})
             ho = PT.handoff_done(evs)
             cb = PT.close_blocked(ended, pending(), drop_planned, GENERIC_BEATS, handoff=ho) if gold and not closing else []
+            if cb and c1_on:                                                 # correctness-1/2: the note never tells the agent to ask "anything else?" a second time
+                asked_ = any(C1.anything_else_question(t_) for t_ in agent_texts)
+                cb = C1.close_blocked_note(asked_, goal_done()) or []
+                if asked_ and not cb: side["closing_question_gate"]["close_allowed_after_decline"] += 1
             if cb: fails["early_close"] = cb
             elif gold and ended and ho and pending():          # early-ending/2: closing after a successful transfer; pending beats are dropped
                 side.setdefault("closed_after_handoff", []).append({"turn": k, "pending": (pending() or {}).get("kind")})
@@ -607,6 +619,7 @@ async def run_call(plan: dict, sit, clients: dict, side: dict) -> Any:
                 ad = PT.caller_address_issues(utt.replace(HANGUP, ""), agent_gender)
                 if ad: fails["address"] = ad
                 rp = PT.caller_repeat_issues(utt.replace(HANGUP, ""), list(caller.heard))
+                if not rp and c1_on: rp = PT.caller_statement_repeat_issues(utt.replace(HANGUP, ""), list(caller.heard))
                 if rp: fails["repeat_answered"] = rp
             LV.emit("gate_eval", "gate", {"who": "caller", "attempt": att, "inputs": {"candidate": utt, "beat": b, "drift_view_mode": "gold" if gold else "view"},
                     "failures": fails, "verdict": "fail" if fails else "pass"}, turn_=cust_turn)

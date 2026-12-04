@@ -67,7 +67,7 @@ def test_agent_edits_keep_handover_and_tool_failure_behaviour():
     assert "unless the caller sounds confused or says they did not understand" in out
     assert "OUT OF SCOPE OR UNKNOWN" in out and "a transfer to the human team or a callback" in out
     assert "emojis or URLs" in out
-    assert "you may ask once whether there is anything else, only at the close and never mid-call" in out
+    assert "no pending request or open question" in out and "at most once in the whole call, only after the goal is done" in out and "never ask it again" in out        # correctness-1/2 finish rule
     assert "hand the floor back" not in out
 
 

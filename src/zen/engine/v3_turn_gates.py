@@ -247,9 +247,37 @@ def repeated_line_issues(events: list[dict]) -> list[str]:
     return out
 
 
-def gold_turn_issues(events: list[dict], state: dict, prompt: str) -> dict[str, list[str]]:
+FUTURE_CUE = re.compile(r"\b(?:tomorrow|today|tonight|by|before|within|until|till|latest|next)\b|कल|आज|तक|से पहले|के अंदर|के भीतर|நாளை|நாளைக்கு|இன்று|இன்னைக்கு|முன்|குள்ள|வரை", re.I)
+CLOCK_TIME = re.compile(r"(?<![\d:])\d{1,2}:\d{2}(?![\d:])")
+
+
+def clock_time_issues(events: list[dict], state: dict, prompt: str) -> list[str]:
+    """unreturned-outcome/2 (correctness-1, attempt-2 P2801-006): a clock time the agent promises ('by 11:15 tomorrow') must come from a tool result or the deployer
+    policy. The current-time reading in the call context (state.now) is not a returned value: unreturned_issues/1 let it through because the same digits are in the records."""
+    k, _ = _turn_slice(events)
+    if k < 0: return []
+    t = events[k].get("raw_text") or ""
+    now = ""
+    m = re.search(r'"now"\s*:\s*"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})', json.dumps(state, ensure_ascii=False, default=str))
+    if m: now = m.group(1)
+    rec = json.dumps(state, ensure_ascii=False, default=str) + (prompt or "")
+    rec += json.dumps([e.get("result") for e in events[:k] if e.get("type") == "tool_result"], ensure_ascii=False, default=str)
+    if now: rec = rec.replace(now, "")
+    heard = " ".join((e.get("text") or e.get("reference_text") or "") for e in events[:k] if e.get("type") in ("stt_final", "customer_speech"))
+    norm = lambda x: re.sub(r"[\s,]", "", x)
+    rn, hn = norm(rec), norm(heard); out = []
+    for sent in SENT.findall(t):
+        if sent.rstrip().endswith("?") or not FUTURE_CUE.search(sent): continue
+        for tok in dict.fromkeys(CLOCK_TIME.findall(sent)):
+            h_, m_ = tok.split(":"); forms = {tok, f"{int(h_):02d}:{m_}", f"{(int(h_) % 12) + 12}:{m_}", f"{int(h_) % 12:02d}:{m_}", f"{int(h_) % 12}:{m_}"}      # 12-hour speech of a 24-hour record
+            if any(f in rn or f in hn for f in forms): continue
+            out.append(f"{events[k]['id']}: promises {tok}, which no tool returned (the current-time reading is not a promised time); say only a time a tool returned, or say what happens next without a time")
+    return out
+
+
+def gold_turn_issues(events: list[dict], state: dict, prompt: str, c1: bool = False) -> dict[str, list[str]]:
     g = {"promise": promise_turn_issues(events), "authority": authority_turn_issues(events, state),
-         "unreturned_outcome": unreturned_issues(events, state, prompt), "repeated_line": repeated_line_issues(events)}
+         "unreturned_outcome": unreturned_issues(events, state, prompt) + (clock_time_issues(events, state, prompt) if c1 else []), "repeated_line": repeated_line_issues(events)}
     return {k: v for k, v in g.items() if v}
 
 
@@ -319,6 +347,22 @@ def _nums(t: str) -> set:
 def _questions(text: str) -> list[str]:
     from zen.engine.question_kinds import question_clauses
     return question_clauses(text or "")
+
+
+def caller_statement_repeat_issues(utt: str, history: list[tuple[str, str]], min_shared: int = 6, min_contain: float = 0.35) -> list[str]:
+    """caller-checks/2 (correctness-1, attempt-2 P2801-001): the caller does not say the same STATEMENT (a complaint, a reason) again once the agent has answered in between.
+    Near-identical = >= min_shared content words in common that cover >= min_contain of the new turn, and no number that nobody has said yet in the call (a changed amount, date or id is new information).
+    Calibrated on 910 stored calls: 17 flagged (1.9%), the same near-verbatim caller repeats the audit calls repeated_lines."""
+    a = _qset(utt)
+    if len(a) < min_shared: return []
+    known = set().union(*[_nums(t) for _, t in history]) if history else set()          # a number already said by either side is not new information
+    if _nums(utt) - known: return []
+    for i, (sp, t) in enumerate(history):
+        if sp != "you": continue
+        sh = a & _qset(t)
+        if len(sh) >= min_shared and len(sh) / len(a) >= min_contain and any(s2 == "agent" for s2, _ in history[i + 1:]):
+            return ["you already said this earlier in the call and the agent answered; do not repeat it. React to what the agent just said, give new information, or end the call."]
+    return []
 
 
 def caller_repeat_issues(utt: str, history: list[tuple[str, str]], min_shared: int = 3, min_jaccard: float = 0.45) -> list[str]:

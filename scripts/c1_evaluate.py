@@ -10,7 +10,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(REPO / "src")); sys.path.insert(0, str(REPO / "scripts"))
 ARM = "c1"; CTRL = "c1-control"
 LABEL_OF = {
-    "agent": {"promise", "authority", "unreturned_outcome", "result_fidelity", "eta", "arg_agreement", "claimed_success", "completeness", "ending", "repeated_line", "realism_rate", "early_close",
+    "agent": {"promise", "authority", "unreturned_outcome", "result_fidelity", "eta", "arg_agreement", "claimed_success", "completeness", "ending", "repeated_line", "realism_rate", "early_close", "closing_question",
               "ungrounded_weekday", "tool_arg_unsupported", "agreed_arg", "unreturned", "fidelity", "idempotency", "order", "field", "outcome", "action_promise", "duplicate", "preconditions", "audit"},
     "caller": {"caller_drift", "hangup_pending_beat", "language", "language_en", "markup", "address", "repeat_answered", "caller_guard", "caller_repeat"},
     "world": {"caller_view_sync", "figure_check", "world_check", "grounding"},

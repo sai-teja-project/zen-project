@@ -13,7 +13,7 @@ import math
 import random
 import re
 
-VERSION = "correctness-1/1"
+VERSION = "correctness-1/2"
 RAISED = re.compile(r"<raised\s+id=\"([^\"]+)\"\s*/?>")
 
 
@@ -140,9 +140,11 @@ def call_handling(language: str) -> str:
             "you do not have, or for a confirmation your instructions require before an action. Do not ask permission for something the caller asked you to do, do not check whether they "
             "understood unless the caller sounds confused or says they did not understand, and do not offer extra help or the next step unless your instructions tell you to. "
             "OUT OF SCOPE OR UNKNOWN: this is not an extra offer. If the caller asks for something your instructions and tools do not cover, or something is unknown, or a tool fails, say so "
-            "plainly and say what happens next (a transfer to the human team or a callback, when your tools have one). Use the tools when you need data or an action. FINISH: once the "
-            "caller's goal is done and confirmed (the action performed or the answer given, and any required details stated), close: you may ask once whether there is anything else, only "
-            "at the close and never mid-call, then say one short closing line and end it with <end_call/>.")
+            "plainly and say what happens next (a transfer to the human team or a callback, when your tools have one). Use the tools when you need data or an action. FINISH: close only when "
+            "the caller's goal is done and confirmed (the action performed or the answer given, and any required details stated) AND the caller has no pending request or open question. If "
+            "the caller asked for something (a message, a callback, a detail) that is not done yet, do it, or say plainly what happens next, before closing. At the close you may ask whether "
+            "there is anything else at most once in the whole call, only after the goal is done; if the caller says no, or has already declined, never ask it again: say one short closing "
+            "line and end it with <end_call/>.")
 
 
 def apply_agent(system: str, language: str) -> str:
@@ -155,3 +157,34 @@ def apply_agent(system: str, language: str) -> str:
     if i >= 0:
         j = out.find("<end_call/>.", i); out = out[:i] + call_handling(language) + (out[j + len("<end_call/>."):] if j >= 0 else "")
     return out
+
+
+# ------------------------------------------------------------------------------------------------ closing-question gate (correctness-1/2, owner 2026-12-04, attempt-2 P2801-008)
+ELSE_CUE = re.compile(r"और (?:कुछ|कोई|किसी)|(?:कुछ|कोई|किसी) और|और[^?।.!]{0,25}(?:मदद|सहायता|सेवा)|\banything else\b|\bany other (?:help|question|thing|query)s?\b|\bis there anything\b|"
+                      r"வேறு (?:ஏதாவது|ஏதும்|எதுவும்|உதவி)|வேற (?:ஏதாவது|ஏதும்|எதுவும்|உதவி)|மேலும் (?:ஏதாவது|ஏதும்)|இன்னும் (?:ஏதாவது|ஏதும்)", re.I)
+
+
+def anything_else_question(text: str) -> bool:
+    """a sentence that asks whether the caller needs anything else (hi / ta / en cues; the sentence has to be a question)."""
+    for sent in re.findall(r"[^.!?।]*[.!?।]?", text or ""):
+        if ELSE_CUE.search(sent) and "?" in sent: return True
+    return False
+
+
+def closing_question_issues(prior_agent_texts: list[str], line: str, goal_done: bool) -> list[str]:
+    """closing-question/1 (per agent turn, c1 only): 'anything else?' is allowed once per call and only after the caller's goal is done.
+    A second ask (the caller has by then answered the first) is a repeated closing question; an ask before the goal is done is premature."""
+    if not anything_else_question(line): return []
+    if any(anything_else_question(t) for t in prior_agent_texts):
+        return ["you already asked whether there is anything else; never ask it again. If the caller said no, say one short closing line and end the call; otherwise answer what the caller said."]
+    if not goal_done:
+        return ["do not ask whether there is anything else before the caller's goal is done; carry on with the goal."]
+    return []
+
+
+def close_blocked_note(asked_else: bool, goal_done: bool) -> list[str] | None:
+    """the early-close gate's note under c1. None = let the close stand (the caller has already declined the one 'anything else' question, so no pending plan beat
+    can be raised by asking again; such beats stay recorded as dropped)."""
+    if asked_else: return None
+    if not goal_done: return ["do not close the call yet: the caller's request is not finished."]
+    return ["do not close the call yet: the caller may still have something to raise; ask once whether there is anything else, then wait for the answer."]
