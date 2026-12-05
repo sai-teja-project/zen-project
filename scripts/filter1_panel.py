@@ -75,6 +75,7 @@ def token() -> str:
 
 
 def maas_call(model: str, system: str, user: str, tok: str) -> dict:
+    from zen.privacy.prod_index import enforce_route; enforce_route("maas:" + model, system, user)         # incident 4: blocking, whole payload
     url = "https://aiplatform.googleapis.com/v1/projects/callzen-experiments/locations/global/endpoints/openapi/chat/completions"
     body = json.dumps({"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}], "max_tokens": 12000, "temperature": 0}).encode()
     req = urllib.request.Request(url, body, {"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})

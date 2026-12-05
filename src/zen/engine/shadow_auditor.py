@@ -31,6 +31,7 @@ def render(trace: dict) -> str:
 
 
 def _post(system: str, user: str) -> dict:
+    from zen.privacy.prod_index import enforce_route; enforce_route("shadow_auditor", system, user)      # incident 4: blocking, whole payload
     import google.auth
     from google.auth.transport.requests import Request
     cr, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"]); cr.refresh(Request())

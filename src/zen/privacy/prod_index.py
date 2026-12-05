@@ -12,8 +12,10 @@ refused if it contains a production-derived string with more than GUARD_WORDS wo
 production records. The index lives in memory only; nothing from ~/zen_private_prod is written anywhere."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import subprocess
 import threading
 from pathlib import Path
@@ -21,6 +23,7 @@ from pathlib import Path
 VERSION = "prod-index/1"
 GUARD_VERSION = "privacy-guard/2"
 MIN_CHARS = 24
+_WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)?", re.U)       # same tokenizer as scripts/privacy_ngram_classify.py (allowlist ids)
 GUARD_WORDS = 5
 GUARD_RECORDS = 5
 EXCLUDE_PARTS = {"keys", "__pycache__"}
@@ -126,9 +129,20 @@ class ProdIndex:
         if self.find(s): return "contains production-derived text (prod-index/1)"
         return None
 
+    def allowed(self, x: str) -> bool:
+        """owner-reviewed allowlist (incident 4, 2026-12-05): ~/zen_private_prod/privacy_review/ALLOWLIST.json; only entries with status 'approved' count (proposed/rejected never do).
+        An entry is the sha1[:12] of the string's word tokens; the match is exact, so it is the ONLY exception path and it is never widened by the guard itself."""
+        if not hasattr(self, "_allow"):
+            self._allow = set()
+            try:
+                f = Path(self.root) / "privacy_review" / "ALLOWLIST.json"; self._allow = {e["id"] for e in json.loads(f.read_text(encoding="utf-8")).get("entries", []) if e.get("status") == "approved"}
+            except Exception: pass
+        return bool(self._allow) and hashlib.sha1(" ".join(_WORD.findall(x)).encode()).hexdigest()[:12] in self._allow
+
     def guard_hits(self, text: str) -> list[dict]:
         out = []
         for x in sorted(set(self.find(text))):
+            if self.allowed(x): continue
             w, n = len(x.split()), self.counts[x]
             if w > GUARD_WORDS or n < GUARD_RECORDS:
                 out.append({"words": w, "production_records": n, "chars": len(x)})       # counts only; never the text
@@ -148,6 +162,11 @@ def index() -> ProdIndex:
 def reset() -> None:
     global _IDX
     with _lock: _IDX = None
+
+
+# stages that ship a FINISHED call (model-written text) to a judge: the whole payload is guarded (incident 4, owner 2026-12-05).
+# Generation-time stages (caller/agent messages, audit, adjudicator) stay at privacy-guard/2 scope until the owner decides (amendment 7).
+FULL_SCOPE_STAGES = {"filter1_judge", "filter1_factcheck", "screen_escape_factcheck", "replay_judge", "judge", "scorecard_judge", "item_judge", "multiturn_judge", "gate_fp_check"}
 
 
 class PrivacyGuardRefusal(Exception):
@@ -176,10 +195,24 @@ def check_request(req) -> list[dict]:
     is checked; ZEN_PRIVACY_GUARD_SCOPE=all restores privacy-guard/1 (every message too)."""
     if os.environ.get("ZEN_PRIVACY_GUARD", "1") == "0":
         return []
-    full = os.environ.get("ZEN_PRIVACY_GUARD_SCOPE") == "all"
+    full = os.environ.get("ZEN_PRIVACY_GUARD_SCOPE") == "all" or getattr(req, "stage", None) in FULL_SCOPE_STAGES
     return index().guard_hits(request_text(req) if full else injected_text(req))
 
 
 def note_request(req) -> list[dict]:
     """counts of guard-level production phrases inside model-written call content (logged as privacy_note; never blocks)."""
     return index().guard_hits(request_text(req))
+
+
+def enforce_route(route: str, system: str = "", user: str = "", tools=None, log: Path | None = None) -> None:
+    """privacy-guard/3 for every outbound route that does not go through Client.complete (raw-REST judges, shadow auditor, canaries).
+    Blocking. Scope = the WHOLE payload (system + user + tools): these routes send model-written call text, and nothing production-derived may leave.
+    Raises PrivacyGuardRefusal with counts only (never the text). ZEN_PRIVACY_GUARD=0 is not honoured here."""
+    text = "\n".join([system or "", user or "", json.dumps(tools, ensure_ascii=False, default=str) if tools else ""])
+    hits = index().guard_hits(text)
+    if hits:
+        if log is not None:
+            try:
+                with open(log, "a") as fh: fh.write(json.dumps({"route": route, "decision": "refused", "hits": hits}) + "\n")
+            except Exception: pass
+        raise PrivacyGuardRefusal(f"privacy guard ({route}): payload contains {len(hits)} production-derived string(s); refused before sending")

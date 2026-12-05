@@ -5,7 +5,12 @@ R = Path(__file__).resolve().parents[2]
 
 def _load(name):
     sys.path.insert(0, str(R / "scripts")); sys.path.insert(0, str(R / "src"))
-    spec = importlib.util.spec_from_file_location(name, R / f"scripts/{name}.py"); m = importlib.util.module_from_spec(spec); sys.modules[name] = m; spec.loader.exec_module(m); return m
+    env = dict(os.environ)                       # importing scripts/v2_run.py runs os.environ.update(profile env) at import; restore it so later tests do not inherit the profile (test hygiene, 2026-12-05)
+    try:
+        spec = importlib.util.spec_from_file_location(name, R / f"scripts/{name}.py"); m = importlib.util.module_from_spec(spec); sys.modules[name] = m; spec.loader.exec_module(m)
+    finally:
+        os.environ.clear(); os.environ.update(env)
+    return m
 
 
 def test_adjudicator_defaults_to_the_cached_route_and_the_uncached_route_is_one_env_away(monkeypatch):

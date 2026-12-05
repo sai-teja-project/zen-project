@@ -673,7 +673,7 @@ Category coverage: Colloquial grammar & morphology 1, Spoken sentence constructi
 ### ML-S8 · Confirmations/clarifications/acknowledgements · Empirical (support 150, model confidence medium)
 - **Principle:** Confirming/verifying details: read the value back as a tag question ('... ആണല്ലേ?' / 'ശരിയാണോ?') and add 'ഒന്ന് confirm ചെയ്യാമോ?' only once. Annotators delete 'ഞാൻ ... രേഖപ്പെടുത്തുന്നു/സ്ഥിരീകരിക്കുന്നു', 'ഒന്നുകൂടി ഉറപ്പിക്കാമോ' and 'നിങ്ങൾ ആഗ്രഹിക്കുന്നത്' wrappers. Counts: confirm+ചെയ്യ് 74; check+ചെയ്യ് 571; submit 119.
 - **Use when:** Repeat the actual value or request in the question: 'നിങ്ങളുടെ registered mobile number 8431097788 ആണല്ലേ? ഒന്ന് confirm ചെയ്യാമോ?', 'ഫോൺ നമ്പർ update ചെയ്യാനല്ലേ?', 'ഇത് submit ചെയ്യട്ടെ?'. Use '-ല്ലേ' for things the customer already said, and '-ട്ടേ?' when asking permission to do the next step.
-- **Example:** «ആണെന്ന് ഞാൻ സ്ഥിരീകരിക്കുന്നു» → «ശരി, നിങ്ങളുടെ നമ്പർ 8431097733 ആണ്, അല്ലേ? ഇനി date of birth കൂടി പറയാമോ?»
+- **Example:** «ആണെന്ന് ഞാൻ സ്ഥിരീകരിക്കുന്നു» → «ശരി, നിങ്ങളുടെ നമ്പർ 9000000001 ആണ്, അല്ലേ? ഇനി date of birth കൂടി പറയാമോ?»
   - evidence COL-6732a39965 (banking): «ആണെന്ന് മനസ്സിലാക്കുന്നു; പരിശോധിച്ച് അറിയിക്കാം» → «നിങ്ങളുടെ DOB March 24, 2001 ആണല്ലേ? ഒന്ന് check ചെയ്യാം.»
   - evidence COL-cb98ae4648 (banking): «ഇത് ശരിയാണോ എന്ന് ഒന്നുകൂടി ഉറപ്പിക്കാമോ?» → «ഇത് ശരിയാണല്ലേ, ഒന്ന് confirm ചെയ്യാമോ?»
   - evidence COL-44e57f3968 (banking): «ഇത് എനിക്ക് സിസ്റ്റത്തിൽ പരിശോധിക്കുന്നതിനായി ഒന്നുകൂടി ഉറപ്പിക്കാമോ» → «നിങ്ങളുടെ registered mobile number 8431097788 ആണല്ലേ? ഒന്ന് confirm ചെയ്യാമോ?»

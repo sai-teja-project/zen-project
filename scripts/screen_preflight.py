@@ -169,6 +169,9 @@ def main() -> None:
         iso[s] = sorted(r for r in v["role_config_hash"] if base and v["role_config_hash"].get(r) != base.get(r))
     plans = json.loads(pf.read_text()); wanted = set(S.PHASE_PLANS[a.phase]) if a.phase in S.PHASE_PLANS else {j["plan"]["plan_id"] for j in jobs}; src_plans = [p for p in (plans if isinstance(plans, list) else plans.get("plans", [])) if p.get("plan_id") in wanted]
     problems = []
+    import subprocess as _sp                                       # incident 4 (owner 2026-12-05): prompt-feeding registries vs production text, blocking
+    _ng = _sp.run([sys.executable, str(Path(__file__).with_name("prompt_registry_scan.py")), "check"], capture_output=True, text=True)
+    if _ng.returncode != 0: problems.append("prompt-registry n-gram scan blocking: " + (_ng.stdout.strip().splitlines() or ["?"])[-1])
     if t["dirty_files"] and not a.allow_dirty: problems.append(f"tree has {len(t['dirty_files'])} uncommitted file(s)")
     op = opening_preflight(); bad = [o for o in op if o["issues"]]
     if bad: problems.append(f"{len(bad)} engine pickup line(s) fail the opening gate: " + "; ".join(f"{o['language']} {o['line']!r}" for o in bad))

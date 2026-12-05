@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import google.auth
 from google.auth.transport.requests import Request
@@ -38,6 +40,7 @@ def main() -> None:
     def call(ref: str, text: str, max_tokens: int) -> dict:
         if spent[0] > CAP - 0.05: raise SystemExit("cap reached")
         body = json.dumps({"model": MODEL, "messages": [{"role": "user", "content": text}], "temperature": 0, "max_tokens": max_tokens, "reasoning_effort": "low"}).encode()
+        from zen.privacy.prod_index import enforce_route; enforce_route("canary:maas", text)
         req = urllib.request.Request(URL, data=body, headers={"Authorization": "Bearer " + cr.token, "Content-Type": "application/json"})
         t0 = time.time()
         try:

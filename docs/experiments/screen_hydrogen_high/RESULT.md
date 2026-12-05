@@ -14,3 +14,7 @@ Pre-registered rule (gates+shadow): INR/kept 34.0 vs 35.5 = 0.96x (need <= 0.80x
 Cache-read share (live ledger): caller 79.6% (+5.2% written), agent 47.3%, adjudicator 37.4%, audit 0% (audit stays on the uncached route, so no cross-call hit can be measured). Identity mismatches 0.
 Privacy note: 4 of 30 calls contain one production-derived string (7-9 words) in model-written text; the privacy guard refuses injected (system) text, so the first fact-check attempt was refused (escape check initially reported 0 only because it never ran). Those calls' transcripts go in the user message (guard/2: logged, not blocked). The raw-REST judge routes (GLM, DeepSeek shadow) have no privacy guard.
 Spend: screen $6.73 + shadow (post-hoc, assumed) $0.16 + fact-check $0.89 + GLM verdicts (assumed, first run) <= ~$1.0.
+
+
+## Owner decision 2026-12-05
+Screen accepted; **Neon HIGH stays** as the agent (pre-registered rule not met under gates+shadow). Privacy incident 4 handled separately: docs/privacy/INCIDENT_4_2026-12-05.md. The 4 flagged calls are quarantined in the private folder; any re-run of `screen_escape_check.py report` omits them (ESCAPE_CHECK.json holds the numbers computed before quarantine).

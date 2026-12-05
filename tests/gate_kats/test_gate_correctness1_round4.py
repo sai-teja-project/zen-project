@@ -12,7 +12,7 @@ from zen.engine import v3_turn_gates as PT
 def test_anything_else_detected_in_hi_ta_en():
     assert C1.anything_else_question("ठीक है, मैंने बुकिंग कर दी है। और कुछ मदद चाहिए?")
     assert C1.anything_else_question("बुकிங் ஆச்சு. வேறு ஏதாவது உதவி வேணுமா?")
-    assert C1.anything_else_question("Is there anything else I can help you with?")
+    assert C1.anything_else_question("Sir, is there anything else you would like to ask?")
     assert not C1.anything_else_question("आपकी बुकिंग कन्फर्म है, कुछ और नहीं करना है।")      # a statement, not a question
     assert not C1.anything_else_question("आप किस तारीख को आना चाहेंगे?")
 

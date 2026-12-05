@@ -51,6 +51,7 @@ async def run(root: Path, cap: float) -> None:
     rub = (REPO / "registries/evaluation/filter_1_rubric.md").read_text()
 
     def glm_call(user: str) -> dict:
+        from zen.privacy.prod_index import enforce_route; enforce_route("glm", rub, user)               # incident 4: blocking; a refusal is recorded, never re-routed
         body = json.dumps({"model": GLM, "messages": [{"role": "system", "content": rub}, {"role": "user", "content": user}], "max_tokens": 12000, "temperature": 0}).encode()
         req = urllib.request.Request("https://aiplatform.googleapis.com/v1/projects/callzen-experiments/locations/global/endpoints/openapi/chat/completions", body, {"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=300) as r: d = json.loads(r.read())
@@ -91,17 +92,16 @@ async def run(root: Path, cap: float) -> None:
         if not cl: return
         _, user = render(c["file"]); static = FC.SYS + "\n\n" + user; ask = "=== CLAIMS ===\n" + "\n".join(f"C{i + 1}. {x}" for i, x in enumerate(cl)) + "\n\nGive your verdicts now."
         from zen.privacy.prod_index import check_request
-        guarded = bool(check_request(LLMRequest(system=static, messages=[Message(role="user", content=ask)], tools=[], stage="screen_escape_factcheck", max_tokens=5, metadata={})))
-        if guarded:                                                 # a model-written line in this call matches a production string (>5 words): the guard refuses injected text, so the call goes in the USER message
-            static, ask = FC.SYS, user + "\n\n" + ask                # (privacy-guard/2: model-written call content is logged, not blocked); uncached for this call; recorded in the report
-        (OUT / f"guarded__{c['id']}.json").write_text(json.dumps({"id": c["id"], "transcript_in_user_message": guarded}))
+        refused = bool(check_request(LLMRequest(system=static, messages=[Message(role="user", content=ask)], tools=[], stage="screen_escape_factcheck", max_tokens=5, metadata={})))
+        if refused:                                                 # incident 4 (owner 2026-12-05): a guard refusal means the text does NOT go out; never re-route it (no user-message fallback)
+            (OUT / f"guard_refused__{c['id']}.json").write_text(json.dumps({"id": c["id"], "refused_by_privacy_guard": True, "sent": False})); return
         for v in (1, 2, 3):
             f = OUT / f"fact__{c['id']}__v{v}.json"
             if f.exists(): continue
             if fspend[0] > FCAP: return
             o = None
             for att in range(3):
-                x = await client.complete(LLMRequest(system=static, messages=[Message(role="user", content=ask)], tools=[], stage="screen_escape_factcheck", max_tokens=2000, stable_prefix=len(static) if not guarded else None, metadata={"ref": f"sec-{c['id']}-{v}-{att}"}))
+                x = await client.complete(LLMRequest(system=static, messages=[Message(role="user", content=ask)], tools=[], stage="screen_escape_factcheck", max_tokens=2000, stable_prefix=len(static), metadata={"ref": f"sec-{c['id']}-{v}-{att}"}))
                 fspend[0] += x.usage.cost_usd; m = re.search(r"\{.*\}", x.text or "", re.S)
                 try: o = json.loads(m.group(0)); assert isinstance(o["claims"], list); break
                 except Exception: o = None

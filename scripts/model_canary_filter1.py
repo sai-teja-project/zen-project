@@ -4,6 +4,7 @@ Output: docs/inventory/MODEL_CANARY_2026-12-04.json"""
 from __future__ import annotations
 
 import json
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -30,6 +31,7 @@ def tok() -> str:
 
 
 def post(url: str, body: dict, t: str) -> tuple[int, dict]:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src")); from zen.privacy.prod_index import enforce_route; enforce_route("canary:maas", json.dumps(body, ensure_ascii=False))
     req = urllib.request.Request(url, json.dumps(body).encode(), {"Authorization": f"Bearer {t}", "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=180) as r: return r.status, json.loads(r.read())
